@@ -603,6 +603,30 @@ test("local simulation keeps the existing host gate and cannot run on a deployed
   expect(reads).toBe(1);
 });
 
+test("selected Backlog rejects a replaced service binding before any privileged read", async () => {
+  const protocol = administratorProtocol({ role: "viewer" });
+  const { DEFAULT_BACKLOG_FILTERS } = await importTestModule("src/features/backlog/model/backlog-view-model.ts");
+  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
+  const grant = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action: "planning.backlog.read" });
+  expect(grant.ok).toBe(true);
+  const deadline = grant.readAuthority.deadline;
+  const scope = { view: "backlog", filters: DEFAULT_BACKLOG_FILTERS, limit: 20 };
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const maintenance = await import("@/lib/credentials/internal/maintenance-rpc");
+  const check = vi.spyOn(maintenance, "maintenanceFetch").mockResolvedValue(Response.json(null, { status: 401 }));
+  try {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "synthetic-replacement");
+    expect(await grant.planning.loadBacklog(scope)).toEqual({ status: "unavailable" });
+    expect(check).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    check.mockRestore();
+    fetch.mockRestore();
+  }
+  expect(grant.readAuthority.deadline).toBe(deadline);
+});
+
 test("held workweek read cannot dispatch a new resource request after its original deadline", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {

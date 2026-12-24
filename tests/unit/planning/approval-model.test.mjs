@@ -5,6 +5,10 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 test("approval domain keeps client affordances and optimistic state aligned", async () => {
   const approval = await importTestModule("src/features/planning/model/approval-domain.ts");
   const initiative = { approvalStatus: "proposed", approvalRevision: 2 };
+  const deliverable = { approvalStatus: null };
+  assert.deepEqual(approval.applyOptimisticApprovalDecision(deliverable, "approve"), { approvalStatus: null });
+  const unversioned = { approvalStatus: "proposed" };
+  assert.deepEqual(approval.applyOptimisticApprovalDecision(unversioned, "approve"), { approvalStatus: "proposed" });
   assert.equal(approval.approvalStatusForAction("approve"), "approved");
   assert.equal(approval.approvalStatusForAction("return_to_draft"), "draft");
   assert.deepEqual(approval.applyOptimisticApprovalDecision(initiative, "reject", "Nicht jetzt"), {

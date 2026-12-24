@@ -2,7 +2,7 @@ import type { ApprovalDecisionAction, ApprovalStatus, PlanningShellState, Profil
 
 type ApprovalSubject = {
   approvalStatus: ApprovalStatus | null;
-  approvalRevision: number;
+  approvalRevision?: number;
   decisionNote?: string;
 };
 
@@ -11,7 +11,7 @@ export function approvalStatusForAction(action: ApprovalDecisionAction): Approva
 }
 
 export function applyOptimisticApprovalDecision<T extends ApprovalSubject>(item: T, action: ApprovalDecisionAction, note = ""): T {
-  if (item.approvalStatus === null) return item;
+  if (item.approvalStatus === null || item.approvalRevision === undefined) return item;
   return {
     ...item,
     approvalStatus: approvalStatusForAction(action),

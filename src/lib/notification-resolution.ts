@@ -56,7 +56,7 @@ export function initiativeNotificationResolution(
   task: Pick<ResolutionTask, "id" | "taskType" | "approvalStatus" | "approvalRevision" | "proposedById"> | null,
 ) {
   if (!task || task.taskType !== "initiative") return { reason: "source_deleted" };
-  if (task.approvalStatus !== initiativeNotificationStatuses.get(type)) return { reason: "proposal_closed" };
+  if (task.approvalRevision === undefined || task.approvalStatus !== initiativeNotificationStatuses.get(type)) return { reason: "proposal_closed" };
   if (dedupeKey && dedupeKey !== initiativeNotificationKey(type, task.id, task.approvalRevision)) return { reason: "proposal_closed" };
   if (type !== "initiative.proposed" && (!recipientProfileId || recipientProfileId !== task.proposedById)) return { reason: "recipient_changed" };
   return null;

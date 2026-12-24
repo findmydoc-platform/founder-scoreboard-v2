@@ -335,7 +335,7 @@
       "from": "src/features/planning-items/model/planning-item-revision.ts",
       "kind": "from",
       "target": "tasks",
-      "fingerprint": "ad34daa7ee08a9c53b922e18b4f106b6ca3355f1d290fad0e40f8c2f4ed8a0e8",
+      "fingerprint": "10410854e84e919e580c24acf22c728af25f2777132693362ef9b481d9540447",
       "contract": "OPERATION",
       "references": 1
     },
@@ -1037,7 +1037,7 @@
       "from": "src/lib/github-sync/task-projection.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "6f78ac56c0bf7b356c46c2c004c19e0263c1e4f47057d9c2d7b2122c09b12e15",
+      "fingerprint": "a62fa1c0e86daf2da30bc0a4c0a75be830ab484959b948709086cc8c04a0be46",
       "contract": "GITHUB",
       "references": 1
     },
