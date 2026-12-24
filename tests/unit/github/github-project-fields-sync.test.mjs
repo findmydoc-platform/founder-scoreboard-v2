@@ -17,9 +17,7 @@ const statusOptions = [
 function fieldContext({
   projectValues = [
     { field: { id: "field-status", name: "Status" }, optionId: "status-todo" },
-    { field: { id: "field-sprint", name: "Sprint" }, iterationId: "sprint-old" },
     { field: { id: "field-workstream", name: "Workstream" }, optionId: "workstream-old" },
-    { field: { id: "field-hours", name: "Estimate hours" }, number: 4 },
     { field: { id: "field-evidence", name: "Evidence URL" }, text: "https://old.example" },
   ],
   issueValues = [
@@ -35,15 +33,7 @@ function fieldContext({
         fields: {
           nodes: [
             { id: "field-status", name: "Status", dataType: "SINGLE_SELECT", options: statusOptions },
-            {
-              id: "field-sprint",
-              name: "Sprint",
-              dataType: "ITERATION",
-              configuration: {
-                iterations: [{ id: "sprint-6", title: "Sprint 6", startDate: "2026-07-17" }],
-                completedIterations: [],
-              },
-            },
+            { id: "field-sprint", name: "Sprint", dataType: "ITERATION" },
             {
               id: "field-workstream",
               name: "Workstream",
@@ -101,10 +91,6 @@ function supabaseFixture() {
           },
           error: null,
         }),
-        maybeSingle: async () => ({
-          data: { name: "Sprint 6", start_date: "2026-07-17" },
-          error: null,
-        }),
       };
       if (table !== "projects") {
         throw new Error(`Unexpected table: ${table}`);
@@ -117,13 +103,11 @@ function supabaseFixture() {
 const task = {
   fixedDate: "2026-08-01",
   evidenceLink: "",
-  hours: 0,
   priority: "P4",
   status: "Blockiert",
   placement: "backlog",
   taskType: "deliverable",
   workstream: " founderops ",
-  sprintId: "sprint-6",
 };
 
 async function loadProjectProjection(handler) {
@@ -211,7 +195,6 @@ test("Sub-Issue Project projection changes only working status", async () => {
   const result = await project.projectTaskToFounderOpsGitHubProject(projectionInput({
     status: "Blockiert",
     taskType: "sub_issue",
-    sprintId: "",
   }));
   assert.deepEqual(result.warnings, []);
   assert.equal(mutations.length, 1);
@@ -227,9 +210,7 @@ test("matching Project values make replay mutation-free", async () => {
       return fieldContext({
         projectValues: [
           { field: { id: "field-status", name: "Status" }, optionId: "status-backlog" },
-          { field: { id: "field-sprint", name: "Sprint" }, iterationId: "sprint-6" },
           { field: { id: "field-workstream", name: "Workstream" }, optionId: "workstream-founderops" },
-          { field: { id: "field-hours", name: "Estimate hours" }, number: 0 },
         ],
         issueValues: [
           { field: { name: "Priority" }, optionId: "priority-low" },

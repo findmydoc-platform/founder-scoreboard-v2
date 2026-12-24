@@ -13,6 +13,9 @@ export const FOUNDEROPS_GITHUB_PROJECT_FIELDS = [
   { name: "Status", dataType: "SINGLE_SELECT" },
   { name: "Workstream", dataType: "SINGLE_SELECT" },
   { name: "Evidence URL", dataType: "TEXT" },
+] as const;
+
+export const FOUNDEROPS_GITHUB_ISSUE_FIELDS = [
   { name: "Priority", dataType: "SINGLE_SELECT" },
   { name: "Target date", dataType: "DATE" },
 ] as const;

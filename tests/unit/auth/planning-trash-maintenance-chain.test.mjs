@@ -4,6 +4,9 @@ import { NextRequest } from "next/server";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
 
 const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
+const projectionRequestId = "b1111111-1111-4111-8111-111111111111";
+const initialTaskRevision = "2026-10-01T10:00:00.123456+00:00";
+const projectedTaskRevision = "2026-10-01T10:00:00.345678+00:00";
 let calls;
 let state;
 beforeEach(() => {
@@ -69,18 +72,22 @@ beforeEach(() => {
       state.claimedProjections = (state.projectionJobs || []).map(job => ({ ...job, lock_token: calls.at(-1).body.p_lock_token, locked_at: new Date().toISOString() }));
       return Response.json(state.claimedProjections);
     }
-    if (url.pathname === "/rest/v1/rpc/finalize_planning_github_projection_request") return Response.json({ id: calls.at(-1).body.p_request_id, status: "completed" });
+    if (url.pathname === "/rest/v1/rpc/finalize_planning_github_projection_request") {
+      const { p_request_id, p_succeeded } = calls.at(-1).body;
+      return Response.json({ id: p_request_id, status: p_succeeded ? "completed" : "retry_scheduled" });
+    }
     if (url.pathname === "/rest/v1/rpc/try_acquire_github_issue_sync_lock") return Response.json("confirmed-task-lock");
     if (url.pathname === "/rest/v1/rpc/begin_github_issue_sync_transaction_v2") {
       if (state.rotateAfterProjectionBegin) vi.stubEnv("FOUNDEROPS_MAINTENANCE_SECRET", "replacement-maintenance");
-      return Response.json({ updated_at: "confirmed-pending-revision" });
+      return Response.json({ updated_at: initialTaskRevision });
     }
     if (url.pathname === "/rest/v1/rpc/release_github_issue_sync_lock") return Response.json(true);
-    if (url.pathname === "/rest/v1/rpc/finalize_github_issue_sync_with_pull_requests_v1") return Response.json({ updated_at: "final-revision" });
-    if (url.pathname === "/rest/v1/profiles" || url.pathname === "/rest/v1/task_relationship_edges") return Response.json([]);
+    if (url.pathname === "/rest/v1/rpc/fail_github_issue_sync_transaction_cas") return Response.json({ updated_at: initialTaskRevision });
+    if (url.pathname === "/rest/v1/rpc/finalize_claimed_github_issue_sync_v1") return Response.json({ updated_at: projectedTaskRevision });
+    if (["/rest/v1/profiles", "/rest/v1/task_relationship_edges", "/rest/v1/task_links"].includes(url.pathname)) return Response.json([]);
     if (url.pathname === "/rest/v1/projects") return Response.json({ github_project_owner: "findmydoc-platform", github_project_number: 1, github_mention_team_slug: null });
     if (url.pathname === "/rest/v1/rpc/claim_task_comment_github_deliveries" || url.pathname === "/rest/v1/rpc/claim_task_review_github_deliveries") return Response.json([]);
-    if (url.pathname === "/rest/v1/active_tasks") return Response.json({ id: "projection-task", task_type: "deliverable", title: "Synthetic projection", approval_status: "approved", status: "Offen", priority: "P2", updated_at: "original-revision", github_repo: "findmydoc-platform/management", github_issue_number: 7, github_issue_url: "https://github.com/findmydoc-platform/management/issues/7" });
+    if (url.pathname === "/rest/v1/active_tasks") return Response.json({ id: "projection-task", task_type: "deliverable", title: "Synthetic projection", placement: "board", status: "Offen", priority: "P2", updated_at: initialTaskRevision, github_repo: "findmydoc-platform/management", github_issue_number: 7, github_issue_url: "https://github.com/findmydoc-platform/management/issues/7" });
     if (url.pathname === "/rest/v1/tasks") {
       if (state.rotateDuringTaskRead) vi.stubEnv("FOUNDEROPS_MAINTENANCE_SECRET", "replacement-maintenance");
       return Response.json(state.fullProjection && !url.searchParams.has("id") ? [] : { id: "projection-task", trashed_at: state.fullProjection ? null : "2026-10-01T00:00:00Z" });
@@ -286,24 +293,46 @@ it("releases only the confirmed projection task lock after maintenance admission
   state.lifecycleJobs = [];
   state.fullProjection = true;
   state.rotateAfterProjectionBegin = true;
-  state.projectionJobs = [{ id: "b1111111-1111-4111-8111-111111111111", task_id: "projection-task", status: "processing", actor_profile_id: "actor-1", create_if_missing: false }];
+  state.projectionJobs = [{ id: projectionRequestId, task_id: "projection-task", source_kind: "command", status: "processing", actor_profile_id: "actor-1", create_if_missing: false }];
   const { POST } = await importTestModule("src/app/api/maintenance/planning-trash/github-lifecycle/route.ts", { "server-only": {} });
-  await POST(request("github-lifecycle"));
-  expect(calls.filter(call => call.path.endsWith("begin_github_issue_sync_transaction_v2"))).toHaveLength(1);
+  expect((await POST(request("github-lifecycle"))).status).toBe(500);
+  expect(calls.filter(call => call.path.endsWith("begin_github_issue_sync_transaction_v2")).map(call => call.body)).toEqual([
+    { p_task_id: "projection-task", p_expected_updated_at: initialTaskRevision },
+  ]);
+  expect(calls.filter(call => call.path.endsWith("fail_github_issue_sync_transaction_cas")).map(call => call.body)).toEqual([
+    expect.objectContaining({ p_task_id: "projection-task", p_expected_updated_at: initialTaskRevision }),
+  ]);
   expect(calls.filter(call => call.path.endsWith("release_github_issue_sync_lock")).map(call => call.body)).toEqual([{ p_resource_key: "github:findmydoc-platform/management#7", p_lock_token: "confirmed-task-lock" }]);
+  expect(calls.filter(call => call.path.endsWith("finalize_claimed_github_issue_sync_v1"))).toEqual([]);
   expect(state.providerCalls).toEqual([]);
 });
 
 
 it("records the exact begun projection revision after a confirmed provider result and late maintenance replacement", async () => {
   enableInstallation(); state.lifecycleJobs = []; state.fullProjection = true; state.rotateAfterProjectionProvider = true;
-  state.projectionJobs = [{ id: "b1111111-1111-4111-8111-111111111111", task_id: "projection-task", status: "processing", actor_profile_id: "actor-1", create_if_missing: false }];
+  state.projectionJobs = [{ id: projectionRequestId, task_id: "projection-task", source_kind: "command", status: "processing", actor_profile_id: "actor-1", create_if_missing: false }];
   const { POST } = await importTestModule("src/app/api/maintenance/planning-trash/github-lifecycle/route.ts", { "server-only": {} });
-  await POST(request("github-lifecycle"));
+  expect((await POST(request("github-lifecycle"))).status).toBe(500);
   expect(state.providerCalls.filter(call => call.method === "PATCH")).toHaveLength(1);
   expect(state.projectionProviderConfirmed).toBe(true);
-  expect(calls.filter(call => call.path.endsWith("finalize_github_issue_sync_with_pull_requests_v1")).map(call => call.body)).toEqual([expect.objectContaining({ p_task_id: "projection-task", p_expected_updated_at: "confirmed-pending-revision", p_github_repo: "findmydoc-platform/management", p_github_issue_number: 7, p_github_issue_url: "https://github.com/findmydoc-platform/management/issues/7" })]);
-  expect(calls.filter(call => call.path.endsWith("release_github_issue_sync_lock"))).toHaveLength(1);
+  const claim = calls.find(call => call.path.endsWith("claim_planning_github_projection_requests"));
+  expect(calls.filter(call => call.path.endsWith("finalize_claimed_github_issue_sync_v1")).map(call => call.body)).toEqual([
+    expect.objectContaining({
+      p_task_id: "projection-task", p_expected_updated_at: initialTaskRevision, p_base_task_revision: initialTaskRevision,
+      p_projection_request_id: projectionRequestId, p_projection_lock_token: claim.body.p_lock_token,
+      p_github_repo: "findmydoc-platform/management", p_github_issue_number: 7,
+      p_github_issue_url: "https://github.com/findmydoc-platform/management/issues/7",
+      p_projection_result: expect.objectContaining({ status: "synced", code: "github_sync_succeeded" }),
+    }),
+  ]);
+  expect(calls.filter(call => call.path.endsWith("finalize_planning_github_projection_request")).map(call => call.body)).toEqual([
+    expect.objectContaining({
+      p_request_id: projectionRequestId, p_lock_token: claim.body.p_lock_token, p_succeeded: true,
+      p_result: expect.objectContaining({ status: "synced", baseTaskRevision: initialTaskRevision, taskRevision: projectedTaskRevision }),
+    }),
+  ]);
+  expect(calls.filter(call => call.path.endsWith("release_github_issue_sync_lock")).map(call => call.body)).toEqual([{ p_resource_key: "github:findmydoc-platform/management#7", p_lock_token: "confirmed-task-lock" }]);
+  expect(calls.filter(call => call.path.endsWith("claim_task_comment_github_deliveries"))).toEqual([]);
 });
 
 
