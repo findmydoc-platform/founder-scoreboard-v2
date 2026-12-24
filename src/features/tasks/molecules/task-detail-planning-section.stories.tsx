@@ -164,10 +164,9 @@ export const SubIssueDetailDiscoversAndRetainsAnUnapprovedOffPageDeliverable: St
     await userEvent.click(trigger);
     const search = await page.findByRole("searchbox", { name: "Deliverable suchen" });
     await userEvent.type(search, "Fern"); await userEvent.keyboard("{Enter}");
-    await userEvent.click(await page.findByRole("option", { name: /Fernes Deliverable.*Initiative mit Parent.*wartet auf Freigabe/ }));
+    await userEvent.click(await page.findByRole("option", { name: /Fernes Deliverable.*Initiative mit Parent/ }));
     await waitFor(() => expect(canvas.getByLabelText("Parent detail mutation")).toHaveTextContent(searchedParentDeliverable.id));
     await waitFor(() => expect(trigger).toHaveTextContent(searchedParentDeliverable.title));
-    await expect(trigger).toHaveTextContent("wartet auf Freigabe");
     await userEvent.click(trigger);
     const replacement = page.getByRole("searchbox", { name: "Deliverable suchen" });
     await userEvent.clear(replacement); await userEvent.type(replacement, "Kein Treffer"); await userEvent.keyboard("{Enter}");

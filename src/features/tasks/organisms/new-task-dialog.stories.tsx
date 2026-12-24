@@ -16,7 +16,7 @@ import { createEpicParentBrowserFixture, storedParentEpic, searchedParentEpic, s
 const profile = { id: "ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
 const parent = taskDetailStoryTask({ id: "initiative", title: "Freigegebene Initiative", taskType: "initiative", approvalStatus: "approved", updatedAt: "opaque/parent" });
 const initial = { ...emptyPlanningShellState, profiles: [profile], tasks: [parent] };
-function CreateStory({ partial = false }: { partial?: boolean }) {
+function CreateStory({ saved = false }: { saved?: boolean }) {
   const [writes, setWrites] = useState(0);
   const [reads, setReads] = useState(0);
   const [open, setOpen] = useState(true);
@@ -28,8 +28,8 @@ function CreateStory({ partial = false }: { partial?: boolean }) {
       async requestJson<T>(_: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
         if (options?.method === "POST") {
           setWrites(count => count + 1);
-          if (!partial) throw new Error("Antwort verloren");
-          return { response: new Response(null, { status: 400 }), body: { code: "task_created_approval_failed", error: "Deliverable konnte nicht freigegeben werden.", task: taskDetailStoryTask({ id: "created", title: "Mein neuer Vorschlag", approvalStatus: "proposed", updatedAt: "opaque/created", sprintId: "" }) } as T };
+          if (!saved) throw new Error("Antwort verloren");
+          return { response: new Response(null), body: { task: taskDetailStoryTask({ id: "created", title: "Mein neuer Vorschlag", placement: "backlog", evidenceLinks: ["https://example.test/first", "https://example.test/second"], updatedAt: "opaque/created" }) } as T };
         }
         setReads(count => count + 1);
         return { response: new Response(null), body: { readAuthority, model: { revision: "workspace", project: initial.project, items: [parent], people: [profile], sprints: [], relationships: [], preferences: [] } } as T };
@@ -44,7 +44,7 @@ function CreateStory({ partial = false }: { partial?: boolean }) {
   return <>
     <output aria-label="Create requests">{writes}</output><output aria-label="Check reads">{reads}</output>
     <output aria-label="Confirmed task count">{bundle.owner.planning.protectedCache()?.tasks.length}</output>
-    {open ? <NewTaskDialog defaults={{ creationRequestId: "11111111-1111-4111-8111-111111111111", title: "Mein neuer Vorschlag", parentTaskId: parent.id, approveNow: partial }} data={data} pending={false} canApproveNow currentProfileId={profile.id} onClose={() => setOpen(false)} onCreate={createTask} taskLifecycle={bundle.owner.planning.taskLifecycle()} onCheckTaskLifecycle={id => bundle.owner.planning.checkTaskLifecycle(id)} /> : null}
+    {open ? <NewTaskDialog defaults={{ creationRequestId: "11111111-1111-4111-8111-111111111111", title: "Mein neuer Vorschlag", parentTaskId: saved ? "" : parent.id }} data={data} pending={false} currentProfileId={profile.id} onClose={() => setOpen(false)} onCreate={createTask} taskLifecycle={bundle.owner.planning.taskLifecycle()} onCheckTaskLifecycle={id => bundle.owner.planning.checkTaskLifecycle(id)} /> : null}
   </>;
 }
 const meta = { component: CreateStory, title: "Features/Tasks/Organisms/NewTaskDialog", parameters: { layout: "fullscreen" } } satisfies Meta<typeof CreateStory>;
@@ -119,7 +119,7 @@ export const InitiativeDiscoveryRetainsSelectionAcrossSearch: Story = {
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(canvas.getByLabelText("Submitted Initiative")).toHaveTextContent("off-page-initiative");
   },
 };
@@ -141,7 +141,7 @@ export const InitiativeFurtherPageRetainsSelectionAcrossSearch: Story = {
     await expect(await canvas.findByText("Keine Initiativen gefunden.")).toBeVisible();
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
-    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(canvas.getByLabelText("Submitted Initiative")).toHaveTextContent("off-page-initiative");
   },
 };
@@ -160,7 +160,7 @@ export const StoredOffPageInitiativeContextRetriesWithoutLosingTheDraft: Story =
     await expect(await canvas.findByText("Keine Initiativen gefunden.")).toBeVisible();
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Gespeicherte Initiative");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
-    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(canvas.getByLabelText("Submitted Initiative")).toHaveTextContent("saved-off-page-initiative");
   },
 };
@@ -227,26 +227,27 @@ export const InitiativeProposalRetainsItsStoredAndSearchedEpic: Story = {
 export const LostCreationResponseRetainsDraftWithoutReplay: Story = {
   play: async () => {
     const canvas = within(document.body);
-    await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(await canvas.findByText("Erstellung unklar")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Deliverable vorschlagen" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Deliverable erstellen" })).toBeDisabled();
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Mein neuer Vorschlag");
     await userEvent.click(canvas.getByRole("button", { name: "Ergebnis prüfen" }));
     await expect(await canvas.findByText(/Ob die Änderung vollständig ausgeführt wurde, bleibt unklar/)).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Deliverable vorschlagen" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Deliverable erstellen" })).toBeDisabled();
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Mein neuer Vorschlag");
     await expect(canvas.getByLabelText("Create requests")).toHaveTextContent("1");
     await expect(canvas.getByLabelText("Check reads")).toHaveTextContent("1");
     await expect(canvas.getByLabelText("Confirmed task count")).toHaveTextContent("1");
   },
 };
-export const CreationConfirmedApprovalFailed: Story = {
-  args: { partial: true },
+export const CreationInBacklogWithEvidence: Story = {
+  args: { saved: true },
   play: async () => {
     const canvas = within(document.body);
-    await userEvent.click(canvas.getByRole("button", { name: "Erstellen und freigeben" }));
-    await expect(await canvas.findByText("Aufgabe erstellt, Freigabe fehlgeschlagen")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Erstellen und freigeben" })).toBeDisabled();
+    await userEvent.type(canvas.getByRole("textbox", { name: "Nachweis-Link 1" }), "https://example.test/first");
+    await userEvent.type(canvas.getByRole("textbox", { name: "Nachweis-Link 2" }), "https://example.test/second");
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
+    await waitFor(() => expect(canvas.queryByRole("dialog", { name: "Neues Deliverable" })).toBeNull());
     await expect(canvas.getByLabelText("Create requests")).toHaveTextContent("1");
     await expect(canvas.getByLabelText("Confirmed task count")).toHaveTextContent("2");
   },
@@ -272,10 +273,9 @@ export const SubIssueDiscoversUnapprovedDeliverablesAndRetainsStoredContext: Sto
     await userEvent.click(trigger);
     const search = await page.findByRole("searchbox", { name: "Deliverable suchen" });
     await userEvent.type(search, "Fern"); await userEvent.keyboard("{Enter}");
-    const option = await page.findByRole("option", { name: /Fernes Deliverable.*Initiative mit Parent.*wartet auf Freigabe/ });
+    const option = await page.findByRole("option", { name: /Fernes Deliverable.*Initiative mit Parent/ });
     await userEvent.click(option);
     await expect(trigger).toHaveTextContent(searchedParentDeliverable.title);
-    await expect(trigger).toHaveTextContent("wartet auf Freigabe");
     await userEvent.click(trigger);
     const replacement = page.getByRole("searchbox", { name: "Deliverable suchen" });
     await userEvent.clear(replacement); await userEvent.type(replacement, "Kein Treffer"); await userEvent.keyboard("{Enter}");
@@ -318,7 +318,7 @@ async function exerciseCreationRelationship(canvasElement:HTMLElement,subIssue:b
   await expect(await page.findByText("Keine Items gefunden.")).toBeVisible();await expect(trigger).toHaveTextContent(searchedRelationshipTarget.title);
   await expect(canvas.getByPlaceholderText("Optionaler Hinweis zur Abhängigkeit")).toHaveValue("Mein erhaltener Hinweis");
   await expect(canvas.getByRole("textbox",{name:/Titel/})).toHaveValue("Unveränderter Beziehungsentwurf");
-  await userEvent.keyboard("{Escape}");await userEvent.click(canvas.getByRole("button",{name:subIssue?"Sub-Issue erstellen":"Deliverable vorschlagen"}));
+  await userEvent.keyboard("{Escape}");await userEvent.click(canvas.getByRole("button",{name:subIssue?"Sub-Issue erstellen":"Deliverable erstellen"}));
   await waitFor(()=>expect(canvas.getByLabelText("Submitted relationship draft")).toHaveTextContent(JSON.stringify({target:searchedRelationshipTarget.id,type:"blocks",note:"Mein erhaltener Hinweis",parent:subIssue?storedParentDeliverable.id:epicDetailInitiative.id,title:"Unveränderter Beziehungsentwurf"})));
   await expect(canvas.getByLabelText("Relationship selection context reads")).toHaveTextContent("1");
 }

@@ -46,14 +46,26 @@ it.each(["legacy", "linking"] as const)("Planning %s reads and corrections retai
 it("creation keeps the bound actor, approval is Initiative-only, and trash retains ownership checks", () => withPlanningCredentialDatabase(async f => {
   const create = await importTestModule("src/app/api/tasks/route.ts", { "server-only": {} });
   const payload = { creationRequestId: randomUUID(), taskType: "deliverable", title: "Synthetic ordinary proposal", parentTaskId: f.initiativeId, ownerId: f.actors.founder.profileId,
-    problemStatement: "A testable planning boundary needs evidence.", intendedOutcome: "The approved owner can propose work.", scopeConstraints: "Synthetic acceptance fixture only.", acceptanceCriteria: "The stored actor and approval remain authoritative.", evidenceRequired: "An isolated transaction assertion.", definitionOfDone: "The owner and role controls pass." };
+    description: "A synthetic brief with retained free text.", problemStatement: "A testable planning boundary needs evidence.", intendedOutcome: "The assigned founder can create work.", scopeConstraints: "Synthetic acceptance fixture only.", acceptanceCriteria: "The stored actor remains authoritative.", fixedDate: "2027-01-15" };
   expect((await create.POST(f.request("viewer", "/api/tasks", "POST", payload))).status).toBe(403);
+  for (const retiredFields of [
+    { evidenceRequired: "An isolated transaction assertion.", definitionOfDone: "The owner and role controls pass." },
+    { hours: 0 },
+    { approveNow: false },
+    { sprintId: "" },
+  ]) {
+    expect((await create.POST(f.request("founder", "/api/tasks", "POST", { ...payload, ...retiredFields }))).status).toBe(400);
+    expect((await f.db.query("select id from public.tasks where creation_request_id=$1", [payload.creationRequestId])).rows).toEqual([]);
+  }
   const response = await create.POST(f.request("founder", "/api/tasks", "POST", payload));
   const body = await response.json();
   expect(response.status, body.error).toBe(200);
   const id = body.task.id as string;
   expect(id.startsWith(f.prefix)).toBe(true);
-  expect((await f.db.query("select created_by from public.tasks where id=$1", [id])).rows[0]).toEqual({ created_by: f.actors.founder.profileId });
+  expect(body.task).toMatchObject({ status: "Offen", placement: "backlog", parentTaskId: f.initiativeId, fixedDate: payload.fixedDate });
+  expect((await f.db.query("select created_by, description, acceptance_criteria from public.tasks where id=$1", [id])).rows[0]).toEqual({
+    created_by: f.actors.founder.profileId, description: payload.description, acceptance_criteria: payload.acceptanceCriteria,
+  });
   const approval = await importTestModule("src/app/api/tasks/[id]/approval/route.ts", { "server-only": {} });
   expect((await approval.POST(f.request("founder", `/api/tasks/${id}/approval`, "POST", { action: "approve", expectedRevision: 1 }), context(id))).status).toBe(403);
   expect((await approval.POST(f.request("ceo", `/api/tasks/${id}/approval`, "POST", { action: "approve", expectedRevision: 1 }), context(id))).status).toBe(404);
@@ -131,4 +143,40 @@ it("legacy Focus operations preserve effective ownership", () => withPlanningCre
   const focusId = (await focused.json()).focusItem.id;
   expect((await focus.DELETE(f.request("other", `/api/focus?id=${focusId}`, "DELETE"))).status).toBe(403);
   expect((await focus.DELETE(f.request("founder", `/api/focus?id=${focusId}`, "DELETE"))).status).toBe(200);
+}), 30_000);
+
+it("browser creation returns and persists ordered evidence through retry and brief edits", () => withPlanningCredentialDatabase(async fixture => {
+  const create = await importTestModule("src/app/api/tasks/route.ts", { "server-only": {} });
+  const detail = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
+  const update = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
+  const evidenceLinks = ["https://example.test/second", "https://example.test/first"];
+  const payload = {
+    creationRequestId: randomUUID(), taskType: "deliverable", title: "Synthetic backlog task with evidence",
+    description: "See the [source](https://example.test/source).", evidenceLinks,
+  };
+  const post = (body: typeof payload) => create.POST(fixture.request("founder", "/api/tasks", "POST", body));
+  const response = await post(payload);
+  const body = await response.json();
+  expect(response.status, body.error).toBe(200);
+  const { id } = body.task;
+  const savedFields = { id, status: "Offen", placement: "backlog", evidenceLinks, evidenceLink: evidenceLinks[0] };
+  expect(body.task).toMatchObject(savedFields);
+  const replay = await post(payload);
+  expect(replay.status).toBe(200);
+  expect((await replay.json()).task).toMatchObject(savedFields);
+  const changedRequest = await post({ ...payload, evidenceLinks: [evidenceLinks[1], evidenceLinks[0]] });
+  expect(changedRequest.status).toBe(409);
+
+  const read = async () => {
+    const response = await detail.GET(fixture.request("founder", `/api/tasks/${id}/detail-data?area=target`), context(id));
+    expect(response.status).toBe(200);
+    return (await response.json()).taskDetail.item;
+  };
+  const current = await read();
+  expect(current).toMatchObject({ ...savedFields, description: payload.description });
+  const relabeled = await update.PATCH(fixture.request("founder", `/api/tasks/${id}`, "PATCH", {
+    expectedUpdatedAt: current.updatedAt, description: "Revised brief.",
+  }), context(id));
+  expect(relabeled.status).toBe(200);
+  expect(await read()).toMatchObject({ ...savedFields, description: "Revised brief.\n\n<https://example.test/source>" });
 }), 30_000);

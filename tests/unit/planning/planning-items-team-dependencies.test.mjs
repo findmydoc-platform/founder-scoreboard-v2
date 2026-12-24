@@ -120,11 +120,10 @@ test("a new dependency preview has no relationship ID before storage", async () 
 test("context returns only canonical blocking dependencies between visible planning items", async () => {
   const rows = {
     profiles: [{ id: "ceo", name: "CEO" }],
-    sprints: [],
     active_tasks: [
       { id: "blocked", title: "Blocked", task_type: "deliverable", project_id: "findmydoc-founder-execution", status: "Offen", priority: "P2", evidence_link: "https://example.com/legacy" },
       { id: "blocker", title: "Blocker", task_type: "deliverable", project_id: "findmydoc-founder-execution", status: "Offen", priority: "P2", github_issue_url: "https://github.com/findmydoc-platform/management/issues/1" },
-      { id: "linked", title: "Linked", task_type: "deliverable", project_id: "findmydoc-founder-execution", status: "Offen", priority: "P2" },
+      { id: "linked", title: "Linked", task_type: "deliverable", project_id: "findmydoc-founder-execution", status: "Offen", placement: "backlog", priority: "P2" },
       { id: "inherited", title: "Inherited", task_type: "deliverable", project_id: "findmydoc-founder-execution", status: "Offen", priority: "P2" },
       { id: "child", title: "Child", task_type: "sub_issue", parent_task_id: "inherited", project_id: "findmydoc-founder-execution", status: "Offen", priority: "P2" },
       { id: "unrelated-child", title: "Unrelated", task_type: "sub_issue", parent_task_id: "linked", project_id: "findmydoc-founder-execution", status: "Offen", priority: "P2" },
@@ -141,7 +140,8 @@ test("context returns only canonical blocking dependencies between visible plann
     task_external_comments: [],
     task_links: [
       { task_id: "linked", type: "evidence", url: "https://example.com/evidence", metadata: {} },
-      { task_id: "child", type: "evidence", url: "https://example.com/child-evidence", metadata: {} },
+      { task_id: "linked", type: "evidence", url: "https://example.com/other", metadata: {} },
+      { task_id: "child", type: "github_pull_request", url: "https://github.com/example/project/pull/42", label: "Merged PR", metadata: { repository: "example/project", number: 42, status: "merged" } },
       { task_id: "unrelated-child", type: "evidence", url: "https://example.com/unrelated-evidence", metadata: {} },
     ],
   };
@@ -193,15 +193,24 @@ test("context returns only canonical blocking dependencies between visible plann
   assert.equal(evidenceByItem.get("linked"), true);
   assert.equal(evidenceByItem.get("inherited"), true);
   assert.equal(evidenceByItem.get("child"), false);
+  const linked = context.tasks.find((item) => item.id === "linked");
+  assert.equal(linked.placement, "backlog");
+  assert.deepEqual(linked.evidenceLinks, ["https://example.com/evidence", "https://example.com/other"]);
+  assert.equal(linked.evidenceLink, linked.evidenceLinks[0]);
+  const child = context.tasks.find((item) => item.id === "child");
+  assert.deepEqual(child.evidenceLinks, []);
+  assert.deepEqual(child.linkedPullRequests, [{ url: "https://github.com/example/project/pull/42", title: "Merged PR", repository: "example/project", number: 42, status: "merged" }]);
+  assert.equal(Object.hasOwn(context, "sprints"), false);
+  for (const field of ["hours", "sprintId", "evidenceRequired", "definitionOfDone", "approvalStatus"]) assert.equal(Object.hasOwn(linked, field), false);
 });
 
-test("the v2 OpenAPI contract documents dependencies and review evidence", async () => {
+test("the v2 OpenAPI contract documents dependencies and completion evidence", async () => {
   const contract = JSON.parse(await readFile(
     new URL("../../../public/founderops-team-planning-items-v2-openapi.json", import.meta.url),
     "utf8",
   ));
 
-  assert.equal(contract.info.version, "2.3.0");
+  assert.equal(contract.info.version, "2.4.0");
   assert.ok(contract.components.schemas.ContextResponse.properties.context.required.includes("dependencies"));
   assert.equal(
     contract.components.schemas.ContextResponse.properties.context.properties.dependencies.items.$ref,
@@ -214,7 +223,14 @@ test("the v2 OpenAPI contract documents dependencies and review evidence", async
   assert.deepEqual(contract.components.schemas.DependencyDirection.enum, ["blocked_by", "blocks"]);
   assert.equal(contract.components.schemas.DependencyAddCommand.properties.note.maxLength, 500);
   assert.equal(contract.components.schemas.PatchPayload.properties.evidenceLink.format, "uri");
-  assert.equal(contract.components.schemas.PatchPayload.properties.evidenceExceptionNote.maxLength, 2000);
+  assert.equal(contract.components.schemas.PatchPayload.properties.evidenceLinks.$ref, "#/components/schemas/EvidenceLinks");
+  assert.equal(contract.components.schemas.PlanningItemCreate.properties.evidenceLinks.$ref, "#/components/schemas/EvidenceLinks");
+  assert.deepEqual(contract.components.schemas.DeliverablePlacement.enum, ["backlog", "board"]);
+  assert.deepEqual(contract.components.schemas.TaskStatus.enum, ["Offen", "In Arbeit", "Blockiert", "Erledigt"]);
+  for (const field of ["evidenceExceptionNote", "hours", "definitionOfDone", "evidenceRequired", "approveNow", "sprintId"]) {
+    assert.equal(Object.hasOwn(contract.components.schemas.PatchPayload.properties, field), false);
+    assert.equal(Object.hasOwn(contract.components.schemas.PlanningItemCreate.properties, field), false);
+  }
   assert.deepEqual(
     contract.components.schemas.PlanningDependencyChangeRelationship.properties.relationshipId.type,
     ["integer", "null"],
@@ -227,7 +243,7 @@ test("the v2 OpenAPI contract exposes lossless limits and structured validation 
   const schemas = contract.components.schemas;
   for (const name of ["PlanningItemCreate", "PatchPayload"]) {
     assert.equal(schemas[name].properties.title.maxLength, 240);
-    for (const field of ["description", "problemStatement", "intendedOutcome", "scopeConstraints", "evidenceRequired", "definitionOfDone"]) {
+    for (const field of ["description", "problemStatement", "intendedOutcome", "scopeConstraints"]) {
       assert.equal(schemas[name].properties[field].maxLength, 65_536);
     }
   }
