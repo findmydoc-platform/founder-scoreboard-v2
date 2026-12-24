@@ -12,6 +12,7 @@ export function githubWebhookProtocol() {
  vi.stubGlobal("fetch",async(input,init)=>{
   const request=new Request(input,init),url=new URL(request.url);if(url.origin!==origin)throw new Error("Unexpected external protocol in webhook test");
   const path=url.pathname.split("/").at(-1),body=request.method==="POST"?await request.json():null;
+  if(path==="production_maintenance_active")return Response.json(state.frozen ?? false);
   state.calls.push({path,method:request.method,body,url});
   if(path==="github_planning_webhook_deliveries"||path==="github_webhook_deliveries") {
    if(body){if(state.storageError==="insert")return Response.json({code:"XX000",message:"Sensitive storage detail"},{status:500});const key=path+":"+body.delivery_id;if(state.rows.has(key)){if(state.beforeDuplicate)await state.beforeDuplicate();return Response.json({code:"23505",message:"Duplicate"},{status:409});}state.rows.set(key,structuredClone(body));if(state.afterInsert)await state.afterInsert();return new Response(null,{status:201});}

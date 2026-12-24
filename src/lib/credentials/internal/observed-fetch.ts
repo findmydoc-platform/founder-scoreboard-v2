@@ -1,9 +1,28 @@
 import "server-only";
+import { maintenanceResponse, requireWritesAllowed, writesAllowed } from "./production-maintenance";
 import { runtimeObservationActive, observeProviderHttp, runtimeObservationScope } from "../../runtime-logging";
 import type { SafeOperation } from "../../runtime-logging/output";
 
 // Classification is private and finite. No input URL or credential enters telemetry.
-export const observedSupabaseFetch: typeof fetch = (input, init) => {
+export async function observedSupabaseFetch(input: RequestInfo | URL, init?: RequestInit, assertCurrent?: () => void): Promise<Response> {
+  const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && !await writesAllowed()) return maintenanceResponse();
+  assertCurrent?.();
+  return dispatchSupabase(input, init);
+}
+
+// The private receipt store only inserts verified deliveries and reads their deduplication keys.
+export const observedGitHubReceiptFetch: typeof fetch = (input, init) => {
+  const request = new Request(input, init);
+  const target = new URL(request.url);
+  if (!["GET", "POST"].includes(request.method)
+    || !["/rest/v1/github_webhook_deliveries", "/rest/v1/github_planning_webhook_deliveries"].includes(target.pathname)) {
+    return Promise.resolve(maintenanceResponse());
+  }
+  return dispatchSupabase(request, { redirect: "error" });
+};
+
+const dispatchSupabase: typeof fetch = (input, init) => {
   try {
     const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
     const pathname = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).pathname;
@@ -46,13 +65,16 @@ export const observedSupabaseFetch: typeof fetch = (input, init) => {
   return observeProviderHttp(operation, () => fetch(input, init));
 };
 
-export function observedDirectoryFetch(operation: "directory.sts" | "directory.iam" | "directory.membership", input: string, init: RequestInit): Promise<Response> {
+export async function observedDirectoryFetch(operation: "directory.sts" | "directory.iam" | "directory.membership", input: string, init: RequestInit): Promise<Response> {
+  await requireWritesAllowed();
   if (!runtimeObservationActive()) return fetch(input, init);
   return observeProviderHttp(operation, () => fetch(input, init));
 }
 
 
-export function observedProviderFetch(operation: SafeOperation, input: RequestInfo | URL, init?: RequestInit, allowedStatuses?: readonly number[]): Promise<Response> {
+export async function observedProviderFetch(operation: SafeOperation, input: RequestInfo | URL, init?: RequestInit, allowedStatuses?: readonly number[], assertCurrent?: () => void): Promise<Response> {
+  await requireWritesAllowed();
+  assertCurrent?.();
   if (!runtimeObservationActive()) return fetch(input, init);
   return observeProviderHttp(operation, () => fetch(input, init), allowedStatuses);
 }

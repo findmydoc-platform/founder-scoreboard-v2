@@ -131,10 +131,11 @@ async function dispatchPreparedRequest(binding: SessionBinding, request: Request
       throw new DOMException("Workspace dispatch preparation failed", "AbortError");
     }
     cleanup = prepared.data;
-    if (Date.now() >= binding.deadline) throw loginRequired();
-    assertDispatch?.();
     if (prepared.data) request.headers.set("x-founderops-workspace-permit", permit);
-    return await observedSupabaseFetch(request);
+    return await observedSupabaseFetch(request, undefined, () => {
+      if (Date.now() >= binding.deadline) throw loginRequired();
+      assertDispatch?.();
+    });
   } finally {
     if (cleanup) {
       // The known hash allows bounded cleanup even when the writing response was lost.
@@ -176,10 +177,11 @@ function boundDataFetch(binding: SessionBinding, assertDispatch?: () => void): t
       }
       if (Date.now() >= binding.deadline) throw loginRequired();
       request.headers.set("authorization", `Bearer ${binding.token}`);
-      if (!binding.workspace) {
+      const assertCurrent = () => {
+        if (Date.now() >= binding.deadline) throw loginRequired();
         assertDispatch?.();
-        return observedSupabaseFetch(request);
-      }
+      };
+      if (!binding.workspace) return observedSupabaseFetch(request, undefined, assertCurrent);
       const permit = randomBytes(32).toString("base64url");
       const hash = digest(permit);
       const issued = await observeRuntimeResultPhase("workspace.permit.issue", () => binding.service.rpc("workspace_issue_permit", {
@@ -189,10 +191,8 @@ function boundDataFetch(binding: SessionBinding, assertDispatch?: () => void): t
       if (issued.error) throw issued.error.code === "42501" ? denied() : unavailable();
       // A slow permit cannot extend either the credential or the evidence deadline.
       try {
-        if (Date.now() >= binding.deadline) throw loginRequired();
-        assertDispatch?.();
         request.headers.set("x-founderops-workspace-permit", permit);
-        return await observedSupabaseFetch(request);
+        return await observedSupabaseFetch(request, undefined, assertCurrent);
       } finally {
         // Cleanup never retries the operation, including a lost mutation response.
         await observeRuntimePhase("workspace.permit.release", async () => {

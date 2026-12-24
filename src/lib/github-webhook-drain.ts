@@ -1,4 +1,5 @@
 import "server-only";
+import { validGitHubDeliveryId } from "./github-webhook-intake";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchPlanningGitHubProjections } from "@/features/planning-items/model/planning-items-github-projection";
@@ -78,9 +79,12 @@ async function availableDeliveryIds({
   if (ready.error || stale.error) {
     throw new Error(`GitHub webhook retry queue could not be loaded: ${ready.error?.message || stale.error?.message}`);
   }
+  const queued = [...(ready.data || []), ...(stale.data || [])];
+  if (queued.some(row => !validGitHubDeliveryId(row?.delivery_id))) {
+    throw new Error("Invalid GitHub webhook journal identity.");
+  }
   return [...new Map(
-    [...(ready.data || []), ...(stale.data || [])]
-      .filter((row): row is { delivery_id: string; received_at: string } => typeof row.delivery_id === "string")
+    queued
       .sort((left, right) => String(left.received_at).localeCompare(String(right.received_at)))
       .map((row) => [row.delivery_id, row.delivery_id]),
   ).values()].slice(0, limit);

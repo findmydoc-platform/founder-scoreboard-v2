@@ -1,5 +1,6 @@
-import { observedSupabaseFetch } from "./observed-fetch";
+import { observedGitHubReceiptFetch, observedSupabaseFetch } from "./observed-fetch";
 import "server-only";
+import { writesAllowed } from "./production-maintenance";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
@@ -192,7 +193,7 @@ export async function authorizeGitHubWebhook(input: GitHubWebhookInput): Promise
             changed = true;
             return Response.json({ code: "github_webhook_unavailable", message: "GitHub webhook intake is unavailable." }, { status: 401 });
           }
-          return observedSupabaseFetch(input, init);
+          return observedGitHubReceiptFetch(input, init);
         } } });
   }
   catch {
@@ -207,8 +208,9 @@ export async function authorizeGitHubWebhook(input: GitHubWebhookInput): Promise
   }
   if (recorded === "conflict")
     return rejected(409, "github_webhook_delivery_conflict", "GitHub webhook delivery identity conflicts with stored data.");
+  if (!await writesAllowed()) return { kind: "journaled", duplicate: recorded === "duplicate" };
   // A persisted job has its own exact claim and lease. Later intake configuration changes do not revoke it.
-  const processing = createClient(config.url, config.key, options);
+  const processing = createClient(config.url, config.key, { ...options, global: { fetch: observedSupabaseFetch } });
   let dispatched: Promise<void> | undefined;
   const dispatch = async () => {
     if (delivery.eventName === "issue_comment")

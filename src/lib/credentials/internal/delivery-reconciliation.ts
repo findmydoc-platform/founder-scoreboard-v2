@@ -1,6 +1,6 @@
 import { observedSupabaseFetch } from "./observed-fetch";
 import "server-only";
-import { authorizeDeliveryAdmission, deliveryStore, DeliveryAdmissionDenied } from "./delivery-admission";
+import { assertDatabaseBinding, authorizeDeliveryAdmission, deliveryStore, DeliveryAdmissionDenied } from "./delivery-admission";
 import { runWithDeliveryAdmission } from "./delivery-admission-scope";
 import { deliverPendingGitHubComments, previewPendingGitHubComments } from "../../github-comment-delivery";
 import type { GitHubReconciliationInput } from "../notification-delivery-types";
@@ -23,7 +23,7 @@ export async function authorizeDeliveryReconciliation(input: GitHubReconciliatio
         if (url.pathname === "/rest/v1/rpc/claim_task_comment_github_deliveries") {
           try {
             const assert = await admission.reassert();
-            assert();
+            return await observedSupabaseFetch(input, init, assert);
           }
           catch (error) {
             if (error instanceof DeliveryAdmissionDenied)
@@ -31,7 +31,7 @@ export async function authorizeDeliveryReconciliation(input: GitHubReconciliatio
             throw error;
           }
         }
-        return observedSupabaseFetch(input, init);
+        return observedSupabaseFetch(input, init, () => assertDatabaseBinding(admission.configuration));
       } } });
   async function runJob<T>(job: () => Promise<T>) {
     return runWithDeliveryAdmission(admission.reassert, async () => {
