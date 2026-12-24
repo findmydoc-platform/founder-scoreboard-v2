@@ -4,7 +4,7 @@ export type TeamWorkspaceModel = Readonly<{
   revision: string;
   scopeRevision?: string;
   observedAt?: string;
-  readCoverage?: Readonly<Partial<Record<"people", "complete" | "partial">>>;
+  readCoverage?: Readonly<{ people: "complete" | "partial" }>;
   people: readonly Profile[];
 }>;
 

@@ -247,7 +247,6 @@ export const featureTours: readonly FeatureTourDefinition[] = [
     productUpdateId: "2026-08-14-mobile-founderops",
     startWorkspace: "planning",
     requiredSelectors: ["[data-tour-id='planning-kanban-level-switch']"],
-    stepTransitions: [{ workspace: "sprint" }],
     steps: [
       {
         element: "[data-tour-id='planning-kanban-level-switch']",
@@ -256,16 +255,6 @@ export const featureTours: readonly FeatureTourDefinition[] = [
           description: "Auf Smartphones stehen Statusspalten untereinander, auf iPads zweispaltig. Ebene, Parent-Filter und Aktionen bleiben direkt erreichbar.",
           side: "bottom",
           align: "start",
-        },
-      },
-      {
-        element: "[data-tour-id='sprint-responsive-score']",
-        popover: {
-          title: "Breite Tabellen werden zu Karten",
-          description: "Founder Score, Weeklys und Sprint-Aufgaben nutzen auf Smartphone und iPad bedienbare Karten. Ab Desktopbreite bleibt die vollständige Tabelle erhalten.",
-          side: "top",
-          align: "start",
-          doneBtnText: "Verstanden",
         },
       },
     ] satisfies DriveStep[],
@@ -502,7 +491,7 @@ export const featureTours: readonly FeatureTourDefinition[] = [
         element: "[data-tour-id='backlog-overview']",
         popover: {
           title: "Backlog priorisieren",
-          description: "Hier entscheidet ihr die Reihenfolge. Die Priorität bleibt fachliche Dringlichkeit, der Rang zeigt, was als Nächstes in einen Sprint gezogen werden soll.",
+          description: "Die Priorität beschreibt die Dringlichkeit. Der Rang bestimmt die Reihenfolge im Backlog.",
           side: "bottom",
           align: "start",
         },
@@ -510,8 +499,8 @@ export const featureTours: readonly FeatureTourDefinition[] = [
       {
         element: "[data-tour-id='backlog-scope-tabs']",
         popover: {
-          title: "Vorschläge sind hier gebündelt",
-          description: "Vorschläge sind aus dem Planning-Board raus. Im Backlog kannst du sie getrennt prüfen, vorbereiten und erst dann für einen Sprint einplanen.",
+          title: "Aufgaben auswählen",
+          description: "Filtere das Backlog nach Ebene, Status oder zuständiger Person.",
           side: "bottom",
           align: "start",
         },
@@ -523,16 +512,6 @@ export const featureTours: readonly FeatureTourDefinition[] = [
           description: "Ziehe Aufgaben am Griff nach oben oder unten. Das Aktionsmenü bietet dieselben Rangaktionen für Tastatur und Touch.",
           side: "top",
           align: "start",
-        },
-      },
-      {
-        element: "[data-tour-id='backlog-sprint-pane']",
-        popover: {
-          title: "In Sprints ziehen",
-          description: "Ziehe freigegebene, vollständige Deliverables auf einen offenen Sprint oder wähle ihn im Aktionsmenü. Der Sprint bleibt ein Zeitcontainer.",
-          side: "left",
-          align: "start",
-          doneBtnText: "Verstanden",
         },
       },
     ] satisfies DriveStep[],
@@ -547,16 +526,7 @@ export const featureTours: readonly FeatureTourDefinition[] = [
         element: "[data-tour-id='workspace-nav-planning']",
         popover: {
           title: "Navigation bereinigt",
-          description: "Die Navigation zeigt nur aktive Arbeitsbereiche. Meeting Finder und Decision Log sind nicht geparkt; eine Rückkehr wäre eine neu gedachte Aggregation, kein Rebuild der alten Menüpunkte.",
-          side: "right",
-          align: "center",
-        },
-      },
-      {
-        element: "[data-tour-id='workspace-nav-sprint']",
-        popover: {
-          title: "Weekly Updates bleiben hier",
-          description: "Anwesenheit, Rückmeldung, akzeptierter Grund und Punkte werden weiter in Sprint & Score gepflegt.",
+          description: "Über Kanban und Backlog wechselst du zwischen eingeplanter Arbeit und Aufgaben für später.",
           side: "right",
           align: "center",
         },

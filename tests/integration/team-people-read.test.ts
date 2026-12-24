@@ -33,7 +33,7 @@ test("Team people and the CEO editing basis remain available when Planning Item 
     id: f.actors.other.profileId, name: "Independent Team member", platformRole: "founder", orgRole: "Operations",
     persistenceBasis: { platform_role: "founder", org_role: "Operations" },
   });
-  expect(body.model.items).toEqual([]);
+  expect(body.model).not.toHaveProperty("items");
   expect(body.model.readCoverage.items).toBe("partial");
   expect(planningReads).toEqual([]);
 }), 120_000);

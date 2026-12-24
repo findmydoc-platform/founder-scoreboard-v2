@@ -20,13 +20,6 @@ export function applyOptimisticApprovalDecision<T extends ApprovalSubject>(item:
   };
 }
 
-export function applyOptimisticDeliverableApprovalDecision(task: Task, action: ApprovalDecisionAction, note = "") {
-  const updated = applyOptimisticApprovalDecision(task, action, note);
-  return updated.approvalStatus === "approved"
-    ? updated
-    : { ...updated, sprintId: "", scoreRelevant: false };
-}
-
 export function applyPlanningItemApprovalPatch(
   data: PlanningShellState,
   itemPatch: Partial<Task> & Pick<Task, "id" | "approvalStatus">,
@@ -45,20 +38,6 @@ export function applyPlanningItemApprovalPatch(
   };
 }
 
-export function isProposedDeliverable(task: Pick<Task, "taskType" | "approvalStatus">) {
-  return task.taskType === "deliverable" && task.approvalStatus === "proposed";
-}
-
-export function isApprovedDeliverable(task: Pick<Task, "taskType" | "approvalStatus">) {
-  return task.taskType === "deliverable" && task.approvalStatus === "approved";
-}
-
-export function isTaskPlanningActive(task: Pick<Task, "taskType" | "approvalStatus" | "parentApprovalStatus">) {
-  return task.taskType === "deliverable"
-    ? task.approvalStatus === "approved"
-    : task.parentApprovalStatus === "approved";
-}
-
 export function canDecideInitiativeApproval(initiative: { approvalStatus: ApprovalStatus | null }, profile?: Pick<Profile, "platformRole"> | null) {
   return initiative.approvalStatus === "proposed"
     && (profile?.platformRole === "ceo" || profile?.platformRole === "deputy");
@@ -70,54 +49,6 @@ export function canReturnInitiativeForRevision(
 ) {
   return initiative.approvalStatus === "proposed"
     && (profile?.platformRole === "ceo" || profile?.platformRole === "deputy");
-}
-
-type RaciOwnedInitiative = {
-  ownerId?: string;
-  raciAssignments?: Task["raciAssignments"];
-  accountableProfileId?: string;
-};
-type DeliverableApprovalInitiative = RaciOwnedInitiative & { approvalStatus: ApprovalStatus | null };
-
-function accountableProfileId(initiative?: RaciOwnedInitiative) {
-  return initiative?.raciAssignments?.find((assignment) => assignment.role === "accountable")?.profileId || initiative?.accountableProfileId || initiative?.ownerId;
-}
-
-function canDecideProposedDeliverable(
-  task: Pick<Task, "taskType" | "approvalStatus">,
-  initiative: DeliverableApprovalInitiative | undefined,
-  profile?: Pick<Profile, "id" | "platformRole"> | null,
-) {
-  return isProposedDeliverable(task)
-    && Boolean(initiative)
-    && (profile?.platformRole === "ceo" || profile?.platformRole === "deputy" || accountableProfileId(initiative) === profile?.id);
-}
-
-export function canApproveDeliverableApproval(
-  task: Pick<Task, "taskType" | "approvalStatus">,
-  initiative: DeliverableApprovalInitiative | undefined,
-  profile?: Pick<Profile, "id" | "platformRole"> | null,
-) {
-  return initiative?.approvalStatus === "approved"
-    && canDecideProposedDeliverable(task, initiative, profile);
-}
-
-export function canRejectDeliverableApproval(
-  task: Pick<Task, "taskType" | "approvalStatus">,
-  initiative: DeliverableApprovalInitiative | undefined,
-  profile?: Pick<Profile, "id" | "platformRole"> | null,
-) {
-  return canDecideProposedDeliverable(task, initiative, profile);
-}
-
-export function canReturnDeliverableForRevision(
-  task: Pick<Task, "taskType" | "approvalStatus">,
-  initiative: RaciOwnedInitiative | undefined,
-  profile?: Pick<Profile, "id" | "platformRole"> | null,
-) {
-  return task.taskType === "deliverable"
-    && task.approvalStatus === "proposed"
-    && (profile?.platformRole === "ceo" || profile?.platformRole === "deputy" || accountableProfileId(initiative) === profile?.id);
 }
 
 export function currentApprovalDecisionReason(

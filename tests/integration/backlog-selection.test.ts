@@ -209,11 +209,10 @@ test("filtered Backlog returns exact bounded Parent progress without hydrating i
 }),120_000);
 
 test("selected Backlog hydrates bounded references with one fresh pre-RPC admission and no separate data HTTP dispatches", () => withPlanningCredentialDatabase(async f => {
-  const query=`${f.prefix} atomic hydration`,sprintId=`${f.prefix}-hydration-sprint`;
-  await f.db.query("insert into public.sprints(id,project_id,name,status,start_date,end_date) values($1,'findmydoc-founder-execution','Bounded reference Sprint','planning','2026-11-16','2026-11-29')",[sprintId]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee,created_by,sprint_id)
-    select $1||'-atomic-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Bounded hydration Item '||n,$2,'deliverable',$3,'Offen','P2',n,'approved',$4,$4,$5,$6
-    from generate_series(1,21) n`,[f.prefix,query,f.initiativeId,f.actors.founder.profileId,f.actors.ceo.profileId,sprintId]);
+  const query=`${f.prefix} atomic hydration`;
+  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee,created_by,placement)
+    select $1||'-atomic-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Bounded hydration Item '||n,$2,'deliverable',$3,'Offen','P2',n,'not_required',$4,$4,$5,'backlog'
+    from generate_series(1,21) n`,[f.prefix,query,f.initiativeId,f.actors.founder.profileId,f.actors.ceo.profileId]);
   const expected=Array.from({length:21},(_,index)=>`${f.prefix}-atomic-${String(index+1).padStart(4,'0')}`),selectedIds=[...expected.slice(0,20),`${f.prefix}-epic`,f.initiativeId];
   const {hydrateBacklogItems}=await importTestModule("src/features/planning-items/server/planning-backlog-read-source.ts",{"server-only":{}});
   const client=createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});

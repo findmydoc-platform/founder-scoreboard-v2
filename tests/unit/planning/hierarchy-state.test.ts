@@ -57,7 +57,7 @@ test("unknown reparent retains entire submitted Initiative intent across navigat
 test("Initiative approval propagates only derived direct-child context without inventing child revisions",async()=>{
  const child=taskDetailStoryTask({id:"deliverable",taskType:"deliverable",parentTaskId:initiative.id,parentApprovalStatus:"proposed",updatedAt:"child/original"});
  const sub=taskDetailStoryTask({id:"sub",taskType:"sub_issue",parentTaskId:child.id,parentApprovalStatus:"draft",updatedAt:"sub/original"});
- const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative,child,sub]},adapter:{saveTask:async()=>{throw new Error("Unexpected save");},readWorkspace:async()=>null,decideTaskApproval:async basis=>{expect(basis.approvalRevision).toBe(initiative.approvalRevision);return{task:{id:initiative.id,approvalStatus:"approved",approvalRevision:initiative.approvalRevision+1,updatedAt:"approval/actual"}};}}});
+ const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative,child,sub]},adapter:{saveTask:async()=>{throw new Error("Unexpected save");},readWorkspace:async()=>null,decideInitiativeApproval:async basis=>{expect(basis.approvalRevision).toBe(initiative.approvalRevision);return{task:{id:initiative.id,approvalStatus:"approved",approvalRevision:initiative.approvalRevision+1,updatedAt:"approval/actual"}};}}});
  expect(await planning.decideInitiativeApproval(initiative,"approve")).toMatchObject({ok:true});
  expect(planning.taskDetail(child.id).task).toMatchObject({parentApprovalStatus:"approved",updatedAt:"child/original"});
  expect(planning.taskDetail(sub.id).task).toMatchObject({parentApprovalStatus:"draft",updatedAt:"sub/original"});
@@ -65,7 +65,7 @@ test("Initiative approval propagates only derived direct-child context without i
 
 test("a delayed direct-child creation cannot restore the old Initiative approval context",async()=>{
  let finish!:(receipt:import("@/features/planning/model/planning-task-lifecycle").PlanningTaskCreationConfirmation)=>void;
- const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative]},adapter:{readWorkspace:async()=>null,saveTask:async()=>{throw new Error("Unexpected save");},createTask:()=>new Promise(resolve=>{finish=resolve;}),decideTaskApproval:async()=>({task:{id:initiative.id,approvalStatus:"approved",approvalRevision:initiative.approvalRevision+1,updatedAt:"root/approved"}})}});
+ const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative]},adapter:{readWorkspace:async()=>null,saveTask:async()=>{throw new Error("Unexpected save");},createTask:()=>new Promise(resolve=>{finish=resolve;}),decideInitiativeApproval:async()=>({task:{id:initiative.id,approvalStatus:"approved",approvalRevision:initiative.approvalRevision+1,updatedAt:"root/approved"}})}});
  const pending=planning.createTask({creationRequestId:"late-creation",taskType:"deliverable",parentTaskId:initiative.id,title:"Child",description:"Goal",ownerId:""});
  await planning.decideInitiativeApproval(initiative,"approve");
  finish({task:taskDetailStoryTask({id:"late-child",taskType:"deliverable",parentTaskId:initiative.id,parentApprovalStatus:"proposed",updatedAt:"actual/child"})});await pending;

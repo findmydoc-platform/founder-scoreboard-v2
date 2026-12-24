@@ -153,7 +153,6 @@ function createSupabaseFixture(options = {}) {
 const { mapTaskRow } = await importTestModule("src/lib/planning-task-mappers.ts");
 const { mapTaskAuditActivity } = await importTestModule("src/lib/planning-activity-mappers.ts");
 const { subIssueEvidenceSummary } = await importTestModule("src/features/tasks/model/sub-issue-evidence.ts");
-const { taskHasValidReviewEvidence } = await importTestModule("src/features/reviews/model/review-evidence.ts");
 
 const { createSupabaseTaskDetailReadModel } = await importTestModule(
   "src/features/tasks/server/task-detail-read-model-supabase.ts",
@@ -338,7 +337,6 @@ test("task detail includes inherited evidence after the first 200 direct Sub-Iss
   assert.equal(evidence.count, 1);
   assert.equal(evidence.groups[0].source.id, "child-201");
   assert.deepEqual(evidence.groups[0].entries.map(({ url }) => url), ["https://example.com/proof"]);
-  assert.equal(taskHasValidReviewEvidence(result.model.item, result.model.children), true);
   assert.deepEqual(result.model.item.evidenceLinks, []);
 });
 
@@ -352,7 +350,6 @@ test("task detail loads evidence links beyond the server response page", async (
   );
   assert.equal(result.status, "ready");
   assert.equal(subIssueEvidenceSummary(result.model.item, result.model.children).count, 1);
-  assert.equal(taskHasValidReviewEvidence(result.model.item, result.model.children), true);
 });
 
 

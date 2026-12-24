@@ -37,8 +37,8 @@ function BacklogPlacementStory({ role = "founder", rejected = false }: { role?: 
     });
     browser.runtime.session = { userId: "placement-story", revision: "story-session", expiresAt: 4102444800, user: { id: "placement-story" } };
     const model: BacklogModel = {
-      revision: "placement-story-revision", items: tasks, people, sprints: [], commitments: [],
-      coverage: { items: "complete", people: "complete", sprints: "complete", commitments: "complete", strategies: "complete", raci: "complete", links: "complete" },
+      revision: "placement-story-revision", items: tasks, people,
+      coverage: { items: "complete", people: "complete", strategies: "complete", raci: "complete", links: "complete" },
     };
     const client: BrowserApiClient = {
       async requestJson<T>(input: Parameters<BrowserApiClient["requestJson"]>[0]) {

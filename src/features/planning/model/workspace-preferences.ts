@@ -2,7 +2,6 @@ export const appWorkspaceIds = [
   "planning",
   "backlog",
   "projects",
-  "sprint",
   "decision-log",
   "events",
   "team",
@@ -13,7 +12,7 @@ export const appWorkspaceIds = [
 ] as const;
 
 export type AppWorkspace = (typeof appWorkspaceIds)[number];
-export type VisibleAppWorkspace = Exclude<AppWorkspace, "profile" | "projects" | "sprint">;
+export type VisibleAppWorkspace = Exclude<AppWorkspace, "profile" | "projects">;
 
 export const persistedWorkspaceIds = [
   "planning",

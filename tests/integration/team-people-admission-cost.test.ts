@@ -22,8 +22,8 @@ test("Team people preserve the complete directory and CEO CAS basis with one fre
     name: "Independent cost fixture", orgRole: "Operations",
     persistenceBasis: { platform_role: "founder", org_role: "Operations" },
   });
-  expect(body.model.items).toEqual([]);
-  expect(body.model.readCoverage).toEqual({ people: "complete", items: "partial", strategies: "partial", raci: "partial", links: "partial" });
+  expect(body.model).not.toHaveProperty("items");
+  expect(body.model.readCoverage).toEqual({ people: "complete" });
   expect(body.model.revision).toBe(reference.model.scopeRevision);
   expect(body.model.scopeRevision).toBe(reference.model.scopeRevision);
   expect(Number.isFinite(Date.parse(body.model.observedAt))).toBe(true);

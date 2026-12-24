@@ -23,7 +23,7 @@ test("a delayed Team page cannot overwrite a confirmed profile write", async () 
   const state = createPlanningState({ userId: session.userId, initialSession: session, initialCurrentProfile: actor, initialWorkspace: "team", initialData: data, initialWorkspaceRead: read, adapter: {
     saveTask: async task => ({ task }),
     saveTeamProfile: async () => { profiles = [actor, { ...member, orgRole: "Product" }]; return profiles[1]; },
-    readWorkspace: async () => ({ data: { ...emptyPlanningShellState, profiles }, coverage: { profiles: "complete", tasks: "partial" }, scopeRevision: "source-1", currentProfile: actor, readAuthority }),
+    readWorkspace: async () => ({ data: { ...emptyPlanningShellState, profiles }, coverage: { profiles: "complete" }, scopeRevision: "source-1", currentProfile: actor, readAuthority }),
   } });
   try {
     expect(state.planning.team()).toMatchObject({ completeness: "complete", profiles: [{ id: "ceo" }, { id: "founder", orgRole: "Operations" }] });
@@ -37,7 +37,7 @@ test("a delayed Team page cannot overwrite a confirmed profile write", async () 
 
 test("an initial Team receipt from another session revision cannot expose People", () => {
   const { session, read, data } = fixture();
-  const state = createPlanningState({ userId: session.userId, initialSession: { ...session, revision: "session-2" }, initialCurrentProfile: actor, initialWorkspace: "team", initialData: data, initialWorkspaceRead: read, adapter: { saveTask: async task => ({ task }), readWorkspace: async () => ({ data, coverage: { profiles: "complete", tasks: "partial" } }) } });
+  const state = createPlanningState({ userId: session.userId, initialSession: { ...session, revision: "session-2" }, initialCurrentProfile: actor, initialWorkspace: "team", initialData: data, initialWorkspaceRead: read, adapter: { saveTask: async task => ({ task }), readWorkspace: async () => ({ data, coverage: { profiles: "complete" } }) } });
   try { expect(state.planning.team().profiles).toEqual([]); }
   finally { state.internal.dispose(); }
 });

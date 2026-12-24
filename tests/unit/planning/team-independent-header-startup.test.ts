@@ -71,7 +71,7 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
     const props = page.props;
     expect(props.initialProtectedDataLoaded).toBe(true);
     expect(props.initialData.profiles).toHaveLength(2);
-    expect(props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete", tasks: "partial" } });
+    expect(props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete" } });
     expect(props.initialServerHeaderRead).toMatchObject({ userId: props.initialWorkspaceRead.session.userId, sessionRevision: props.initialWorkspaceRead.session.revision, deadline: props.initialWorkspaceRead.readAuthority.deadline });
     const children = Children.toArray(props.children);
     const delivery = children.find(child => isValidElement(child) && child.type === PlanningServerHeaderSlots);
@@ -86,7 +86,7 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
         readTeamMetrics: async () => {
           metricReads++;
           return { model: { revision: "42", scopeRevision: "42", observedAt: new Date().toISOString(), validUntil: null, coverage: "complete" as const, metricsByProfileId: {
-            "synthetic-profile": { openTasks: 0, highPriorityTasks: 0, loadHours: 0 }, "synthetic-founder": { openTasks: 3, highPriorityTasks: 1, loadHours: 9 },
+            "synthetic-profile": { openTasks: 0, highPriorityTasks: 0 }, "synthetic-founder": { openTasks: 3, highPriorityTasks: 1 },
           } }, currentProfile: props.initialCurrentProfile, readAuthority: props.initialWorkspaceRead.readAuthority };
         },
       } });

@@ -5,7 +5,7 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-items/model/planning-shell-projection";
 import { teamMemberStats } from "@/features/team/model/team-profile-view-model";
 
-test("Team aggregates retain complete association, open-priority and all-hours scopes beyond the provider page", () => withPlanningCredentialDatabase(async f => {
+test("Team aggregates retain complete association, open and high-priority counts beyond the provider page", () => withPlanningCredentialDatabase(async f => {
   const target = f.actors.other.profileId, foreign = f.actors.founder.profileId, sprint = `${f.prefix}-historical-sprint`;
   // Equal display names cannot override distinct assignee/owner identities.
   await f.db.query("update public.profiles set name='Shared metric display name' where id=any($1)", [[target, foreign]]);
@@ -105,7 +105,7 @@ for (const boundary of ["role", "revocation", "source", "deadline"] as const) te
         changed = true;
         if (boundary === "role") await f.db.query("update public.profiles set platform_role='viewer' where id=$1", [f.actors.founder.profileId]);
         if (boundary === "revocation") await f.db.query("delete from auth.sessions where id=$1", [f.actors.founder.sessionId]);
-        if (boundary === "source") await f.db.query("update public.tasks set estimate_hours=9 where id=$1", [f.initiativeId]);
+        if (boundary === "source") await f.db.query("update public.tasks set priority=case when priority='P0' then 'P2' else 'P0' end where id=$1", [f.initiativeId]);
         if (boundary === "deadline") {
           const claims = JSON.parse(Buffer.from(f.actors.founder.token.split(".")[1], "base64url").toString());
           Date.now = () => claims.exp * 1000 + 1;

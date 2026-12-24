@@ -80,10 +80,10 @@ test("partial or older Blocker reads cannot erase an actual confirmed report", a
 });
 
 
-test("an unresolved report pauses overlapping ordering, removal and Sprint writes before transport", async () => {
- const sprint = { id: "sprint", name: "Sprint", status: "planning" as const, startDate: "2026-10-01", endDate: "2026-10-14", reviewDueAt: "2026-10-15T12:00:00Z", scoreLocked: false, updatedAt: "sprint-r1" }; const scheduled = { ...task, sprintId: sprint.id }, target = { ...task, id: "target", order: 20 }; let writes = 0;
- const { planning } = createPlanningState({ userId: "user", initialData: { ...emptyPlanningShellState, tasks: [scheduled,target], sprints: [sprint] }, adapter: { readWorkspace: async () => null, reportBlocker: async () => { throw new Error("Lost"); }, saveTask: async () => { writes++; return { task: {} }; }, moveBacklog: async () => { writes++; return { updates: [], completeness: "complete" }; }, removeTask: async () => { writes++; return {}; }, saveSprint: async () => { writes++; return { sprint }; } } });
- await planning.reportTaskBlocker(scheduled, submitted); expect(planning.taskSaves(task.id)[0]).toMatchObject({ phase: "unconfirmed", submitted: { status: "Blockiert" } }); expect((await planning.beginBacklogOrder([scheduled,target]).move(task.id,target.id,"after")).phase).toBe("blocked"); expect(await planning.withdrawTask(scheduled,"Withdraw request")).toMatchObject({ ok: false, kind: "unconfirmed" }); expect(await planning.beginSprintEdit(sprint).save({ name: "Dependent" })).toMatchObject({ ok: false, kind: "unconfirmed" }); expect(writes).toBe(0);
+test("an unresolved report pauses overlapping ordering and removal before transport", async () => {
+ const target = { ...task, id: "target", order: 20 }; let writes = 0;
+ const { planning } = createPlanningState({ userId: "user", initialData: { ...emptyPlanningShellState, tasks: [task,target] }, adapter: { readWorkspace: async () => null, reportBlocker: async () => { throw new Error("Lost"); }, saveTask: async () => { writes++; return { task: {} }; }, moveBacklog: async () => { writes++; return { updates: [], completeness: "complete" }; }, removeTask: async () => { writes++; return {}; } } });
+ await planning.reportTaskBlocker(task, submitted); expect(planning.taskSaves(task.id)[0]).toMatchObject({ phase: "unconfirmed", submitted: { status: "Blockiert" } }); expect((await planning.beginBacklogOrder([task,target]).move(task.id,target.id,"after")).phase).toBe("blocked"); expect(await planning.withdrawTask(task,"Withdraw request")).toMatchObject({ ok: false, kind: "unconfirmed" }); expect(writes).toBe(0);
 });
 
 

@@ -6,8 +6,7 @@ import { planningBoardQueryKey } from "./planning-board-query";
 import type { Task } from "@/lib/types";
 
 export type PlanningWorkspaceHydration = Readonly<{
-  workspace: "planning" | "projects" | "team" | "sprint";
-  sprintScope?: { query: import("@/features/sprint/model/sprint-scoped-read").SprintScopedQuery; page: import("@/features/sprint/model/sprint-scoped-read").SprintScopedPage; readActor: import("@/features/sprint/model/sprint-scoped-read").SprintScopedRead["readActor"]; selectionBasis?: string };
+  workspace: "planning" | "projects" | "team";
   queryKey: string;
   query?: import("./planning-board-query").PlanningBoardQuery;
   queryRevision?: string;
@@ -31,5 +30,5 @@ export function teamWorkspaceHydration(model: import("@/features/team/model/team
     || !Number.isFinite(readAuthority.deadline) || readAuthority.deadline <= now || !model.scopeRevision
     || model.revision !== model.scopeRevision || !model.observedAt || !Number.isFinite(Date.parse(model.observedAt)) || model.readCoverage?.people !== "complete") return undefined;
   return { workspace: "team", queryKey: "workspace", session, readAuthority, revision: model.revision, scopeRevision: model.scopeRevision,
-    coverage: { profiles: "complete", tasks: "partial" }, taskOmittedFields: [] };
+    coverage: { profiles: "complete" }, taskOmittedFields: [] };
 }

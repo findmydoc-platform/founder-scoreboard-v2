@@ -42,14 +42,6 @@ test("original source and target bases survive a read and conflict resave requir
 });
 
 
-test("an unresolved Sprint schedule pauses related global ranking before transport", async () => {
- const sprint = { id: "sprint", name: "Sprint", status: "planning" as const, startDate: "2026-10-01", endDate: "2026-10-14", reviewDueAt: "2026-10-15T12:00:00Z", scoreLocked: false, updatedAt: "sprint-r1" };
- const scheduled = tasks.map(task => ({ ...task, sprintId: sprint.id })); let writes = 0;
- const { planning } = createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks: scheduled, sprints: [sprint] }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, saveSprint: async () => { throw new Error("Lost schedule confirmation"); }, moveBacklog: async () => { writes++; return { updates: [], completeness: "complete" }; } } });
- await planning.beginSprintEdit(sprint).save({ startDate: "2026-10-02" });
- expect((await planning.beginBacklogOrder(scheduled).move("c", "a", "before")).phase).toBe("blocked"); expect(writes).toBe(0);
-});
-
 test("ambiguous duplicate receipts confirm no arbitrary version while independent valid patches remain accepted", async () => {
  const { planning } = fixture({ moveBacklog: async () => ({ completeness: "complete", updates: [{ id: "a", sortOrder: 20, updatedAt: "a-one" }, { id: "a", sortOrder: 40, updatedAt: "a-two" }, { id: "c", sortOrder: 10, updatedAt: "c-confirmed" }] }) });
  const editor = planning.beginBacklogOrder(tasks); expect((await editor.move("c", "a", "before")).phase).toBe("unconfirmed");
@@ -89,15 +81,6 @@ test("read-only checks coalesce and partial receipts preserve membership fields 
 test("a complete no-op and normal known-row success add no workspace or Header reads", async () => {
  let reads = 0; const { planning } = fixture({ readWorkspace: async () => { reads++; return null; }, moveBacklog: async () => ({ completeness: "complete", updates: [] }) });
  expect(await planning.beginBacklogOrder(tasks).move("c", "a", "before")).toMatchObject({ phase: "saved", affectedCount: 0 }); expect(reads).toBe(0); expect(planning.taskDetail("c").task?.order).toBe(30);
-});
-
-
-test("integrated Sprint closure and global rank changes block each other's affected records", async () => {
- const sprint = { id: "sprint", name: "Sprint", status: "review" as const, startDate: "2020-01-01", endDate: "2020-01-14", reviewDueAt: "2020-01-16T22:59:59Z", scoreLocked: false, updatedAt: "sprint-r1" };
- const scheduled = tasks.map(task => ({ ...task, sprintId: sprint.id })); const input = { firstSprintNumber: 1, anchorStartDate: "2099-01-01", rhythmWeeks: 2, horizonWeeks: 1, targetSprintNumber: 2 }; let ranks = 0, locks = 0;
- function owner() { return createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks: scheduled, sprints: [sprint] }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, lockSprint: async () => { locks++; throw new Error("Lost lock confirmation"); }, moveBacklog: async () => { ranks++; throw new Error("Lost rank confirmation"); } } }).planning; }
- const locked = owner(); await locked.beginSprintLock(sprint, scheduled).lock(input); expect((await locked.beginBacklogOrder(scheduled).move("c", "a", "before")).phase).toBe("blocked"); expect(ranks).toBe(0);
- const ordered = owner(); await ordered.beginBacklogOrder(scheduled).move("c", "a", "before"); expect(await ordered.beginSprintLock(sprint, scheduled).lock(input)).toMatchObject({ ok: false, kind: "unconfirmed" }); expect(locks).toBe(1); expect(ranks).toBe(1);
 });
 
 

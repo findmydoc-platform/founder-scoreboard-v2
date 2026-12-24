@@ -8,7 +8,6 @@ async function loadCreate() {
   const deliverableSchedule = await importTestModule(
     "src/features/planning-items/model/deliverable-schedule.ts",
   );
-  const reviewState = await importTestModule("src/features/reviews/model/task-review-state.ts");
   const normalization = await importTestModule(
     "src/features/planning-items/model/planning-item-normalization.ts",
     {
@@ -29,7 +28,6 @@ async function loadCreate() {
       "@/features/planning-items/model/planning-items-github-sync-preview": {
         previewPlanningItemGitHubSync: () => ({ status: "accepted" }),
       },
-      "@/features/reviews/model/task-review-state": reviewState,
     },
   );
 }

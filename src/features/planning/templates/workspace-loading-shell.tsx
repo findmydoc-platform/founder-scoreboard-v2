@@ -17,7 +17,6 @@ const loadingTitles: Record<AppWorkspace, string> = {
   backlog: "Backlog wird geladen",
   "decision-log": "Decision Log wird geladen",
   events: "Events werden geladen",
-  sprint: "Kanban wird geladen",
   projects: "Epics werden geladen",
   tools: "Quicklinks werden geladen",
   team: "Team wird geladen",

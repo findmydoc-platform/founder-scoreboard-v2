@@ -72,6 +72,7 @@ test.each([
   "planning.review.request", "planning.review.decide", "planning.review.withdraw", "planning.review.reopen",
   "planning.sprint.commitment.write", "planning.sprint.update", "planning.sprint.plan", "planning.sprint.lock",
   "planning.sprint.review-window", "planning.sprint.objection.create", "planning.sprint.objection.process",
+  "planning.sprint.read", "planning.review.basis.read", "planning.sprint.completion.read", "planning.attendance.read",
   "planning.sprint.assign", "planning.attendance.write", "planning.change", "constructor",
 ])("credential admission rejects retired or unknown action %s before dispatch", async action => {
   const protocol = administratorProtocol({ role: "ceo" });
@@ -91,7 +92,7 @@ test("a task correction grant carries no retired review mutation", async () => {
 
 test.each([
   ["planning.backlog.read", "loadBacklog", "ready"],
-  ["planning.sprint.read", "loadSprint", "ready"],
+
   ["planning.task.read", "loadDetail", "notFound"],
 ])("%s retains its fixed read and denies unmapped sessions", async (action, method, status) => {
   const protocol = administratorProtocol({ role: "viewer" });

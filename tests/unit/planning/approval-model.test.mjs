@@ -5,14 +5,6 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 test("approval domain keeps client affordances and optimistic state aligned", async () => {
   const approval = await importTestModule("src/features/planning/model/approval-domain.ts");
   const initiative = { approvalStatus: "proposed", approvalRevision: 2 };
-  const deliverable = {
-    taskType: "deliverable",
-    approvalStatus: "proposed",
-    approvalRevision: 2,
-    sprintId: "sprint-1",
-    scoreRelevant: true,
-  };
-
   assert.equal(approval.approvalStatusForAction("approve"), "approved");
   assert.equal(approval.approvalStatusForAction("return_to_draft"), "draft");
   assert.deepEqual(approval.applyOptimisticApprovalDecision(initiative, "reject", "Nicht jetzt"), {
@@ -20,41 +12,6 @@ test("approval domain keeps client affordances and optimistic state aligned", as
     approvalRevision: 3,
     decisionNote: "Nicht jetzt",
   });
-  assert.deepEqual(approval.applyOptimisticDeliverableApprovalDecision(deliverable, "reject"), {
-    ...deliverable,
-    approvalStatus: "rejected",
-    approvalRevision: 3,
-    decisionNote: "",
-    sprintId: "",
-    scoreRelevant: false,
-  });
-  const planningData = {
-    tasks: [
-      { ...deliverable, id: "deliverable-1" },
-      { id: "child-1", taskType: "sub_issue", parentTaskId: "deliverable-1", parentApprovalStatus: "proposed" },
-      { id: "child-2", taskType: "sub_issue", parentTaskId: "deliverable-2", parentApprovalStatus: "approved" },
-    ],
-  };
-  const approved = approval.applyPlanningItemApprovalPatch(planningData, {
-    id: "deliverable-1",
-    approvalStatus: "approved",
-  });
-  assert.equal(approved.tasks[0].approvalStatus, "approved");
-  assert.equal(approved.tasks[1].parentApprovalStatus, "approved");
-  assert.equal(approved.tasks[2].parentApprovalStatus, "approved");
-  const reset = approval.applyPlanningItemApprovalPatch(approved, {
-    id: "deliverable-1",
-    approvalStatus: "proposed",
-  });
-  assert.equal(reset.tasks[1].parentApprovalStatus, "proposed");
-  assert.equal(reset.tasks[2].parentApprovalStatus, "approved");
-  assert.equal(approval.isTaskPlanningActive({ taskType: "sub_issue", approvalStatus: null, parentApprovalStatus: "approved" }), true);
-  assert.equal(approval.canApproveDeliverableApproval(deliverable, { accountableProfileId: "owner-1", approvalStatus: "approved" }, { id: "owner-1", platformRole: "founder" }), true);
-  assert.equal(approval.canRejectDeliverableApproval(deliverable, { accountableProfileId: "owner-1", approvalStatus: "proposed" }, { id: "owner-1", platformRole: "founder" }), true);
-  assert.equal(approval.canApproveDeliverableApproval(deliverable, { accountableProfileId: "owner-1", approvalStatus: "approved" }, { id: "deputy-1", platformRole: "deputy" }), true);
-  assert.equal(approval.canRejectDeliverableApproval(deliverable, { accountableProfileId: "owner-1", approvalStatus: "proposed" }, { id: "deputy-1", platformRole: "deputy" }), true);
-  assert.equal(approval.canDecideInitiativeApproval(initiative, { platformRole: "deputy" }), true);
-  assert.equal(approval.canDecideInitiativeApproval(initiative, { platformRole: "founder" }), false);
 });
 
 test("github issue references preserve repository matching before reuse", async () => {

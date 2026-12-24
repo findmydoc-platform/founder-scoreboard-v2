@@ -27,14 +27,10 @@ import * as profileTokenApi from "@/features/profile/model/profile-planning-item
 import * as taskApi from "@/features/tasks/model/task-api-client";
 import { taskUpdateRequestPayload } from "@/features/tasks/model/task-mutation-contract";
 import { createPlanningState } from "./planning-state-owner";
-import { mapScoreObjection, mapFounderSprintScore } from "@/lib/planning-sprint-mappers";
-import type { DbScoreObjection, DbFounderSprintScore } from "@/lib/planning-row-types";
-import { sprintNumber } from "@/lib/planning-schedule";
 import { normalizePlanningShellState } from "../planning-app-model";
 import { emptyPlanningShellState } from "../planning-shell-state";
 import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-items/model/planning-shell-projection";
 import { isSupportingWorkspace, supportingWorkspaceModelToPlanningShellState } from "../supporting-planning-shell-projection";
-import type { SprintScopedQuery, SprintScopedRead, SprintSelectedProjectionRead, SprintJointRead } from "@/features/sprint/model/sprint-scoped-read";
 import { normalizePlanningHeaderData } from "@/lib/planning-header-data";
 import { setProtectedPlanningShellStateCache } from "@/features/planning/model/internal/planning-protected-cache";
 import type { AppWorkspace } from "../workspace-routes";
@@ -74,19 +70,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
     const session = await currentOperationSession();
     return { userId: session.userId, revision: session.revision, isCurrent: guard };
   }
-  async function readSprintAssessment<T>(area: "assessment" | "assessment-source", sprintId: string, signal: AbortSignal) {
-    const query = new URLSearchParams({ area, sprintId });
-    const { response, body } = await ownedApiClient.requestJson<T & { error?: string }>(`/api/sprint-data?${query}`, { signal, useDevProfileOverride: false });
-    if (!response.ok || !body) throw Object.assign(new Error(body?.error || "Die Bewertung des Sprints konnte nicht geladen werden."), { status: response.status });
-    return body;
-  }
-
-  async function readSprintCompletion<T>(area: "completion" | "completion-source", sprintId: string, signal: AbortSignal) {
-    const { response, body } = await ownedApiClient.requestJson<T & { error?: string }>(`/api/sprints/${encodeURIComponent(sprintId)}/lock?area=${area}`, { signal, useDevProfileOverride: false });
-    if (!response.ok || !body) throw Object.assign(new Error(body?.error || "Die Abschlussgrundlage konnte nicht geprüft werden."), { status: response.status });
-    return body;
-  }
-
   const ownedApiClient: BrowserApiResponseClient = {
     async requestJson<T>(input: Parameters<BrowserApiClient["requestJson"]>[0], requestOptions?: Parameters<BrowserApiClient["requestJson"]>[1]) {
       const binding = await dispatchBinding(requestOptions?.expectedSession);
@@ -125,26 +108,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
   function requireReadAuthority(authority: import("../planning-server-header-read").PlanningReadAuthority | undefined) {
     if (runtime.userId && (!authority || authority.userId !== runtime.userId || !Number.isFinite(authority.deadline) || authority.deadline <= Date.now())) throw new Error("Die ursprüngliche Leseberechtigung konnte nicht bestätigt werden.");
   }
-  async function requestSprintRead<T extends { readAuthority: import("../planning-server-header-read").PlanningReadAuthority }>(
-    query: SprintScopedQuery, signal: AbortSignal, basis?: string,
-  ): Promise<T> {
-    const session = await currentOperationSession();
-    owner.internal.bindSession(session);
-    const params = new URLSearchParams({ scope: query.scope, ...query.filters });
-    if (query.sprintId) params.set("sprintId", query.sprintId);
-    if (query.continuation) params.set("continuation", query.continuation);
-    if (basis && query.scope === "selected") {
-      params.set("projection", "matches");
-      params.set("basis", basis);
-    }
-    if (basis && query.scope === "assignment") params.set("selectedBasis", basis);
-    const { response, body } = await ownedApiClient.requestJson<T & { error?: string; code?: string }>(`/api/sprint-data?${params}`, {
-      signal, expectedSession: { userId: session.userId, revision: session.revision, isCurrent: () => runtime.session?.revision === session.revision },
-    });
-    if (!response.ok || !body) throw Object.assign(new Error(body?.error || "Sprint-Aufgaben konnten nicht geladen werden."), { status: response.status, code: body?.code });
-    requireReadAuthority(body.readAuthority);
-    return body;
-  }
   function requireReleaseActor(body: Partial<Pick<PlatformReleaseReferenceReceipt, "readActor" | "readAuthority">>, session: BrowserSessionSnapshot) {
     requireReadAuthority(body.readAuthority);
     const actor = runtime.currentProfile;
@@ -181,16 +144,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         const {response,body}=await ownedApiClient.requestJson<{result?: import("@/lib/notion-decision-log").NotionDecisionLogResult;error?:string}>("/api/decision-log",{useDevProfileOverride:false});
         if(!response.ok || !body?.result) throw Object.assign(new Error(body?.error||"Decision Log konnte nicht geladen werden."),{status:response.status});
         return body.result;
-      },
-      async readMeetingAttendance(meetingId, profileId) {
-        const {response,body}=await ownedApiClient.requestJson<{attendance?: import("@/lib/types").MeetingAttendance|null;error?:string;code?:string}>(`/api/meetings/${meetingId}/attendance?profileId=${encodeURIComponent(profileId)}`);
-        if(!response.ok||!body||!("attendance" in body))throw Object.assign(new Error(body?.error||"Weekly-Rückmeldung konnte nicht geprüft werden."),{status:response.status,code:body?.code});
-        return {attendance:body.attendance ?? null};
-      },
-      async saveMeetingAttendance(meeting,basis,input) {
-        const {response,body}=await planningApi.updateMeetingAttendanceRequest(ownedApiClient,meeting.id,{profileId:input.profileId,status:input.status,absenceReason:input.absenceReason,reasonAccepted:input.reasonAccepted,writtenUpdate:input.writtenUpdate,points:input.points,expectedUpdatedAt:basis?.updatedAt ?? null});
-        if(!response.ok||!body?.attendance)throw Object.assign(new Error(body?.error||"Weekly-Rückmeldung konnte nicht gespeichert werden."),{status:response.status,code:body?.code});
-        return {attendance:body.attendance,effects:body.effects||"unconfirmed",warning:body.warning};
       },
       async syncTaskGitHub(taskId,command) {
         const session=await currentOperationSession();
@@ -255,35 +208,10 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         if (!body?.markdown || !body.path || !body.url || !body.filename || !body.contentType || typeof body.size !== "number") throw new Error("Die Upload-Bestätigung ist unvollständig.");
         return { filename: body.filename, contentType: body.contentType, size: body.size, markdown: body.markdown, path: body.path, url: body.url, htmlUrl: body.htmlUrl || "", activity: body.activity || null, effects: body.effects === "confirmed" ? "confirmed" : "unconfirmed", warning: body.warning };
       },
-      async decideTaskApproval(task,action,note) {
-        const {response,body}=await taskApi.decideTaskApprovalRequest(ownedApiClient,task.id,action,task.approvalRevision,note);
+      async decideInitiativeApproval(task,action,note) {
+        const {response,body}=await taskApi.decideInitiativeApprovalRequest(ownedApiClient,task.id,action,task.approvalRevision,note);
         if(!response.ok)throw Object.assign(new Error(body?.error||"Freigabeentscheidung konnte nicht gespeichert werden."),{status:response.status,code:body?.code,kind:body?.conflictReason==="revision"?"versionConflict":undefined});
         if(!body?.task)throw new Error("Die Freigabeentscheidung ist noch nicht bestätigt.");return {task:body.task};
-      },
-      async requestTaskReview(task,input) {
-        const {response,body}=await taskApi.updateTaskRequest(ownedApiClient,task.id,taskUpdateRequestPayload({...input,status:"Review",reviewStatus:"requested",scoreFinal:false},task.updatedAt||""));
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Review konnte nicht angefragt werden."),{status:response.status,code:body?.code,kind:body?.conflictReason==="revision"?"versionConflict":undefined});
-        if(!body?.task)throw new Error("Die Review-Anfrage ist noch nicht bestätigt.");return {task:body.task,activities:body.activities};
-      },
-      async readTaskReviewBasis(taskId, { signal }) {
-        const { response, body } = await taskApi.requestTaskReviewBasis(ownedApiClient, taskId, signal);
-        if (!response.ok || !body?.basis) throw Object.assign(new Error(body?.error || "Die Grundlage für das Review konnte nicht geladen werden."), { status: response.status });
-        return body.basis;
-      },
-      async decideTaskReview(task,input,decisionBasis) {
-        const {response,body}=await taskApi.reviewTaskRequest(ownedApiClient,task.id,{...input,expectedUpdatedAt:task.updatedAt,decisionBasis});
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Review konnte nicht gespeichert werden."),{status:response.status,code:body?.code,kind:body?.conflictReason==="revision"?"versionConflict":undefined});
-        if(!body?.task||!body.review)throw new Error("Die Review-Entscheidung ist noch nicht bestätigt.");return {task:body.task,review:body.review,activities:body.activities};
-      },
-      async withdrawTaskReview(task,reason) {
-        const {response,body}=await taskApi.withdrawTaskReviewRequest(ownedApiClient,task.id,reason,task.updatedAt||"");
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Review konnte nicht zurückgezogen werden."),{status:response.status,code:body?.code,kind:body?.conflictReason==="revision"?"versionConflict":undefined});
-        if(!body?.task)throw new Error("Das Zurückziehen ist noch nicht bestätigt.");return {task:body.task,activities:body.activities};
-      },
-      async reopenTaskReview(task,input) {
-        const {response,body}=await taskApi.reopenTaskReviewRequest(ownedApiClient,task.id,task.updatedAt||"",input);
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Review konnte nicht erneut geöffnet werden."),{status:response.status,code:body?.code,kind:body?.conflictReason==="revision"?"versionConflict":undefined});
-        if(!body?.task)throw new Error("Das erneute Öffnen ist noch nicht bestätigt.");return {task:body.task,activities:body.activities};
       },
       async importTaskGitHubComments(taskId) {
         const { response, body } = await taskApi.importGitHubCommentsRequest(ownedApiClient, taskId);
@@ -310,33 +238,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         if (!body?.blocker) throw new Error("Die Blocker-Meldung ist noch nicht bestätigt.");
         return { blocker: body.blocker };
       },
-      async createScoreObjection(sprintId, comment) {
-        const {response,body}=await ownedApiClient.requestJson<{objection?:DbScoreObjection;error?:string;code?:string}>(`/api/sprints/${sprintId}/score-objections`,{method:"POST",json:{comment},useDevProfileOverride:false});
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Einwand konnte nicht gespeichert werden."),{status:response.status,code:body?.code});
-        if(!body?.objection)throw new Error("Der Einwand ist noch nicht bestätigt.");
-        return {objection:mapScoreObjection(body.objection)};
-      },
-      async processScoreObjection(objection,score,input) {
-        if(!objection.persistenceBasis || input.action==="resolve"&&input.status==="accepted"&&score&&!score.persistenceBasis)throw Object.assign(new Error("Lade Einwand und Score neu, bevor du entscheidest."),{status:400});
-        const {response,body}=await ownedApiClient.requestJson<{objection?:DbScoreObjection;score?:DbFounderSprintScore|null;error?:string;code?:string}>(`/api/sprints/${objection.sprintId}/score-objections`,{method:"PATCH",json:{...input,objectionId:objection.id,expectedObjection:objection.persistenceBasis,expectedScore:score?.persistenceBasis||null},useDevProfileOverride:false});
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Einwand konnte nicht geprüft werden."),{status:response.status,code:body?.code});
-        if(!body?.objection)throw new Error("Die Entscheidung ist noch nicht bestätigt.");
-        return {objection:mapScoreObjection(body.objection),score:body.score?mapFounderSprintScore(body.score):null};
-      },
-      async lockSprint(basis, completionBasis, expectedSession) {
-        const {response,body}=await planningApi.lockSprintRequest(ownedApiClient,basis.sprint.id,{expectedUpdatedAt:basis.sprint.updatedAt,expectedTasks:basis.tasks.map(task=>({id:task.id,updatedAt:task.updatedAt})),completionBasis},expectedSession);
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Sprint-Abschluss fehlgeschlagen."),{status:response.status,code:body?.code});
-        if(!body?.sprint||body.sprint.id!==basis.sprint.id||!body.sprint.scoreLocked||body.sprint.status!=="closed")throw new Error("Sprint-Abschluss ist noch nicht bestätigt.");
-        return {...body,sprint:body.sprint};
-      },
-      readSprintCompletion: (sprintId, { signal }) => readSprintCompletion<import("@/features/sprint/model/sprint-completion-read").SprintCompletionRead>("completion", sprintId, signal),
-      observeSprintCompletion: (sprintId, { signal }) => readSprintCompletion<import("@/features/sprint/model/sprint-completion-read").SprintCompletionSource>("completion-source", sprintId, signal),
-      async readSprintLock(sprintId) {
-        const {response,body}=await planningApi.requestSprintLock(ownedApiClient,sprintId);
-        if(!response.ok)throw Object.assign(new Error(body?.error||"Abschlussstand nicht verfügbar."),{status:response.status,code:body?.code});
-        if(!body?.basis?.sprint?.updatedAt||!Array.isArray(body.basis.tasks)||typeof body.tasksComplete!=="boolean")throw new Error("Abschlussstand ist unvollständig.");
-        return {basis:body.basis,tasksComplete:body.tasksComplete,receipt:body.receipt||null};
-      },
       readGoogleWorkspace: () => googleWorkspaceApi(ownedApiClient).readGoogleWorkspace(),
       readGoogleDisconnect: () => googleWorkspaceApi(ownedApiClient).readGoogleDisconnect(),
       disconnectGoogleWorkspace: () => googleWorkspaceApi(ownedApiClient).disconnectGoogleWorkspace(),
@@ -353,25 +254,7 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         if (!Array.isArray(body?.updates)) throw new Error("Ob die Reihenfolge gespeichert wurde, ist noch unklar.");
         return { updates: body.updates, completeness: body.completeness === "complete" ? "complete" : "partial" };
       },
-      async createSprintPlan(input, basis) {
-        const { response, body } = await planningApi.createSprintPlanRequest(ownedApiClient, { ...input, expectedSprints: basis.sprints.map(sprint => ({ id: sprint.id, number: Math.max(sprintNumber(sprint.name), sprintNumber(sprint.id)), updatedAt: sprint.updatedAt })) });
-        if (!response.ok) throw Object.assign(new Error(body?.error || "Sprint-Plan konnte nicht gespeichert werden."), { status: response.status, code: body?.code });
-        if (!Array.isArray(body?.sprints)) throw new Error("Die Planung ist noch nicht bestätigt.");
-        return { sprints: body.sprints };
-      },
       readWorkweekCalendar: scope => readPublishedWorkweekCalendar(ownedApiClient, scope),
-      async saveReviewWindow(expectedHours, hours) {
-        const { response, body } = await planningApi.updateSprintReviewWindowRequest(ownedApiClient, expectedHours, hours);
-        if (!response.ok) throw Object.assign(new Error(body?.error || "Prozesseinstellung konnte nicht gespeichert werden."), { status: response.status, code: body?.code });
-        if (!body?.project || !Array.isArray(body.sprints)) throw new Error("Die Speicherung ist noch nicht bestätigt.");
-        return { project: body.project, sprints: body.sprints };
-      },
-      async saveSprint(sprint, patch) {
-        const { response, body } = await planningApi.updateSprintRequest(ownedApiClient, sprint.id, { ...patch, expectedUpdatedAt: sprint.updatedAt });
-        if (!response.ok) throw Object.assign(new Error(body?.error || "Sprint konnte nicht gespeichert werden."), { status: response.status, code: body?.code });
-        if (!body?.sprint?.updatedAt) throw new Error("Die Speicherung ist noch nicht bestätigt.");
-        return { sprint: body.sprint };
-      },
       async readHeader(slots) {
         const { response, body } = await planningApi.requestPlanningHeaderData(ownedApiClient, slots);
         if (!response.ok || !body?.headerData) throw Object.assign(new Error(body?.error || "Kalender und Benachrichtigungen konnten nicht geladen werden."), { status: response.status });
@@ -521,7 +404,7 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
           if (!response.ok) throw Object.assign(new Error(body?.error || "Deliverable konnte nicht zurückgezogen werden."), { status: response.status, code: body?.code });
           return { affectedTaskIds: body?.affectedTaskIds };
         }
-        const { response, body } = await taskApi.decideTaskApprovalRequest(ownedApiClient, task.id, "reject", task.approvalRevision, reason);
+        const { response, body } = await taskApi.decideInitiativeApprovalRequest(ownedApiClient, task.id, "reject", task.approvalRevision, reason);
         if (!response.ok) throw Object.assign(new Error(body?.error || "Freigabeentscheidung konnte nicht gespeichert werden."), { status: response.status, code: body?.code });
         if (!body?.task?.updatedAt || body.task.approvalStatus !== "rejected") throw new Error("Die Ablehnung ist noch nicht bestätigt.");
         return {};
@@ -559,11 +442,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         const { response, body } = await taskApi.updateTaskRequest(ownedApiClient, task.id, taskUpdateRequestPayload(patch, task.updatedAt || ""));
         if (!response.ok) throw Object.assign(new Error(body?.error || "Änderung konnte nicht gespeichert werden."), { status: response.status, code: body?.code, kind: body?.conflictReason === "revision" ? "versionConflict" : undefined });
         return { task: body?.task || {}, activities: body?.activities };
-      },
-      async saveSprintCommitment(basis, patch) {
-        const { response, body } = await ownedApiClient.requestJson<import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentConfirmation & {error?:string;code?:string}>("/api/sprint-commitments", { method:"PUT", json:{...basis,...patch,expectedUpdatedAt:basis.id===0?null:basis.updatedAt},useDevProfileOverride:false });
-        if(!response.ok||!body?.commitment)throw Object.assign(new Error(body?.error||"Commitment konnte nicht gespeichert werden."),{status:response.status,code:body?.code});
-        return {commitment:body.commitment,auditError:body.auditError};
       },
       async readTaskDetail(taskId, options) {
         const { response, body } = await taskApi.requestTaskDetailData(ownedApiClient, taskId, options);
@@ -615,11 +493,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         requireReadAuthority(body.readAuthority);
         return { model: body.model, readAuthority: body.readAuthority!, currentProfile: body.currentProfile || null };
       },
-      readSprintAssessment: (sprintId, { signal }) => readSprintAssessment<import("@/features/sprint/model/sprint-assessment-read").SprintAssessmentReceipt>("assessment", sprintId, signal),
-      observeSprintAssessment: (sprintId, { signal }) => readSprintAssessment<import("@/features/sprint/model/sprint-assessment-read").SprintAssessmentSource>("assessment-source", sprintId, signal),
-      readSprintCollection: (query, signal) => requestSprintRead<SprintScopedRead>(query, signal),
-      readSprintJoint: (query, basis, signal) => requestSprintRead<SprintJointRead>(query, signal, basis),
-      readSprintProjection: (query, basis, signal) => requestSprintRead<SprintSelectedProjectionRead>(query, signal, basis),
       async readWorkspace(workspace, query, options) {
         if (workspace === "planning" && options?.onBoardStream && query?.view === "board" && !query.column && !query.continuation) {
           const response = await ownedApiClient.requestResponse(`/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(query))}`, { signal: options.signal, headers: { accept: "application/x-ndjson" } });

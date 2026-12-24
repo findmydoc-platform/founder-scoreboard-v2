@@ -8,13 +8,11 @@ import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardQ
 import { allowedPlanningItemStatuses } from "@/features/tasks/model/planning-item-capabilities";
 import { createDecisionLogState } from "./decision-log-state";
 import { createHierarchyCommands } from "./hierarchy-commands";
-import { createMeetingAttendanceState } from "./meeting-attendance-state";
 import { createTaskRelationshipChanges } from "./task-relationship-changes";
 import { createTaskGitHubSyncState } from "./task-github-sync-state";
 import { createGitHubConnectionState } from "./github-connection-state";
 import { createTaskAttachmentUploads } from "./task-attachment-uploads";
-import { createTaskReviewBasisState } from "./task-review-basis-state";
-import { createTaskReviewOperations } from "./task-review-operations";
+import { createInitiativeApprovalOperations, type InitiativeApprovalAdapter } from "./initiative-approval-operations";
 import { createTaskGitHubImports } from "./task-github-comment-imports";
 import { createAdministrationPersonState } from "./administration-person-state";
 import { createTaskCommentCreations } from "./task-comment-creations";
@@ -38,17 +36,6 @@ import type { TaskUpdateResult } from "@/features/tasks/hooks/task-mutation-comm
 import type { TaskDetailModel, TaskDetailUnavailableArea } from "@/features/tasks/model/task-detail-read-model";
 import { applyTaskDetailModel } from "@/features/tasks/model/task-detail-planning-shell-projection";
 import { emptyPlanningShellState } from "../planning-shell-state";
-import { DEFAULT_SPRINT_TASK_FILTERS } from "@/features/sprint/model/sprint-task-table-view-model";
-import { sprintWorkspaceModelToPlanningShellState } from "@/features/sprint/model/sprint-planning-shell-projection";
-import { sprintModelCoverage, sprintViewCoverage } from "./sprint-read-coverage";
-import { createSprintCompletionState } from "./sprint-completion-state";
-import { createSprintLockState } from "./sprint-lock-state";
-import { createSprintPlanState } from "./sprint-plan-state";
-import { createReviewWindowState } from "./review-window-state";
-import { createSprintCommitmentState } from "./sprint-commitment-state";
-import { createScoreObjectionState } from "./score-objection-state";
-import { createSprintAssessmentState } from "./sprint-assessment-state";
-import { createSprintState } from "./sprint-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import { createTaskLifecycle } from "./task-lifecycle";
 import type { PlanningTaskCreationInput, PlanningTaskCreationConfirmation, PlanningTaskRemovalConfirmation } from "../planning-task-lifecycle";
@@ -57,8 +44,6 @@ import { createProfileSettingsState } from "./profile-settings-state";
 import type { OwnProfileSettingsConfirmation, OwnProfileSettingsPatch } from "@/features/profile/model/profile-settings-contract";
 import { createTaskEditing } from "./task-editing";
 import { applyPlanningItemApprovalPatch } from "../approval-domain";
-import { createSprintCollectionReads } from "./sprint-collection-reads";
-import type { SprintScopedQuery, SprintScopedRead, SprintSelectedProjectionRead, SprintJointRead } from "@/features/sprint/model/sprint-scoped-read";
 import { createPlanningCandidateReads } from "./planning-candidate-reads";
 
 import { projectCoveredRead, workspaceReadCoverage, type PlanningReadCoverage } from "./planning-read-scopes";
@@ -71,24 +56,8 @@ export type PlanningWorkspaceProgress =
   | { kind: "failure"; readId: string; column?: TaskStatus; error: { status: number; code?: string } }
   | { kind: "outcome"; outcome: PlanningBoardOutcome };
 type TaskSave = { task: Partial<Task>; activities?: TaskActivity[] };
-export type PlanningStateAdapter = import("@/features/tasks/model/task-github-sync-state").TaskGitHubSyncAdapter & import("@/features/sprint/model/meeting-attendance-state").MeetingAttendanceAdapter & import("@/features/reviews/model/planning-task-review").TaskReviewAdapter & import("@/features/tasks/model/task-relationship-change").TaskRelationshipAdapter & import("@/features/team-workweek/model/google-workspace-state").GoogleWorkspaceAdapter & import("@/features/tasks/model/task-attachment-upload").TaskAttachmentAdapter & import("@/features/tasks/model/task-github-comment-import").TaskGitHubImportAdapter & import("@/features/tasks/model/task-comment-creation").TaskCommentCreationAdapter & import("@/features/administration/model/administration-state").AdministrationPersonAdapter & import("@/features/tasks/model/task-blocker-report").TaskBlockerReportAdapter & import("@/features/backlog/model/backlog-ordering").BacklogOrderingAdapter & import("@/features/team-workweek/model/private-workweek-planning-state").PrivateWorkweekAdapter & import("@/features/tools/model/tool-state").ToolsAdapter & import("@/features/events/model/event-state").EventsAdapter & HeaderNotificationsAdapter & import("@/features/profile/model/profile-api-token-state").ProfileApiTokenAdapter & {
+export type PlanningStateAdapter = import("@/features/tasks/model/task-github-sync-state").TaskGitHubSyncAdapter & InitiativeApprovalAdapter & import("@/features/tasks/model/task-relationship-change").TaskRelationshipAdapter & import("@/features/team-workweek/model/google-workspace-state").GoogleWorkspaceAdapter & import("@/features/tasks/model/task-attachment-upload").TaskAttachmentAdapter & import("@/features/tasks/model/task-github-comment-import").TaskGitHubImportAdapter & import("@/features/tasks/model/task-comment-creation").TaskCommentCreationAdapter & import("@/features/administration/model/administration-state").AdministrationPersonAdapter & import("@/features/tasks/model/task-blocker-report").TaskBlockerReportAdapter & import("@/features/backlog/model/backlog-ordering").BacklogOrderingAdapter & import("@/features/team-workweek/model/private-workweek-planning-state").PrivateWorkweekAdapter & import("@/features/tools/model/tool-state").ToolsAdapter & import("@/features/events/model/event-state").EventsAdapter & HeaderNotificationsAdapter & import("@/features/profile/model/profile-api-token-state").ProfileApiTokenAdapter & {
   readDecisionLog?: () => Promise<import("@/lib/notion-decision-log").NotionDecisionLogResult>;
-  createScoreObjection?: (sprintId: string, comment: string) => Promise<import("@/features/sprint/model/score-objection-state").ScoreObjectionConfirmation>;
-  processScoreObjection?: (objection: import("@/lib/types").ScoreObjection, score: import("@/lib/types").FounderSprintScore | null, input: import("@/lib/types").ScoreObjectionResolutionInput) => Promise<import("@/features/sprint/model/score-objection-state").ScoreObjectionConfirmation>;
-  saveSprintCommitment?: (basis: import("@/lib/types").SprintCommitment, patch: import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentPatch) => Promise<import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentConfirmation>;
-  lockSprint?: (basis: import("@/features/sprint/model/sprint-lock").SprintLockBasis, completionBasis?: string, expectedSession?: Pick<BrowserSessionSnapshot, "userId" | "revision">) => Promise<import("@/features/sprint/model/sprint-lock").SprintLockReceipt>;
-  readSprintAssessment?: (sprintId: string, options: { signal: AbortSignal }) => Promise<import("@/features/sprint/model/sprint-assessment-read").SprintAssessmentReceipt>;
-  observeSprintAssessment?: (sprintId: string, options: { signal: AbortSignal }) => Promise<import("@/features/sprint/model/sprint-assessment-read").SprintAssessmentSource>;
-  readSprintCollection?: (query: SprintScopedQuery, signal: AbortSignal) => Promise<SprintScopedRead>;
-  readSprintJoint?: (query: SprintScopedQuery, token: string, signal: AbortSignal) => Promise<SprintJointRead>;
-  readSprintProjection?: (query: SprintScopedQuery, token: string, signal: AbortSignal) => Promise<SprintSelectedProjectionRead>;
-  readSprintCompletion?: (sprintId: string, options: { signal: AbortSignal }) => Promise<import("@/features/sprint/model/sprint-completion-read").SprintCompletionRead>;
-  observeSprintCompletion?: (sprintId: string, options: { signal: AbortSignal }) => Promise<import("@/features/sprint/model/sprint-completion-read").SprintCompletionSource>;
-  readSprintLock?: (sprintId: string) => Promise<import("@/features/sprint/model/sprint-lock").SprintLockObservation>;
-
-  createSprintPlan?: (options: import("@/features/sprint/model/sprint-planning-options").SprintPlanningOptions, basis: import("@/features/sprint/model/sprint-plan").SprintPlanBasis) => Promise<import("@/features/sprint/model/sprint-plan").SprintPlanConfirmation>;
-  saveReviewWindow?: (expectedHours: number, hours: number) => Promise<import("@/features/sprint/model/review-window-editing").ReviewWindowConfirmation>;
-  saveSprint?: (sprint: import("@/lib/types").Sprint, patch: import("@/features/sprint/model/sprint-editing").SprintEditPatch) => Promise<{ sprint: import("@/lib/types").Sprint }>;
   readWorkweekCalendar?: (scope: import("@/features/team-workweek/model/published-workweek-calendar-state").WorkweekCalendarScope) => Promise<import("@/features/team-workweek/model/published-workweek-calendar-state").WorkweekCalendarResponse>;
   now?: () => number;
   removeTask?: (task: Task, action: "withdraw" | "reject" | "delete_epic", reason: string) => Promise<PlanningTaskRemovalConfirmation>;
@@ -246,81 +215,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   const candidateReads = createPlanningCandidateReads({ read: adapter.readCandidates, publish, now: () => adapter.now?.() ?? Date.now(),
     binding: () => ({ active: isActive(), generation: sessionGeneration, sourceEpoch: planningSourceEpoch, sessionRevision, userId, actor: actorIdentity }) });
 
-  function denySprintRead() {
-    assessment.clear();
-    completion.clear();
-    workspaceStatuses.set("sprint", "forbidden");
-    sprintState.readStatus("forbidden");
-    attendanceState.denyWorkspace();
-    scoreObjections.deny();
-    profileSettings.readStatus("forbidden", "sprint");
-  }
-  function denySprintCollection() {
-    for (const id of memberships.get("sprint") || []) {
-      const otherScope = [...memberships].some(([workspace, ids]) => workspace !== "sprint" && workspaceStatuses.get(workspace) !== "forbidden" && ids.has(id));
-      if (otherScope || detailStatuses.get(id) === "current") continue;
-      deniedTaskReads.add(id);
-      taskDeniedAt.set(id, ++sequence);
-    }
-    denySprintRead();
-  }
-
-  const initialSprintActor = { userId, profile: initialCurrentProfile };
-  // A rotated credential for this owner must prove the actor again. The
-  // original page identity is only the expected actor for that comparison.
-  const expectedSprintActor = () => actorIdentity || (initialSprintActor.userId === userId ? initialSprintActor.profile : null) || null;
-  const completion = createSprintCompletionState({
-    read: adapter.readSprintCompletion,
-    observe: adapter.observeSprintCompletion,
-    binding: () => ({ active: isActive(), userId, generation: sessionGeneration, sessionRevision, sessionExpiresAt, sourceEpoch: planningSourceEpoch, actor: expectedSprintActor() }),
-    canRead: id => workspaceStatuses.get("sprint") !== "forbidden" && confirmed.sprints.some(sprint => sprint.id === id),
-    now: () => adapter.now?.() ?? Date.now(),
-    changed: publish,
-  });
-  const assessment = createSprintAssessmentState({
-    read: adapter.readSprintAssessment,
-    observe: adapter.observeSprintAssessment,
-    binding: () => ({ active: isActive(), userId, generation: sessionGeneration, sessionRevision, sessionExpiresAt, sourceEpoch: planningSourceEpoch, actor: expectedSprintActor() }),
-    canRead: id => workspaceStatuses.get("sprint") !== "forbidden" && confirmed.sprints.some(sprint => sprint.id === id),
-    now: () => adapter.now?.() ?? Date.now(),
-    nextSequence: () => ++sequence,
-    acceptCommitments(receipt, started) {
-      const rows = commitments.acceptAssessment(receipt.scoreRows.map(row => row.commitment), started);
-      if (!rows) return false;
-      confirmed = { ...confirmed, sprintCommitments: rows };
-      return true;
-    },
-    changed: publish,
-  });
-  const sprintCollections = createSprintCollectionReads({ read: adapter.readSprintCollection, readProjection: adapter.readSprintProjection, readJoint: adapter.readSprintJoint, publish, onAccessDenied: denySprintCollection,
-    now: () => adapter.now?.() ?? Date.now(),
-    binding: () => ({ active: isActive(), generation: sessionGeneration, sourceEpoch: planningSourceEpoch, sessionRevision, sessionExpiresAt, userId, actor: expectedSprintActor() }) });
-
-  let selectedSprintDemand: SprintScopedQuery | undefined;
-  function seedSprintScope(read: import("../planning-workspace-hydration").PlanningWorkspaceHydration, members: readonly Task[]) {
-    if (!read.sprintScope || !read.readAuthority || read.session.userId !== userId || read.session.revision !== sessionRevision
-      || read.session.expiresAt !== sessionExpiresAt || read.sprintScope.query.scope !== "selected") return;
-    const { query, page, readActor, selectionBasis } = read.sprintScope;
-    if (read.scopeRevision !== page.sourceRevision || read.revision !== page.sourceRevision) return;
-    if (sprintCollections.seed(query, { page, readActor, readAuthority: read.readAuthority, selectionBasis }, members)) selectedSprintDemand = query;
-  }
-
-  function loadSprintCollection(query: SprintScopedQuery, force = false, sharedSearch = false) {
-    if (query.scope === "assignment") return sprintCollections.load(query, { force });
-    selectedSprintDemand = query;
-    let token: ReturnType<typeof beginWorkspaceRead> | undefined;
-    const load = sharedSearch ? sprintCollections.loadShared : sprintCollections.load;
-    return load(query, { force, onAccept: (result: SprintScopedRead) => {
-      if (!result.model || !token || result.selectionBasis && result.model.revision !== result.page.sourceRevision || result.model.items.some(item => item.sprintId !== result.page.sprintId)
-        || result.model.items.length !== result.page.scopeTotal) return false;
-      const currentProfile = result.model.people.find(person => person.id === result.readActor.profileId && person.platformRole === result.readActor.platformRole);
-      return acceptWorkspaceRead("sprint", { data: sprintWorkspaceModelToPlanningShellState(result.model),
-        coverage: sprintModelCoverage(result.model), taskCoverage: "complete", readAuthority: result.readAuthority, currentProfile,
-        profileOmittedFields: ["notificationsEnabled", "googleChatUserId", "googleChatDmSpace"],
-        projectOmittedFields: ["githubProjectOwner", "githubProjectNumber"] }, token);
-    }, onStart: () => { token = beginWorkspaceRead("sprint"); } });
-  }
-
   let planningInteraction: import("../planning-state").PlanningInteraction = { selectedTaskId: null };
   const boardInteractions = new Set<symbol>();
   const heldReads = new Set<() => void>();
@@ -355,10 +249,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     }, delay);
   }
   function invalidatePlanningSource(invalidateChildren = true) {
-    assessment.invalidate();
-    completion.invalidate();
     candidateReads.invalidate();
-    sprintCollections.clear();
     selectedBacklog = undefined; selectedBacklogRead?.controller.abort(); clearOrphanBacklog(); clearBacklogSupport();
     if (backlogSelectionQuery) {
       backlogSupportStatuses.set("controls", "stale");
@@ -686,7 +577,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     return typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403) ? "forbidden" : "unavailable";
   }
   const githubConnection = createGitHubConnectionState({active:isActive,generation:()=>sessionGeneration,changed:publish,endSession,read:adapter.readGitHubConnection});
-  const githubSync = createTaskGitHubSyncState({adapter,current:()=>confirmed,active:isActive,generation:()=>sessionGeneration,changed:publish,nextSequence:()=>++sequence,now:()=>adapter.now?.()??Date.now(),canRead:id=>!deniedTaskReads.has(id)&&confirmed.tasks.some(task=>task.id===id&&!lifecycle.isRemoved(task)),dependencyPending:task=>relationshipChanges.blocksTask(task.id)||taskReviews.blocksTask(task.id)||attachmentUploads.blocksTask(task.id)||blockerReports.blocksTask(task.id)||githubImports.blocksTask(task.id)||lifecycle.isRemoving(task)||backlogOrdering.blocksTask(task.id)||sprintLock.blocksTask(task)||taskSchedulePending(task.id)||[...pending.values()].some(operation=>operation.taskId===task.id),accept(task,patch,started){
+  const githubSync = createTaskGitHubSyncState({adapter,current:()=>confirmed,active:isActive,generation:()=>sessionGeneration,changed:publish,nextSequence:()=>++sequence,now:()=>adapter.now?.()??Date.now(),canRead:id=>!deniedTaskReads.has(id)&&confirmed.tasks.some(task=>task.id===id&&!lifecycle.isRemoved(task)),dependencyPending:task=>relationshipChanges.blocksTask(task.id)||initiativeApprovals.blocksTask(task.id)||attachmentUploads.blocksTask(task.id)||blockerReports.blocksTask(task.id)||githubImports.blocksTask(task.id)||lifecycle.isRemoving(task)||backlogOrdering.blocksTask(task.id)||[...pending.values()].some(operation=>operation.taskId===task.id),accept(task,patch,started){
     const current=confirmed.tasks.find(row=>row.id===task.id);
     if(!current)return false;
     if(Math.max(taskConfirmedAt.get(task.id)||0,taskReadAt.get(task.id)||0)>started&&current.updatedAt!==task.updatedAt&&current.updatedAt!==patch.updatedAt)return false;
@@ -735,7 +626,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   const tools = createToolsState({ initial: active ? initialData.fmdTools : [], loaded: initialWorkspace === "tools", adapter, active: isActive, generation: () => sessionGeneration, changed: publish, endSession, invalidateQuickLinks: () => notifications.invalidateHeader(["quickLinks"]), refreshWorkspace: () => planning.refreshWorkspace("tools"), beginHeaderRead: () => notifications.beginWorkspaceRead("tools"), acceptHeaderRead: (data, started) => notifications.acceptWorkspaceRead("tools", confirmed, { ...emptyPlanningHeaderData, quickLinks: notifications.publicState.header().slots.quickLinks.readStatus === "not-loaded" ? emptyPlanningHeaderData.quickLinks : data.quickLinks }, started) });
   const blockerReports = createTaskBlockerReports({ initial: active ? initialData.taskBlockers : [], adapter, active: isActive, generation: () => sessionGeneration, changed: publish, nextSequence: () => ++sequence,
     canRead: id => !deniedTaskReads.has(id) && confirmed.tasks.some(task => task.id === id && !lifecycle.isRemoved(task)),
-    dependencyPending: task => githubSync.blocksTask(task.id) || taskReviews.blocksTask(task.id) || relationshipChanges.blocksTask(task.id) || attachmentUploads.blocksTask(task.id) || githubImports.blocksTask(task.id) || lifecycle.isRemoving(task) || backlogOrdering.blocksTask(task.id) || sprintLock.blocksTask(task) || taskSchedulePending(task.id),
+    dependencyPending: task => githubSync.blocksTask(task.id) || initiativeApprovals.blocksTask(task.id) || relationshipChanges.blocksTask(task.id) || attachmentUploads.blocksTask(task.id) || githubImports.blocksTask(task.id) || lifecycle.isRemoving(task) || backlogOrdering.blocksTask(task.id),
     invalidateTask(id) { confirmTaskRevision(id, ++sequence); freshness = "stale"; detailStatuses.set(id, "stale"); for (const [workspace, members] of memberships) if (members.has(id)) workspaceStatuses.set(workspace, "stale"); },
     invalidateNotifications: () => notifications.invalidateHeader(["notifications"]), endSession, refresh: reloadBlockerTask,
   });
@@ -745,106 +636,41 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   });
   const githubImports = createTaskGitHubImports({ initial: active ? initialData.taskExternalComments : [], adapter, active: isActive, generation: () => sessionGeneration, changed: publish, nextSequence: () => ++sequence,
     canRead: id => !deniedTaskReads.has(id) && confirmed.tasks.some(task => task.id === id && !lifecycle.isRemoved(task)),
-    dependencyPending: task => githubSync.blocksTask(task.id) || taskReviews.blocksTask(task.id) || relationshipChanges.blocksTask(task.id) || attachmentUploads.blocksTask(task.id) || lifecycle.isRemoving(task) || blockerReports.blocksTask(task.id) || backlogOrdering.blocksTask(task.id) || sprintLock.blocksTask(task) || taskSchedulePending(task.id) || [...pending.values()].some(item => item.taskId === task.id),
+    dependencyPending: task => githubSync.blocksTask(task.id) || initiativeApprovals.blocksTask(task.id) || relationshipChanges.blocksTask(task.id) || attachmentUploads.blocksTask(task.id) || lifecycle.isRemoving(task) || blockerReports.blocksTask(task.id) || backlogOrdering.blocksTask(task.id) || [...pending.values()].some(item => item.taskId === task.id),
     invalidateTask(id) { confirmTaskRevision(id, ++sequence); freshness = "stale"; detailStatuses.set(id, "stale"); for (const [workspace, members] of memberships) if (members.has(id)) workspaceStatuses.set(workspace, "stale"); },
     invalidateNotifications: () => notifications.invalidateHeader(["notifications"]), endSession, refresh: reloadGitHubImport,
   });
   const attachmentUploads = createTaskAttachmentUploads({ initial: active ? initialData.taskActivity : [], adapter, active: isActive, generation: () => sessionGeneration, changed: publish, nextSequence: () => ++sequence,
     canRead: id => !deniedTaskReads.has(id) && confirmed.tasks.some(task => task.id === id && !lifecycle.isRemoved(task)),
-    dependencyPending: task => githubSync.blocksTask(task.id) || taskReviews.blocksTask(task.id) || relationshipChanges.blocksTask(task.id) || blockerReports.blocksTask(task.id) || githubImports.blocksTask(task.id) || lifecycle.isRemoving(task) || backlogOrdering.blocksTask(task.id) || sprintLock.blocksTask(task) || taskSchedulePending(task.id),
+    dependencyPending: task => githubSync.blocksTask(task.id) || initiativeApprovals.blocksTask(task.id) || relationshipChanges.blocksTask(task.id) || blockerReports.blocksTask(task.id) || githubImports.blocksTask(task.id) || lifecycle.isRemoving(task) || backlogOrdering.blocksTask(task.id),
     invalidateTask(id) { confirmTaskRevision(id, ++sequence); freshness = "stale"; detailStatuses.set(id, "stale"); for (const [workspace, members] of memberships) if (members.has(id)) workspaceStatuses.set(workspace, "stale"); },
     endSession, refresh: reloadBlockerTask,
   });
   const relationshipChanges = createTaskRelationshipChanges({ initial: active ? initialData.taskRelations : [], adapter, active: isActive, generation: () => sessionGeneration, changed: publish, nextSequence: () => ++sequence,
     canRead: id => !deniedTaskReads.has(id) && confirmed.tasks.some(task => task.id === id && !lifecycle.isRemoved(task)), currentTask: id => confirmed.tasks.find(task => task.id === id),
-    dependencyPending: id => githubSync.blocksTask(id) || taskReviews.blocksTask(id) || taskSchedulePending(id) || blockerReports.blocksTask(id) || githubImports.blocksTask(id) || attachmentUploads.blocksTask(id) || backlogOrdering.blocksTask(id) || lifecycle.isRemoving({ id } as Task) || lifecycle.isRemoved({ id } as Task) || Boolean(confirmed.tasks.find(task => task.id === id && sprintLock.blocksTask(task))),
+    dependencyPending: id => githubSync.blocksTask(id) || initiativeApprovals.blocksTask(id) || blockerReports.blocksTask(id) || githubImports.blocksTask(id) || attachmentUploads.blocksTask(id) || backlogOrdering.blocksTask(id) || lifecycle.isRemoving({ id } as Task) || lifecycle.isRemoved({ id } as Task),
     invalidateTask(id) { confirmTaskRevision(id, ++sequence); freshness = "stale"; detailStatuses.set(id, "stale"); for (const [workspace, members] of memberships) if (members.has(id)) workspaceStatuses.set(workspace, "stale"); },
     invalidateNotifications: () => notifications.invalidateHeader(["notifications"]), endSession, refresh: reloadBlockerTask,
     confirmRelation: relation => { lifecycle.confirmRelationship(relation); invalidatePlanningSource(); }, removeRelation: id => { lifecycle.confirmRelationshipRemoval(id); invalidatePlanningSource(); },
   });
-  const reviewBasis = createTaskReviewBasisState({
-    read: adapter.readTaskReviewBasis,
-    binding: () => ({ active: isActive(), userId, generation: sessionGeneration, sessionRevision, sessionExpiresAt, sourceEpoch: planningSourceEpoch, actor: actorIdentity }),
-    now: () => adapter.now?.() ?? Date.now(),
-    task: id => deniedTaskReads.has(id) ? undefined : confirmed.tasks.find(task => task.id === id && !lifecycle.isRemoved(task)),
-    changed: publish,
-  });
-  const taskReviews = createTaskReviewOperations({ adapter, decisionBasis: reviewBasis.decisionToken, invalidateBasis: reviewBasis.invalidate, current: () => confirmed, active:isActive, generation:()=>sessionGeneration, changed:publish,nextSequence:()=>++sequence,canRead:id=>!deniedTaskReads.has(id)&&confirmed.tasks.some(task=>task.id===id&&!lifecycle.isRemoved(task)),dependencyPending:task=>githubSync.blocksTask(task.id)||relationshipChanges.blocksTask(task.id)||attachmentUploads.blocksTask(task.id)||lifecycle.isRemoving(task)||githubImports.blocksTask(task.id)||blockerReports.blocksTask(task.id)||backlogOrdering.blocksTask(task.id)||sprintLock.blocksTask(task)||taskSchedulePending(task.id)||[...pending.values()].some(op=>op.taskId===task.id),refresh:reloadBlockerTask,invalidate:()=>notifications.invalidateHeader(["notifications"]),accept(receipt,task,started,command){
+  const initiativeApprovals = createInitiativeApprovalOperations({ adapter, current: () => confirmed, active:isActive, generation:()=>sessionGeneration, changed:publish,nextSequence:()=>++sequence,canRead:id=>!deniedTaskReads.has(id)&&confirmed.tasks.some(task=>task.id===id&&!lifecycle.isRemoved(task)),dependencyPending:task=>githubSync.blocksTask(task.id)||relationshipChanges.blocksTask(task.id)||attachmentUploads.blocksTask(task.id)||lifecycle.isRemoving(task)||githubImports.blocksTask(task.id)||blockerReports.blocksTask(task.id)||backlogOrdering.blocksTask(task.id)||[...pending.values()].some(op=>op.taskId===task.id),refresh:reloadBlockerTask,invalidate:()=>notifications.invalidateHeader(["notifications"]),accept(receipt,task,started){
     const current=confirmed.tasks.find(row=>row.id===task.id);
     const newer=Math.max(taskConfirmedAt.get(task.id)||0,taskReadAt.get(task.id)||0)>started&&current?.updatedAt!==task.updatedAt&&current?.updatedAt!==receipt.task.updatedAt;
-    if(!newer) { const patch={...receipt.task,id:task.id}; confirmed=patch.approvalStatus!==undefined?applyPlanningItemApprovalPatch(confirmed,{...patch,approvalStatus:patch.approvalStatus}):{...confirmed,tasks:confirmed.tasks.map(row=>row.id===task.id?{...row,...patch}:row)};confirmTaskRevision(task.id,++sequence);
-      if(receipt.task.approvalStatus!==undefined)for(const child of confirmed.tasks)if(child.taskType===(task.taskType==="initiative"?"deliverable":"sub_issue")&&child.parentTaskId===task.id)confirmTaskRevision(child.id,++sequence);
+    if (!newer) {
+      confirmed = applyPlanningItemApprovalPatch(confirmed, { ...receipt.task, id: task.id, approvalStatus: receipt.task.approvalStatus });
+      confirmTaskRevision(task.id, ++sequence);
+      for (const child of confirmed.tasks) if (child.taskType === "deliverable" && child.parentTaskId === task.id) confirmTaskRevision(child.id, ++sequence);
     }
-    if(receipt.review)confirmed={...confirmed,taskReviews:[receipt.review,...confirmed.taskReviews.filter(review=>review.id!==receipt.review!.id)]};
-    if(receipt.activities?.length){const byId=new Map(confirmed.taskActivity.map(activity=>[activity.id,activity]));for(const activity of receipt.activities)byId.set(activity.id,activity);confirmed={...confirmed,taskActivity:[...byId.values()]};}
-    if(command.kind==="approval"&&detailStatuses.get(task.id)==="current") {detailStatuses.set(task.id,"stale");void planning.loadTaskDetail(task.id);}
+    if(detailStatuses.get(task.id)==="current") {detailStatuses.set(task.id,"stale");void planning.loadTaskDetail(task.id);}
   }});
-  const attendanceState = createMeetingAttendanceState({ initial: active ? initialData.meetingAttendance : [], adapter, active: isActive, generation: () => sessionGeneration, nextSequence: () => ++sequence, changed: publish, endSession, dependencyPending: meeting => sprintLock.blocksSprint(meeting.sprintId), invalidateNotifications: () => { assessment.invalidate(); completion.invalidate(); notifications.invalidateHeader(["notifications"]); } });
   const profileSettings = createProfileSettingsState({ confirmed: () => confirmed, update: data => {
-    const directory = (profiles: PlanningShellState["profiles"]) => profiles.map(({ id, name, platformRole, githubLogin, avatarUrl, color, orgRole, focus, weeklyCapacity }) => ({ id, name, platformRole, githubLogin, avatarUrl, color, orgRole, focus, weeklyCapacity }));
+    const directory = (profiles: PlanningShellState["profiles"]) => profiles.map(({ id, name, platformRole, githubLogin, avatarUrl, color, orgRole, focus }) => ({ id, name, platformRole, githubLogin, avatarUrl, color, orgRole, focus }));
     const sourceChanged = JSON.stringify(directory(data.profiles)) !== JSON.stringify(directory(confirmed.profiles));
     confirmed = data;
     if (sourceChanged) invalidatePlanningSource();
   }, changed: publish, active: isActive, generation: () => sessionGeneration, initialWorkspace, initialTeamCompleteness: teamBasis ? "complete" : undefined, readStatus: (workspace = "profile") => workspaceStatuses.get(workspace) || "not-loaded", save: adapter.saveOwnProfileSettings, saveTeam: adapter.saveTeamProfile, governanceAuthorityChanged: notifications.invalidateNotificationAuthority, refreshTeam: () => planning.refreshWorkspace("team"), acknowledge: adapter.acknowledgeFeatureTour, refresh: () => planning.refreshWorkspace("profile"), nextSequence: () => ++sequence });
   const profileTokens = createProfileApiTokensState({ active: isActive, generation: () => sessionGeneration, changed: publish, adapter });
-  const scoreObjections=createScoreObjectionState({current:()=>confirmed,update:data=>{assessment.invalidate();completion.invalidate();confirmed=data;},changed:publish,nextSequence:()=>++sequence,active:isActive,generation:()=>sessionGeneration,refresh:()=>planning.refreshWorkspace("sprint"),readStatus:()=>workspaceStatuses.get("sprint")||"not-loaded",canRead:()=>!sprintState.denied(),dependencyPending:id=>sprintLock.blocksSprint(id),create:adapter.createScoreObjection,process:adapter.processScoreObjection});
-  const commitments = createSprintCommitmentState({current:()=>confirmed,update:data=>{assessment.invalidate();completion.invalidate();confirmed=data;},changed:publish,active:isActive,generation:()=>sessionGeneration,
-    actorBinding: () => JSON.stringify([userId, sessionRevision, expectedSprintActor()?.id, expectedSprintActor()?.platformRole]),
-    canSave: id => { const view = assessment.view(id); return !adapter.readSprintAssessment || view.readStatus === "current" && !view.scoreLocked; },nextSequence:()=>++sequence,save:adapter.saveSprintCommitment,dependencyPending:id=>sprintLock.blocksSprint(id),checkDependency:id=>sprintLock.check(id),refresh:id=>adapter.readSprintAssessment?assessment.load(id,{refresh:true}):planning.refreshWorkspace("sprint"),readStatus:id=>adapter.readSprintAssessment?assessment.view(id).readStatus:workspaceStatuses.get("sprint")||"not-loaded"});
-  const sprintState = createSprintState({ current: () => confirmed, update: data => { const sourceChanged = data.sprints.length !== confirmed.sprints.length || data.sprints.some((sprint, index) => sprint !== confirmed.sprints[index]); confirmed = data; if (sourceChanged) invalidatePlanningSource(); }, changed: publish, active: isActive, generation: () => sessionGeneration, nextSequence: () => ++sequence, save: adapter.saveSprint, dependencyPending: id => blockerBlocksSprint(id) || orderingBlocksSprint(id), checkDependency: async id => { if (blockerBlocksSprint(id)) return checkSprintBlocker(id); await checkOrdering(); return { outcome: isActive() ? "unconfirmed" : "session-ended", readStatus: workspaceStatuses.get("backlog") || "unavailable" }; }, lockPending: id=>sprintLock.blocksSprint(id), checkLock:id=>sprintLock.check(id), planPending: id => sprintPlan.blocksSprint(id), checkPlan: () => sprintPlan.check(), reviewWindowPending: () => reviewWindow.blocksSprints(), checkReviewWindow: () => reviewWindow.check(), readStatus: () => workspaceStatuses.get("sprint") || "not-loaded", refresh: () => planning.refreshWorkspace("sprint") });
-  const reviewWindow = createReviewWindowState({ current: () => confirmed, active: isActive, generation: () => sessionGeneration, changed: publish, nextSequence: () => ++sequence, schedulesPending: () => sprintState.schedulesPending() || sprintPlan.blocksSchedules() || sprintLock.pending() || backlogOrdering.pending() || confirmed.tasks.some(task => task.sprintId && taskEffectsPending(task.id)), checkSchedules: () => confirmed.tasks.some(task => task.sprintId && taskEffectsPending(task.id)) ? checkSprintBlocker() : backlogOrdering.pending() ? checkOrdering() : sprintLock.pending() ? sprintLock.check() : sprintPlan.blocksSchedules() ? sprintPlan.check() : sprintState.checkPendingSchedules(), save: adapter.saveReviewWindow, accept: sprintState.acceptReviewWindow, denied: sprintState.denied, readVersion: sprintState.reviewWindowReadVersion, readStatus: () => workspaceStatuses.get("sprint") || "not-loaded", refresh: () => planning.refreshWorkspace("sprint") });
-  const sprintPlan = createSprintPlanState({ schedulesPending: () => sprintState.schedulesPending() || reviewWindow.blocksSprints() || sprintLock.pending() || backlogOrdering.pending() || confirmed.tasks.some(task => task.sprintId && taskEffectsPending(task.id)), checkSchedules: () => confirmed.tasks.some(task => task.sprintId && taskEffectsPending(task.id)) ? checkSprintBlocker() : backlogOrdering.pending() ? checkOrdering() : sprintLock.pending() ? sprintLock.check() : reviewWindow.blocksSprints() ? reviewWindow.check() : sprintState.checkPendingSchedules(), current: () => confirmed, active: isActive, generation: () => sessionGeneration, changed: publish, nextSequence: () => ++sequence, create: adapter.createSprintPlan, accept: sprintState.acceptPlan, denied: sprintState.denied, readStatus: () => workspaceStatuses.get("sprint") || "not-loaded", refresh: () => planning.refreshWorkspace("sprint") });
-  const sprintLock = createSprintLockState({
-    dependenciesPending: basis => attendanceState.pendingSprint(basis.sprint.id) || blockerBlocksSprint(basis.sprint.id) || sprintLock.blocksSprint(basis.sprint.id)
-      || orderingBlocksSprint(basis.sprint.id)
-      || commitments.pending(basis.sprint.id)
-      || scoreObjections.blocks(basis.sprint.id)
-      || basis.tasks.some(task => taskEffectsPending(task.id))
-      || basis.tasks.some(task => backlogOrdering.blocksTask(task.id))
-      || sprintState.schedulesPending(basis.sprint.id)
-      || sprintPlan.blocksSprint(basis.sprint.id)
-      || reviewWindow.blocksSprints()
-      || basis.tasks.some(row => {
-        const task = confirmed.tasks.find(task => task.id === row.id);
-        return task && lifecycle.isRemoving(task);
-      })
-      || [...pending.values()].some(operation => basis.tasks.some(task => task.id === operation.taskId)
-        || confirmed.tasks.some(task => task.id === operation.taskId && task.sprintId === basis.sprint.id)
-        || operation.patch.sprintId === basis.sprint.id),
-    active: isActive,
-    generation: () => sessionGeneration,
-    current: () => confirmed,
-    changed: publish,
-    denied: sprintState.denied,
-    nextSequence: () => ++sequence,
-    async refresh() {
-      const loaded = (["planning", "projects", "backlog"] as const).filter(workspace => workspaceStatuses.has(workspace));
-      const refreshed = await planning.refreshWorkspace("sprint");
-      for (const workspace of loaded) if (isActive()) await planning.refreshWorkspace(workspace);
-      return refreshed;
-    },
-    readStatus: () => workspaceStatuses.get("sprint") || "not-loaded",
-    lock: adapter.lockSprint,
-    observe: adapter.readSprintLock,
-    completion: adapter.readSprintCompletion ? completion : undefined,
-    actorBinding: () => JSON.stringify([userId, sessionRevision, expectedSprintActor()?.id, expectedSprintActor()?.platformRole]),
-    accept(receipt, basis) {
-      completion.invalidate(receipt.sprint.id);
-      sprintState.acceptLock(receipt);
-      scoreObjections.acceptLock(receipt.sprint.id);
-      for (const task of basis.tasks) {
-        confirmTaskRevision(task.id, ++sequence);
-        if (detailStatuses.has(task.id)) detailStatuses.set(task.id, "stale");
-      }
-      for (const workspace of ["sprint", "planning", "projects", "backlog"] as const) {
-        if (workspaceStatuses.has(workspace)) workspaceStatuses.set(workspace, "stale");
-      }
-      freshness = "stale";
-      notifications.invalidateHeader(["notifications"]);
-    },
-    plan: input => planning.beginSprintPlan().create(input),
-  });
-  const backlogOrdering = createBacklogOrdering({ current: () => confirmed, active: isActive, generation: () => sessionGeneration, canRead: () => workspaceStatuses.get("backlog") !== "forbidden", changed: publish, nextSequence: () => ++sequence, readVersion: id => taskReadAt.get(id) || 0, adapter, endSession, pendingTask: id => taskEffectsPending(id) || Boolean(confirmed.tasks.find(task => task.id === id && sprintLock.blocksTask(task))) || [...pending.values()].some(item => item.taskId === id) || lifecycle.isRemoving({ id } as Task) || taskSchedulePending(id), refresh: () => planning.refreshWorkspace("backlog"), accept(updates, started, basis) {
+  const backlogOrdering = createBacklogOrdering({ current: () => confirmed, active: isActive, generation: () => sessionGeneration, canRead: () => workspaceStatuses.get("backlog") !== "forbidden", changed: publish, nextSequence: () => ++sequence, readVersion: id => taskReadAt.get(id) || 0, adapter, endSession, pendingTask: id => taskEffectsPending(id) || [...pending.values()].some(item => item.taskId === id) || lifecycle.isRemoving({ id } as Task), refresh: () => planning.refreshWorkspace("backlog"), accept(updates, started, basis) {
     const patches = new Map(updates.map(update => [update.id,update])); let unresolved = false;
     for (const update of updates) if (!confirmed.tasks.some(task => task.id === update.id)) { unresolved = true; confirmTaskRevision(update.id,++sequence); }
     confirmed = { ...confirmed, tasks: confirmed.tasks.map(task => {
@@ -853,7 +679,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (Math.max(taskConfirmedAt.get(task.id) || 0, taskReadAt.get(task.id) || 0) > started && task.updatedAt !== original?.updatedAt && task.updatedAt !== update.updatedAt) return task;
       confirmTaskRevision(task.id,++sequence); return { ...task, order: update.sortOrder, updatedAt: update.updatedAt };
     }) }; return unresolved;
-  }, invalidate(unknown) { freshness = "stale"; workspaceStatuses.set("backlog", "stale"); if (unknown && workspaceStatuses.has("sprint")) workspaceStatuses.set("sprint", "stale"); } });
+  }, invalidate() { freshness = "stale"; workspaceStatuses.set("backlog", "stale"); } });
   async function reloadGitHubImport(id: string, after: number): Promise<import("../planning-state").PlanningReadStatus> {
     const taskStatus = await reloadBlockerTask(id, after);
     if (taskStatus !== "current") return taskStatus;
@@ -876,12 +702,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     if (deniedTaskReads.has(id)) return "forbidden";
     return (taskReadAt.get(id) || 0) > after && confirmed.tasks.find(task => task.id === id)?.updatedAt ? "current" : detailStatuses.get(id) === "current" ? "stale" : detailStatuses.get(id) || "unavailable";
   }
-  function taskEffectsPending(id: string) { return githubSync.blocksTask(id) || taskReviews.blocksTask(id) || blockerReports.blocksTask(id) || githubImports.blocksTask(id) || attachmentUploads.blocksTask(id) || relationshipChanges.blocksTask(id); }
-  function blockerBlocksSprint(id: string) { return confirmed.tasks.some(task => task.sprintId === id && taskEffectsPending(task.id)); }
-  async function checkSprintBlocker(id?: string): Promise<import("../planning-state").PlanningTaskSaveCheck> { const task = confirmed.tasks.find(task => (id ? task.sprintId === id : Boolean(task.sprintId)) && taskEffectsPending(task.id)); return task ? githubSync.blocksTask(task.id) ? githubSync.check(task.id) : taskReviews.blocksTask(task.id) ? taskReviews.check(taskReviews.blockingOperation(task.id)!.id) : relationshipChanges.blocksTask(task.id) ? relationshipChanges.checkTask(task.id) : attachmentUploads.blocksTask(task.id) ? attachmentUploads.checkTask(task.id) : githubImports.blocksTask(task.id) ? githubImports.check(task.id) : blockerReports.checkTask(task.id) : { outcome: "not-pending", readStatus: "not-needed" }; }
-  function taskSchedulePending(id: string) { const sprintId = confirmed.tasks.find(task => task.id === id)?.sprintId; return Boolean(sprintId && (sprintLock.blocksSprint(sprintId) || sprintState.pending(sprintId) || sprintPlan.blocksSprint(sprintId) || reviewWindow.blocksSprints())); }
-  function orderingBlocksSprint(id: string) { return confirmed.tasks.some(task => task.sprintId === id && backlogOrdering.blocksTask(task.id)); }
-  async function checkOrdering(): Promise<import("../planning-state").PlanningTaskSaveCheck> { const task = confirmed.tasks.find(task => backlogOrdering.blocksTask(task.id)); if (task) await backlogOrdering.checkTask(task.id); return { outcome: isActive() ? "unconfirmed" : "session-ended", readStatus: workspaceStatuses.get("backlog") || "unavailable" }; }
+  function taskEffectsPending(id: string) { return githubSync.blocksTask(id) || initiativeApprovals.blocksTask(id) || blockerReports.blocksTask(id) || githubImports.blocksTask(id) || attachmentUploads.blocksTask(id) || relationshipChanges.blocksTask(id); }
   function protectedPublication(data: PlanningShellState): PlanningShellState {
     const permitted = (id: string) => !deniedTaskReads.has(id);
     const permittedArea = (id: string, area: "discussion" | "timeline") => permitted(id) && !(scopedDetailIds.has(id) && detailAreaStatuses.get(id+":"+area) === "stale" && !detailReceipts.has(id+":"+area));
@@ -904,7 +725,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   }
   function publish() {
     isActive();
-    confirmed = attendanceState.projectConfirmed(tools.projectConfirmed(events.projectConfirmed(notifications.projectConfirmed(lifecycle.projectConfirmed(relationshipChanges.projectConfirmed(attachmentUploads.projectConfirmed(githubImports.projectConfirmed(commentCreations.projectConfirmed(blockerReports.projectConfirmed(confirmed))))))))));
+    confirmed = tools.projectConfirmed(events.projectConfirmed(notifications.projectConfirmed(lifecycle.projectConfirmed(relationshipChanges.projectConfirmed(attachmentUploads.projectConfirmed(githubImports.projectConfirmed(commentCreations.projectConfirmed(blockerReports.projectConfirmed(confirmed)))))))));
     for (const task of confirmed.tasks) {
       if (!matchesWorkspacePlacement("planning", task)) memberships.get("planning")?.delete(task.id);
       if (!matchesWorkspacePlacement("backlog", task)) {
@@ -930,10 +751,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       }
       return result;
     }) };
-    visible = sprintLock.project(backlogOrdering.project(sprintPlan.project(reviewWindow.project(sprintState.project(profileSettings.project(lifecycle.projectVisible(taskView)))))));
-    visible = attendanceState.projectVisible(githubSync.protect(githubSync.projectVisible(taskReviews.projectVisible(visible))));
+    visible = backlogOrdering.project(profileSettings.project(lifecycle.projectVisible(taskView)));
+    visible = githubSync.protect(githubSync.projectVisible(initiativeApprovals.projectVisible(visible)));
     visible = relationshipChanges.protect(relationshipChanges.projectVisible(attachmentUploads.protect(githubImports.protect(blockerReports.protect(blockerReports.projectVisible(visible))))));
-    visible = commitments.project(visible);
     visible = administration.projectVisible(tools.projectVisible(events.projectVisible(notifications.projectVisible(visible))));
 
     visible = protectedPublication(visible);
@@ -953,8 +773,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     };
     if ([...retainedTaskFields.get(task.id) || []].some(field => Object.prototype.hasOwnProperty.call(patch, field))) return Promise.resolve({ ok: false, kind: "versionConflict", status: 409, error: "Diese Detailfelder stammen aus einem älteren Stand. Bitte zuerst den vollständigen Stand vergleichen." });
     if (!isActive()) return Promise.resolve({ ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt.", status: 409 });
-    if (patch.status === "Review" || patch.reviewStatus === "requested") return taskReviews.publicState.requestTaskReview(task, patch);
-    if (sprintLock.blocksTask(task,patch.sprintId)) return Promise.resolve({ok:false,kind:"unconfirmed",code:"predecessor_unconfirmed",error:"Der Sprint-Abschluss ist noch nicht vollständig bestätigt. Diese Änderung wurde nicht gesendet."});
+    if (patch.status === "Review" || patch.status === "Nacharbeit" || Object.hasOwn(patch, "reviewStatus")) return Promise.resolve({ ok: false, kind: "rejected", status: 400, error: "Diese Änderung ist nicht mehr verfügbar. Lade die Aufgabe neu." });
     if (taskEffectsPending(task.id)) return Promise.resolve({ ok: false, kind: "unconfirmed", code: "predecessor_unconfirmed", error: "Eine betroffene Aufgabe ist noch nicht vollständig bestätigt. Diese Änderung wurde nicht gesendet." });
     if (backlogOrdering.blocksTask(task.id)) return Promise.resolve({ ok: false, kind: "unconfirmed", code: "predecessor_unconfirmed", error: "Die Rangfolge einer betroffenen Aufgabe ist noch nicht bestätigt. Diese Änderung wurde nicht gesendet." });
 
@@ -1062,7 +881,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     });
   }
   const lifecycle = createTaskLifecycle({
-    removalBlocked:task=>taskEffectsPending(task.id) || sprintLock.blocksTask(task) || backlogOrdering.blocksTask(task.id),
+    removalBlocked:task=>taskEffectsPending(task.id) || backlogOrdering.blocksTask(task.id),
     createTask: adapter.createTask,
     removeTask: adapter.removeTask,
     checkCreation: async () => { await planning.refreshWorkspace("planning"); return planning.workspace("planning").readStatus; },
@@ -1210,7 +1029,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     deleteEmptyEpic: task => lifecycle.removeTask(task,"delete_epic",""),
     async decideInitiativeApproval(task, action, note = "") {
       if (task.taskType !== "initiative") return { ok: false, kind: "rejected", status: 400, error: "Diese Freigabe ist nur für Initiativen verfügbar." };
-      if (action !== "reject") return taskReviews.publicState.decideTaskApproval(task, action, note);
+      if (action !== "reject") return initiativeApprovals.send(task, action, note);
       if (backlogBlocksRemoval(task)) return { ok: false, kind: "unconfirmed", error: "Eine betroffene Aufgabenänderung ist noch nicht bestätigt." };
       const result = await lifecycle.removeTask(task, "reject", note);
       return result.ok ? { ok: true, task: { id: task.id } } : result;
@@ -1228,15 +1047,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     administrationDeliveries: administration.delivery.views,
     checkAdministrationDelivery: administration.delivery.check,
     administrationDeliveryAvailability: administration.delivery.availability,
-    beginMeetingAttendance: attendanceState.begin,
-    meetingAttendance: attendanceState.pair,
-    meetingAttendanceEdits: attendanceState.views,
-    resumeMeetingAttendance: attendanceState.resume,
-    ...taskReviews.publicState,
-    taskReviewBasis: reviewBasis.view,
-    loadTaskReviewBasis: reviewBasis.load,
-    taskReviewOperations: taskReviews.views,
-    checkTaskReview: taskReviews.check,
+    initiativeApprovalOperations: initiativeApprovals.views,
+    checkInitiativeApproval: initiativeApprovals.check,
     beginAdministrationProjectEdit: administration.beginProject,
     administrationProjectEdits: administration.projectViews,
     resumeAdministrationProjectEdit: administration.resumeProject,
@@ -1284,9 +1096,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     reportTaskBlocker: blockerReports.report,
     taskBlockerReports: blockerReports.views,
     checkTaskBlockerReport: blockerReports.check,
-    beginSprintLock: (sprint,tasks,revision) => sprintLock.begin(sprint,tasks,revision),
-    sprintLocks: id => { isActive(); return sprintLock.views(id); },
-    resumeSprintLock: sprintLock.resume,
     beginBacklogOrder: backlogOrdering.begin,
     backlogOrders: backlogOrdering.views,
     resumeBacklogOrder: backlogOrdering.resume,
@@ -1298,59 +1107,15 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     },
     loadBacklogSupport,
     loadBacklogSelection,
-    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { parentMembershipCompleteIds: completeBacklogParentMembership(selection, id => { const task = confirmed.tasks.find(row => row.id === id); return task && !deniedTaskReads.has(id) && !lifecycle.isRemoved(task) ? task : undefined; }, id => taskEffectsPending(id) || backlogOrdering.blocksTask(id) || [...pending.values()].some(operation => operation.taskId === id)), invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selectedBacklog?.selection.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage), ...(commitments.pending() ? { commitments: "partial" as const } : {}), ...(scoreObjections.scoresUnconfirmed()?{scores:"partial" as const}:{} ) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles, sprints: view.readStatus === "forbidden" || !isActive() ? [] : visible.sprints, commitments: view.readStatus === "forbidden" || !isActive() ? [] : visible.sprintCommitments }, readStatus: view.readStatus }; },
+    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { parentMembershipCompleteIds: completeBacklogParentMembership(selection, id => { const task = confirmed.tasks.find(row => row.id === id); return task && !deniedTaskReads.has(id) && !lifecycle.isRemoved(task) ? task : undefined; }, id => taskEffectsPending(id) || backlogOrdering.blocksTask(id) || [...pending.values()].some(operation => operation.taskId === id)), invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selectedBacklog?.selection.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles }, readStatus: view.readStatus }; },
 
-    sprintPlan: () => { isActive(); return sprintPlan.view(); },
-    checkSprintPlan: () => sprintPlan.check(),
-    resumeSprintPlan: () => sprintPlan.resume(),
-    beginSprintPlan: () => sprintPlan.begin(),
-    checkReviewWindowSave: () => reviewWindow.check(),
-    reviewWindow: () => { const active = isActive(); return { hours: !active || sprintState.denied() ? null : visible.project.reviewObjectionWindowHours, edits: reviewWindow.views(), readStatus: workspaceStatuses.get("sprint") || "not-loaded" }; },
-    resumeReviewWindowEdit: () => reviewWindow.resume(),
-    beginReviewWindowEdit: hours => reviewWindow.begin(hours),
-    checkSprintSave: id => sprintState.check(id),
-    sprintEdits: id => sprintState.views(id),
-    beginSprintEdit: sprint => sprintState.begin(sprint),
-    resumeSprintCommitmentEdit: commitments.resume,
-    sprintCommitmentEdits: commitments.views,
-    scoreObjectionScore:(sprintId,profileId)=>{
-      if(!isActive()||sprintState.denied())return {score:null,complete:false};
-      const score=confirmed.founderSprintScores.find(row=>row.sprintId===sprintId&&row.profileId===profileId)||null;
-      return {score,complete:scoreObjections.scoreCurrent(sprintId,profileId)&&Boolean(score||sprintState.coverage().founderSprintScores==="complete")};
-    },
-    beginScoreObjectionCreation:scoreObjections.beginCreation,
-    resumeScoreObjectionCreation:scoreObjections.resumeCreation,
-    resumeScoreObjectionReview:scoreObjections.resume,
-    scoreObjectionOperations:scoreObjections.views,
-    beginScoreObjectionReview:scoreObjections.begin,
-    beginSprintCommitmentEdit: shown => commitments.begin(shown),
-    sprintCollection: sprintCollections.view,
-    loadSprintCollection,
-    loadSharedSprintSearch: query => loadSprintCollection(query, false, true),
-    cancelSprintCollection: sprintCollections.cancel,
-    selectedSprintScope: () => {
-      if (!selectedSprintDemand) return null;
-      const view = sprintCollections.view(selectedSprintDemand);
-      return { ...view, page: view.page || sprintCollections.membership(selectedSprintDemand.sprintId) };
-    },
-    sprintCompletion: completion.view,
-    loadSprintCompletion: completion.load,
-    checkSprintCompletion: completion.check,
-    sprintAssessment: assessment.view,
-    loadSprintAssessment: assessment.load,
-    checkSprintAssessment: assessment.check,
-    sprintWorkspace: () => {
-      isActive();
-      const data = sprintState.denied() ? emptyPlanningShellState : visible;
-      return { readStatus: workspaceStatuses.get("sprint") || "not-loaded", model: { coverage: { ...sprintViewCoverage(sprintState.coverage()), attendance: attendanceState.coverage(), ...(commitments.pending() ? { commitments: "partial" as const } : {}), ...(scoreObjections.scoresUnconfirmed()?{scores:"partial" as const}:{} ) }, revision: "", project: data.project, people: data.profiles, items: sprintState.denied() ? [] : planning.workspace("sprint").tasks, sprints: data.sprints, commitments: data.sprintCommitments, scores: data.founderSprintScores.filter(row=>scoreObjections.scoreCurrent(row.sprintId,row.profileId)), strikeStates: data.founderStrikeStates, strikeEvents: data.strikeEvents, objections: data.scoreObjections, meetings: data.meetings, attendance: data.meetingAttendance } };
-    },
     ...workweekCalendars.publicState,
     ...privateWorkweek.publicState,
     ...googleWorkspace.publicState,
     ...notifications.publicState,
     ...events.publicState,
     ...tools.publicState,
-    createTask: input => relationshipChanges.blocksTask(input.parentTaskId)||relationshipChanges.blocksTask(input.relatedTaskId||"") ? Promise.resolve({ok:false,kind:"unconfirmed",error:"Eine betroffene Beziehungsänderung ist noch nicht bestätigt. Die Erstellung wurde nicht gesendet."}) : taskReviews.blocksTask(input.parentTaskId)||taskReviews.blocksTask(input.relatedTaskId||"") ? Promise.resolve({ok:false,kind:"unconfirmed",error:"Die Freigabe einer betroffenen Aufgabe ist noch nicht bestätigt. Die Erstellung wurde nicht gesendet."}) : (backlogOrdering.pending() && input.taskType === "deliverable") || backlogOrdering.blocksTask(input.relatedTaskId || input.parentTaskId) ? Promise.resolve({ ok: false, kind: "unconfirmed", error: "Eine betroffene Rangänderung ist noch nicht bestätigt. Die Aufgabe wurde noch nicht erstellt." }) : lifecycle.createTask(input),
+    createTask: input => relationshipChanges.blocksTask(input.parentTaskId)||relationshipChanges.blocksTask(input.relatedTaskId||"") ? Promise.resolve({ok:false,kind:"unconfirmed",error:"Eine betroffene Beziehungsänderung ist noch nicht bestätigt. Die Erstellung wurde nicht gesendet."}) : initiativeApprovals.blocksTask(input.parentTaskId)||initiativeApprovals.blocksTask(input.relatedTaskId||"") ? Promise.resolve({ok:false,kind:"unconfirmed",error:"Die Freigabe einer betroffenen Aufgabe ist noch nicht bestätigt. Die Erstellung wurde nicht gesendet."}) : (backlogOrdering.pending() && input.taskType === "deliverable") || backlogOrdering.blocksTask(input.relatedTaskId || input.parentTaskId) ? Promise.resolve({ ok: false, kind: "unconfirmed", error: "Eine betroffene Rangänderung ist noch nicht bestätigt. Die Aufgabe wurde noch nicht erstellt." }) : lifecycle.createTask(input),
     taskLifecycle: () => lifecycle.views(),
     checkTaskLifecycle: id => lifecycle.check(id),
     withdrawTask: (task, reason) => backlogBlocksRemoval(task) ? Promise.resolve({ ok: false, kind: "unconfirmed", error: "Eine betroffene Aufgabenänderung ist noch nicht bestätigt." }) : lifecycle.removeTask(task, "withdraw", reason),
@@ -1509,7 +1274,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       scopedRead: scopedDetailIds.has(taskId),
       areaReadStatus: { discussion: detailAreaStatuses.get(taskId+":discussion") || "not-loaded", timeline: detailAreaStatuses.get(taskId+":timeline") || "not-loaded", relationships: detailAreaStatuses.get(taskId+":relationships") || "not-loaded" },
       task: deniedTaskReads.has(taskId) ? null : visible.tasks.find(task => task.id === taskId) || null,
-      saveStatus: githubSync.blocksTask(taskId) ? githubSync.view(taskId)?.phase === "syncing" ? "saving" : "unconfirmed" : taskReviews.blocksTask(taskId) ? taskReviews.blockingOperation(taskId)?.phase === "saving" ? "saving" : "unconfirmed" : relationshipChanges.blocksTask(taskId) ? relationshipChanges.pendingViews(taskId).some(view => view.phase === "saving") ? "saving" : "unconfirmed" : attachmentUploads.blocksTask(taskId) ? attachmentUploads.views(taskId).some(view => view.phase === "uploading") ? "saving" : "unconfirmed" : githubImports.blocksTask(taskId) ? githubImports.view(taskId)?.phase === "saving" ? "saving" : "unconfirmed" : blockerReports.saveStatus(taskId) || backlogOrdering.saveStatus(taskId) || status.get(taskId) || "saved", unavailable: detailUnavailable.get(taskId) || [], readStatus: detailStatuses.get(taskId) || "not-loaded",
+      saveStatus: githubSync.blocksTask(taskId) ? githubSync.view(taskId)?.phase === "syncing" ? "saving" : "unconfirmed" : initiativeApprovals.blocksTask(taskId) ? initiativeApprovals.blockingOperation(taskId)?.phase === "saving" ? "saving" : "unconfirmed" : relationshipChanges.blocksTask(taskId) ? relationshipChanges.pendingViews(taskId).some(view => view.phase === "saving") ? "saving" : "unconfirmed" : attachmentUploads.blocksTask(taskId) ? attachmentUploads.views(taskId).some(view => view.phase === "uploading") ? "saving" : "unconfirmed" : githubImports.blocksTask(taskId) ? githubImports.view(taskId)?.phase === "saving" ? "saving" : "unconfirmed" : blockerReports.saveStatus(taskId) || backlogOrdering.saveStatus(taskId) || status.get(taskId) || "saved", unavailable: detailUnavailable.get(taskId) || [], readStatus: detailStatuses.get(taskId) || "not-loaded",
       comments: deniedTaskReads.has(taskId) ? [] : visible.taskComments.filter(item => item.taskId === taskId),
       externalComments: deniedTaskReads.has(taskId) ? [] : visible.taskExternalComments.filter(item => item.taskId === taskId),
       blockers: deniedTaskReads.has(taskId) ? [] : visible.taskBlockers.filter(item => item.taskId === taskId),
@@ -1536,17 +1301,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     checkTaskSave(taskId) {
       if (!isActive()) return Promise.resolve({ outcome: "session-ended", readStatus: "not-needed" });
       if(githubSync.blocksTask(taskId))return githubSync.check(taskId);
-      const reviewOperation=taskReviews.blockingOperation(taskId)||taskReviews.views(taskId).find(op=>op.phase==="blocked");
-      if(reviewOperation)return taskReviews.check(reviewOperation.id);
-      const lockTask=confirmed.tasks.find(task=>task.id===taskId);
-      if(lockTask&&sprintLock.blocksTask(lockTask)) return (async():Promise<import("../planning-state").PlanningTaskSaveCheck>=>{
-        const checked=await sprintLock.check();
-        if(!isActive())return{outcome:"session-ended",readStatus:"not-needed"};
-        const current=confirmed.tasks.find(task=>task.id===taskId);
-        if(checked.outcome==="not-pending"&&current&&sprintLock.blocksTask(current)&&adapter.readTaskDetail)await planning.loadTaskDetail(taskId);
-        const after=confirmed.tasks.find(task=>task.id===taskId);
-        return after&&sprintLock.blocksTask(after)?{outcome:"unconfirmed",readStatus:checked.readStatus}:checked;
-      })();
+      const approvalOperation=initiativeApprovals.blockingOperation(taskId)||initiativeApprovals.views(taskId).find(op=>op.phase==="blocked");
+      if(approvalOperation)return initiativeApprovals.check(approvalOperation.id);
       if (relationshipChanges.blocksTask(taskId)) return relationshipChanges.checkTask(taskId);
       if (attachmentUploads.blocksTask(taskId)) return attachmentUploads.checkTask(taskId);
       if (githubImports.blocksTask(taskId)) return githubImports.check(taskId);
@@ -1625,7 +1381,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
             for (const id of childLists.get(taskId)?.ids || []) { deniedTaskReads.add(id); taskDeniedAt.set(id, deniedAt); }
             detachPlanningMetadata();
             if (workspaceStatuses.get("planning") !== "forbidden") workspaceStatuses.set("planning", "stale");
-            reviewBasis.invalidate(taskId, true); taskReviews.deny(taskId); githubSync.deny(taskId); blockerReports.denied(taskId); attachmentUploads.failed(taskId); relationshipChanges.denied(taskId);
+            initiativeApprovals.deny(taskId); githubSync.deny(taskId); blockerReports.denied(taskId); attachmentUploads.failed(taskId); relationshipChanges.denied(taskId);
           }
           if (!area || area === "target" || failedStatus === "forbidden") detailStatuses.set(taskId, failedStatus);
           if (area && area !== "target") detailAreaStatuses.set(key, failedStatus);
@@ -1663,8 +1419,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         })) invalidatePlanningSource();
         const detailProjection = applyTaskDetailModel(confirmed, result.model, result.unavailable, result.model.coverage || {});
         const profileRead = result.model.supportingData === "omitted" ? { data: detailProjection, stale: false } : profileSettings.acceptRead(detailProjection, { profiles: "partial" }, started, "planning", { ...detailProjection, profiles: [...result.model.people] }, ["notificationsEnabled", "googleChatUserId", "googleChatDmSpace"]);
-        const sprintRead = result.model.supportingData === "omitted" ? { data: profileRead.data, stale: false } : sprintState.acceptRead(profileRead.data, { sprints: "partial" }, started, { ...detailProjection, sprints: [...result.model.sprints] });
-        const next = sprintRead.data;
+        const next = profileRead.data;
         if (includesRelationships && !result.unavailable?.includes("relationships")) lifecycle.acceptRelationshipRead(next, started, result.model.coverage?.relationships === "complete", taskId);
         deniedTaskReads.delete(taskId);
         if (result.model.supportingData !== "omitted") acceptProfileScope(`task:${taskId}`, result.model.people);
@@ -1775,7 +1530,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         for (const task of returnedTasks) {
           if (!protectedIds.has(task.id) && !unresolvedIds.has(task.id)) taskReadAt.set(task.id, started);
         }
-        if (profileRead.stale || sprintRead.stale || unresolvedIds.size || returnedTasks.some(task => protectedIds.has(task.id) && !compatibleContext.has(task.id))) {
+        if (profileRead.stale || unresolvedIds.size || returnedTasks.some(task => protectedIds.has(task.id) && !compatibleContext.has(task.id))) {
           freshness = "stale";
           if (!result.unavailable?.length) detailStatuses.set(taskId, "stale");
           if (includesChildren) childLists.set(taskId, { ...childLists.get(taskId)!, readStatus: "stale" });
@@ -1796,9 +1551,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (isActive() && sessionRevision && (workspace === "planning" || workspace === "projects")) hydrationRequests.set(workspace, beginWorkspaceRead(workspace));
     },
     refreshWorkspace(workspace) {
-      if (workspace === "sprint" && adapter.readSprintCollection) return loadSprintCollection(selectedSprintDemand || {
-        scope: "selected", sprintId: null, filters: DEFAULT_SPRINT_TASK_FILTERS, continuation: null,
-      }, true);
       if (!isActive()) return Promise.resolve(false);
       if (workspace === "notifications" && adapter.readNotificationInbox) return notifications.publicState.loadNotificationPage();
       if (workspace === "backlog" && backlogSelectionQuery) {
@@ -2272,11 +2024,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (workspace === "events" && eventRead !== null) events.failed(error, eventRead);
       workspaceStatuses.set(workspace, readErrorStatus(error));
       if (workspace === "planning" && readErrorStatus(error) === "forbidden") denyPlanningScope();
-      if (workspace === "sprint" && readErrorStatus(error) === "forbidden") denySprintRead();
-      else {
-        if (workspace === "sprint") sprintState.readStatus(readErrorStatus(error));
-        profileSettings.readStatus(readErrorStatus(error), workspace);
-      }
+      profileSettings.readStatus(readErrorStatus(error), workspace);
       publish();
       return false;
     } finally { readTransports.delete(token.started); }
@@ -2610,16 +2358,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       Object.assign(covered,{[field]:[...incoming,...retained]});
     }
     const profileRead = profileSettings.acceptRead(covered, coverage, started, workspace, result.data, result.profileOmittedFields);
-    const sprintCoverage = { ...coverage }; delete sprintCoverage.meetingAttendance;
-    const sprintRead = sprintState.acceptRead(profileRead.data, sprintCoverage, started, result.data);
-    if (coverage.meetingAttendance) attendanceState.acceptRead(result.data.meetingAttendance, started, coverage.meetingAttendance === "complete");
-    const scoreRead=scoreObjections.acceptRead(sprintRead.data,coverage,started,result.data);
-    sprintRead.data=scoreRead.data;
-    const commitmentRead=commitments.acceptRead(result.data.sprintCommitments,coverage.sprintCommitments,started);
-    sprintRead.data.sprintCommitments=commitmentRead.rows;
     confirmed = {
-      ...sprintRead.data,
-      project: {...sprintRead.data.project,githubProjectOwner:projectRead.project.githubProjectOwner,githubProjectNumber:projectRead.project.githubProjectNumber},
+      ...profileRead.data,
+      project: {...profileRead.data.project,githubProjectOwner:projectRead.project.githubProjectOwner,githubProjectNumber:projectRead.project.githubProjectNumber},
       tasks: [...confirmed.tasks.map(task => replacements.get(task.id) || task), ...incoming.filter(task => !known.has(task.id))],
     };
     if (taskCoverage && !token.backlogArea) {
@@ -2630,7 +2371,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     }
     if (!memberships.has(workspace)) memberships.set(workspace, new Set());
     if (!token.backlogArea) completeness.set(workspace, taskCoverage || "none");
-    const stale = scoreRead.stale || commitmentRead.stale || projectRead.stale || rawIncoming.length !== incoming.length || sprintRead.stale || profileRead.stale || incoming.some(task => protectedIds.has(task.id) && (!token.page || (taskConfirmedAt.get(task.id) || 0) > started)) || (taskCoverage === "complete" && [...protectedIds].some(id => memberships.get(workspace)?.has(id)));
+    const stale = projectRead.stale || rawIncoming.length !== incoming.length || profileRead.stale || incoming.some(task => protectedIds.has(task.id) && (!token.page || (taskConfirmedAt.get(task.id) || 0) > started)) || (taskCoverage === "complete" && [...protectedIds].some(id => memberships.get(workspace)?.has(id)));
     if (token.backlogArea) backlogSupportStatuses.set(token.backlogArea, stale ? "stale" : "current");
     else workspaceStatuses.set(workspace, stale ? "stale" : "current");
     if (workspace === "planning" && boardResult && stale) { pageStatus = "stale"; if (token.page) columnReadStatus[token.page.column] = "stale"; }
@@ -2638,7 +2379,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     if (eventRead !== null) events.acceptRead({ events: result.data.events, coverage: result.eventCoverage || { range: null, completeness: "partial" } }, eventRead, Boolean(result.headerData && result.headerData.calendarEvents.state !== "idle"));
     notifications.acceptWorkspaceRead(workspace, result.data, result.headerData, notificationRead, result.notificationCoverage);
     if (!token.backlogArea) profileSettings.readStatus(stale ? "stale" : "current", workspace);
-    if (workspace === "sprint") sprintState.readStatus(stale ? "stale" : "current");
     if (result.currentProfile) actorIdentity = { ...result.currentProfile };
     if (workspace === "team") {
       teamMetricsPending?.controller.abort(); teamMetricsPending = undefined; teamMetricsReceipt = undefined; teamMetricsStatus = "not-loaded";
@@ -2665,7 +2405,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     teamMetricsPending?.controller.abort(); teamMetricsPending = undefined; teamMetricsReceipt = undefined; teamBasis = undefined; teamMetricsStatus = "not-loaded";
     backlogSelectionQuery = undefined;
     for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort();
-    candidateReads.clear(); sprintCollections.clear(); assessment.clear(); completion.clear();
+    candidateReads.clear();
     selectedBacklog = undefined; selectedBacklogRead?.controller.abort(); clearOrphanBacklog(true); displayedBacklogMembers.clear(); clearBacklogSupport();
     failedQueryDemand = undefined;
     planningInteraction = { selectedTaskId: null };
@@ -2690,11 +2430,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     editing.clear();
     hierarchy.clear();
     decisionLog.clear();
-    attendanceState.clear();
     relationshipChanges.clear();
     attachmentUploads.clear();
-    taskReviews.clear();
-    reviewBasis.clear();
+    initiativeApprovals.clear();
     githubSync.clear();
     githubConnection.clear();
     githubImports.clear();
@@ -2704,12 +2442,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     lifecycle.clear();
     administration.clear();
     backlogOrdering.clear();
-    sprintState.clear();
-    commitments.clear();
-    scoreObjections.clear();
-    reviewWindow.clear();
-    sprintPlan.clear();
-    sprintLock.clear();
     profileSettings.clear();
     profileTokens.clear();
     pending.clear();
@@ -2791,7 +2523,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       && read.session.expiresAt * 1000 > (adapter.now?.() ?? Date.now())
       && (!read.readAuthority || read.readAuthority.userId === userId && read.readAuthority.deadline > (adapter.now?.() ?? Date.now()));
     if (read?.readAuthority && !boundRead) return;
-    if (boundRead && read?.workspace === "sprint" && !selectedSprintDemand) seedSprintScope(read, data.tasks);
     const requested = hydrationRequests.get(workspace);
     hydrationRequests.delete(workspace);
     if (requiresBoundHydration && !boundRead) {
@@ -2835,7 +2566,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     restoreTaskFieldCoverage(data.tasks);
     for(const task of data.tasks)if(task.detailAvailability === "stale")detailStatuses.set(task.id,"stale");
     githubImports.acceptRead(data.taskExternalComments, ++sequence, false);
-    attendanceState.acceptRead(data.meetingAttendance, ++sequence, false);
     relationshipChanges.acceptRead(data.taskRelations, ++sequence, false);
     for (const taskId of new Set(data.taskActivity.map(row => row.taskId))) attachmentUploads.acceptRead(data.taskActivity, ++sequence, false, taskId);
     if (workspace === "tools") tools.acceptRead({ tools: data.fmdTools, completeness: "partial" }, tools.beginRead());
@@ -2867,10 +2597,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     if (notify) publish();
     else visible = confirmed;
     return true;
-  }
-  if (initialWorkspaceRead?.workspace === "sprint") {
-    selectedSprintDemand = initialWorkspaceRead.sprintScope?.query;
-    seedSprintScope(initialWorkspaceRead, initialData.tasks);
   }
   if (initialTaskDetailRead) acceptTaskDetailHydration(initialTaskDetailRead, false);
   if (initialWorkspaceRead?.workspace === "planning" && initialWorkspaceRead.board?.delivery && initialWorkspaceRead.readAuthority
@@ -2908,6 +2634,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       deferNotifications = true;
       try { endSession(); } finally { deferNotifications = false; }
     },
-    dispose: () => { for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort(); clearBacklogSupport(); clearOrphanBacklog(true); selectedBacklogRead?.controller.abort(); candidateReads.clear(); sprintCollections.clear(); assessment.clear(); completion.clear(); administration.clear(); reviewBasis.clear(); notifications.dispose(); unsubscribeSession?.(); },
+    dispose: () => { for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort(); clearBacklogSupport(); clearOrphanBacklog(true); selectedBacklogRead?.controller.abort(); candidateReads.clear(); administration.clear(); notifications.dispose(); unsubscribeSession?.(); },
   } };
 }

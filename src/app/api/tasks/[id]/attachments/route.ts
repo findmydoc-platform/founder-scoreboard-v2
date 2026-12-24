@@ -6,7 +6,6 @@ import { compactAlphanumeric, slugify } from "@/lib/slug";
 import { apiError } from "@/lib/api-response";
 import { auditRequestMetadata } from "@/lib/api-input";
 import { taskDetailPermissions } from "@/features/tasks/model/task-detail-permissions";
-import { TASK_COMPLETED_LOCKED_MESSAGE } from "@/features/reviews/model/task-review-state";
 
 const maxUploadBytes = 10 * 1024 * 1024;
 const allowedMimeTypes = new Set([
@@ -64,7 +63,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     ? detailPermissions.canEditEvidence
     : detailPermissions.canEditBrief;
   if (!canAttach) {
-    if (task.status === "Erledigt") return apiError(TASK_COMPLETED_LOCKED_MESSAGE, 409);
+    if (task.status === "Erledigt") return apiError("Dieses Issue ist nach dem Schließen geschützt. Öffne es wieder, bevor du den Inhalt änderst.", 409);
     return apiError("Du darfst für dieses Issue keine Anhänge hochladen.", 403);
   }
 

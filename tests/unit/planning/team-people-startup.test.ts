@@ -56,5 +56,5 @@ test("direct Team entry renders its people and CEO editing basis when Planning e
     expect.objectContaining({ id: "synthetic-founder", name: "Synthetic Founder", persistenceBasis: expect.objectContaining({ platform_role: "founder" }) }),
   ]));
   expect(page.props.initialHeaderData).toBeDefined();
-  expect(page.props.initialWorkspaceRead).toMatchObject({ workspace: "team", queryKey: "workspace", scopeRevision: "42", coverage: { profiles: "complete", tasks: "partial" }, readAuthority: { userId: expect.any(String), deadline: expect.any(Number) }, session: { revision: expect.any(String) } });
+  expect(page.props.initialWorkspaceRead).toMatchObject({ workspace: "team", queryKey: "workspace", scopeRevision: "42", coverage: { profiles: "complete" }, readAuthority: { userId: expect.any(String), deadline: expect.any(Number) }, session: { revision: expect.any(String) } });
 });

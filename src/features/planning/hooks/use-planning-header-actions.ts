@@ -43,18 +43,6 @@ export function usePlanningHeaderActions({
     }];
   }
 
-  if (workspace === "sprint") {
-    return [{
-      id: "add-task",
-      label: "Aufgabe hinzufügen",
-      variant: "secondary",
-      onClick: () => setTaskDialogDefaults({
-        taskType: "deliverable",
-        fixedDate: "",
-      }),
-    }];
-  }
-
   if (workspace === "projects" && canManageEpics(currentProfile?.platformRole)) {
     const initiativeDisabled = epicPlanningItems(data.tasks).length === 0;
     return [

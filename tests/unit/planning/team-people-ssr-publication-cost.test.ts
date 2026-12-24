@@ -92,7 +92,7 @@ for (const boundary of ["current", "source", "actor", "deadline"] as const) {
         persistenceBasis: { platform_role: "founder", org_role: "Operations" },
       });
       expect(page.props.initialData.tasks).toEqual([]);
-      expect(page.props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete", tasks: "partial" }, readAuthority: { deadline: expiry * 1000 } });
+      expect(page.props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete" }, readAuthority: { deadline: expiry * 1000 } });
       const delivery = Children.toArray(page.props.children).find(child => isValidElement(child) && child.type === PlanningServerHeaderSlots);
       if (!isValidElement<{ read: PlanningServerHeaderRead; results: Record<PlanningServerHeaderSlot, Promise<PlanningServerHeaderResult>> }>(delivery)) throw new Error("Reserved Header delivery missing");
       expect(delivery.props.read).toMatchObject({ userId: page.props.initialWorkspaceRead.session.userId, sessionRevision: page.props.initialWorkspaceRead.session.revision, deadline: expiry * 1000 });

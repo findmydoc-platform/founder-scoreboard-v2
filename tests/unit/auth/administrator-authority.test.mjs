@@ -17,7 +17,7 @@ test("a known administrator deadline cannot be prolonged by an active snapshot r
 
 
 test.each([
-  ["ceo", "planning.sprint.completion.read", true], ["founder", "planning.sprint.completion.read", false], ["deputy", "planning.sprint.completion.read", false], ["viewer", "team.read", true],
+  ["ceo", "planning.sprint.completion.read", false], ["founder", "planning.sprint.completion.read", false], ["deputy", "planning.sprint.completion.read", false], ["viewer", "team.read", true],
   ["ceo", "tools.create", true], ["founder", "tools.create", true], ["deputy", "tools.create", true], ["viewer", "tools.create", false],
   ["ceo", "planning.sprint.assign", false], ["deputy", "planning.sprint.assign", false], ["founder", "planning.sprint.assign", false], ["viewer", "planning.sprint.assign", false], ["unknown", "team.read", false],
 ])("%s retains its %s role boundary", async (role, action, allowed) => {

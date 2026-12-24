@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { requestPlanningHeaderData, requestPlanningWorkspaceData, requestSupportingWorkspaceData, requestSprintWorkspaceData } from "@/features/planning/model/planning-api-client";
+import { requestPlanningHeaderData, requestPlanningWorkspaceData, requestSupportingWorkspaceData } from "@/features/planning/model/planning-api-client";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
 
 afterEach(() => vi.useRealTimers());
@@ -10,10 +10,8 @@ test("independent notification headers are explicitly requested without changing
   await requestSupportingWorkspaceData(client, "profile");
   await requestSupportingWorkspaceData(client, "profile", { independentHeader: true });
   await requestSupportingWorkspaceData(client, "events", { independentHeader: true });
-  await requestSprintWorkspaceData(client);
-  await requestSprintWorkspaceData(client, { independentHeader: true });
   await requestPlanningWorkspaceData(client, "projects", undefined, { independentHeader: true });
-  expect(requestJson.mock.calls.map(call => call[0])).toEqual(["/api/profile-data", "/api/profile-data?header=independent", "/api/events-data?header=independent", "/api/sprint-data", "/api/sprint-data?header=independent", "/api/strategic-planning-data?header=independent"]);
+  expect(requestJson.mock.calls.map(call => call[0])).toEqual(["/api/profile-data", "/api/profile-data?header=independent", "/api/events-data?header=independent", "/api/strategic-planning-data?header=independent"]);
 });
 
 test("a stalled header request times out and the next request can succeed", async () => {

@@ -67,8 +67,6 @@ const model: BacklogModel = {
     task({ id: "deliverable-1", title: "Onboarding", taskType: "deliverable", parentTaskId: "initiative-1" }),
   ],
   people: [owner],
-  sprints: [],
-  commitments: [],
 };
 
 const receipt = { sourceRevision: "revision-1", scopeRevision: "scope-1", observedAt: "2026-11-18T09:00:00Z", validUntil: "2026-11-19T00:00:00Z" };

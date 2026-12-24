@@ -4,12 +4,10 @@ import { useCallback, useState, type SetStateAction } from "react";
 import type { InitiativeDraft } from "@/features/projects/model/hierarchy-state";
 import type { EpicDeleteTarget } from "@/features/projects/organisms/epic-delete-dialog";
 import type { EpicDraft } from "@/features/projects/model/hierarchy-state";
-import type { SprintPlanningOptions } from "@/features/sprint/model/sprint-planning-options";
 import type { NewTaskDraft } from "@/features/tasks/organisms/new-task-dialog";
-import type { PlanningShellState, PlanningFilterPreferences } from "@/lib/types";
+import type { PlanningFilterPreferences } from "@/lib/types";
 import { DELIVERY_STATUSES } from "@/lib/status";
 import { boardQuickFilters, boardRisks } from "../model/planning-board-query";
-import { addDaysIso } from "@/lib/planning-schedule";
 import { dateUrlField, enumUrlField, multiEnumUrlField, stringUrlField, useTableUrlState, type TableUrlHistoryMode, type TableUrlSchema } from "@/shared/hooks/use-table-url-state";
 
 export type PlanningFilters = PlanningFilterPreferences;
@@ -32,14 +30,12 @@ const planningFilterSchema: TableUrlSchema<PlanningFilters> = {
 type UsePlanningViewStateOptions = {
   planningState: import("../model/planning-state").PlanningState;
   workspace: import("../model/workspace-routes").AppWorkspace;
-  initialData: PlanningShellState;
   initialQuery?: import("../model/planning-board-query").PlanningBoardQuery;
 };
 
 export function usePlanningViewState({
   planningState,
   workspace,
-  initialData,
   initialQuery,
 }: UsePlanningViewStateOptions) {
   const [localSelectedTaskId, setLocalSelectedTaskId] = useState<string | null>(null);
@@ -54,13 +50,6 @@ export function usePlanningViewState({
   const [epicDeleteTarget, setEpicDeleteTarget] = useState<EpicDeleteTarget | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [sprintPlanningOptions, setSprintPlanningOptions] = useState<SprintPlanningOptions>({
-    firstSprintNumber: 2,
-    anchorStartDate: addDaysIso(initialData.sprints[0]?.startDate || new Date().toISOString().slice(0, 10), 7),
-    rhythmWeeks: 2,
-    horizonWeeks: 6,
-    targetSprintNumber: 0,
-  });
   const { state: filters, updateState: updateFilters, hasUrlState: hasPlanningFilterUrlState } = useTableUrlState({
     namespace: "tasks", schema: planningFilterSchema, initialState: initialQuery?.filters,
   });
@@ -82,10 +71,8 @@ export function usePlanningViewState({
     setMobileNavOpen,
     setSelectedTaskId,
     setShowFilters,
-    setSprintPlanningOptions,
     setTaskDialogDefaults,
     showFilters,
-    sprintPlanningOptions,
     taskDialogDefaults,
   };
 }

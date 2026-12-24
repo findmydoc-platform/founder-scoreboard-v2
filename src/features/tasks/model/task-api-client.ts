@@ -2,14 +2,13 @@
 
 import type { BrowserApiClient } from "@/lib/browser-api-client";
 import type { TaskDetailModel, TaskDetailUnavailableArea } from "@/features/tasks/model/task-detail-read-model";
-import type { ApprovalDecisionAction, PlanningShellState, Task, TaskActivity, TaskExternalComment, TaskRelation, TaskReview } from "@/lib/types";
+import type { ApprovalDecisionAction, PlanningShellState, Task, TaskActivity, TaskExternalComment, TaskRelation } from "@/lib/types";
 import type {
   TaskGitHubProjectionResult,
   TaskGitHubSyncCommand,
 } from "@/lib/github-sync/contract";
-import type { ReviewEvidenceSubmission } from "@/features/reviews/model/review-evidence";
 
-export function decideTaskApprovalRequest(apiClient: BrowserApiClient, taskId: string, action: ApprovalDecisionAction, expectedRevision: number, note = "") {
+export function decideInitiativeApprovalRequest(apiClient: BrowserApiClient, taskId: string, action: ApprovalDecisionAction, expectedRevision: number, note = "") {
   return apiClient.requestJson<{ error?: string; code?: string; conflictReason?: "revision"; task?: Task }>(`/api/tasks/${taskId}/approval`, {
     method: "POST",
     json: { action, expectedRevision, note },
@@ -173,41 +172,6 @@ export function reportTaskBlockerRequest(apiClient: BrowserApiClient, taskId: st
   return apiClient.requestJson<{ error?: string; code?: string; blocker?: PlanningShellState["taskBlockers"][number] }>(`/api/tasks/${taskId}/blockers`, {
     method: "POST",
     json: payload,
-  });
-}
-
-export function requestTaskReviewBasis(apiClient: BrowserApiClient, taskId: string, signal: AbortSignal) {
-  return apiClient.requestJson<{ basis?: import("@/features/reviews/model/deliverable-review-basis").DeliverableReviewBasis; error?: string }>(
-    `/api/tasks/${encodeURIComponent(taskId)}/review`, { signal, useDevProfileOverride: false });
-}
-
-export function reviewTaskRequest(apiClient: BrowserApiClient, taskId: string, payload: unknown) {
-  return apiClient.requestJson<{ error?: string; code?: string; conflictReason?: "revision"; activities?: TaskActivity[]; review?: TaskReview; task?: Partial<Task> }>(`/api/tasks/${taskId}/review`, {
-    method: "POST",
-    json: payload,
-  });
-}
-
-export function withdrawTaskReviewRequest(apiClient: BrowserApiClient, taskId: string, reason: string, expectedUpdatedAt: string) {
-  return apiClient.requestJson<{ error?: string; code?: string; conflictReason?: "revision"; activities?: TaskActivity[]; task?: Partial<Task> }>(`/api/tasks/${taskId}/review/withdraw`, {
-    method: "POST",
-    json: { reason, expectedUpdatedAt },
-  });
-}
-
-export function reopenTaskReviewRequest(
-  apiClient: BrowserApiClient,
-  taskId: string,
-  expectedUpdatedAt: string,
-  evidence: ReviewEvidenceSubmission = {},
-) {
-  return apiClient.requestJson<{ error?: string; code?: string; conflictReason?: "revision"; activities?: TaskActivity[]; task?: Partial<Task> }>(`/api/tasks/${taskId}/review/reopen`, {
-    method: "POST",
-    json: {
-      expectedUpdatedAt,
-      evidenceLinks: evidence.evidenceLink ? [evidence.evidenceLink] : [],
-      evidenceExceptionNote: evidence.evidenceExceptionNote || "",
-    },
   });
 }
 

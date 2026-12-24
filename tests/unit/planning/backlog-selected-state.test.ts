@@ -20,7 +20,7 @@ function response():SelectedRead {
   const row={...selected,detailAvailability:"summary" as const};omitted.forEach(field=>{delete row[field];});
   return {data:{...emptyPlanningShellState,tasks:[row,parent]},readAuthority:{userId:"selected-backlog-user",deadline},readActor:{profileId:actor.id,platformRole:actor.platformRole},
     coverage:{tasks:"partial",profiles:"partial",sprints:"partial",sprintCommitments:"partial"},taskCoverage:"partial",taskOmittedFields:omitted,
-    backlogCoverage:{items:"partial",people:"partial",sprints:"partial",commitments:"partial",strategies:"partial",raci:"partial",links:"partial"},
+    backlogCoverage:{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial"},
     backlogSelection:{parentProgressById:{[parent.id]:{total:1009,completed:1,unfinished:1008,percentage:0}},query,itemIds:[selected.id],contextIds:[parent.id],rankById:{[selected.id]:1008},total:1,coverage:"complete",continuation:null,
       sourceRevision:"selected-backlog-source",scopeRevision:"selected-backlog-scope",observedAt:new Date().toISOString(),validUntil:new Date(deadline).toISOString()}};
 }
@@ -38,7 +38,7 @@ test("selected Backlog coalesces compatible reads and keeps scoped membership, c
     const second=port.loadBacklogSelection?.(query,{immediate:true});
     expect(reads).toEqual([query]);
     held.resolve(response());expect(await first).toBe(true);expect(await second).toBe(true);
-    expect(planning.backlog()).toMatchObject({readStatus:"current",model:{selection:{itemIds:[selected.id],contextIds:[parent.id],rankById:{[selected.id]:1008},total:1,coverage:"complete"},coverage:{items:"partial",people:"partial",sprints:"partial",commitments:"partial"}}});
+    expect(planning.backlog()).toMatchObject({readStatus:"current",model:{selection:{itemIds:[selected.id],contextIds:[parent.id],rankById:{[selected.id]:1008},total:1,coverage:"complete"},coverage:{items:"partial",people:"partial"}}});
     expect(planning.taskDetail(selected.id).task).toMatchObject({note:selected.note,evidenceLinks:selected.evidenceLinks});
     await port.loadBacklogSelection?.(query,{immediate:true});expect(reads).toHaveLength(1);
   }finally{internal.dispose();}

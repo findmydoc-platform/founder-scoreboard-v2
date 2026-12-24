@@ -52,8 +52,8 @@ function ScopedRefreshFlow() {
       if(!selectedBacklog&&!support){setCounts(value=>({...value,hidden:value.hidden+1}));return Response.json({error:"Unselected workspace"},{status:503});}
       const deadline=Date.now()+(180_000),receipt={sourceRevision:scenario.version,scopeRevision:query.area||"members",observedAt:new Date(Date.now()).toISOString(),validUntil:new Date(deadline).toISOString()};
       const frame={readAuthority:{userId:itemPageUser.id,deadline},readActor:{profileId:itemPageProfile.id,platformRole:itemPageProfile.platformRole}};
-      const coverage={items:"partial",people:"partial",sprints:"partial",commitments:"partial",strategies:"partial",raci:"partial",links:"partial"} as const;
-      const base={revision:scenario.version,items:[],people:[],sprints:[],commitments:[],coverage};
+      const coverage={items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial"} as const;
+      const base={revision:scenario.version,items:[],people:[],coverage};
       if(selectedBacklog){
         setCounts(value=>({...value,membership:value.membership+1}));scenario.memberDeadline=receipt.validUntil;
         return Response.json({...frame,model:{...base,items:[compact(parent),compact(item)],people:[itemPageProfile],taskOmittedFields:omitted,selection:{...receipt,query,itemIds:[item.id],contextIds:[parent.id],rankById:{[item.id]:1},total:1,coverage:"complete",continuation:null}}});
@@ -66,7 +66,7 @@ function ScopedRefreshFlow() {
     }}).then(cleanup=>{if(!active)cleanup();else{restore=cleanup;setReady(true);}});
     return()=>{active=false;restore?.();if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous);};
   },[]);
-  return <>{Object.entries(counts).map(([key,count])=><output key={key} aria-label={`Scoped ${key} reads`}>{count}</output>)}{ready?<PlanningStateProvider><PlanningApp initialWorkspace="backlog" initialBacklogModel={{revision:"",items:[],people:[itemPageProfile],sprints:[],commitments:[],coverage:{items:"partial",people:"partial",sprints:"partial",commitments:"partial",strategies:"partial",raci:"partial",links:"partial"}}} initialData={{...emptyPlanningShellState,profiles:[itemPageProfile]}} initialHeaderData={itemPageHeaderData} initialAuthUser={itemPageUser} initialCurrentProfile={itemPageProfile} initialProtectedDataLoaded authRequired source="supabase"><ReceiptProbe/></PlanningApp></PlanningStateProvider>:null}</>;
+  return <>{Object.entries(counts).map(([key,count])=><output key={key} aria-label={`Scoped ${key} reads`}>{count}</output>)}{ready?<PlanningStateProvider><PlanningApp initialWorkspace="backlog" initialBacklogModel={{revision:"",items:[],people:[itemPageProfile],coverage:{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial"}}} initialData={{...emptyPlanningShellState,profiles:[itemPageProfile]}} initialHeaderData={itemPageHeaderData} initialAuthUser={itemPageUser} initialCurrentProfile={itemPageProfile} initialProtectedDataLoaded authRequired source="supabase"><ReceiptProbe/></PlanningApp></PlanningStateProvider>:null}</>;
 }
 const meta={title:"Planning/Visible scoped source refresh",component:ScopedRefreshFlow,parameters:{layout:"fullscreen",nextjs:{appDirectory:true,navigation:{pathname:"/backlog"}}},beforeEach:()=>{
   const originalInterval=window.setInterval,originalClearInterval=window.clearInterval,originalTimeout=window.setTimeout,originalClearTimeout=window.clearTimeout;

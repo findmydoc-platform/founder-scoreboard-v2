@@ -1,6 +1,6 @@
 import { TaskGitHubSyncNotice } from "@/features/tasks/molecules/task-github-sync-notice";
 import { hasGitHubIssue } from "@/lib/platform";
-import { TaskReviewOperationNotice } from "@/features/reviews/molecules/task-review-operation-notice";
+import { InitiativeApprovalOperationNotice } from "@/features/planning/molecules/initiative-approval-operation-notice";
 import { TaskLifecycleNotice } from "@/features/tasks/molecules/task-lifecycle-notice";
 import { AppSidebar } from "@/features/planning/organisms/app-sidebar";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
@@ -14,7 +14,6 @@ import { PlanningWorkspaceRenderer } from "@/features/planning/organisms/plannin
 import { FeatureTourProvider } from "@/features/product-tours/organisms/feature-tour-provider";
 import { ProductUpdatesProvider } from "@/features/product-updates/organisms/product-updates-provider";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
-import type { SprintWorkspaceModel } from "@/features/sprint/model/sprint-read-model";
 import type { AdministratorAccessController } from "@/features/administrator-access/hooks/use-administrator-access-controller";
 import type { AdministrationWorkspaceModel } from "@/features/administration/model/administration-read-model";
 
@@ -26,10 +25,9 @@ type PlanningAppShellProps = {
   onAdministratorAccessInvalid: () => void;
   source: "supabase";
   initialBacklogModel?: BacklogModel;
-  initialSprintModel?: SprintWorkspaceModel;
 };
 
-export function PlanningAppShell({ authRequired, controller, administratorAccessController, initialAdministrationModel = null, onAdministratorAccessInvalid, source, initialBacklogModel, initialSprintModel }: PlanningAppShellProps) {
+export function PlanningAppShell({ authRequired, controller, administratorAccessController, initialAdministrationModel = null, onAdministratorAccessInvalid, source, initialBacklogModel }: PlanningAppShellProps) {
   const {
     authAvailable,
     authBusy,
@@ -142,7 +140,7 @@ export function PlanningAppShell({ authRequired, controller, administratorAccess
         ) : null}
 
         {controller.planningState.taskGitHubSyncs().map(view=><TaskGitHubSyncNotice key={view.taskId} view={view} onCheck={()=>{void controller.planningState.checkTaskGitHubSync(view.taskId);}} onRetry={()=>{const task=controller.planningState.taskDetail(view.taskId).task;if(task)controller.syncTaskToGitHub(task,{createIfMissing:!hasGitHubIssue(task)});}}/>)}
-        {controller.planningState.taskReviewOperations().map(operation=><TaskReviewOperationNotice key={operation.id} operation={operation} onCheck={id=>{void controller.planningState.checkTaskReview(id);}} />)}
+        {controller.planningState.initiativeApprovalOperations().map(operation=><InitiativeApprovalOperationNotice key={operation.id} operation={operation} onCheck={id=>{void controller.planningState.checkInitiativeApproval(id);}} />)}
         {controller.planningState.taskLifecycle().map(operation => <TaskLifecycleNotice key={operation.id} operation={operation} onCheck={id => controller.planningState.checkTaskLifecycle(id)} />)}
         <PlanningWorkspaceRenderer
           controller={controller}
@@ -151,7 +149,6 @@ export function PlanningAppShell({ authRequired, controller, administratorAccess
           onAdministratorAccessInvalid={onAdministratorAccessInvalid}
           source={source}
           initialBacklogModel={initialBacklogModel}
-          initialSprintModel={initialSprintModel}
         />
         </ApplicationWorkspaceContext>
       </main>

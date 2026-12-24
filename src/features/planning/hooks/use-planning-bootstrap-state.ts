@@ -67,7 +67,6 @@ export function usePlanningBootstrapState({
   const viewState = usePlanningViewState({
     planningState,
     workspace,
-    initialData: safeInitialData,
     initialQuery: initialWorkspaceRead?.query || initialWorkspaceRead?.board?.query,
   });
   const { setSelectedTaskId } = viewState;

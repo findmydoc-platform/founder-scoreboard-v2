@@ -8,7 +8,6 @@ import type { usePlanningViewState } from "@/features/planning/hooks/use-plannin
 import { useProfileUiPreferenceSync } from "@/features/profile/hooks/use-profile-ui-preference-sync";
 import { useOwnProfileSettingsCommands } from "@/features/profile/hooks/use-own-profile-settings-commands";
 import { useInitiativeCommands } from "@/features/projects/hooks/use-initiative-commands";
-import { useReviewCommands } from "@/features/reviews/hooks/use-review-commands";
 import { useProfileSettingsCommands } from "@/features/team/hooks/use-profile-settings-commands";
 import { useTaskCollaborationCommands } from "@/features/tasks/hooks/use-task-collaboration-commands";
 import { useTaskMutationCommands } from "@/features/tasks/hooks/use-task-mutation-commands";
@@ -55,7 +54,7 @@ export function usePlanningCommandRegistry({
     refreshCurrentWorkspaceModel,
     setTaskDialogDefaults,
   });
-  const { syncTaskToGitHub, updateTask } = taskMutationCommands;
+  const { updateTask } = taskMutationCommands;
   const taskCollaborationCommands = useTaskCollaborationCommands({
     ...commandContext,
     selectedTask,
@@ -75,10 +74,6 @@ export function usePlanningCommandRegistry({
     setFilters,
   });
   const eventCommands = useFounderEventCommands(commandContext);
-  const reviewCommands = useReviewCommands({
-    ...commandContext,
-    syncTaskToGitHub,
-  });
   const profileSettingsCommands = useProfileSettingsCommands(commandContext);
   const ownProfileSettingsCommands = useOwnProfileSettingsCommands(commandContext);
   const fmdToolCommands = useFmdToolCommands(commandContext);
@@ -96,7 +91,6 @@ export function usePlanningCommandRegistry({
     notificationCommands,
     ownProfileSettingsCommands,
     profileSettingsCommands,
-    reviewCommands,
     taskCollaborationCommands,
     taskMutationCommands,
   };

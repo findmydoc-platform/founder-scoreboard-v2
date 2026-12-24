@@ -20,7 +20,7 @@ test("Epic Backlog pages its filtered primary class independently from unfiltere
   const reference=await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete Epic section reference was unavailable");
   const filters={...DEFAULT_BACKLOG_FILTERS,level:"epic" as const,query,status:"Offen"};
-  const model={revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete" as const,people:"complete" as const,sprints:"complete" as const,commitments:"complete" as const}};
+  const model={revision:reference.model.revision,items:reference.model.items,people:reference.model.people,coverage:{items:"complete" as const,people:"complete" as const}};
   const expected=Array.from({length:1008},(_,i)=>`${f.prefix}-selected-epic-${String(i+1).padStart(4,"0")}`);
   expect(buildBacklogOverviewViewModel(model,filters,false).visibleLevelTasks.map(row=>row.id)).toEqual(expected);
   expect(buildBacklogOverviewViewModel(model,{...filters,priority:"P2"},false).visibleLevelTasks).toEqual([]);

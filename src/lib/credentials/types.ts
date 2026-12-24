@@ -146,10 +146,10 @@ export type AdministratorCredentialInput =
 export type AdministratorCredentialResult = Awaited<ReturnType<typeof import("./internal/administrator").authorizeAdministrator>>;
 
 type PlanningRequestAction = {
-  action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.review.basis.read" | "planning.backlog.read" | "planning.sprint.read" | "planning.task.read" | "planning.task.update" | "planning.relationship.add" | "planning.relationship.remove" | "planning.task.delete" | "planning.task.create" | "planning.sprint.completion.read" | "planning.backlog.move" | "planning.approval.decide" | "planning.trash.withdraw" | "planning.trash.restore" | "planning.focus.write" | "planning.focus.delete" | "planning.attendance.read" | "planning.comment.create" | "planning.blocker.report" | "planning.attachment.write" | "planning.github-comments.import" | "planning.github-sync.apply" | "workweek.publish" | "workweek.restart" | "workweek.conflict.read" | "workweek.conflict.resolve" | "workweek.reconcile";
+  action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.backlog.read" | "planning.task.read" | "planning.task.update" | "planning.relationship.add" | "planning.relationship.remove" | "planning.task.delete" | "planning.task.create" | "planning.backlog.move" | "planning.approval.decide" | "planning.trash.withdraw" | "planning.trash.restore" | "planning.focus.write" | "planning.focus.delete" | "planning.comment.create" | "planning.blocker.report" | "planning.attachment.write" | "planning.github-comments.import" | "planning.github-sync.apply" | "workweek.publish" | "workweek.restart" | "workweek.conflict.read" | "workweek.conflict.resolve" | "workweek.reconcile";
 };
 export type PlanningCredentialInput = (
   | { credential: { kind: "session-request"; request: NextRequest }; action: PlanningRequestAction["action"] }
-  | { credential: { kind: "server-cookies" }; action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.backlog.read" | "planning.sprint.read" | "planning.task.read" }
+  | { credential: { kind: "server-cookies" }; action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.backlog.read" | "planning.task.read" }
 ) & { targetId?: string; targetIds?: readonly string[] };
 export type PlanningCredentialResult = Awaited<ReturnType<typeof import("./internal/planning").authorizePlanning>>;

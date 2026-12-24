@@ -16,7 +16,7 @@ type SupportPort = { loadBacklogSupport?(query: BacklogSupportQuery, options?: {
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 function frame(deadline: number): PlanningWorkspaceRead {
   return { data: emptyPlanningShellState, readAuthority: { userId, deadline }, readActor: { profileId: actor.id, platformRole: actor.platformRole },
-    taskCoverage: "none", coverage: {}, backlogCoverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial" } };
+    taskCoverage: "none", coverage: {}, backlogCoverage: { items: "partial", people: "partial" } };
 }
 function receipt(deadline: number) {
   return { coverage: "complete" as const, sourceRevision: "support-source", scopeRevision: "support-scope", observedAt: new Date().toISOString(), validUntil: new Date(deadline).toISOString() };

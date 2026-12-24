@@ -2,14 +2,12 @@
 
 import dynamic from "next/dynamic";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
-import { futureSprintDrafts } from "@/features/planning/model/planning-app-model";
 import { PlanningTaskViewRenderer } from "@/features/planning/organisms/planning-task-view-renderer";
 import { WorkspaceContentSkeleton } from "@/features/planning/templates/workspace-loading-shell";
 import { TaskGitHubSyncQueue } from "@/features/tasks/organisms/task-github-sync-queue";
 import { canManageEpics } from "@/features/projects/model/epic-policy";
 import { isLocalLoginSimulationEnabled } from "@/lib/local-development-auth";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
-import type { SprintWorkspaceModel } from "@/features/sprint/model/sprint-read-model";
 import type { AuthorityCapabilities } from "@/features/administrator-access/model/administrator-access";
 import type { AdministrationWorkspaceModel } from "@/features/administration/model/administration-read-model";
 import { notificationCountSlot } from "@/features/notifications/model/notification-count-slot";
@@ -24,7 +22,6 @@ const ProjectsOverview = dynamic(() => import("@/features/projects/organisms/pro
 const ProfileSettingsOverview = dynamic(() => import("@/features/profile/organisms/profile-settings-overview").then((mod) => mod.ProfileSettingsOverview), { loading: GenericWorkspacePanelLoading });
 const NotificationsOverview = dynamic(() => import("@/features/notifications/organisms/notifications-overview").then((mod) => mod.NotificationsOverview), { loading: GenericWorkspacePanelLoading });
 const PlanningDecisionLog = dynamic(() => import("@/features/decision-log/organisms/planning-decision-log").then(mod => mod.PlanningDecisionLog), { loading: GenericWorkspacePanelLoading });
-const SprintScoreTableOverview = dynamic(() => import("@/features/sprint/organisms/sprint-score-overview").then((mod) => mod.SprintScoreTableOverview), { loading: GenericWorkspacePanelLoading });
 const FmdQuickLinksOverview = dynamic(() => import("@/features/tools/organisms/fmd-quick-links-overview").then((mod) => mod.FmdQuickLinksOverview), { loading: GenericWorkspacePanelLoading });
 const TeamOverview = dynamic(() => import("@/features/team/organisms/team-overview").then((mod) => mod.TeamOverview), { loading: GenericWorkspacePanelLoading });
 const AdministrationWorkspaceHost = dynamic(() => import("@/features/administration/organisms/administration-workspace-host").then((mod) => mod.AdministrationWorkspaceHost), { loading: GenericWorkspacePanelLoading });
@@ -36,10 +33,9 @@ type PlanningWorkspaceRendererProps = {
   onAdministratorAccessInvalid: () => void;
   source: "supabase";
   initialBacklogModel?: BacklogModel;
-  initialSprintModel?: SprintWorkspaceModel;
 };
 
-export function PlanningWorkspaceRenderer({ controller, administrationCapabilities, initialAdministrationModel = null, onAdministratorAccessInvalid, source, initialBacklogModel, initialSprintModel }: PlanningWorkspaceRendererProps) {
+export function PlanningWorkspaceRenderer({ controller, administrationCapabilities, initialAdministrationModel = null, onAdministratorAccessInvalid, source, initialBacklogModel }: PlanningWorkspaceRendererProps) {
   const {
     actualProfile,
     authBusy,
@@ -70,9 +66,7 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
     setEpicDeleteTarget,
     setEpicDialogDefaults,
     setTaskDialogDefaults,
-    setSprintPlanningOptions,
     signIn,
-    sprintPlanningOptions,
     createFmdTool,
     loadFmdToolMetadata,
     updateFmdTool,
@@ -85,7 +79,6 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
     withdrawInitiative,
     workspace,
   } = controller;
-  const canManageSprint = currentProfile?.platformRole === "ceo" || currentProfile?.platformRole === "deputy";
   const canManageProjectEpics = canManageEpics(currentProfile?.platformRole);
 
   return (
@@ -157,7 +150,6 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
           actualProfile={actualProfile}
           apiClient={apiClient}
           planningState={controller.planningState}
-          tasks={data.tasks}
           pending={isPending}
           canManageTeam={currentProfile?.platformRole === "ceo"}
           onSaveProfileSettings={saveProfileSettings}
@@ -172,43 +164,6 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
           source={source}
           onSaveOwnProfileSettings={saveOwnProfileSettings}
         />
-      )}
-      {workspace === "sprint" && (
-        initialSprintModel ? <SprintScoreTableOverview
-          planningState={controller.planningState}
-          pending={isPending}
-          onOpenTask={openTaskPanel}
-          onRequestReview={async (task, evidence) => {
-            const result = await updateTask(task, {
-              status: "Review",
-              reviewStatus: "requested",
-              scoreFinal: false,
-              ...(evidence?.evidenceLink ? { evidenceLinks: [...task.evidenceLinks, evidence.evidenceLink] } : {}),
-              reviewEvidenceExceptionNote: evidence?.evidenceExceptionNote || "",
-            });
-            return result.ok;
-          }}
-          onChangeStatus={(task, status) => updateTask(task, { status })}
-          onAssignSprint={async (task, sprintId) => {
-            const owner = controller.planningState;
-            if (!owner.protectedCache()?.tasks.some(item => item.id === task.id)) {
-              const target = await owner.loadTaskDetail(task.id, { area: "target" });
-              if (!target.ok) return;
-            }
-            await updateTask(task, { sprintId });
-          }}
-          sprintPlanningOptions={sprintPlanningOptions}
-          plannedSprintCount={futureSprintDrafts(
-            data.sprints,
-            sprintPlanningOptions,
-            new Set(data.tasks.filter((task) => task.sprintId).map((task) => task.sprintId)),
-            data.project.reviewObjectionWindowHours,
-          ).length}
-          onUpdateSprintPlanning={setSprintPlanningOptions}
-          currentProfile={currentProfile}
-          canManageSprint={canManageSprint}
-          reviewObjectionWindowHours={data.project.reviewObjectionWindowHours}
-        /> : null
       )}
       {workspace === "notifications" && (
         <NotificationsOverview

@@ -30,17 +30,17 @@ test("complete empty queries change only their membership while detail identitie
   const other = { ...task, id: "task-b", title: "Team only" };
   const { planning } = createPlanningState({ userId: "user-a", initialData: initial, adapter: {
     saveTask: async () => ({ task }), readTaskDetail: async () => ({ model: detail() }),
-    readWorkspace: async workspace => ({ data: { ...initial, tasks: workspace === "team" ? [other] : [] }, taskCoverage: workspace === "planning" ? "complete" : "partial" }),
+    readWorkspace: async workspace => ({ data: { ...initial, tasks: workspace === "projects" ? [other] : [] }, taskCoverage: workspace === "planning" ? "complete" : "partial" }),
   } });
   await planning.loadTaskDetail(task.id);
-  await planning.refreshWorkspace("team");
+  await planning.refreshWorkspace("projects");
   await planning.refreshWorkspace("planning");
   expect(planning.board().tasks).toEqual([]);
-  expect(planning.workspace("team")).toMatchObject({ tasks: [other], readStatus: "current", completeness: "partial" });
+  expect(planning.workspace("projects")).toMatchObject({ tasks: [other], readStatus: "current", completeness: "partial" });
   expect(planning.taskDetail(task.id).task?.title).toBe("Board task");
   expect(planning.taskDetail(task.id).comments).toEqual([comment]);
   expect(planning.protectedCache("planning")?.tasks).toEqual([]);
-  expect(planning.protectedCache("team")?.tasks).toEqual([other]);
+  expect(planning.protectedCache("projects")?.tasks).toEqual([other]);
 });
 
 test("degraded detail reads retain discussion and do not replace newer related task identities", async () => {
@@ -55,7 +55,7 @@ test("degraded detail reads retain discussion and do not replace newer related t
   await planning.loadTaskDetail(task.id);
   const delayed = planning.loadTaskDetail(task.id);
   expect(planning.taskDetail(task.id).readStatus).toBe("loading");
-  await planning.refreshWorkspace("team");
+  await planning.refreshWorkspace("projects");
   old.resolve({ model: { ...detail(), discussion: { comments: [], externalComments: [] }, relatedItems: [other] }, unavailable: ["discussion"] });
   await delayed;
   expect(planning.taskDetail(task.id)).toMatchObject({ comments: [comment], readStatus: "unavailable", unavailable: ["discussion"] });
@@ -150,7 +150,7 @@ test("a newer scoped read protects common identity from an older detail response
     readWorkspace: async () => ({ data: { ...initial, tasks: [{ ...task, title: "New task", updatedAt: "opaque-new" }] } }),
   } });
   const loading = planning.loadTaskDetail(task.id);
-  await planning.refreshWorkspace("team");
+  await planning.refreshWorkspace("projects");
   response.resolve({ model: detail() });
   await loading;
   expect(planning.taskDetail(task.id)).toMatchObject({ task: { title: "New task", updatedAt: "opaque-new" }, readStatus: "stale" });

@@ -11,11 +11,10 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { TaskUpdateCommand } from "@/features/tasks/hooks/task-mutation-command-types";
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { BacklogModel } from "../model/backlog-read-model";
-import type { AuthenticatedProfile, Sprint, Task } from "@/lib/types";
-const sprint: Sprint = { id: "sprint-1", name: "Sprint 1", status: "active", startDate: "2026-10-26", endDate: "2026-11-01", reviewDueAt: "2026-11-03", scoreLocked: false, updatedAt: "s1" };
+import type { AuthenticatedProfile, Task } from "@/lib/types";
 const tasks = [taskDetailStoryTask({ id: "a", title: "Deliverable Alpha", taskType: "deliverable", placement: "backlog", approvalStatus: "approved", parentTaskId: "initiative", parentApprovalStatus: "approved", assigneeId: "founder", ownerId: "founder", sprintId: "", updatedAt: "r1", order: 10 }), taskDetailStoryTask({ id: "b", title: "Deliverable Beta", taskType: "deliverable", placement: "backlog", approvalStatus: "approved", parentTaskId: "initiative", parentApprovalStatus: "approved", assigneeId: "founder", ownerId: "founder", sprintId: "", updatedAt: "r1", order: 20 }), taskDetailStoryTask({ id: "initiative", title: "Approved Initiative", taskType: "initiative", approvalStatus: "approved", parentTaskId: "", updatedAt: "i1" })];
 const lead: AuthenticatedProfile = { id: "founder", platformRole: "ceo", name: "CEO", githubLogin: "" };
-const model: BacklogModel = { revision: "initial", items: tasks, people: [], sprints: [sprint], commitments: [], coverage: { items: "complete", people: "complete", sprints: "complete", commitments: "complete", strategies: "complete", raci: "complete", links: "complete" } };
+const model: BacklogModel = { revision: "initial", items: tasks, people: [], coverage: { items: "complete", people: "complete", strategies: "complete", raci: "complete", links: "complete" } };
 const unexpectedTaskUpdate: TaskUpdateCommand = async () => { throw new Error("Unexpected task update"); };
 const controls = new Map<string, { completeRead(): void; completeMove(): void; writes(): number }>();
 function Fixture({ scenario = "success" }: { scenario?: string }) {
@@ -37,7 +36,7 @@ function Fixture({ scenario = "success" }: { scenario?: string }) {
    };
    const value = { client, completeRead: () => completeRead(), completeMove: () => completeMove(), writes: () => writes }; controls.set(scenario, value); return value;
  });
- const [owner] = useState(() => { const value = createBrowserPlanningState({ initialData: { ...emptyPlanningShellState, tasks, sprints: [sprint] }, initialWorkspace: "backlog", initialUserId: "backlog-user", initialHeaderData: emptyPlanningHeaderData, initialCurrentProfile: lead }); value.runtime.session = {userId:value.runtime.userId,revision:"story-session",expiresAt:4102444800,user:{id:value.runtime.userId}}; value.runtime.apiClient = network.client; return value.owner; });
+ const [owner] = useState(() => { const value = createBrowserPlanningState({ initialData: { ...emptyPlanningShellState, tasks }, initialWorkspace: "backlog", initialUserId: "backlog-user", initialHeaderData: emptyPlanningHeaderData, initialCurrentProfile: lead }); value.runtime.session = {userId:value.runtime.userId,revision:"story-session",expiresAt:4102444800,user:{id:value.runtime.userId}}; value.runtime.apiClient = network.client; return value.owner; });
  useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
  const [showBacklog, setShowBacklog] = useState(true);
  return <main><button onClick={() => setShowBacklog(value => !value)}>Ansicht wechseln</button><h1>Backlog ordering</h1><button onClick={() => void owner.planning.refreshWorkspace("backlog")}>Start background read</button><p>Detail Alpha version: {owner.planning.taskDetail("a").task?.updatedAt}</p><p>Detail Alpha order: {owner.planning.taskDetail("a").task?.order}</p><p>Detail Beta order: {owner.planning.taskDetail("b").task?.order}</p>{showBacklog ? <BacklogOverview readMode="legacy" planningState={owner.planning} currentProfile={lead} updateTask={unexpectedTaskUpdate} onOpenTask={() => {}} onCreatePlanningItem={() => {}} /> : <p>Andere Planning-Ansicht</p>}</main>;
@@ -84,7 +83,7 @@ function IndependentBacklogChildrenStory() {
  const [bundle]=useState(()=>{
   const profile={id:"backlog-child-founder",name:"Synthetic Founder",platformRole:"ceo" as const,orgRole:"CEO",githubLogin:"",weeklyCapacity:40};
   const source=[childAreaParent,childAreaPreview],data={...emptyPlanningShellState,tasks:source,profiles:[profile]};
-  const initial:BacklogModel={revision:"backlog-selected-source",items:source,people:[profile],sprints:[],commitments:[],coverage:{items:"partial",people:"complete",sprints:"complete",commitments:"complete",strategies:"complete",raci:"complete",links:"complete"}};
+  const initial:BacklogModel={revision:"backlog-selected-source",items:source,people:[profile],coverage:{items:"partial",people:"complete",strategies:"complete",raci:"complete",links:"complete"}};
   const deadline=Date.now()+60_000,userId="backlog-child-user";
   let fail=()=>{},resolve=()=>{};
   const omitted:(keyof Task)[]=["description","problemStatement","intendedOutcome","scopeConstraints","acceptanceCriteria","evidenceRequired","definitionOfDone","note","strategy","raciAssignments","evidenceLinks","linkedPullRequests","reviewEvidenceExceptionNote","githubIssueSyncError","decisionNote","carryoverReason","dependsOn","evidenceLink","assignee","owner","createdBy"];
@@ -140,18 +139,17 @@ function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = fals
   const profile={id:"scoped-backlog-ceo",name:"Synthetic CEO",platformRole:"ceo" as const,orgRole:"CEO",githubLogin:"",weeklyCapacity:40};
   const parent=taskDetailStoryTask({id:"scoped-backlog-parent",title:"Vollständiger ausgewählter Kontext",taskType:"initiative",parentTaskId:"",updatedAt:"2026-11-01T12:00:00Z"});
   const rows=Array.from({length:smallComplete?2:1008},(_,index)=>{const n=index+1;return taskDetailStoryTask({id:`scoped-candidate-${n}`,title:n===1008?"Nur über Beschreibung gefunden":`Backlog-Zeile ${n}`,
-    placement:"backlog",description:n===1008?"Verdeckter Suchtext":"Ordinary description",parentTaskId:parent.id,order:n*10,approvalStatus:n%3===1?"proposed":"approved",sprintId:n%3===2?sprint.id:"",
+    placement:"backlog",description:n===1008?"Verdeckter Suchtext":"Ordinary description",parentTaskId:parent.id,order:n*10,approvalStatus:n%3===1?"proposed":"approved",
     assigneeId:profile.id,ownerId:profile.id,assignee:profile.name,owner:profile.name,hours:1,updatedAt:"2026-11-01T12:00:00Z"});});
   const done=taskDetailStoryTask({id:"scoped-completed",title:"Erledigter Kontext",parentTaskId:parent.id,placement:"board",status:"Erledigt"});
-  const fullModel:BacklogModel={revision:"scoped-source",items:[parent,...rows,done],people:[profile],sprints:[sprint],
-    commitments:[{id:1,sprintId:sprint.id,profileId:profile.id,commitmentLevel:"Standard",weeklyHours:13,note:"",updatedAt:"2026-11-01T12:00:00Z"}],
-    coverage:{items:"complete",people:"complete",sprints:"complete",commitments:"complete",strategies:"complete",raci:"complete",links:"complete"}};
+  const fullModel:BacklogModel={revision:"scoped-source",items:[parent,...rows,done],people:[profile],
+    coverage:{items:"complete",people:"complete",strategies:"complete",raci:"complete",links:"complete"}};
   const deadline=Date.now()+60_000,userId="scoped-backlog-user";
   const receipt=(scope:string)=>({coverage:"complete" as const,scopeRevision:scope,sourceRevision:"scoped-source",observedAt:new Date().toISOString(),validUntil:new Date(deadline).toISOString()});
   const omitted:(keyof Task)[]=["description","problemStatement","intendedOutcome","scopeConstraints","acceptanceCriteria","evidenceRequired","definitionOfDone","note","strategy","raciAssignments","evidenceLinks","linkedPullRequests","reviewEvidenceExceptionNote","githubIssueSyncError","decisionNote","carryoverReason"];
   const compact=(task:Task)=>{const value={...task,detailAvailability:"summary" as const};omitted.forEach(field=>{delete value[field];});return value;};
-  const partial={items:"partial" as const,people:"partial" as const,sprints:"partial" as const,commitments:"partial" as const,strategies:"partial" as const,raci:"partial" as const,links:"partial" as const};
-  const empty:BacklogModel={revision:"scoped-source",items:[],people:[],sprints:[],commitments:[],coverage:partial};
+  const partial={items:"partial" as const,people:"partial" as const,strategies:"partial" as const,raci:"partial" as const,links:"partial" as const};
+  const empty:BacklogModel={revision:"scoped-source",items:[],people:[],coverage:partial};
   const response=(model:BacklogModel)=>({response:new Response(null),body:{model,readAuthority:{userId,deadline},readActor:{profileId:profile.id,platformRole:profile.platformRole}}});
   const client:BrowserApiClient={async requestJson<T>(input:Parameters<BrowserApiClient["requestJson"]>[0]){
     const url=new URL(String(input),"http://localhost:3000"),raw=url.searchParams.get("scope");
@@ -172,7 +170,7 @@ function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = fals
         setRequests(value=>({...value,selected:value.selected+1}));
         const query={view:"backlog" as const,filters:{...scope.filters,level:"deliverable" as const},limit:scope.limit||20,...(scope.continuation?{continuation:scope.continuation}:{})};
         const selected=buildBacklogTableViewModel(fullModel,query.filters).visibleItems,chosen=selected.slice(0,query.limit);
-        return response({...empty,items:[...(chosen.length?[parent]:[]),...chosen.map(item=>item.task)].map(compact),people:[profile],sprints:[sprint],taskOmittedFields:omitted,
+        return response({...empty,items:[...(chosen.length?[parent]:[]),...chosen.map(item=>item.task)].map(compact),people:[profile],taskOmittedFields:omitted,
           selection:{...receipt("selected"),query,itemIds:chosen.map(item=>item.task.id),contextIds:chosen.length?[parent.id]:[],rankById:Object.fromEntries(chosen.map(item=>[item.task.id,item.rank])),
             ...(parentRollups?{parentProgressById:chosen.length?{[parent.id]:{total:rows.length+1,completed:1,unfinished:rows.length,percentage:Math.round(100/(rows.length+1))}}:{}}:{}),
             total:selected.length,coverage:chosen.length===selected.length?"complete":"partial",continuation:chosen.length===selected.length?null:"selected-next"}}) as BrowserApiJsonResult<T>;
@@ -238,7 +236,7 @@ function SelectedInitiativeBacklogStory({ stalePage = false }: { stalePage?: boo
    taskType:"initiative",parentTaskId:parent.id,status:index===20?"Erledigt":"Offen",description:"Strategischer Suchtext",ownerId:profile.id,assigneeId:profile.id,owner:profile.name,assignee:profile.name,order:index+1,updatedAt:"2026-11-01T12:00:00Z"}));
   const omitted:(keyof Task)[]=["description","problemStatement","intendedOutcome","scopeConstraints","acceptanceCriteria","evidenceRequired","definitionOfDone","note","strategy","raciAssignments","evidenceLinks","linkedPullRequests","reviewEvidenceExceptionNote","githubIssueSyncError","decisionNote","carryoverReason"];
   const compact=(task:Task)=>{const row={...task,detailAvailability:"summary" as const};omitted.forEach(field=>{delete row[field];});return row;};
-  const empty:BacklogModel={revision:"strategic-source",items:[],people:[],sprints:[],commitments:[],coverage:{items:"partial",people:"partial",sprints:"partial",commitments:"partial",strategies:"partial",raci:"partial",links:"partial"}};
+  const empty:BacklogModel={revision:"strategic-source",items:[],people:[],coverage:{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial"}};
   let invalidated = false;
   const receipt=(scopeRevision:string)=>({scopeRevision,sourceRevision:invalidated ? "strategic-source-current" : "strategic-source",observedAt:"2026-11-01T12:00:00Z",validUntil:new Date(deadline).toISOString()});
   const response=(model:BacklogModel)=>({response:new Response(null),body:{model,readAuthority:{userId,deadline},readActor:{profileId:profile.id,platformRole:profile.platformRole}}});

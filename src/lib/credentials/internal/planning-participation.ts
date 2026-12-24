@@ -43,13 +43,5 @@ export function planningParticipationOperations({ action, targetId, profile, ser
       if (!lead && entry.data.profile_id !== profile.id) return denied();
       return await service.from("task_focus_items").delete().eq("id", Number(targetId));
     },
-    async readAttendanceMeeting() {
-      if (action !== "planning.attendance.read" || !targetId || await current()) return denied();
-      return await service.from("meetings").select("id,title").eq("id", Number(targetId)).single();
-    },
-    async readAttendance(profileId: string) {
-      if (action !== "planning.attendance.read" || !targetId || !profile || (!lead && profileId !== profile.id) || await current()) return denied();
-      return await service.from("meeting_attendance").select("id,meeting_id,profile_id,status,absence_reason,reason_accepted,written_update,points,created_at,updated_at").eq("meeting_id", Number(targetId)).eq("profile_id", profileId).maybeSingle();
-    },
   };
 }
