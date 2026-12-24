@@ -219,7 +219,7 @@ export const DeniedChildListKeepsASafeOutcome: Story = { args: { failure: "forbi
 
 async function openHeldChild(canvasElement: HTMLElement) {
   const canvas = within(canvasElement);
-  await userEvent.click(await canvas.findByRole("link", { name: "On-demand child", exact: true }));
+  await userEvent.click(await canvas.findByRole("link", { name: /^On-demand child$/ }));
   await waitFor(() => expect(completeOpenedTarget).toBeDefined());
   return { canvas };
 }
