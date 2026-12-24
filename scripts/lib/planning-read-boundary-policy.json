@@ -117,8 +117,8 @@
     "CONTEXT": {
       "consumer": "CONTEXT",
       "owner": "Planning Items integration owner",
-      "reason": "Preserve the complete nontrashed external Planning context and candidate identities.",
-      "evidence": "tests/integration/personal-planning-credential.test.ts; docs/team-planning-items-api.md",
+      "reason": "Return the authorized active project context with canonical placement, ordered manual evidence, linked pull requests and candidate identities.",
+      "evidence": "tests/integration/personal-planning-credential.test.ts; tests/integration/personal-planning-creation.test.ts; docs/team-planning-items-api.md",
       "expiresWhen": "Remove on accepted CONTEXT migration #662."
     },
     "DIGEST": {
@@ -625,7 +625,7 @@
       "from": "src/features/planning-items/model/planning-items-context.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "f56edf25a6865c2d7cfd6c0e55415e0360f1a678ba0fb278360ce9824330449d",
+      "fingerprint": "3734c86f766970d9fc7a2fb397056b934f0a95af9b23f288c364e43e63cad105",
       "contract": "CONTEXT",
       "references": 1
     },
@@ -665,7 +665,7 @@
       "from": "src/features/planning-items/model/planning-items-context.ts",
       "kind": "from",
       "target": "task_links",
-      "fingerprint": "1267fad7d73d1b08eae76b2bfa693bf5c3a012a02be1b6cd85d3bd4b0e13fd39",
+      "fingerprint": "34e7bdc7798a0d9a6d5ca98f6b638b6b50263087513816a1221d213d1a1df2ac",
       "contract": "CONTEXT",
       "references": 1
     },
@@ -673,7 +673,7 @@
       "from": "src/features/planning-items/model/planning-items-create.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "5efe8206d79c298ad88b708b2446748ec7921f5bdd32cbe2a6fa367f77213b3e",
+      "fingerprint": "0c83c885d092c4742f968f84b84cdf829f0f75b69f967ea0655a8aa6b3d60e93",
       "contract": "OPERATION",
       "references": 1
     },

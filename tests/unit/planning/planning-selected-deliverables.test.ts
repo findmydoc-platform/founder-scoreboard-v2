@@ -107,7 +107,7 @@ test("selected summary and source-fence reads propagate cancellation while unava
   expect(result.model.board?.childProgressById.selected).toBeNull();
   expect(result.model.board?.attentionById?.selected).toBeNull();
   expect(result.model.board?.metrics.blocked).toBe(0);
-  expect(result.model.board?.columns.Review.total).toBeNull();
+  expect(result.model.board?.columns).not.toHaveProperty("Review");
   expect(result.model.taskOmittedFields).toContain("description");
   expect(result.model.taskOmittedFields).toContain("dependsOn");
   expect(result.model.taskOmittedFields).toContain("evidenceLink");

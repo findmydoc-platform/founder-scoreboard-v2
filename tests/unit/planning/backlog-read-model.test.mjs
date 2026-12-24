@@ -9,7 +9,7 @@ function createSupabaseFixture(failedTable = "", counts = {}) {
     active_tasks: [
       { id: "epic", task_type: "epic", parent_task_id: null, approval_status: "not_required", updated_at: "2026-08-10T00:00:00.000Z" },
       { id: "initiative", task_type: "initiative", parent_task_id: "epic", approval_status: "approved", updated_at: "2026-08-11T00:00:00.000Z" },
-      { id: "deliverable", task_type: "deliverable", parent_task_id: "initiative", approval_status: "approved", updated_at: "2026-08-12T00:00:00.000Z" },
+      { id: "deliverable", task_type: "deliverable", placement: "backlog", parent_task_id: "initiative", approval_status: "approved", updated_at: "2026-08-12T00:00:00.000Z" },
       { id: "sub", task_type: "sub_issue", parent_task_id: "deliverable", approval_status: "not_required", updated_at: "2026-08-09T00:00:00.000Z" },
     ],
     planning_item_strategy: [],
@@ -26,6 +26,7 @@ function createSupabaseFixture(failedTable = "", counts = {}) {
       const query = {
         select() { return query; },
         limit() { return query; },
+        or() { return query; },
         eq(field, value) { call.eq.push([field, value]); return query; },
         order(field, options) { call.orders.push([field, options]); return query; },
         then(resolve, reject) {

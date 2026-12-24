@@ -8,7 +8,7 @@ import type { Task } from "@/lib/types";
 
 const actor = { id: "selected-backlog-reader", name: "Synthetic reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
 const selectedVersion = "2026-11-01T12:00:00Z";
-const selected = taskDetailStoryTask({ id: "selected-backlog-child", title: "Selected child", parentTaskId: "selected-backlog-parent", updatedAt: selectedVersion, note: "Existing canonical note", evidenceLinks: ["https://evidence.example.test/known"] });
+const selected = taskDetailStoryTask({ id: "selected-backlog-child", placement: "backlog", title: "Selected child", parentTaskId: "selected-backlog-parent", updatedAt: selectedVersion, note: "Existing canonical note", evidenceLinks: ["https://evidence.example.test/known"] });
 const parent = taskDetailStoryTask({ id: "selected-backlog-parent", title: "Required context", taskType: "initiative", parentTaskId: "", updatedAt: "2026-11-01T12:00:00Z" });
 const query = normalizeBacklogSelection({ view: "backlog", filters: { ...DEFAULT_BACKLOG_FILTERS, query: "selected" }, limit: 20 })!;
 type SelectedRead = PlanningWorkspaceRead & { readAuthority: { userId: string; deadline: number }; backlogSelection: BacklogSelection; readActor: { profileId: string; platformRole: typeof actor.platformRole } };

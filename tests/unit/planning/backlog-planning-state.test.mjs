@@ -17,7 +17,7 @@ const scheduleMock = {
 
 function planningTask(overrides = {}) {
   return {
-    taskType: "deliverable",
+    taskType: "deliverable", placement: "backlog",
     approvalStatus: "approved",
     status: "Offen",
     assigneeId: "ceo",
@@ -57,7 +57,7 @@ function planningData() {
         ownerId: "ceo",
         owner: "CEO",
         parentTaskId: "initiative-1",
-        taskType: "deliverable",
+        taskType: "deliverable", placement: "backlog",
         approvalStatus: "approved",
         sprintId: "",
         hours: 4,
@@ -74,7 +74,7 @@ function planningData() {
         ownerId: "ceo",
         owner: "CEO",
         parentTaskId: "initiative-1",
-        taskType: "deliverable",
+        taskType: "deliverable", placement: "backlog",
         approvalStatus: "approved",
         sprintId: "sprint-14",
         hours: 100,
@@ -91,7 +91,7 @@ function planningData() {
         ownerId: "ceo",
         owner: "CEO",
         parentTaskId: "initiative-1",
-        taskType: "deliverable",
+        taskType: "deliverable", placement: "backlog",
         approvalStatus: "proposed",
         sprintId: "",
         hours: 4,

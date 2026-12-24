@@ -14,7 +14,7 @@ test("canonical target and root-first ancestors are usable before requested disc
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const next = new Request(input, init);
     const url = new URL(next.url);
-    if (/\/(task_comments|task_external_comments|task_audit_timeline|task_reviews)$/.test(url.pathname)) { entered(); await gate; }
+    if (/\/(task_comments|planning_visible_external_comments|planning_task_timeline)$/.test(url.pathname)) { entered(); await gate; }
     if (url.pathname.endsWith("/active_tasks")) content.push(url.searchParams.get("id") || "unbounded");
     const response = await transport(next);
     if (url.pathname.endsWith("/rpc/planning_detail_source")) certificates.push(await response.clone().json());
@@ -72,7 +72,7 @@ test("discussion has independent source evidence for comment-only changes withou
   expect(response.status).toBe(200);
   const discussionBefore = await response.json();
   expect(discussionBefore.taskDetail.coverage).toEqual({ discussion: "complete" });
-  expect(f.observed.slice(before).some(entry => /\/(task_audit_timeline|task_reviews)$/.test(entry.path))).toBe(false);
+  expect(f.observed.slice(before).some(entry => /\/(planning_task_timeline)$/.test(entry.path))).toBe(false);
   await f.db.query("insert into public.task_comments(task_id,profile_id,comment) values($1,$2,'Comment-only source change')", [f.initiativeId, f.actors.founder.profileId]);
   const discussionAfter = await (await read("discussion")).json();
   const coreAfter = await (await read("target")).json();

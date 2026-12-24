@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
 
-test("complete summary predicates preserve negative relationship blocker dependency and raw-evidence semantics", async () => {
+test("complete summary predicates preserve negative relationship blocker dependency and retired-evidence semantics", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, local, request }) => {
     const key = `${prefix}-summary-semantics`, open = `${prefix}-open-endpoint`, closed = `${prefix}-closed-endpoint`;
     const trashed = `${prefix}-trashed-endpoint`, project = `${prefix}-foreign-project`, foreign = `${prefix}-foreign-endpoint`;
@@ -14,24 +14,24 @@ test("complete summary predicates preserve negative relationship blocker depende
       { id: "legacy-note", signals: [] }, { id: "empty-note", signals: [] }, { id: "two-empty-notes", signals: [] },
       { id: "no-blocker", signals: ["blocker-missing"] }, { id: "closed-blocker", signals: ["blocker-missing"] }, { id: "open-blocker", signals: [] },
       { id: "evidence-raw-whitespace", signals: [] }, { id: "evidence-raw-invalid", signals: [] },
-      { id: "evidence-absent", signals: ["evidence-missing"] }, { id: "evidence-invalid-link", signals: ["evidence-missing"] },
+      { id: "evidence-absent", signals: [] }, { id: "evidence-invalid-link", signals: [] },
       { id: "evidence-last-valid", signals: [] }, { id: "issue-raw-whitespace", signals: [] },
     ];
     const id = (suffix: string) => `${key}-${suffix}`;
     try {
       await db.query("insert into public.sprints(id,project_id,name) values($1,'findmydoc-founder-execution','Synthetic evidence Sprint')", [sprint]);
-      for (const [index, example] of cases.entries()) await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,evidence_link,issue_url,sort_order)
-        values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved',$3,'P2',$4,'Synthetic AC','Synthetic DoD',$5,$6,$7,$8)`,
+      for (const [index, example] of cases.entries()) await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,evidence_link,issue_url,sort_order)
+        values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved',$3,'P2',$4,'Synthetic AC','Synthetic DoD',$5,$6,$7,$8)`,
       [id(example.id), initiativeId, example.id.endsWith("blocker") ? "Blockiert" : "Offen", actors.founder.profileId,
         example.id.startsWith("evidence-") || example.id.startsWith("issue-") ? sprint : null,
         example.id === "evidence-raw-whitespace" ? " \t" : example.id === "evidence-raw-invalid" ? "not a URL" : null,
         example.id === "issue-raw-whitespace" ? " " : null, index]);
-      for (const [endpoint, status] of [[open, "Offen"], [closed, "Erledigt"], [trashed, "Offen"]]) await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-        values($1,'findmydoc-founder-execution','Synthetic supporting endpoint','deliverable',$2,'approved',$3,'P2',$4)`, [endpoint, initiativeId, status, actors.other.profileId]);
+      for (const [endpoint, status] of [[open, "Offen"], [closed, "Erledigt"], [trashed, "Offen"]]) await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+        values($1,'findmydoc-founder-execution','Synthetic supporting endpoint','deliverable','board',$2,'approved',$3,'P2',$4)`, [endpoint, initiativeId, status, actors.other.profileId]);
       await db.query("insert into public.projects(id,name) values($1,'Synthetic foreign project')", [project]);
       await db.query("insert into public.tasks(id,project_id,title,task_type,status,owner) values($1,$2,'Foreign Epic','epic','Offen',$3)", [foreignEpic, project, actors.other.profileId]);
       await db.query("insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner) values($1,$2,'Foreign Initiative','initiative',$3,'approved','Offen','P2',$4)", [foreignInitiative, project, foreignEpic, actors.other.profileId]);
-      await db.query("insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner) values($1,$2,'Foreign endpoint','deliverable',$3,'approved','Offen','P2',$4)", [foreign, project, foreignInitiative, actors.other.profileId]);
+      await db.query("insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner) values($1,$2,'Foreign endpoint','deliverable','board',$3,'approved','Offen','P2',$4)", [foreign, project, foreignInitiative, actors.other.profileId]);
       for (const [source, target, relation] of [
         [id("reverse-outgoing"), open, "blocks"], [open, id("reverse-incoming"), "blocked_by"], [id("neutral"), open, "relates_to"],
         [id("closed-outgoing"), closed, "blocked_by"], [closed, id("closed-incoming"), "blocks"],
@@ -43,8 +43,7 @@ test("complete summary predicates preserve negative relationship blocker depende
       for (const [suffix, status] of [["closed-blocker", "resolved"], ["open-blocker", "open"]]) await db.query("insert into public.task_blockers(task_id,profile_id,reason,status) values($1,$2,'Synthetic blocker',$3)", [id(suffix), actors.founder.profileId, status]);
       for (const [suffix, note] of [["legacy-note", "Synthetic dependency"], ["empty-note", ""], ["two-empty-notes", ""], ["two-empty-notes", ""]]) await db.query("insert into public.task_dependencies(task_id,note) values($1,$2)", [id(suffix), note]);
       await db.query("insert into public.task_links(task_id,type,label,url) values($1,'evidence','Synthetic invalid evidence','not a URL')", [id("evidence-invalid-link")]);
-      // The only valid candidate is beyond both the UI's 20-link convention
-      // and a provider's 1000-row page. No such cap belongs to this aggregate.
+      // A long historical link list cannot introduce an old Sprint signal.
       await db.query(`insert into public.task_links(task_id,type,label,url,position)
         select $1,'evidence','Synthetic evidence candidate',case when n=1001 then $2 else 'invalid-candidate-'||n end,n
         from generate_series(1,1001) n`, [id("evidence-last-valid"), " \thttps:example.test/last-valid\n"]);

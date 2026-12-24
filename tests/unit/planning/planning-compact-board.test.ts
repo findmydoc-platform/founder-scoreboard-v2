@@ -17,7 +17,7 @@ function fixture() {
   const rows: Array<Record<string, unknown>> = [
     { id: "epic", title: "Parent Epic", task_type: "epic", status: "Offen" },
     { id: "initiative", title: "Parent Initiative", task_type: "initiative", parent_task_id: "epic", status: "Offen", approval_status: "approved" },
-    ...Array.from({ length: 45 }, (_, index) => ({ id: `item-${index.toString().padStart(2, "0")}`, title: `Item ${index}`, task_type: "deliverable", parent_task_id: "initiative", status: "Erledigt", priority: "P2", approval_status: "approved", sort_order: index, description: index === 44 ? "Unloaded description needle" : "Long brief ".repeat(100), acceptance_criteria: "Existing acceptance criteria", definition_of_done: index === 44 ? "Unloaded DoD needle" : "Existing DoD", updated_at: "2026-11-01T00:00:00Z" })),
+    ...Array.from({ length: 45 }, (_, index) => ({ id: `item-${index.toString().padStart(2, "0")}`, title: `Item ${index}`, task_type: "deliverable", placement: "board", parent_task_id: "initiative", status: "Erledigt", priority: "P2", approval_status: "approved", sort_order: index, description: index === 44 ? "Unloaded description needle" : "Long brief ".repeat(100), acceptance_criteria: "Existing acceptance criteria", definition_of_done: index === 44 ? "Unloaded DoD needle" : "Existing DoD", updated_at: "2026-11-01T00:00:00Z" })),
   ];
   const data: Record<string, unknown> = { projects: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], active_tasks: rows, planning_item_strategy: [], planning_item_raci_assignments: [], task_links: [], task_blockers: [], sprints: [], task_relationship_edges: [], profile_ui_preferences: [] };
   const denied = new Set<string>();
@@ -79,7 +79,10 @@ test.each(["epic", "initiative", "deliverable"] as const)("%s complete supported
     const complete = await reader.load({ ...context, query: { view: "complete" } });
     const board = await reader.load({ ...context, query: { level, filters } });
     if (complete.status !== "ready" || board.status !== "ready") throw new Error("Expected authorized search");
-    const expected = buildPlanningTaskTableViewModel({ currentProfile: null, data: planningWorkspaceModelToPlanningShellState(complete.model), filters: { ...DEFAULT_PLANNING_FILTERS, ...filters }, includeAssignedSubIssueParents: true }).visibleTasks.filter(task => task.taskType === level).map(task => task.id);
+    const historicalOnly = level === "deliverable" && filters.query === "Unloaded DoD needle";
+    const expected = historicalOnly ? [] : buildPlanningTaskTableViewModel({ currentProfile: null,
+      data: planningWorkspaceModelToPlanningShellState(complete.model), filters: { ...DEFAULT_PLANNING_FILTERS, ...filters },
+      includeAssignedSubIssueParents: true }).visibleTasks.filter(task => task.taskType === level).map(task => task.id);
     expect(board.model.board?.metrics.total).toBe(expected.length);
     const matched = [...board.model.board!.cardIds];
     for (const [status, column] of Object.entries(board.model.board!.columns)) {
@@ -97,7 +100,7 @@ test.each(["epic", "initiative", "deliverable"] as const)("%s complete supported
 
 test("compact cards preserve complete quality, waiting and Blocker signals outside loaded membership", async () => {
   const { reader, rows, data } = fixture();
-  rows.push({ id: "waiting", title: "Waiting card", task_type: "deliverable", approval_status: "approved", status: "Blockiert", acceptance_criteria: "Known AC", definition_of_done: "Known DoD" });
+  rows.push({ id: "waiting", title: "Waiting card", task_type: "deliverable", placement: "board", approval_status: "approved", status: "Blockiert", acceptance_criteria: "Known AC", definition_of_done: "Known DoD" });
   data.task_relationship_edges = [{ id: 1, task_id: "waiting", related_task_id: "item-44", relation_type: "blocked_by" }];
   data.task_blockers = [{ id: 1, task_id: "waiting", profile_id: "reader", reason: "Known blocker", status: "open" }];
   rows.find(row => row.id === "item-44")!.status = "Offen";

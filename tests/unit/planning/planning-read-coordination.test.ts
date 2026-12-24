@@ -286,7 +286,7 @@ test("the final search starts at 250 ms and related filter changes normalize int
   const final = planning.scheduleBoardQuery({ filters: { query: "german ä", status: "Offen", quick: ["week", "mine", "week"] } });
   await vi.advanceTimersByTimeAsync(0);
   await expect(Promise.all([intermediate, final])).resolves.toEqual([false, true]);
-  expect(queries).toMatchObject([{ filters: { query: "german ä" } }, { filters: { status: "Offen", quick: ["mine", "week"] } }]);
+  expect(queries).toMatchObject([{ filters: { query: "german ä" } }, { filters: { status: "Offen", quick: ["mine"] } }]);
 });
 
 test("failed automatic replacement keeps confirmed fields and waits for explicit targeted retry", async () => {
