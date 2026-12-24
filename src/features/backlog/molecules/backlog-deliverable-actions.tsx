@@ -41,7 +41,7 @@ export function BacklogDeliverableActions({ task, profile, planningState, readCu
       {canPrioritize ? <CustomSelect aria-label={`Priorität ändern für ${task.title}`} value={task.priority} options={priorityOptions}
         onChange={priority => { if (priority !== task.priority) void save({ priority }); }} disabled={disabled} className="h-11 w-20 text-sm" />
         : <span aria-label={`Priorität ${task.priority}`} className="text-xs font-semibold text-slate-600">{task.priority}</span>}
-      {canChangePlacement ? <UiButton variant="blueOutline" className="min-h-11" aria-label={`Aufs Board: ${task.title}`}
+      {canChangePlacement ? <UiButton data-tour-id="backlog-to-board" variant="blueOutline" className="min-h-11" aria-label={`Aufs Board: ${task.title}`}
         disabled={disabled} onClick={() => void save({ placement: "board" })}>Aufs Board</UiButton> : null}
       {unconfirmed && (canChangePlacement || canPrioritize) ? <div className="basis-full text-sm text-slate-700">
         <p role="status">{unconfirmed.checkStatus === "checked" ? "Der aktuelle Stand wurde geladen. Die Speicherung bleibt unklar."

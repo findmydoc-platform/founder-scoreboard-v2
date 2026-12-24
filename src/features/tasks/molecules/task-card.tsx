@@ -613,6 +613,7 @@ export function TaskCard({
             variant="ghost"
             draggable={false}
             aria-disabled={workflowPending}
+            data-tour-id="board-to-backlog"
             aria-label={`${task.title} ins Backlog verschieben`}
             className="coarse-touch-target min-h-11 gap-1.5 px-2 text-xs min-[1200px]:min-h-7"
             onClick={() => { if (!workflowPending) onMoveToBacklog?.(); }}

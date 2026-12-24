@@ -132,7 +132,7 @@ export function TaskBoardView({
                   : "border-slate-200"
             }`}
           >
-            <div className={`flex min-w-0 border-b border-slate-200 bg-white ${
+            <div data-tour-id={`board-header-${status}`} className={`flex min-w-0 border-b border-slate-200 bg-white ${
               isEmpty ? "flex-col items-center justify-start gap-2 px-2 py-3" : "items-center px-3.5 py-2.5"
             }`}>
               <div className={isEmpty ? "flex min-w-0 flex-col items-center gap-1.5" : "flex items-center gap-2"}>

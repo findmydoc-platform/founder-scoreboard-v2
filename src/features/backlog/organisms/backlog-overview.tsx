@@ -100,7 +100,7 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
         results={selectionCurrent && total !== undefined ? [{ id: "backlog", visibleCount: view.visibleLevelTasks.length, totalCount: total }] : []}
         panelId="backlog-data-filters"
         leadingControls={(
-          <div data-tour-id="backlog-level-switch">
+          <div data-tour-id="backlog-level-switch" aria-busy={scoped && !selectionCurrent && backlog.readStatus !== "unavailable"}>
             <PlanningLevelSelect ariaLabel="Planungsebene im Backlog" value={level} tasks={[...model.items]}
               totals={scoped ? model.controls?.levelTotals || { epic: null, initiative: null, deliverable: null } : undefined}
               onChange={level => updateFilters({ level, epic: "Alle", initiative: "Alle", status: "Alle" })} />

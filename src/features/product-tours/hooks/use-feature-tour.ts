@@ -296,7 +296,7 @@ export function useFeatureTour({
         activityTab.click();
       }
 
-      const initialStep = tourSteps[0];
+      const initialStep = tourSteps[0]?.fallback ?? tourSteps[0];
       const initialSelector = startingStepIndex === 0
         ? activeTour.requiredSelectors[0]
         : typeof initialStep?.element === "string" ? initialStep.element : "";
@@ -413,11 +413,15 @@ export function useFeatureTour({
           finishTour();
         },
         onDestroyed: finishTour,
-        steps: tourSteps.map((step, index) => {
+        steps: tourSteps.map((definition, index) => {
+          const step = definition.fallback && typeof definition.element === "string" && !findVisibleTourElement(definition.element)
+            ? definition.fallback
+            : definition;
           const stepIndex = startingStepIndex + index;
           return ({
           ...step,
           popover: {
+            progressText: activeTour.stepTransitions ? `${stepIndex + 1} von ${activeTour.steps.length}` : "{{current}} von {{total}}",
             ...step.popover,
             onPopoverRender: (popover, options) => {
               if (activeTour.openWorkweekEditor) {

@@ -23,7 +23,7 @@ export type FeatureTourDefinition = {
   startWorkspace?: AppWorkspace;
   /** Transition after the step at the matching index, before the next step is shown. */
   stepTransitions?: readonly (FeatureTourStepTransition | undefined)[];
-  steps: readonly DriveStep[];
+  steps: readonly (DriveStep & { fallback?: DriveStep })[];
   workspaceScope?: AppWorkspace;
 };
 
@@ -49,7 +49,62 @@ export const planningApiDependenciesTourId = "planning-api-dependencies-v1";
 export const administrationWorkspaceTourId = "administration-workspace-v1";
 export const taskMentionsTourId = "task-mentions-v1";
 
+const backlogLevel = "[data-tour-id='backlog-level-switch'][aria-busy='false']";
+const openColumn = "[data-tour-id='board-header-Offen']";
+
 export const featureTours: readonly FeatureTourDefinition[] = [
+  {
+    id: "kanban-placement-v1",
+    productUpdateId: "2026-12-24-kanban",
+    startWorkspace: "backlog",
+    requiredSelectors: [backlogLevel],
+    stepTransitions: [{ workspace: "planning" }],
+    steps: [
+      {
+        element: "[data-tour-id='backlog-to-board']:enabled",
+        disableActiveInteraction: true,
+        popover: {
+          title: "Aufs Board",
+          description: "Mit „Aufs Board“ planst du dieses Deliverable ein. Die Tour wechselt jetzt zum Kanban und lässt die Aufgabe im Backlog.",
+          nextBtnText: "Zum Kanban",
+        },
+        fallback: {
+          element: backlogLevel,
+          disableActiveInteraction: true,
+          popover: {
+            title: "Aufs Board",
+            description: "Wähle „Deliverables“. Sobald du für eine Aufgabe zuständig bist, kannst du sie mit „Aufs Board“ einplanen. Prüfe bei leerer Liste auch deine Filter.",
+            nextBtnText: "Zum Kanban",
+          },
+        },
+      },
+      {
+        element: "[data-tour-id='board-to-backlog'][aria-disabled='false']",
+        disableActiveInteraction: true,
+        popover: {
+          title: "Ins Backlog",
+          description: "Damit stellst du die Karte zurück. Ihr Status bleibt erhalten. Wenn du sie wieder aufs Board holst, erscheint sie in derselben Spalte.",
+        },
+        fallback: {
+          element: openColumn,
+          disableActiveInteraction: true,
+          popover: {
+            title: "Ins Backlog",
+            description: "Auf deinen offenen Karten findest du neben dem Status „Ins Backlog“. Damit stellst du die Karte zurück und behältst den bisherigen Status.",
+          },
+        },
+      },
+      {
+        element: "[data-tour-id='board-header-Erledigt']",
+        disableActiveInteraction: true,
+        popover: {
+          title: "Mit Nachweis abschließen",
+          description: "Öffne dein Deliverable. Ergänze einen Nachweis-Link oder verknüpfe einen Pull Request. Ein Nachweis am direkten Sub-Issue genügt auch. Wähle dann auf der Karte „Erledigt“.",
+          doneBtnText: "Fertig",
+        },
+      },
+    ],
+  },
   {
     id: "workweek-current-publication-v1",
     productUpdateId: "2026-10-14-workweek-current-publication",

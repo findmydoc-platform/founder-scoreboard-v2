@@ -1,5 +1,26 @@
 [
   {
+    "id": "2026-12-24-kanban",
+    "releasedAt": "2026-12-24",
+    "expiresAt": "2027-01-23",
+    "featureTourId": "kanban-placement-v1",
+    "title": "Dein Kanban-Board",
+    "summary": "Zum Abschließen genügt ein Nachweis am Deliverable oder an einem direkten Sub-Issue. FounderOps hält den Link und seine Herkunft im Verlauf fest.",
+    "slides": [
+      {
+        "id": "kanban",
+        "title": "Aufgaben einplanen und zurückstellen",
+        "description": "Neue Deliverables starten im Backlog. Mit „Aufs Board“ planst du deine Aufgabe ein. Mit „Ins Backlog“ stellst du sie zurück. Wenn du sie wieder aufs Board holst, erscheint sie in ihrer bisherigen Spalte.",
+        "image": {
+          "src": "/product-updates/2026-12-24-kanban/kanban.png",
+          "alt": "Kanban mit den Spalten Offen, In Arbeit, Blockiert und Erledigt. Auf der Karte „Erste Schritte erklären“ steht „Ins Backlog“ neben dem Status.",
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
+  {
     "id": "2026-10-14-workweek-current-publication",
     "releasedAt": "2026-10-15",
     "expiresAt": "2026-11-14",
