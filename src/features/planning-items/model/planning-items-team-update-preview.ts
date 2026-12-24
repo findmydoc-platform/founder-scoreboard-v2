@@ -54,7 +54,7 @@ export async function handleTeamPlanningItemUpdatePreview(
     const result = await permission.planningItems.buildUpdatePreview({
       parsed,
     });
-    if (!result.ok) return planningItemsError(result.error, result.status);
+    if (!result.ok) return planningItemsError(result.error, result.status, result.code ? { code: result.code } : undefined);
 
     const { preview } = result;
     const reviseResult = await result.validate();
@@ -76,12 +76,8 @@ export async function handleTeamPlanningItemUpdatePreview(
       errors: preview.errors,
       ...(preview.lengthErrors?.length ? { lengthErrors: preview.lengthErrors } : {}),
       warnings: preview.warnings,
-      ...(parsed.githubSync && !isStrategicPlanningItemType(preview.itemType) ? {
-        githubSync: previewPlanningItemGitHubSync({
-          itemType: preview.itemType,
-          approvalStatus: preview.resultingItem.approvalStatus,
-          parentApprovalStatus: preview.githubSyncParentApprovalStatus,
-        }),
+      ...(parsed.githubSync && !preview.errors.length ? {
+        githubSync: previewPlanningItemGitHubSync({ itemType: preview.itemType }),
       } : {}),
     }, preview.errors.length ? 400 : 200);
   });

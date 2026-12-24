@@ -2,10 +2,8 @@
 
 import { FileText, Link2, X } from "lucide-react";
 import { useId, useState } from "react";
-import {
-  validReviewEvidenceUrl,
-  type ReviewEvidenceSubmission,
-} from "@/features/reviews/model/review-evidence";
+import { parseEvidenceUrl } from "@/features/tasks/model/task-evidence-links";
+import type { ReviewEvidenceSubmission } from "@/features/reviews/model/review-evidence";
 import { TaskMentionTextArea } from "@/features/tasks/molecules/task-mention-textarea";
 import type { Profile } from "@/lib/types";
 import { classNames, UiButton, UiTextInput } from "@/shared/atoms/ui-primitives";
@@ -36,7 +34,7 @@ export function ReviewEvidenceGateDialog({
   });
   const trimmedLink = evidenceLink.trim();
   const trimmedNote = exceptionNote.trim();
-  const valid = mode === "link" ? validReviewEvidenceUrl(trimmedLink) : Boolean(trimmedNote);
+  const valid = mode === "link" ? Boolean(parseEvidenceUrl(trimmedLink)) : Boolean(trimmedNote);
 
   const submit = async () => {
     if (!valid || pending || submitting) return;

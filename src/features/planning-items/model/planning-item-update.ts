@@ -2,24 +2,19 @@ import { linkedTaskBrief, type LinkedTaskBrief } from "@/lib/github-brief-refere
 import { validateStoredPlanningContent } from "./planning-item-content-server";
 import type { ContentLengthError, IssueContentTask } from "@/lib/github-issue-content";
 import { createHash } from "node:crypto";
-import type { AuthenticatedProfile, Task } from "@/lib/types";
+import type { AuthenticatedProfile } from "@/lib/types";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
-import {
-  validReviewEvidenceUrl,
-} from "@/features/reviews/model/review-evidence";
+import { normalizeEvidenceLinkList } from "@/features/tasks/model/task-evidence-links";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveTaskGitHubRepository } from "@/lib/github-repositories";
-import { isOperationalLeadRole } from "@/lib/platform";
-import { taskDetailPermissions } from "@/features/tasks/model/task-detail-permissions";
 import {
-  applyFinalStatusReopen,
-  startsTaskReviewRequest,
-  validateSubIssueStatusParentApproval,
-  validateTaskStatusUpdate,
-  type TaskRouteDbUpdate,
-} from "@/features/tasks/model/task-route-update-helpers";
-import { isReviewStateLocked, reviewStateLockMessage, TASK_COMPLETED_LOCKED_MESSAGE } from "@/features/reviews/model/task-review-state";
-import { isSubIssueStatus, normalizeSubIssueStatus } from "@/lib/status";
+  COMPLETED_BACKLOG_CONFLICT_MESSAGE,
+  COMPLETED_ITEM_LOCKED_MESSAGE,
+  COMPLETION_EVIDENCE_REQUIRED_MESSAGE,
+  effectivePlanningOwnerId,
+  isDeliverablePlacement,
+} from "./planning-item-domain";
+import { normalizeSubIssueStatus } from "@/lib/status";
 import { normalizeFixedDate } from "@/features/planning-items/model/deliverable-schedule";
 import {
   FOUNDEROPS_PLANNING_PROJECT_ID,
@@ -37,7 +32,6 @@ import {
 import {
   normalizePatchAcceptanceCriteria,
   normalizePatchDate,
-  normalizePatchHours,
   normalizePatchId,
   normalizePatchPriority,
   normalizePatchStringList,
@@ -51,7 +45,7 @@ type SupabaseServer = SupabaseClient;
 type UnknownRecord = Record<string, unknown>;
 type DatabaseRow = Record<string, unknown>;
 export type PlanningItemReplayType = TeamPlanningItemType;
-type PlanningItemPatchField = TeamPlanningItemPatchField | "sprintId";
+type PlanningItemPatchField = TeamPlanningItemPatchField;
 
 type StrategyRow = {
   task_id: string;
@@ -67,8 +61,33 @@ type RaciRow = {
   sort_order: number;
 };
 
+type DeliveryEvidencePreview = {
+  current: string[];
+  effective: string[];
+  hasEvidence: boolean;
+};
+
+const deliveryConflicts = {
+  COMPLETION_EVIDENCE_REQUIRED: COMPLETION_EVIDENCE_REQUIRED_MESSAGE,
+  COMPLETED_BACKLOG_CONFLICT: COMPLETED_BACKLOG_CONFLICT_MESSAGE,
+  COMPLETED_ITEM_LOCKED: COMPLETED_ITEM_LOCKED_MESSAGE,
+} as const;
+
+type DeliveryConflict = keyof typeof deliveryConflicts;
+
+type UpdatePreviewFailure = {
+  ok: false;
+  status: 403 | 404 | 409;
+  error: string;
+  code?: DeliveryConflict;
+};
+
+function deliveryConflict(code: DeliveryConflict): UpdatePreviewFailure {
+  return { ok: false, status: 409, code, error: deliveryConflicts[code] };
+}
+
 type TargetLoadResult =
-  | { ok: true; itemType: TeamPlanningItemType; row: DatabaseRow; strategy?: StrategyRow; raciAssignments: RaciRow[]; hasValidReviewEvidence: boolean }
+  | { ok: true; itemType: TeamPlanningItemType; row: DatabaseRow; strategy?: StrategyRow; raciAssignments: RaciRow[] }
   | { ok: false; status: 404; error: string };
 
 export type PlanningItemSystemEffect = {
@@ -86,23 +105,15 @@ export type PlanningItemUpdatePreview = {
   currentItem: UnknownRecord;
   normalizedPatch: UnknownRecord;
   resultingItem: UnknownRecord;
-  linkedBrief?: LinkedTaskBrief;
+  linkedBrief?: Omit<LinkedTaskBrief, "evidenceRequired" | "definitionOfDone">;
   changedFields: string[];
   systemEffects: PlanningItemSystemEffect[];
   warnings: string[];
   errors: string[];
   dbPatch: UnknownRecord;
-  githubSyncParentApprovalStatus?: unknown;
 };
 
-const patchFields = new Set<PlanningItemPatchField>([
-  ...TEAM_PLANNING_ITEM_PATCH_FIELDS,
-]);
-const webhookPatchFields = new Set<PlanningItemPatchField>([
-  ...TEAM_PLANNING_ITEM_PATCH_FIELDS,
-  "evidenceLink",
-  "sprintId",
-]);
+const patchFields = new Set<PlanningItemPatchField>(TEAM_PLANNING_ITEM_PATCH_FIELDS);
 const strategicStatuses = new Set<string>(TEAM_PLANNING_STRATEGIC_STATUSES);
 const fieldsByType: Record<TeamPlanningItemType, Set<PlanningItemPatchField>> = {
   epic: new Set(["title", "description", "ownerId", "targetDate", "status"]),
@@ -112,22 +123,20 @@ const fieldsByType: Record<TeamPlanningItemType, Set<PlanningItemPatchField>> = 
   ]),
   deliverable: new Set([
     "title", "description", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria",
-    "evidenceRequired", "definitionOfDone", "parentTaskId", "ownerId", "priority", "workstream", "fixedDate",
-    "hours", "evidenceLink", "sprintId", "status",
-    "evidenceExceptionNote",
+    "parentTaskId", "ownerId", "priority", "workstream", "fixedDate", "evidenceLink", "evidenceLinks", "placement", "status",
   ]),
   sub_issue: new Set([
     "title", "description", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria",
-    "evidenceRequired", "definitionOfDone", "parentTaskId", "ownerId", "githubRepo", "status",
+    "parentTaskId", "ownerId", "githubRepo", "evidenceLink", "evidenceLinks", "status",
   ]),
 };
 const founderInitiativeFields = new Set<PlanningItemPatchField>([
   "title", "description", "intendedOutcome", "scopeConstraints", "acceptanceCriteria", "priority", "responsibleProfileIds",
   "consultedProfileIds", "informedProfileIds", "status",
 ]);
-const founderTaskBriefFields = new Set<PlanningItemPatchField>([
+const founderDeliveryFields = new Set<PlanningItemPatchField>([
   "title", "description", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria",
-  "evidenceRequired", "definitionOfDone",
+  "status", "placement", "evidenceLink", "evidenceLinks",
 ]);
 function hasOwn(value: UnknownRecord, key: string) {
   return Object.hasOwn(value, key);
@@ -237,27 +246,17 @@ function publicTask(row: DatabaseRow): UnknownRecord {
     intendedOutcome: String(row.intended_outcome || ""),
     scopeConstraints: String(row.scope_constraints || ""),
     acceptanceCriteria: String(row.acceptance_criteria || ""),
-    evidenceRequired: String(row.evidence_required || ""),
     evidenceLink: String(row.evidence_link || ""),
-    definitionOfDone: String(row.definition_of_done || ""),
+    ...(Array.isArray(row.evidence_links) ? { evidenceLinks: row.evidence_links } : {}),
     parentTaskId: String(row.parent_task_id || ""),
     ownerId: String(row.owner || row.assignee || ""),
+    assigneeId: String(row.assignee || ""),
+    ...(!isSubIssue && isDeliverablePlacement(row.placement) ? { placement: row.placement } : {}),
     priority: isSubIssue ? "" : String(row.priority || "P2"),
     workstream: isSubIssue ? "" : String(row.workstream || ""),
     fixedDate: isSubIssue ? "" : String(row.fixed_date || ""),
-    hours: isSubIssue ? 0 : Number(row.estimate_hours || 0),
-    status: isSubIssue ? normalizeSubIssueStatus(String(row.status || "Offen")) : String(row.status || "Offen"),
+    status: normalizeSubIssueStatus(String(row.status || "Offen")),
     githubRepo: String(row.github_repo || ""),
-    approvalStatus: itemType === "deliverable" ? row.approval_status || "proposed" : null,
-    approvalRevision: Number(row.approval_revision || 1),
-    sprintId: itemType === "deliverable" ? String(row.sprint_id || "") : "",
-    reviewStatus: itemType === "deliverable" ? String(row.review_status || "not_requested") : "not_requested",
-    reviewOwnerProfileId: itemType === "deliverable" ? String(row.review_owner_profile_id || "") : "",
-    reviewRequestedAt: itemType === "deliverable" ? String(row.review_requested_at || "") : "",
-    evidenceExceptionNote: itemType === "deliverable" ? String(row.review_evidence_exception_note || "") : "",
-    scorePoints: itemType === "deliverable" ? Number(row.score_points || 0) : 0,
-    scoreFinal: itemType === "deliverable" && Boolean(row.score_final),
-    scoreRelevant: itemType === "deliverable" && Boolean(row.score_relevant),
     githubIssueSyncStatus: String(row.github_issue_sync_status || "not_synced"),
     updatedAt: String(row.updated_at || ""),
   };
@@ -294,15 +293,20 @@ export function parsePlanningItemPatchPayload(
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return { ok: false as const, error: "PATCH-Payload muss ein Objekt sein." };
   }
-  const raw = payload as UnknownRecord;
-  const allowedPatchFields = options.allowWebhookProjectionFields ? webhookPatchFields : patchFields;
+  const raw = { ...payload } as UnknownRecord;
+  if (options.allowWebhookProjectionFields && (raw.evidenceLink === null || (typeof raw.evidenceLink === "string" && !raw.evidenceLink.trim()))) {
+    delete raw.evidenceLink;
+  }
+  if (hasOwn(raw, "evidenceLink") && hasOwn(raw, "evidenceLinks")) {
+    return { ok: false as const, error: "Verwende evidenceLink oder evidenceLinks." };
+  }
   const unknownKey = Object.keys(raw).find((key) => (
     key !== "expectedUpdatedAt"
     && key !== "itemType"
     && key !== "dependency"
     && key !== "githubSync"
     && key !== "githubSyncMode"
-    && !allowedPatchFields.has(key as PlanningItemPatchField)
+    && !patchFields.has(key as PlanningItemPatchField)
   ));
   if (unknownKey) return { ok: false as const, error: `PATCH-Payload enthält das unbekannte Feld ${unknownKey}.` };
   if (hasOwn(raw, "itemType")) return { ok: false as const, error: "itemType ist unveränderlich und darf nicht gepatcht werden." };
@@ -338,7 +342,7 @@ export function parsePlanningItemPatchPayload(
   if (hasGitHubSync && !githubSyncMode) return { ok: false as const, error: "githubSyncMode muss bei GitHub-Sync async oder wait sein." };
   if (!hasGitHubSync && hasMode) return { ok: false as const, error: "githubSyncMode ist nur zusammen mit githubSync zulässig." };
   const presentFields = Object.keys(raw).filter(
-    (key): key is PlanningItemPatchField => allowedPatchFields.has(key as PlanningItemPatchField),
+    (key): key is PlanningItemPatchField => patchFields.has(key as PlanningItemPatchField),
   );
   if (!presentFields.length && !githubSync) return { ok: false as const, error: "PATCH braucht mindestens ein änderbares Feld oder githubSync." };
   return { ok: true as const, expectedUpdatedAt: raw.expectedUpdatedAt, presentFields, raw, dependency: null, githubSync, githubSyncMode: githubSyncMode as TeamPlanningItemGitHubSyncMode | null };
@@ -350,31 +354,20 @@ export async function loadPlanningItemUpdateTarget(
 ): Promise<TargetLoadResult> {
   const taskResult = await supabase
     .from(ACTIVE_TASKS_TABLE)
-    .select("id,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,evidence_required,evidence_link,definition_of_done,task_type,parent_task_id,owner,assignee,priority,status,workstream,fixed_date,estimate_hours,github_repo,github_issue_number,github_issue_url,github_issue_sync_status,approval_status,approval_revision,sprint_id,review_status,review_owner_profile_id,review_requested_at,review_evidence_exception_note,score_points,score_final,score_relevant,target_date,sort_order,updated_at")
+    .select("id,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,evidence_link,placement,task_type,parent_task_id,owner,assignee,priority,status,workstream,fixed_date,github_repo,github_issue_number,github_issue_url,github_issue_sync_status,approval_status,approval_revision,target_date,sort_order,updated_at")
     .eq("project_id", FOUNDEROPS_PLANNING_PROJECT_ID)
     .eq("id", itemId)
     .maybeSingle();
   if (taskResult.error) throw new Error(taskResult.error.message);
   if (!taskResult.data) return { ok: false, status: 404, error: "Planungselement wurde nicht gefunden oder ist im Papierkorb." };
   const itemType = taskTypeFromRow(taskResult.data as DatabaseRow);
-  if (itemType === "deliverable") {
-    const evidenceResult = await supabase.rpc("has_valid_planning_review_evidence", { p_task_id: itemId });
-    if (evidenceResult.error) throw new Error(evidenceResult.error.message);
-    return {
-      ok: true,
-      itemType,
-      row: taskResult.data as DatabaseRow,
-      raciAssignments: [],
-      hasValidReviewEvidence: evidenceResult.data === true,
-    };
-  }
-  if (itemType !== "initiative") return { ok: true, itemType, row: taskResult.data as DatabaseRow, raciAssignments: [], hasValidReviewEvidence: false };
+  if (itemType !== "initiative") return { ok: true, itemType, row: taskResult.data as DatabaseRow, raciAssignments: [] };
   const [strategyResult, raciResult] = await Promise.all([
     supabase.from("planning_item_strategy").select("task_id,goal,success_criteria,scope_constraints").eq("task_id", itemId).maybeSingle<StrategyRow>(),
     supabase.from("planning_item_raci_assignments").select("task_id,profile_id,role,sort_order").eq("task_id", itemId).order("sort_order").returns<RaciRow[]>(),
   ]);
   if (strategyResult.error || raciResult.error) throw new Error(strategyResult.error?.message || raciResult.error?.message || "Initiative konnte nicht geladen werden.");
-  return { ok: true, itemType, row: taskResult.data as DatabaseRow, strategy: strategyResult.data || undefined, raciAssignments: raciResult.data || [], hasValidReviewEvidence: false };
+  return { ok: true, itemType, row: taskResult.data as DatabaseRow, strategy: strategyResult.data || undefined, raciAssignments: raciResult.data || [] };
 }
 
 function appendSystemEffect(effects: PlanningItemSystemEffect[], field: string, before: unknown, after: unknown, reason: string) {
@@ -392,25 +385,12 @@ function validatePermission(actor: AuthenticatedProfile, itemType: TeamPlanningI
     if (restricted.length) errors.push(`Diese Initiative-Felder sind geschützt: ${restricted.join(", ")}.`);
     return errors;
   }
-  const permissions = taskDetailPermissions({
-    task: {
-      assignee: String(target.assignee || ""), assigneeId: String(target.assignee || ""),
-      owner: String(target.owner || ""), ownerId: String(target.owner || ""),
-      reviewOwnerProfileId: String(target.review_owner_profile_id || ""),
-      reviewStatus: String(target.review_status || "not_requested") as Task["reviewStatus"],
-      scoreFinal: Boolean(target.score_final), status: String(target.status || ""), taskType: itemType,
-    },
-    profile: actor,
-  });
-  const briefFields = presentFields.filter((field) => founderTaskBriefFields.has(field));
-  if (briefFields.length && !permissions.canEditBrief) errors.push("Founder können den Aufgabenbrief nur bei eigenen oder zugewiesenen Aufgaben bearbeiten.");
-  const protectedFields = presentFields.filter((field) => !founderTaskBriefFields.has(field)
-    && field !== "parentTaskId"
-    && field !== "status"
-    && field !== "evidenceLink"
-    && field !== "evidenceExceptionNote");
+  if (effectivePlanningOwnerId(String(target.assignee || ""), String(target.owner || "")) !== actor.id) {
+    return ["Founder können nur Aufgaben bearbeiten, für die sie aktuell zuständig sind."];
+  }
+  const protectedFields = presentFields.filter((field) => !founderDeliveryFields.has(field)
+    && !(field === "parentTaskId" && itemType === "sub_issue"));
   if (protectedFields.length) errors.push(`Diese Aufgabenfelder sind geschützt: ${protectedFields.join(", ")}.`);
-  if (presentFields.includes("parentTaskId") && !permissions.canReparentSubIssue) errors.push("Dieses Sub-Issue darf nur von CEO, Deputy oder der aktuellen Zuständigkeit verschoben werden.");
   return errors;
 }
 
@@ -430,16 +410,25 @@ function normalizePatch(raw: UnknownRecord, presentFields: PlanningItemPatchFiel
       case "problemStatement":
       case "intendedOutcome":
       case "scopeConstraints":
-      case "evidenceRequired":
-            case "definitionOfDone": result = normalizePatchText(value); break;
+        result = normalizePatchText(value); break;
       case "evidenceLink": {
-        result = normalizePatchText(value, 2_048);
-        if (result.ok && result.value && !validReviewEvidenceUrl(String(result.value))) {
-          result = { ok: false, error: "muss eine gültige HTTP- oder HTTPS-URL sein" };
-        }
+        const normalized = value === null ? { ok: true as const, links: [] } : normalizeEvidenceLinkList([value]);
+        result = normalized.ok ? { ok: true, value: normalized.links[0] ?? null } : normalized;
         break;
       }
-      case "evidenceExceptionNote": result = normalizePatchText(value, 2_000); break;
+      case "evidenceLinks": {
+        if (Array.isArray(value) && value.some((entry) => typeof entry === "string" && !entry.trim())) {
+          result = { ok: false, error: "darf keine leeren Einträge enthalten" };
+          break;
+        }
+        const normalized = normalizeEvidenceLinkList(value);
+        result = normalized.ok ? { ok: true, value: normalized.links } : normalized;
+        break;
+      }
+      case "placement": result = isDeliverablePlacement(value)
+        ? { ok: true, value }
+        : { ok: false, error: "muss backlog oder board sein" };
+        break;
       case "acceptanceCriteria": result = normalizePatchAcceptanceCriteria(value); break;
       case "priority": result = normalizePatchPriority(value); break;
       case "status": {
@@ -458,19 +447,16 @@ function normalizePatch(raw: UnknownRecord, presentFields: PlanningItemPatchFiel
           : { ok: false, error: "muss ein gültiges Datum im Format YYYY-MM-DD sein" };
         break;
       }
-      case "hours": result = normalizePatchHours(value); break;
       case "responsibleProfileIds": result = normalizePatchStringList(value); break;
       case "consultedProfileIds":
       case "informedProfileIds": result = normalizePatchStringList(value); break;
       case "accountableProfileId":
       case "parentTaskId":
-      case "sprintId":
       case "ownerId": result = normalizePatchId(value); break;
       case "githubRepo": result = normalizePatchText(value, 120, true); break;
       default: result = { ok: false, error: "wird nicht unterstützt" };
     }
     if (!result.ok) errors.push(`${field} ${result.error}.`);
-    else if (field === "status" && itemType === "sub_issue" && !isSubIssueStatus(String(result.value))) errors.push("status muss Offen, In Arbeit, Blockiert oder Erledigt sein.");
     else normalized[field] = result.value;
   }
   return { normalized, errors };
@@ -493,10 +479,9 @@ function buildDbPatch(itemType: TeamPlanningItemType, changedFields: string[], r
   const maps: Array<[string, string]> = [
     ["title", "title"], ["description", "description"], ["status", "status"], ["targetDate", "target_date"],
     ["priority", "priority"], ["parentTaskId", "parent_task_id"], ["workstream", "workstream"],
-    ["fixedDate", "fixed_date"], ["hours", "estimate_hours"],
+    ["fixedDate", "fixed_date"],
     ["problemStatement", "problem_statement"], ["intendedOutcome", "intended_outcome"], ["scopeConstraints", "scope_constraints"],
-    ["acceptanceCriteria", "acceptance_criteria"], ["evidenceRequired", "evidence_required"], ["definitionOfDone", "definition_of_done"],
-    ["evidenceLink", "evidence_link"], ["sprintId", "sprint_id"],
+    ["acceptanceCriteria", "acceptance_criteria"],
     ["githubRepo", "github_repo"],
   ];
   for (const [field, column] of maps) if (changed.has(field)) dbPatch[column] = resultingItem[field];
@@ -527,83 +512,56 @@ export async function buildPlanningItemUpdatePreview({
   itemId: string;
   parsed: Extract<ReturnType<typeof parsePlanningItemPatchPayload>, { ok: true }>;
   supabase: SupabaseServer;
-}): Promise<{ ok: true; preview: PlanningItemUpdatePreview } | { ok: false; status: 403 | 404 | 409; error: string }> {
+}): Promise<{ ok: true; preview: PlanningItemUpdatePreview } | UpdatePreviewFailure> {
   const target = await loadPlanningItemUpdateTarget(supabase, itemId);
   if (!target.ok) return target;
-  if (Date.parse(String(target.row.updated_at || "")) !== Date.parse(parsed.expectedUpdatedAt)) {
+  const revision = String(target.row.updated_at || "");
+  const subMilliseconds = (value: string) => value.match(/:\d{2}\.(\d{4,})/u)?.[1].slice(3, 6).padEnd(3, "0") || "000";
+  if (Date.parse(revision) !== Date.parse(parsed.expectedUpdatedAt) || subMilliseconds(revision) !== subMilliseconds(parsed.expectedUpdatedAt)) {
     return { ok: false, status: 409, error: "Planungselement wurde zwischenzeitlich geändert. Bitte Kontext erneut laden." };
   }
 
-  const currentItem = mapPlanningItemDatabaseRow(target.itemType, target.row, target.strategy, target.raciAssignments);
-  const errors = validatePermission(actor, target.itemType, target.row, parsed.presentFields);
-  const normalization = normalizePatch(parsed.raw, parsed.presentFields, target.itemType);
-  errors.push(...normalization.errors);
-  const normalizedPatch = normalization.normalized;
-  if (parsed.githubSync && isStrategicPlanningItemType(target.itemType)) {
-    errors.push("GitHub-Sync ist für Epic und Initiative nicht verfügbar.");
+  const permissionErrors = validatePermission(actor, target.itemType, target.row, parsed.presentFields);
+  if (permissionErrors.length) return { ok: false, status: 403, error: permissionErrors[0] };
+  const { normalized: normalizedPatch, errors } = normalizePatch(parsed.raw, parsed.presentFields, target.itemType);
+  const delivery = !isStrategicPlanningItemType(target.itemType);
+  if (parsed.githubSync && !delivery) errors.push("GitHub-Sync ist für Epic und Initiative nicht verfügbar.");
+
+  if (parsed.presentFields.includes("parentTaskId") && parsed.presentFields.length > 1) {
+    return { ok: false, status: 409, error: "Ändere die übergeordnete Planungsebene separat von weiteren Feldern." };
   }
-
-  const [profilesResult, parentsResult, sprintsResult, raciResult] = await Promise.all([
-    supabase.from("profiles").select("id,platform_role"),
-    supabase.from(ACTIVE_TASKS_TABLE)
-      .select("id,task_type,parent_task_id,owner,assignee,approval_status,status,review_status,score_final,sprint_id")
-      .eq("project_id", FOUNDEROPS_PLANNING_PROJECT_ID),
-    supabase.from("sprints").select("id,score_locked"),
-    supabase.from("planning_item_raci_assignments").select("task_id,profile_id,role,sort_order"),
-  ]);
-  if (profilesResult.error || parentsResult.error || sprintsResult.error || raciResult.error) {
-    throw new Error("Planning-Items-Referenzen konnten nicht geladen werden.");
-  }
-
-  const profiles = new Map(((profilesResult.data || []) as DatabaseRow[]).map((profile) => [String(profile.id), profile]));
-  const profileIds = new Set(profiles.keys());
-  const parents = new Map(((parentsResult.data || []) as DatabaseRow[]).map((parent) => [String(parent.id), parent]));
-  const sprints = new Map(((sprintsResult.data || []) as DatabaseRow[]).map((sprint) => [String(sprint.id), sprint]));
-  const raciAssignments = (raciResult.data || []) as RaciRow[];
-
   const parentPatched = hasOwn(normalizedPatch, "parentTaskId");
-  const parentTaskId = parentPatched
-    ? String(normalizedPatch.parentTaskId || "")
-    : String(currentItem.parentTaskId || "");
+  const parentTaskId = String((parentPatched ? normalizedPatch.parentTaskId : target.row.parent_task_id) || "");
   if (parentPatched) normalizedPatch.parentTaskId = parentTaskId;
-  const parent = parentTaskId ? parents.get(parentTaskId) : undefined;
-
-  if (target.itemType === "initiative" && parentTaskId && parent?.task_type !== "epic") {
+  const parentChanged = parentPatched && parentTaskId !== String(target.row.parent_task_id || "");
+  const profileFields = ["ownerId", "accountableProfileId", "responsibleProfileIds", "consultedProfileIds", "informedProfileIds"] as const;
+  const requestedProfiles = [...new Set(profileFields.flatMap((field) => {
+    const value = normalizedPatch[field];
+    return Array.isArray(value) ? value : value ? [value] : [];
+  }))];
+  const [profilesResult, parentResult] = await Promise.all([
+    requestedProfiles.length ? supabase.from("profiles").select("id").in("id", requestedProfiles) : { data: [], error: null },
+    parentTaskId && (parentPatched || target.itemType === "sub_issue") ? supabase.from(ACTIVE_TASKS_TABLE)
+      .select("id,task_type,approval_status,status").eq("project_id", FOUNDEROPS_PLANNING_PROJECT_ID).eq("id", parentTaskId).maybeSingle()
+      : { data: null, error: null },
+  ]);
+  if (profilesResult.error || parentResult.error) throw new Error("Planning-Items-Referenzen konnten nicht geladen werden.");
+  const profileIds = new Set((profilesResult.data || []).map((profile) => String(profile.id)));
+  const parent = parentResult.data;
+  if (target.itemType === "initiative" && parentChanged && parentTaskId && parent?.task_type !== "epic") {
     errors.push("Initiative braucht als Parent ein Epic.");
   }
-  if (target.itemType === "deliverable" && parentTaskId) {
+  if (target.itemType === "deliverable" && parentChanged && parentTaskId) {
     if (parent?.task_type !== "initiative") errors.push("Deliverable braucht als Parent eine Initiative.");
-    else if (parent.approval_status === "rejected") errors.push("Deliverables können nicht in einer abgelehnten Initiative liegen.");
+    else if (parent.approval_status === "rejected") errors.push("Einer abgelehnten Initiative können keine weiteren Deliverables zugeordnet werden.");
   }
-  if (target.itemType === "sub_issue") {
-    if (!parentTaskId || parent?.task_type !== "deliverable") {
-      errors.push("Sub-Issue braucht ein gültiges Parent-Deliverable.");
-    } else if (parent.approval_status !== "approved") {
-      errors.push("Sub-Issue braucht ein freigegebenes Parent-Deliverable.");
-    } else if (isReviewStateLocked(String(parent.review_status || ""), Boolean(parent.score_final))) {
-      errors.push(reviewStateLockMessage(String(parent.review_status || ""), Boolean(parent.score_final)));
-    } else if (String(parent.status || "") === "Erledigt") {
-      errors.push(TASK_COMPLETED_LOCKED_MESSAGE);
-    }
+  if (target.itemType === "sub_issue" && parent?.task_type !== "deliverable") {
+    errors.push("Sub-Issue braucht ein gültiges Parent-Deliverable.");
   }
-  for (const field of ["ownerId", "accountableProfileId"] as const) {
+  for (const field of profileFields) {
     const value = normalizedPatch[field];
     if (typeof value === "string" && value && !profileIds.has(value)) errors.push(`${field} wurde nicht gefunden.`);
-  }
-  for (const field of ["responsibleProfileIds", "consultedProfileIds", "informedProfileIds"] as const) {
-    const values = normalizedPatch[field];
-    if (Array.isArray(values) && values.some((value) => typeof value === "string" && !profileIds.has(value))) {
-      errors.push(`${field} enthält unbekannte Profile.`);
-    }
-  }
-  if (hasOwn(normalizedPatch, "sprintId")) {
-    const targetSprintId = String(normalizedPatch.sprintId || "");
-    const sourceSprintId = String(target.row.sprint_id || "");
-    if (targetSprintId && !sprints.has(targetSprintId)) errors.push("sprintId wurde nicht gefunden.");
-    if (targetSprintId && Boolean(sprints.get(targetSprintId)?.score_locked)) errors.push("Der Ziel-Sprint ist gesperrt.");
-    if (sourceSprintId && sourceSprintId !== targetSprintId && Boolean(sprints.get(sourceSprintId)?.score_locked)) {
-      errors.push("Die Zuordnung aus einem gesperrten Sprint kann nicht geändert werden.");
-    }
+    if (Array.isArray(value) && value.some((id) => !profileIds.has(id))) errors.push(`${field} enthält unbekannte Profile.`);
   }
   if (hasOwn(normalizedPatch, "githubRepo")) {
     const githubRepository = resolveTaskGitHubRepository("sub_issue", String(normalizedPatch.githubRepo || ""));
@@ -614,180 +572,73 @@ export async function buildPlanningItemUpdatePreview({
     }
   }
 
-  const resultingItem: UnknownRecord = { ...currentItem, ...normalizedPatch, parentTaskId };
-  const rewritesLegacySubIssueStatus = target.itemType === "sub_issue"
-    && parsed.presentFields.includes("status")
-    && !isSubIssueStatus(String(target.row.status || ""));
-  const fieldChanged = (field: PlanningItemPatchField) => {
-    if (field === "parentTaskId") {
-      return !sameValue(currentItem.parentTaskId, parentTaskId);
+  const evidencePatch = hasOwn(normalizedPatch, "evidenceLinks")
+    ? { evidence_links: normalizedPatch.evidenceLinks }
+    : hasOwn(normalizedPatch, "evidenceLink")
+      ? { evidence_link: normalizedPatch.evidenceLink }
+      : {};
+  let evidence: DeliveryEvidencePreview | undefined;
+  if (delivery) {
+    const readEvidence = (patch: UnknownRecord) => supabase.rpc("preview_planning_delivery_evidence", { p_task_id: itemId, p_patch: patch });
+    const result = await readEvidence(evidencePatch);
+    if (result.error?.code === "P0002") return { ok: false, status: 404, error: "Planungselement wurde nicht gefunden oder ist im Papierkorb." };
+    if (result.error?.code === "22023" || result.error?.code === "23514") {
+      errors.push("Verwende evidenceLinks für die vollständige Nachweisliste. Gib zum Leeren eine leere Liste an.");
+      const current = await readEvidence({});
+      if (current.error) throw new Error(current.error.message);
+      evidence = current.data as DeliveryEvidencePreview;
+    } else {
+      if (result.error) throw new Error(result.error.message);
+      evidence = result.data as DeliveryEvidencePreview;
     }
-    return !sameValue(currentItem[field], resultingItem[field]);
+  }
+  const currentItem = mapPlanningItemDatabaseRow(target.itemType, {
+    ...target.row, ...(evidence ? { evidence_links: evidence.current } : {}),
+  }, target.strategy, target.raciAssignments);
+  const resultingItem: UnknownRecord = {
+    ...currentItem,
+    ...normalizedPatch,
+    ...(parentPatched ? { parentTaskId } : {}),
+    ...(evidence && Object.keys(evidencePatch).length ? {
+      evidenceLinks: evidence.effective,
+      evidenceLink: evidence.effective[0] || "",
+    } : {}),
   };
-  const changedFields = parsed.presentFields.filter((field) => fieldChanged(field) || (field === "status" && rewritesLegacySubIssueStatus));
-  const statusChanged = changedFields.includes("status") && (target.itemType === "deliverable" || target.itemType === "sub_issue");
-  if (changedFields.includes("evidenceExceptionNote") && normalizedPatch.status !== "Review") {
-    errors.push("evidenceExceptionNote ist nur zusammen mit dem Status Review zulässig.");
-  }
-  const taskUpdateRequested = (target.itemType === "deliverable" || target.itemType === "sub_issue") && changedFields.length > 0;
-  const completedReopen = statusChanged
-    && changedFields.length === 1
-    && String(target.row.status || "") === "Erledigt"
-    && String(resultingItem.status || "") === "Offen";
-  if (taskUpdateRequested && String(target.row.status || "") === "Erledigt" && !completedReopen) {
-    return { ok: false, status: 409, error: TASK_COMPLETED_LOCKED_MESSAGE };
-  }
-  if (taskUpdateRequested && !completedReopen && target.itemType === "deliverable" && isReviewStateLocked(String(target.row.review_status || ""), Boolean(target.row.score_final))) {
-    return { ok: false, status: 409, error: reviewStateLockMessage(String(target.row.review_status || ""), Boolean(target.row.score_final)) };
-  }
-  if (taskUpdateRequested && target.itemType === "sub_issue" && parent && isReviewStateLocked(String(parent.review_status || ""), Boolean(parent.score_final))) {
-    return { ok: false, status: 409, error: reviewStateLockMessage(String(parent.review_status || ""), Boolean(parent.score_final)) };
-  }
-  if (taskUpdateRequested && target.itemType === "sub_issue" && parent && String(parent.status || "") === "Erledigt") {
-    return { ok: false, status: 409, error: TASK_COMPLETED_LOCKED_MESSAGE };
-  }
-
-  const statusPayload = statusChanged ? { status: String(resultingItem.status || "") } : {};
-  const statusPermissions = taskDetailPermissions({
-    task: {
-      assignee: String(target.row.assignee || ""),
-      assigneeId: String(target.row.assignee || ""),
-      owner: String(target.row.owner || ""),
-      ownerId: String(target.row.owner || ""),
-      reviewOwnerProfileId: String(target.row.review_owner_profile_id || ""),
-      reviewStatus: String(target.row.review_status || "not_requested") as Task["reviewStatus"],
-      scoreFinal: Boolean(target.row.score_final),
-      status: String(target.row.status || ""),
-      taskType: target.itemType,
-    },
-    profile: actor,
+  const currentStatus = String(target.row.status || "Offen");
+  const nextStatus = normalizedPatch.status ?? currentStatus;
+  const statusChanged = nextStatus !== currentStatus;
+  const changedFields = parsed.presentFields.filter((field) => {
+    if (!hasOwn(normalizedPatch, field)) return false;
+    if (field === "status") return statusChanged;
+    if (field === "evidenceLinks" || field === "evidenceLink") return !sameValue(evidence?.current, evidence?.effective);
+    return !sameValue(currentItem[field], resultingItem[field]);
   });
-  if (statusChanged) {
-    const statusGuard = validateTaskStatusUpdate({
-      canCompleteSubIssue: statusPermissions.canCompleteSubIssue,
-      canReopenSubIssue: statusPermissions.canReopenSubIssue,
-      currentTask: {
-        assignee: String(target.row.assignee || ""),
-        owner: String(target.row.owner || ""),
-        status: String(target.row.status || ""),
-        task_type: String(target.row.task_type || ""),
-      },
-      isOperationalLead: isOperationalLeadRole(actor.platformRole),
-      isCeo: actor.platformRole === "ceo",
-      payload: statusPayload,
-      profile: actor,
-    });
-    if (!statusGuard.ok) errors.push(statusGuard.error);
-
-    const parentStatusGuard = validateSubIssueStatusParentApproval({
-      currentTask: { task_type: String(target.row.task_type || "") },
-      parentApprovalStatus: parent?.approval_status as string | null | undefined,
-      payload: statusPayload,
-    });
-    if (!parentStatusGuard.ok) errors.push(parentStatusGuard.error);
-  }
-
   const systemEffects: PlanningItemSystemEffect[] = [];
-  if (statusChanged) {
-    const currentStatus = rewritesLegacySubIssueStatus
-      ? String(target.row.status || currentItem.status || "")
-      : String(currentItem.status || "");
-    systemEffects.push({
-      field: "activity",
-      before: null,
-      after: { action: "task.status_changed", message: `Status geändert: ${currentStatus} → ${String(resultingItem.status || "")}` },
-      reason: "Tatsächliche Statusänderung wird in der Aufgabenaktivität erfasst.",
-    });
-    systemEffects.push({
-      field: "audit",
-      before: null,
-      after: { action: "team.planning_items.update" },
-      reason: "Tatsächliche Statusänderung wird mit Bezug auf das persönliche API-Token auditiert.",
-    });
-
-    const reopenedPatch: TaskRouteDbUpdate = {};
-    applyFinalStatusReopen(
-      reopenedPatch,
-      { status: String(target.row.status || ""), task_type: String(target.row.task_type || "") },
-      statusPayload,
-      actor.platformRole === "ceo",
-      statusPermissions.canReopenSubIssue,
-    );
-    if (Object.hasOwn(reopenedPatch, "score_final")) {
-      appendSystemEffect(systemEffects, "scoreFinal", currentItem.scoreFinal, reopenedPatch.score_final, "Wiederöffnen setzt den finalen Score zurück.");
-      resultingItem.scoreFinal = reopenedPatch.score_final;
+  if (delivery && !errors.length) {
+    if (normalizedPatch.placement === "backlog" && (currentStatus === "Erledigt" || nextStatus === "Erledigt")) {
+      return deliveryConflict("COMPLETED_BACKLOG_CONFLICT");
     }
-    if (Object.hasOwn(reopenedPatch, "review_status")) {
-      appendSystemEffect(systemEffects, "reviewStatus", currentItem.reviewStatus, reopenedPatch.review_status, "Wiederöffnen setzt den Review-Zustand zurück.");
-      resultingItem.reviewStatus = reopenedPatch.review_status;
+    const completedReopen = nextStatus === "Offen" && changedFields.every((field) => field === "status");
+    const completedPlacement = nextStatus === "Erledigt" && normalizedPatch.placement === "board" && changedFields.every((field) => field === "placement");
+    if ((target.itemType === "sub_issue" && parent?.status === "Erledigt" && changedFields.length)
+      || (currentStatus === "Erledigt" && changedFields.length && !completedReopen && !completedPlacement)) {
+      return deliveryConflict("COMPLETED_ITEM_LOCKED");
     }
-    if (Object.hasOwn(reopenedPatch, "review_requested_at")) {
-      appendSystemEffect(systemEffects, "reviewRequestedAt", currentItem.reviewRequestedAt, reopenedPatch.review_requested_at, "Wiederöffnen aktualisiert den Review-Zeitstempel.");
-      resultingItem.reviewRequestedAt = reopenedPatch.review_requested_at;
+    if (target.itemType === "deliverable" && statusChanged && nextStatus === "Erledigt" && !evidence?.hasEvidence) {
+      return deliveryConflict("COMPLETION_EVIDENCE_REQUIRED");
     }
-
-    if (target.itemType === "deliverable" && startsTaskReviewRequest(statusPayload)) {
-      if (target.row.approval_status !== "approved") errors.push("Nur freigegebene Deliverables können in Review gegeben werden.");
-      if (target.row.score_final) errors.push("Final bewertete Aufgaben müssen über „Review erneut öffnen“ zurück in Review gegeben werden.");
-      const evidenceExceptionNote = String(normalizedPatch.evidenceExceptionNote || "").trim();
-      let hasValidReviewEvidence = target.hasValidReviewEvidence
-        || validReviewEvidenceUrl(String(normalizedPatch.evidenceLink || ""));
-      if (hasOwn(normalizedPatch, "evidenceLink") && !normalizedPatch.evidenceLink) {
-        const evidence = await supabase.rpc("has_valid_planning_review_evidence", {
-          p_task_id: itemId,
-          p_evidence_link_override: null,
-        });
-        if (evidence.error) throw new Error(evidence.error.message);
-        hasValidReviewEvidence = evidence.data === true;
-      }
-      if (!hasValidReviewEvidence && !evidenceExceptionNote) {
-        errors.push("Ergänze vor der Review-Anfrage einen Evidence-Link oder dokumentiere das Ergebnis ohne Link.");
-      }
-      const sprint = sprints.get(String(target.row.sprint_id || ""));
-      if (sprint?.score_locked) errors.push("Sprint-Score ist bereits gelockt.");
-
-      const reviewOwnerProfileId = String(
-        target.row.review_owner_profile_id
-        || raciAssignments
-          .filter((assignment) => assignment.task_id === parentTaskId && assignment.role === "accountable")
-          .sort((left, right) => left.sort_order - right.sort_order)[0]?.profile_id
-        || parent?.owner
-        || "",
-      );
-      const reviewOwner = profiles.get(reviewOwnerProfileId);
-      if (!reviewOwnerProfileId) {
-        errors.push("Lege vor der Review-Anfrage eine Review-Verantwortung fest.");
-      } else if (!reviewOwner?.platform_role || reviewOwner.platform_role === "viewer") {
-        errors.push("Die Review-Verantwortung braucht eine beitragende Rolle.");
-      } else {
-        const reviewRequestedAt = new Date().toISOString();
-        appendSystemEffect(systemEffects, "reviewStatus", currentItem.reviewStatus, "requested", "Status Review startet den bestehenden Review-Übergang.");
-        appendSystemEffect(systemEffects, "scorePoints", currentItem.scorePoints, 0, "Review-Anfrage setzt den Score zurück.");
-        appendSystemEffect(systemEffects, "scoreFinal", currentItem.scoreFinal, false, "Review-Anfrage setzt den finalen Score zurück.");
-        appendSystemEffect(systemEffects, "reviewOwnerProfileId", currentItem.reviewOwnerProfileId, reviewOwnerProfileId, "Review Owner aus Aufgabe oder Initiative abgeleitet.");
-        appendSystemEffect(systemEffects, "reviewRequestedAt", currentItem.reviewRequestedAt, reviewRequestedAt, "Review-Anfrage setzt den Zeitstempel.");
-        resultingItem.reviewStatus = "requested";
-        resultingItem.scorePoints = 0;
-        resultingItem.scoreFinal = false;
-        resultingItem.reviewOwnerProfileId = reviewOwnerProfileId;
-        resultingItem.reviewRequestedAt = reviewRequestedAt;
-        resultingItem.evidenceExceptionNote = hasValidReviewEvidence ? "" : evidenceExceptionNote;
-        appendSystemEffect(
-          systemEffects,
-          "evidenceExceptionNote",
-          currentItem.evidenceExceptionNote,
-          resultingItem.evidenceExceptionNote,
-          hasValidReviewEvidence
-            ? "Vorhandener Nachweis macht eine Ausnahmebegründung überflüssig."
-            : "Review ohne Link braucht eine bestätigte Ausnahmebegründung.",
-        );
-        systemEffects.push({
-          field: "notification",
-          before: null,
-          after: { type: "task.review_requested", recipientProfileId: reviewOwnerProfileId },
-          reason: "Review Owner wird über die Review-Anfrage benachrichtigt.",
-        });
-      }
+    if (statusChanged) {
+      systemEffects.push({
+        field: "activity",
+        before: null,
+        after: { action: "task.status_changed", message: `Status geändert: ${currentStatus} → ${nextStatus}` },
+        reason: "Tatsächliche Statusänderung wird in der Aufgabenaktivität erfasst.",
+      }, {
+        field: "audit",
+        before: null,
+        after: { action: "team.planning_items.update" },
+        reason: "Tatsächliche Statusänderung wird mit Bezug auf das persönliche API-Token auditiert.",
+      });
     }
   }
 
@@ -795,32 +646,25 @@ export async function buildPlanningItemUpdatePreview({
   const githubRepo = githubRepository.ok ? githubRepository.repository : "";
   const lengthErrors = await validateStoredPlanningContent(supabase, { ...resultingItem, githubRepo, id: itemId, taskType: target.itemType } as IssueContentTask);
   errors.push(...lengthErrors.map((error) => error.message));
-  const parentChanged = changedFields.includes("parentTaskId");
-  if (parentChanged && (target.itemType === "deliverable" || target.itemType === "sub_issue") && changedFields.length > 1) {
-    errors.push("Ändere die übergeordnete Planungsebene separat von weiteren Feldern.");
-  }
-  if ((target.itemType === "initiative" || target.itemType === "deliverable") && parentChanged && currentItem.approvalStatus === "approved") {
+  if (target.itemType === "initiative" && parentChanged && currentItem.approvalStatus === "approved") {
     appendSystemEffect(systemEffects, "approvalStatus", currentItem.approvalStatus, "proposed", "Parent-Wechsel benötigt eine neue Freigabe.");
     appendSystemEffect(systemEffects, "approvalRevision", currentItem.approvalRevision, Number(currentItem.approvalRevision || 1) + 1, "Neue Freigabe-Revision.");
     resultingItem.approvalStatus = "proposed";
     resultingItem.approvalRevision = Number(currentItem.approvalRevision || 1) + 1;
-    if (target.itemType === "deliverable") {
-      appendSystemEffect(systemEffects, "sprintId", currentItem.sprintId, "", "Freigabewechsel entfernt die Sprint-Zuordnung.");
-      appendSystemEffect(systemEffects, "reviewStatus", currentItem.reviewStatus, "not_requested", "Freigabewechsel beendet den laufenden Review-Zustand.");
-      appendSystemEffect(systemEffects, "scorePoints", currentItem.scorePoints, 0, "Freigabewechsel setzt den Score zurück.");
-      appendSystemEffect(systemEffects, "scoreFinal", currentItem.scoreFinal, false, "Freigabewechsel setzt den finalen Score zurück.");
-      resultingItem.sprintId = "";
-      resultingItem.reviewStatus = "not_requested";
-      resultingItem.scorePoints = 0;
-      resultingItem.scoreFinal = false;
-      resultingItem.scoreRelevant = false;
-    }
   }
   if ((target.itemType === "deliverable" || target.itemType === "sub_issue") && changedFields.length) {
     appendSystemEffect(systemEffects, "githubIssueSyncStatus", currentItem.githubIssueSyncStatus, "not_synced", "Planungsänderung markiert die GitHub-Projektion als erneut zu synchronisieren.");
     resultingItem.githubIssueSyncStatus = "not_synced";
   }
 
+  const linked = delivery ? linkedTaskBrief(resultingItem, { githubRepo }) : null;
+  const linkedBrief = linked && {
+    description: linked.description,
+    problemStatement: linked.problemStatement,
+    intendedOutcome: linked.intendedOutcome,
+    scopeConstraints: linked.scopeConstraints,
+    acceptanceCriteria: linked.acceptanceCriteria,
+  };
   return {
     ok: true,
     preview: {
@@ -831,13 +675,18 @@ export async function buildPlanningItemUpdatePreview({
       normalizedPatch,
       ...(lengthErrors.length ? { lengthErrors } : {}),
       resultingItem,
-      ...(!isStrategicPlanningItemType(target.itemType) ? { linkedBrief: linkedTaskBrief(resultingItem, { githubRepo }) } : {}),
+      ...(linkedBrief ? { linkedBrief } : {}),
       changedFields,
       systemEffects,
       warnings: changedFields.length ? [] : ["Die normalisierte Änderung entspricht dem aktuellen Stand."],
       errors,
-      dbPatch: buildDbPatch(target.itemType, changedFields, resultingItem),
-      ...(target.itemType === "sub_issue" ? { githubSyncParentApprovalStatus: parent?.approval_status } : {}),
+      // Forward explicit workflow intent even when the preview detects a no-op.
+      dbPatch: {
+        ...buildDbPatch(target.itemType, changedFields, resultingItem),
+        ...(delivery && hasOwn(normalizedPatch, "status") ? { status: normalizedPatch.status } : {}),
+        ...(hasOwn(normalizedPatch, "placement") ? { placement: normalizedPatch.placement } : {}),
+        ...evidencePatch,
+      },
     },
   };
 }
@@ -851,6 +700,11 @@ export type TeamReviseTransaction = Readonly<{
   githubSync?: PlanningItemGitHubSyncResult;
   projectionOperationId?: string;
 }>;
+
+export function teamRevisionConflict(error: PlanningError) {
+  const code = error.code === "conflict" ? error.details?.deliveryCode : null;
+  return typeof code === "string" && Object.hasOwn(deliveryConflicts, code) ? deliveryConflict(code as DeliveryConflict) : null;
+}
 
 type TeamRevisionDependencies = Readonly<{
   supabase: SupabaseServer;
@@ -873,15 +727,54 @@ function teamReviseProviderError(error: unknown): PlanningError {
   if (code === "P0001") return { code: "conflict", reason: "revision" };
   if (code === "P0003") return { code: "conflict", reason: "idempotency" };
   if (code === "P0004") return { code: "forbidden", reason: "planningTokenInactive" };
-  if (["P0005", "P0006", "P0007"].includes(code)) return { code: "forbidden", reason: "planningTokenRejected" };
+  if (["P0005", "P0006", "P0007", "42501"].includes(code)) return { code: "forbidden", reason: "planningTokenRejected" };
   if (["P0008", "P0010"].includes(code)) return { code: "conflict", reason: "state" };
   if (["P0014", "P0015"].includes(code)) return { code: "conflict", reason: "state" };
-  if (code === "P0017") {
-    return { code: "conflict", reason: "state", details: { planningReviewReason: "evidenceRequired" } };
-  }
+  const deliveryCodes: Record<string, DeliveryConflict> = {
+    P0016: "COMPLETED_ITEM_LOCKED",
+    P0017: "COMPLETION_EVIDENCE_REQUIRED",
+    P0019: "COMPLETED_BACKLOG_CONFLICT",
+  };
+  const deliveryCode = deliveryCodes[code];
+  if (deliveryCode) return { code: "conflict", reason: "state", details: { deliveryCode } };
   if (code === "P0002") return { code: "notFound", entity: { kind: "deliverable", id: "" } };
   if (["22023", "23514"].includes(code)) return { code: "invalidCommand", issues: [{ path: "command.changes", reason: "persistenceValidation" }] };
   return { code: "dependencyUnavailable", dependency: "database", retryable: true };
+}
+
+export async function persistTeamPlanningItemRevision(supabase: SupabaseServer, input: Readonly<{
+  actor: PlanningInvocation["actor"];
+  tokenId: string;
+  itemType: PlanningItemReplayType;
+  itemId: string;
+  expectedUpdatedAt: string;
+  idempotencyKey: string;
+  requestHash: string;
+  requestMetadata: PlanningInvocation["requestMetadata"];
+  projectionCommand: PlanningItemGitHubSyncCommand | null;
+  patch?: UnknownRecord;
+  changedFields?: string[];
+  systemEffects?: PlanningItemSystemEffect[];
+}>): Promise<{ ok: true; transaction: TeamReviseTransaction } | { ok: false; error: PlanningError }> {
+  const { data, error } = await supabase.rpc("update_team_planning_item_with_projection_transaction", {
+    p_token_id: input.tokenId,
+    p_profile_id: input.actor.profileId,
+    p_item_type: input.itemType,
+    p_item_id: input.itemId,
+    p_expected_updated_at: input.expectedUpdatedAt,
+    p_idempotency_key: input.idempotencyKey,
+    p_request_hash: input.requestHash,
+    p_patch: input.patch || {},
+    p_changed_fields: input.changedFields || [],
+    p_system_effects: input.systemEffects || [],
+    p_projection_command: input.projectionCommand,
+    p_request_ip: input.requestMetadata?.requestIp || null,
+    p_user_agent: input.requestMetadata?.userAgent || null,
+  });
+  if (error) return { ok: false, error: teamReviseProviderError(error) };
+  const transaction = data as TeamReviseTransaction | null;
+  if (!transaction) return { ok: false, error: { code: "dependencyUnavailable", dependency: "database", retryable: false } };
+  return { ok: true, transaction };
 }
 
 function teamReviseEffects(preview: PlanningItemUpdatePreview) {
@@ -927,26 +820,23 @@ export async function prepareTeamPlanningItemRevision(dependencies: TeamRevision
         warnings: preview.warnings.map((message, index) => ({ code: `reviseWarning${index + 1}`, message })),
       };
 
-      const metadata = invocation.requestMetadata;
-      const { data, error } = await dependencies.supabase.rpc("update_team_planning_item_with_review_evidence_transaction_v1", {
-        p_token_id: dependencies.tokenId,
-        p_profile_id: invocation.actor.profileId,
-        p_item_type: preview.itemType,
-        p_item_id: preview.itemId,
-        p_expected_updated_at: preview.expectedUpdatedAt,
-        p_idempotency_key: idempotencyKey,
-        p_request_hash: planningItemUpdateHash({ itemId: preview.itemId, itemType: preview.itemType, expectedUpdatedAt: preview.expectedUpdatedAt, patch: dependencies.parsed.raw }),
-        p_patch: preview.dbPatch,
-        p_changed_fields: preview.changedFields,
-        p_system_effects: preview.systemEffects,
-        p_projection_command: dependencies.parsed.githubSync || null,
-        p_evidence_exception_note: String(preview.normalizedPatch.evidenceExceptionNote || "") || null,
-        p_request_ip: metadata?.requestIp || null,
-        p_user_agent: metadata?.userAgent || null,
+      const requestHash = planningItemUpdateHash({ itemId: preview.itemId, itemType: preview.itemType, expectedUpdatedAt: preview.expectedUpdatedAt, patch: dependencies.parsed.raw });
+      const persisted = await persistTeamPlanningItemRevision(dependencies.supabase, {
+        actor: invocation.actor,
+        tokenId: dependencies.tokenId,
+        itemType: preview.itemType,
+        itemId: preview.itemId,
+        expectedUpdatedAt: preview.expectedUpdatedAt,
+        idempotencyKey,
+        requestHash,
+        requestMetadata: invocation.requestMetadata,
+        projectionCommand: dependencies.parsed.githubSync,
+        patch: preview.dbPatch,
+        changedFields: preview.changedFields,
+        systemEffects: preview.systemEffects,
       });
-      if (error) return { ok: false, error: teamReviseProviderError(error) };
-      const transaction = data as TeamReviseTransaction | null;
-      if (!transaction) return { ok: false, error: { code: "dependencyUnavailable", dependency: "database", retryable: false } };
+      if (!persisted.ok) return persisted;
+      const { transaction } = persisted;
 
       return {
         ok: true,
