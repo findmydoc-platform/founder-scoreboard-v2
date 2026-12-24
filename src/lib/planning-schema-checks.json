@@ -168,9 +168,15 @@
     "health": true
   },
   {
+    "name": "tasks.placement",
+    "table": "tasks",
+    "select": "id,placement",
+    "health": true
+  },
+  {
     "name": "active_tasks",
     "table": "active_tasks",
-    "select": "id,trashed_at,trash_revision",
+    "select": "id,trashed_at,trash_revision,placement",
     "health": true
   },
   {

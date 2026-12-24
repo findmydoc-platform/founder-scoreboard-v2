@@ -10,6 +10,7 @@ export type ApprovalStatus = "draft" | "proposed" | "approved" | "rejected";
 export type ApprovalDecisionAction = "approve" | "reject" | "return_to_draft";
 export type PlanningItemType = "epic" | "initiative" | "deliverable" | "sub_issue";
 export type TaskType = PlanningItemType;
+export type TaskPlacement = "backlog" | "board";
 export type TaskRelationType = "blocked_by" | "blocks" | "relates_to";
 export type TrashCause = "withdrawn" | "rejected";
 export type TrashRootType = "initiative" | "deliverable";
@@ -120,6 +121,7 @@ export type Task = {
   githubIssueSyncError: string;
   githubIssueSyncPendingSince?: string;
   taskType: TaskType;
+  placement?: TaskPlacement;
   parentTaskId: string;
   strategy?: PlanningStrategy;
   raciAssignments?: PlanningItemRaciAssignment[];
@@ -294,6 +296,15 @@ export type TaskRelation = {
   createdAt: string;
 };
 
+export type TaskCompletionEvidence = Readonly<{
+  url: string;
+  sourceTaskId: string;
+}>;
+
+export type TaskActivityPayload = Record<string, unknown> & {
+  completionEvidence?: TaskCompletionEvidence;
+};
+
 export type TaskActivity = {
   id: number;
   taskId: string;
@@ -301,7 +312,7 @@ export type TaskActivity = {
   actorProfileId: string;
   message: string;
   beforeData?: Record<string, unknown> | null;
-  afterData?: Record<string, unknown> | null;
+  afterData?: TaskActivityPayload | null;
   createdAt: string;
 };
 

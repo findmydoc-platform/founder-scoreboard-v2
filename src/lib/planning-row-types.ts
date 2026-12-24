@@ -1,4 +1,4 @@
-import type { FmdTool, FounderEvent, Meeting, MeetingAttendance, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, ScoreObjection, Sprint, SprintCommitment, StrikeEvent, Task, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation, TaskReview } from "./types";
+import type { FmdTool, FounderEvent, Meeting, MeetingAttendance, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, ScoreObjection, Sprint, SprintCommitment, StrikeEvent, Task, TaskActivityPayload, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation, TaskReview } from "./types";
 
 export type DbProfile = {
   id: string;
@@ -56,6 +56,7 @@ export type DbTask = {
   github_issue_last_synced_at: string | null;
   github_issue_sync_error: string | null;
   task_type: Task["taskType"] | null;
+  placement?: Task["placement"] | null;
   parent_task_id: string | null;
   approval_status: Task["approvalStatus"];
   approval_revision: number | null;
@@ -114,6 +115,7 @@ export type DbTaskReview = {
 
 type DbTaskScalarColumn = Exclude<keyof DbTask, "task_dependencies" | "task_notes">;
 
+// The existing Backlog hydration RPC returns this fixed scalar projection.
 export const taskRowColumns = [
   "id",
   "sort_order",
@@ -184,8 +186,10 @@ export const taskRowColumns = [
   "created_at",
 ] as const satisfies readonly DbTaskScalarColumn[];
 
+export const activeTaskRowColumns = [...taskRowColumns, "placement"] as const satisfies readonly DbTaskScalarColumn[];
+
 export const taskRelationSelect = "task_dependencies(note), task_notes(note)";
-export const taskRowSelect: string = `${taskRowColumns.join(",")}, ${taskRelationSelect}`;
+export const taskRowSelect: string = `${activeTaskRowColumns.join(",")}, ${taskRelationSelect}`;
 
 export type DbPlanningItemStrategy = {
   task_id: string;
@@ -294,7 +298,7 @@ export type DbTaskAuditActivity = {
   action: string;
   actor_profile_id: string | null;
   message: string;
-  payload: Record<string, unknown> | null;
+  payload: TaskActivityPayload | null;
   created_at: string;
 };
 
