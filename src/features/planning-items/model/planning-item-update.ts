@@ -737,8 +737,9 @@ function teamReviseProviderError(error: unknown): PlanningError {
   if (code === "P0003") return { code: "conflict", reason: "idempotency" };
   if (code === "P0004") return { code: "forbidden", reason: "planningTokenInactive" };
   if (["P0005", "P0006", "P0007", "42501"].includes(code)) return { code: "forbidden", reason: "planningTokenRejected" };
-  if (["P0008", "P0010"].includes(code)) return { code: "conflict", reason: "state" };
-  if (["P0014", "P0015"].includes(code)) return { code: "conflict", reason: "state" };
+  if (code === "P0008") return { code: "conflict", reason: "state", details: { parentUnavailable: true } };
+  if (code === "P0010") return { code: "conflict", reason: "state" };
+  if (["P0014", "P0015"].includes(code)) return { code: "conflict", reason: "state", details: { githubProjection: true } };
   const deliveryCodes: Record<string, DeliveryConflict> = {
     P0016: "COMPLETED_ITEM_LOCKED",
     P0017: "COMPLETION_EVIDENCE_REQUIRED",

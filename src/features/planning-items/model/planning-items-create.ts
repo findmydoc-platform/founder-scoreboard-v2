@@ -24,7 +24,6 @@ import {
 } from "@/features/planning-items/model/planning-items-contract";
 import { previewPlanningItemGitHubSync } from "@/features/planning-items/model/planning-items-github-sync-preview";
 import { normalizeFixedDate } from "@/features/planning-items/model/deliverable-schedule";
-import { COMPLETED_ITEM_LOCKED_MESSAGE } from "./planning-item-domain";
 import { normalizeEvidenceLinkList } from "@/features/tasks/model/task-evidence-links";
 import {
   intakeDate,
@@ -36,6 +35,8 @@ import type { ActorContext } from "./actor-context";
 import type { CreateItems, NewPlanningItem, PlanningError, PlanningItems, PlanningResult } from "./planning-items";
 import type { PlanningCommitOutcome, PlanningCommitRequest, PlanningPreparation, PlanningPreparationRequest } from "./planning-items-store";
 import type { PlanningDecisionCore } from "./planning-items-runner";
+
+const completedParentMessage = "Öffne das übergeordnete Deliverable wieder, bevor du das Sub-Issue anlegst.";
 
 type SupabaseServer = SupabaseClient;
 
@@ -266,7 +267,7 @@ export async function buildPlanningItemCreatePreview(
     }
     if (itemType === "sub_issue") {
       if (!parent || parent.task_type !== "deliverable") errors.push("Sub-Issue braucht ein gültiges Parent-Deliverable.");
-      else if (parent.status === "Erledigt") errors.push(COMPLETED_ITEM_LOCKED_MESSAGE);
+      else if (parent.status === "Erledigt") errors.push(completedParentMessage);
     }
 
     const targetDate = intakeDate(raw.targetDate);
@@ -634,7 +635,8 @@ async function prepareTeamCreate(
 function createProviderError(error: unknown): PlanningError {
   const code = error && typeof error === "object" && "code" in error ? String(error.code || "") : "";
   if (code === "P0003") return { code: "conflict", reason: "idempotency" };
-  if (["P0014", "P0015", "P0016"].includes(code)) return { code: "conflict", reason: "state" };
+  if (code === "P0016") return { code: "conflict", reason: "state", details: { parentCompleted: true } };
+  if (["P0014", "P0015"].includes(code)) return { code: "conflict", reason: "state" };
   if (code === "P0004") return { code: "forbidden", reason: "planningTokenInactive" };
   if (["P0005", "P0006", "P0007"].includes(code)) return { code: "forbidden", reason: "planningTokenRejected" };
   if (["22023", "23514", "23503"].includes(code)) return invalidCreate("persistenceValidation");
@@ -753,7 +755,10 @@ export function planningCreateTransactionFromResult(result: Extract<PlanningResu
 
 export function planningCreateError(error: PlanningError) {
   if (error.code === "conflict" && error.reason === "idempotency") return { message: "Idempotency-Key wurde mit anderen Daten wiederverwendet.", status: 409 };
-  if (error.code === "conflict" && error.reason === "state") return { message: "GitHub-Sync ist für mindestens ein Planungselement im aktuellen Zustand nicht möglich.", status: 409 };
+  if (error.code === "conflict" && error.reason === "state") {
+    if (error.details?.parentCompleted) return { message: completedParentMessage, status: 409 };
+    return { message: "GitHub-Sync ist für mindestens ein Planungselement im aktuellen Zustand nicht möglich.", status: 409 };
+  }
   if (error.code === "forbidden") return error.reason === "planningTokenInactive"
     ? { message: "Planning-API-Token ist nicht mehr aktiv.", status: 401 }
     : { message: "Planning-API-Berechtigung ist nicht mehr gültig.", status: 403 };

@@ -184,6 +184,60 @@ test("HTTP save rebuilds the preview from a new request and rejects intervening 
   expect(await saved.json()).toMatchObject({ ok: false, error: expect.stringContaining("zwischenzeitlich") });
 });
 
+test("HTTP save reports a Sub-Issue's unavailable Deliverable after a successful preview", async () => {
+  const target = { ...planningTarget(), task_type: "sub_issue", parent_task_id: "parent-deliverable", assignee: "profile-1" };
+  await fixture({
+    receipt: { scopes: ["write:planning-items:update"], profile: { id: "profile-1", platformRole: "founder" } },
+    onData: request => {
+      const url = new URL(request.url);
+      if (url.pathname === "/rest/v1/active_tasks" && url.searchParams.get("id") === "eq.parent-deliverable") {
+        return Response.json({ id: "parent-deliverable", task_type: "deliverable", status: "Offen" });
+      }
+      if (url.pathname === "/rest/v1/rpc/preview_planning_delivery_evidence") {
+        return Response.json({ current: [], effective: [], hasEvidence: false });
+      }
+      if (url.pathname === "/rest/v1/rpc/update_team_planning_item_with_projection_transaction") {
+        return Response.json({ code: "P0008", message: "Sub-Issue parent must be an active Deliverable" }, { status: 400 });
+      }
+      return planningReadResponse(request, target);
+    },
+  });
+  const { PATCH } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/route.ts", { "server-only": {} });
+  const response = await PATCH(new NextRequest("https://app.example.test/api/team/planning-items/v2/items/bound-item", {
+    method: "PATCH",
+    headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ expectedUpdatedAt: target.updated_at, status: "Erledigt" }),
+  }), { params: Promise.resolve({ id: "bound-item" }) });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({
+    ok: false,
+    error: "Das übergeordnete Deliverable ist nicht mehr verfügbar. Bitte Kontext erneut laden.",
+  });
+});
+
+test("HTTP create reports a Deliverable completed while its Sub-Issue is being created", async () => {
+  await fixture({
+    receipt: { scopes: ["write:planning-items:create"], profile: { id: "profile-1", platformRole: "founder" } },
+    onData: request => {
+      switch (new URL(request.url).pathname) {
+        case "/rest/v1/team_task_intake_batches": return Response.json(null);
+        case "/rest/v1/active_tasks": return Response.json([{ id: "parent-deliverable", task_type: "deliverable", status: "Offen" }]);
+        case "/rest/v1/rpc/create_team_planning_items_with_projection_transaction":
+          return Response.json({ code: "P0016", message: "completed parent planning item is locked" }, { status: 400 });
+        default: return planningReadResponse(request, planningTarget());
+      }
+    },
+  });
+  const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/route.ts", { "server-only": {} });
+  const response = await POST(new NextRequest("https://app.example.test/api/team/planning-items/v2/items", {
+    method: "POST",
+    headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ items: [{ itemType: "sub_issue", title: "Synthetic Sub-Issue", parentTaskId: "parent-deliverable" }] }),
+  }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ ok: false, error: "Öffne das übergeordnete Deliverable wieder, bevor du das Sub-Issue anlegst." });
+});
+
 test("HTTP approval rejects revisions outside the PostgreSQL integer range before mutation", async () => {
   let mutationRequests = 0;
   await fixture({ onData: () => { mutationRequests++; return Response.json({ code: "22003" }, { status: 400 }); } });
@@ -210,6 +264,27 @@ test("HTTP Initiative approval rejects a legacy Deliverable receipt", async () =
   }), { params: Promise.resolve({ id: "bound-item" }) });
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ ok: false });
+});
+
+test.each([
+  ["23514", "approved planning item requires a parent", "Für die Freigabe ist ein übergeordnetes Element erforderlich."],
+  ["23514", "Private database detail", "Freigabevoraussetzungen sind nicht erfüllt."],
+  ["P0020", "idempotency key conflict", "Idempotency-Key wurde mit anderen Daten wiederverwendet."],
+])("HTTP Initiative approval maps conflict %s without provider details", async (code, providerMessage, error) => {
+  await fixture({ onData: request => {
+    if (new URL(request.url).pathname !== "/rest/v1/rpc/approve_team_planning_item_transaction") {
+      throw new Error("Unexpected approval operation");
+    }
+    return Response.json({ code, message: providerMessage }, { status: 400 });
+  } });
+  const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/approval/route.ts", { "server-only": {} });
+  const response = await POST(new NextRequest("https://app.example.test/api/team/planning-items/v2/items/bound-item/approval", {
+    method: "POST",
+    headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ expectedApprovalRevision: 1 }),
+  }), { params: Promise.resolve({ id: "bound-item" }) });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ ok: false, error });
 });
 
 test("scope metadata cannot be mutated to grant a GitHub-sync capability", async () => {

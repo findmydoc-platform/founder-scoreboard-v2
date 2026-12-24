@@ -103,7 +103,9 @@ function reviseFailure(error: PlanningError, warnings: string[] = []): UpdateFai
     if (error.reason === "revision") return failure("Planungselement wurde zwischenzeitlich geändert. Bitte Kontext erneut laden.", 409);
     const conflict = teamRevisionConflict(error);
     if (conflict) return conflict;
-    if (error.reason === "state") return failure("GitHub-Sync ist für dieses Planungselement im aktuellen Zustand nicht möglich.", 409);
+    if (error.details?.parentUnavailable) return failure("Das übergeordnete Deliverable ist nicht mehr verfügbar. Bitte Kontext erneut laden.", 409);
+    if (error.details?.githubProjection) return failure("GitHub-Sync ist für dieses Planungselement im aktuellen Zustand nicht möglich.", 409);
+    return failure("Planungselement kann im aktuellen Zustand nicht geändert werden.", 409);
   }
   if (error.code === "forbidden") return failure("Planning-API-Berechtigung ist nicht mehr gültig.", 403);
   if (error.code === "notFound") return failure("Planungselement wurde nicht gefunden oder ist im Papierkorb.", 404);
