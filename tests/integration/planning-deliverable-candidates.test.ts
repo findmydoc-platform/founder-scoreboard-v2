@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
 
-test("Deliverable parent discovery preserves unapproved options and binds Initiative labels before paging", () => withPlanningCredentialDatabase(async f => {
+test("Deliverable parent discovery ignores historical approval and binds Initiative labels before paging", () => withPlanningCredentialDatabase(async f => {
   const title = `${f.prefix} 50%_Ä Deliverable`, parentTitle = `${f.prefix} Parent Initiative`;
   await f.db.query("update public.tasks set title=$1 where id=$2", [parentTitle, f.initiativeId]);
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,sort_order,approval_status,parent_task_id,owner)
@@ -31,7 +31,7 @@ test("Deliverable parent discovery preserves unapproved options and binds Initia
   expect(next.readAuthority.deadline).toBeLessThanOrEqual(body.readAuthority.deadline);
   const sparse = await read(`${title} 1008`); expect(sparse.status).toBe(200);
   const selected = (await sparse.json()).candidates;
-  expect(selected.total).toBe(1); expect(selected.items).toEqual([expect.objectContaining({ id: expected[1007], approvalStatus: "proposed", parentTaskId: f.initiativeId, parentTitle })]);
+  expect(selected.total).toBe(1); expect(selected.items).toEqual([expect.objectContaining({ id: expected[1007], approvalStatus: "", parentTaskId: f.initiativeId, parentTitle })]);
   expect(f.observed.slice(start).some(entry => /\/(active_tasks|tasks)$/.test(entry.path))).toBe(false);
 }), 120_000);
 

@@ -20,6 +20,8 @@ test("Backlog control counts use the complete Backlog placement independently of
     const response = await GET(f.request("founder", `/api/backlog-data?scope=${encodeURIComponent(JSON.stringify(scope))}`));
     expect(response.status).toBe(200); const body = await response.json();
     expect(body.model.controls.scopeCounts).toEqual(literal);
+    expect(body.model).not.toHaveProperty("buckets");
+    expect(body.model).not.toHaveProperty("sprints");
     expect(body.model.items).toEqual([]); expect(body.model.coverage.items).toBe("partial");
   }
 }), 120_000);

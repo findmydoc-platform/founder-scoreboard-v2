@@ -4,10 +4,10 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 
 test("Backlog controls retain complete counts beyond the response page", () => withPlanningCredentialDatabase(async f => {
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,placement)
-    select $1||'-bucket-item-'||n,'findmydoc-founder-execution','Bucket scalar '||n,'deliverable',$2,'Offen','P2','not_required',$3,'backlog'
+    select $1||'-bucket-item-'||n,'findmydoc-founder-execution','Bucket scalar '||n,'deliverable',$2,'Offen','P2','approved',$3,'backlog'
     from generate_series(1,1008)n`, [f.prefix, f.initiativeId, f.actors.founder.profileId]);
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,placement)
-    values($1,'findmydoc-founder-execution','Completed Board entry','deliverable',$2,'Erledigt','P2','not_required',$3,'board')`,
+    values($1,'findmydoc-founder-execution','Completed Board entry','deliverable',$2,'Erledigt','P2','approved',$3,'board')`,
     [`${f.prefix}-done-board`, f.initiativeId, f.actors.founder.profileId]);
   const { GET } = await importTestModule("src/app/api/backlog-data/route.ts", { "server-only": {} });
   const read = (area: "controls" | "sprints") => GET(f.request("founder", `/api/backlog-data?scope=${encodeURIComponent(JSON.stringify({ view: "backlog-support", area, day: "2026-01-10" }))}`));

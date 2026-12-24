@@ -122,6 +122,9 @@ test("one real query plan selects bounded identities and complete discovery with
     expect(plan.status).toBe("ready");
     expect(plan.columns.Erledigt).toEqual({ total: 21, ids: Array.from({ length: 20 }, (_, index) => `${key}-${String(index).padStart(2, "0")}`) });
     for (const status of ["Offen", "In Arbeit", "Blockiert"]) expect(plan.columns[status]).toEqual({ total: 0, ids: [] });
+    expect(plan).not.toHaveProperty("sprints");
+    expect(plan.project).not.toHaveProperty("review_objection_window_hours");
+    expect(plan.profiles.every((profile: object) => !("weekly_capacity" in profile))).toBe(true);
     expect(plan).not.toHaveProperty("rows"); expect(plan).not.toHaveProperty("relationships");
     expect(JSON.stringify(plan)).not.toContain("Synthetic private card brief");
     expect(plan.workstreams).toContain("Independent off-query option");
@@ -132,6 +135,11 @@ test("one real query plan selects bounded identities and complete discovery with
     const column = await selected.json();
     expect(column.status).toBe("ready"); expect(column.card_ids).toEqual(plan.columns.Erledigt.ids);
     expect(column.rows).toHaveLength(22);
+    const retiredFields = ["estimate_hours", "sprint_id", "review_status", "score_points", "definition_of_done", "evidence_required"];
+    for (const row of column.rows) {
+      for (const field of retiredFields) expect(row).not.toHaveProperty(field);
+      if (row.task_type === "deliverable") expect(row.placement).toBe("board");
+    }
     expect(column.rows.every((row: object) => !("description" in row) && !("creation_request_payload" in row))).toBe(true);
     expect(column.rows.some((row: { id: string }) => row.id === offPage || row.id === `${key}-20`)).toBe(false);
     for (const name of ["planning_deliverable_query_plan", "planning_deliverable_column"]) {
@@ -283,24 +291,15 @@ test.each(["source", "role", "deadline"] as const)("a settled SQL hydration must
 
 test("the shared server publication guard rejects temporal expiry after real SQL hydration without a source write", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, local, nativeFetch }) => {
-    const end = new Date(); end.setUTCDate(end.getUTCDate() + 2); end.setUTCHours(0, 0, 0, 0);
-    const start = new Date(end); start.setUTCDate(start.getUTCDate() - 6);
-    const sprint = `${prefix}-temporal-sprint`, card = `${prefix}-temporal-card`, evaluation = end.toISOString();
-    await db.query("insert into public.sprints(id,project_id,name,status,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic publication interval','active',$2,$3)", [sprint, start.toISOString().slice(0, 10), evaluation.slice(0, 10)]);
-    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,owner,sprint_id) values($1,'findmydoc-founder-execution',$1,'deliverable','board','Offen','P2','approved',$2,$3,$4)", [card, initiativeId, actors.founder.profileId, sprint]);
-    // The trusted transport executes the retained temporal Table predicate so
-    // its actual SQL receipt can exercise the shared column publication guard.
-    const client = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: async (input, init) => {
-      const next = new Request(input, init);
-      if (new URL(next.url).pathname.endsWith("/planning_deliverable_query_plan")) {
-        const body = await next.clone().json();
-        return nativeFetch(new Request(next, { body: JSON.stringify({ ...body, p_evaluated_at: evaluation,
-          p_query: { ...body.p_query, view: "table", filters: { ...body.p_query.filters, quick: ["week"] } },
-        }) }));
-      }
-      return nativeFetch(next);
-    } } });
-    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(end);
+    const card = `${prefix}-temporal-card`;
+    const boundary = new Date(Date.now() + 3600000);
+    await db.query("update public.profiles set deputy_active_until=$1 where id=$2", [boundary, actors.deputy.profileId]);
+    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,parent_task_id,owner) values($1,'findmydoc-founder-execution',$1,'deliverable','board','Offen','P2',$2,$3)", [card, initiativeId, actors.founder.profileId]);
+    const client = createClient(local.API_URL, local.SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: nativeFetch },
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
     let delivery: import("@/features/planning/model/planning-board-delivery").PlanningBoardDelivery | undefined;
     try {
       const { createSupabasePlanningBoardReadModel } = await importTestModule("src/features/planning/server/planning-board-read-model-supabase.ts", { "server-only": {} });
@@ -312,7 +311,7 @@ test("the shared server publication guard rejects temporal expiry after real SQL
       const draft = await delivery.columns.Offen!;
       expect(draft.kind).toBe("column");
       const validUntil = Date.parse(result.model.board!.validUntil!);
-      expect(validUntil).toBe(end.getTime() + 1);
+      expect(validUntil).toBe(boundary.getTime());
       const originalSource = result.model.scopeRevision;
       vi.setSystemTime(validUntil);
       expect(await delivery.checkPublication(draft)).toMatchObject({ kind: "failure", status: 409 });

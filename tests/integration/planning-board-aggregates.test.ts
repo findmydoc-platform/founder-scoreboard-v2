@@ -191,6 +191,10 @@ test("filtered summaries preserve complete attention in both waiting directions 
     expect(frames[0].model.board.metrics.blocked).toBe(2);
     expect(JSON.stringify(summaries)).not.toContain(endpoint);
     expect(JSON.stringify(summaries)).not.toContain("Synthetic supporting endpoint");
+    const raw = (await db.query("select public.planning_deliverable_summaries($1,$2,public.planning_source_version(),statement_timestamp()) result",
+      [actors.founder.profileId, [outgoing, incoming]])).rows[0].result;
+    expect(raw.attention_inputs[outgoing]).toEqual({ signal_ids: ["owner-missing", "waiting", "sync-failed", "acceptance-criteria-missing"] });
+    expect(raw.attention_inputs[incoming]).toEqual({ signal_ids: ["waiting"] });
     expect(JSON.stringify(summaries)).not.toContain("https:example.test/legacy-evidence");
   });
 }, 120_000);

@@ -211,7 +211,7 @@ test("filtered Backlog returns exact bounded Parent progress without hydrating i
 test("selected Backlog hydrates bounded references with one fresh pre-RPC admission and no separate data HTTP dispatches", () => withPlanningCredentialDatabase(async f => {
   const query=`${f.prefix} atomic hydration`;
   await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee,created_by,placement)
-    select $1||'-atomic-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Bounded hydration Item '||n,$2,'deliverable',$3,'Offen','P2',n,'not_required',$4,$4,$5,'backlog'
+    select $1||'-atomic-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Bounded hydration Item '||n,$2,'deliverable',$3,'Offen','P2',n,'approved',$4,$4,$5,'backlog'
     from generate_series(1,21) n`,[f.prefix,query,f.initiativeId,f.actors.founder.profileId,f.actors.ceo.profileId]);
   const expected=Array.from({length:21},(_,index)=>`${f.prefix}-atomic-${String(index+1).padStart(4,'0')}`),selectedIds=[...expected.slice(0,20),`${f.prefix}-epic`,f.initiativeId];
   const {hydrateBacklogItems}=await importTestModule("src/features/planning-items/server/planning-backlog-read-source.ts",{"server-only":{}});

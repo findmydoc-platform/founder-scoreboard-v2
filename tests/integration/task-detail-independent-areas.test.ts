@@ -4,8 +4,8 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 
 test("canonical target and root-first ancestors are usable before requested discussion and timeline", () => withPlanningCredentialDatabase(async f => {
   const taskId = `${f.prefix}-independent-detail`;
-  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,owner,assignee,acceptance_criteria,definition_of_done)
-    values($1,'findmydoc-founder-execution','Independent synthetic target','Complete synthetic content','deliverable',$2,'Offen','P2',$3,$3,'Synthetic AC','Synthetic DoD')`, [taskId, f.initiativeId, f.actors.founder.profileId]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,placement,parent_task_id,status,priority,owner,assignee,acceptance_criteria,definition_of_done,evidence_required,estimate_hours)
+    values($1,'findmydoc-founder-execution','Independent synthetic target','Complete synthetic content','deliverable','board',$2,'Offen','P2',$3,$3,'Synthetic AC','Historical DoD','Archived requirement',8)`, [taskId, f.initiativeId, f.actors.founder.profileId]);
   const transport = globalThis.fetch;
   const content: string[] = [], certificates: Array<{ source_revision: string; observed_at: string; valid_until: string | null }> = [];
   let release!: () => void, entered!: () => void;
@@ -28,7 +28,12 @@ test("canonical target and root-first ancestors are usable before requested disc
     if (first.kind !== "target") throw new Error("Canonical detail waited for unrelated secondary content");
     expect(first.response.status).toBe(200);
     const body = await first.response.json(), { taskDetail, readAuthority } = body;
-    expect(taskDetail.item).toMatchObject({ id: taskId, description: "Complete synthetic content", acceptanceCriteria: "Synthetic AC", definitionOfDone: "Synthetic DoD", ownerId: f.actors.founder.profileId });
+    expect(taskDetail.item).toMatchObject({ id: taskId, description: "Complete synthetic content", acceptanceCriteria: "Synthetic AC", placement: "board", ownerId: f.actors.founder.profileId });
+    for (const field of ["definitionOfDone", "evidenceRequired", "estimateHours", "sprintId", "reviewStatus", "scorePoints"]) {
+      expect(taskDetail.item).not.toHaveProperty(field);
+    }
+    expect(JSON.stringify(body)).not.toContain("Historical DoD");
+    expect(JSON.stringify(body)).not.toContain("Archived requirement");
     expect(taskDetail.ancestors.map((item: { id: string }) => item.id)).toEqual([`${f.prefix}-epic`, f.initiativeId]);
     expect(taskDetail.coverage).not.toHaveProperty("discussion");
     expect(taskDetail.coverage).not.toHaveProperty("timeline");

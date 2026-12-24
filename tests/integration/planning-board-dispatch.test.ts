@@ -66,20 +66,25 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       const response = await GET(request);
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ readAuthority: authorized.readAuthority, model: { project: { id: "findmydoc-founder-execution" } }, currentProfile: { id: actor.profileId, platformRole: role } });
-      // Content retains its post-enumeration Auth/profile/permit fence. Optional Header
-      // slots are outside this content-only API request: this removes two data reads and their
-      // three live guard/dispatch/cleanup groups from this content-only budget.
-      expect(attempts).toHaveLength(71);
-      expect(attempts.filter(path => path === "/auth/v1/user")).toHaveLength(16);
-      for (const rpc of ["workspace_dispatch_prepare", "current_authenticated_profile", "workspace_release_permit"]) {
-        expect(attempts.filter(path => path === `/rest/v1/rpc/${rpc}`)).toHaveLength(14);
-      }
-      expect(attempts.filter(path => path === "/rest/v1/rpc/workspace_access_context")).toHaveLength(0);
-      expect(attempts.filter(path => path === "/rest/v1/rpc/workspace_calendar_entry")).toHaveLength(1);
+      // Count maintenance checks separately. The admitted page has one bounded
+      // selection, two publication checks and no whole-workspace fallback.
+      const count = (path: string) => attempts.filter(entry => entry === path).length;
+      expect(count("/rest/v1/rpc/production_maintenance_active")).toBe(25);
+      expect(attempts.filter(path => path !== "/rest/v1/rpc/production_maintenance_active")).toHaveLength(34);
+      expect(count("/auth/v1/user")).toBe(9);
+      expect(count("/rest/v1/rpc/workspace_dispatch_prepare")).toBe(7);
+      expect(count("/rest/v1/rpc/workspace_release_permit")).toBe(7);
+      expect(count("/rest/v1/rpc/current_authenticated_profile")).toBe(5);
+      expect(count("/rest/v1/rpc/planning_board_publication_context")).toBe(2);
+      expect(count("/rest/v1/rpc/planning_deliverable_selection")).toBe(1);
+      expect(count("/rest/v1/profile_ui_preferences")).toBe(1);
+      expect(count("/rest/v1/rpc/workspace_access_contexts")).toBe(1);
+      expect(count("/rest/v1/active_tasks")).toBe(0);
+      expect(count("/rest/v1/rpc/planning_workspace_snapshot")).toBe(0);
+      expect(count("/rest/v1/rpc/workspace_access_context")).toBe(0);
+      expect(count("/rest/v1/rpc/workspace_calendar_entry")).toBe(1);
       expect(attempts).not.toContain("/rest/v1/fmd_tools");
       expect(attempts).not.toContain("/rest/v1/founder_events");
-      expect(attempts.filter(path => path === "/rest/v1/active_tasks")).toHaveLength(1);
-      expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot")).toHaveLength(2);
       expect((await fixture.database.query("select count(*)::integer as remaining from workspace_private.request_permits where user_id=$1", [actor.userId])).rows[0].remaining).toBe(0);
       // Header admission has its own original deadline. It cannot borrow the Board clock.
       const headerRequest = new NextRequest("https://application.example.test/api/planning-header-data?slots=quickLinks", { headers: { authorization: `Bearer ${token}` } });
@@ -103,17 +108,17 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       await fixture.mode("google");
       attempts = [];
       expect((await authorized.planning.loadBoard()).status).toBe("forbidden");
-      expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot")).toHaveLength(0);
+      expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot" || path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(0);
       await fixture.mode("linking");
       await fixture.database.query("update public.profiles set auth_user_id=null where id=$1", [actor.profileId]);
       attempts = [];
       expect((await authorized.planning.loadBoard()).status).toBe("forbidden");
-      expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot")).toHaveLength(0);
+      expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot" || path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(0);
       await fixture.database.query("update public.profiles set auth_user_id=$1 where id=$2", [actor.userId, actor.profileId]);
       await fixture.database.query("delete from auth.sessions where id=$1", [actor.sessionId]);
       attempts = [];
       expect((await authorized.planning.loadBoard()).status).toBe("forbidden");
-      expect(attempts.filter(path => path === "/rest/v1/active_tasks")).toHaveLength(0);
+      expect(attempts.filter(path => path === "/rest/v1/active_tasks" || path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(0);
     }
   } finally {
     vi.unstubAllGlobals(); vi.unstubAllEnvs();

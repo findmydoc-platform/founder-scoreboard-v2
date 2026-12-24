@@ -53,8 +53,9 @@ it("real Auth and PostgREST retain Planning revision roles, JWTs and live checks
       const revision = await authorized.planning.readRevision();
       expect(revision.error).toBeNull();
       expect(revision.scopeRevision).toEqual(expect.any(String));
-      // Cookie proxy contributes one live Auth request; the route contributes 16.
-      expect(attempts).toHaveLength(17);
+      // Cookie proxy contributes one live Auth request. Count maintenance admission independently.
+      expect(attempts.filter(path => path !== "/rest/v1/rpc/production_maintenance_active")).toHaveLength(17);
+      expect(attempts.filter(path => path === "/rest/v1/rpc/production_maintenance_active")).toHaveLength(13);
       expect(attempts.filter(path => path === "/auth/v1/user")).toHaveLength(5);
       for (const rpc of ["workspace_dispatch_prepare", "current_authenticated_profile", "workspace_release_permit"]) {
         expect(attempts.filter(path => path === `/rest/v1/rpc/${rpc}`)).toHaveLength(3);
@@ -84,7 +85,7 @@ it("real Auth and PostgREST retain Planning revision roles, JWTs and live checks
   }
 }, 60_000);
 
-it("Planning revision detects older Item, relationship and Sprint changes and rejects a Kanban model changed during selection", async () => {
+it("Planning revision detects older Item and relationship changes and rejects a Kanban model changed during selection", async () => {
   const fixture = await createCalendarLiveFixture();
   const nativeFetch = globalThis.fetch;
   let afterSelection: (() => Promise<unknown>) | undefined;
@@ -125,7 +126,7 @@ it("Planning revision detects older Item, relationship and Sprint changes and re
     const initial = await read();
     for (const statement of [
       "update public.tasks set title='Changed older Item' where id='revision-old'",
-      "update public.tasks set review_evidence_exception_note='Explicit evidence exception',review_evidence_exception_confirmed_at=clock_timestamp() where id='revision-old'",
+      "update public.tasks set acceptance_criteria='Updated acceptance criteria' where id='revision-old'",
       "insert into public.planning_item_strategy(task_id,goal) values('revision-old','Goal')",
       "update public.planning_item_strategy set goal='Changed goal' where task_id='revision-old'",
       "delete from public.planning_item_strategy where task_id='revision-old'",
@@ -147,14 +148,21 @@ it("Planning revision detects older Item, relationship and Sprint changes and re
       "update public.projects set range_label='Changed range' where id='findmydoc-founder-execution'",
       "insert into public.task_relationship_edges(task_id,related_task_id,relation_type) values('revision-old','revision-new','relates_to')",
       "delete from public.task_relationship_edges where task_id='revision-old'",
-      "insert into public.sprints(id,project_id,name,status) values('revision-sprint','findmydoc-founder-execution','Synthetic Sprint','planning')",
-      "update public.sprints set name='Changed Sprint' where id='revision-sprint'",
-      "delete from public.sprints where id='revision-sprint'",
     ]) {
       const before = await read(); await fixture.database.query(statement); const after = await read();
       expect(after.scopeRevision).not.toBe(before.scopeRevision);
       expect(after.count).toBe(initial.count);
       expect(after.data).toEqual(initial.data);
+    }
+    for (const statement of [
+      "insert into public.sprints(id,project_id,name,status) values('revision-sprint','findmydoc-founder-execution','Synthetic Sprint','planning')",
+      "update public.sprints set name='Changed Sprint' where id='revision-sprint'",
+      "delete from public.sprints where id='revision-sprint'",
+    ]) {
+      const before = await read();
+      await fixture.database.query(statement);
+      const afterHistory = await read();
+      expect(afterHistory, statement).toEqual(before);
     }
     const beforeAvatar = await read();
     await fixture.database.query("update auth.identities set identity_data=jsonb_set(identity_data,'{picture}','\"https://lh3.googleusercontent.com/a/revision\"') where user_id=$1 and provider='google'", [actor.userId]);

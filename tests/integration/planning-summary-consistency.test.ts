@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
@@ -29,6 +28,9 @@ test("signed summaries reject same-count and supporting-source changes without c
       return body;
     };
     expect((await read()).model.board.viewerOpenSubIssueIdsByDeliverableId[parent]).toEqual([child]);
+    const beforeHistory = await read();
+    await db.query("update public.sprints set name='Synthetic historical Sprint' where id=$1", [sprint]);
+    expect((await read()).model.scopeRevision).toBe(beforeHistory.model.scopeRevision);
     const { PATCH } = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
     const { GET: detail } = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
     const updateChild = async (actor: "founder" | "other", id: string, status: "Offen" | "Erledigt") => {
@@ -53,7 +55,6 @@ test("signed summaries reject same-count and supporting-source changes without c
       { name: "parent strategy", mutate: () => db.query("insert into public.planning_item_strategy(task_id,goal) values($1,'Synthetic source goal')", [initiativeId]) },
       { name: "parent RACI", mutate: () => db.query("insert into public.planning_item_raci_assignments(task_id,profile_id,role) values($1,$2,'accountable')", [initiativeId, actors.founder.profileId]) },
       { name: "profile display source", mutate: () => db.query("update public.profiles set focus='Synthetic source focus' where id=$1", [actors.founder.profileId]) },
-      { name: "Sprint source", mutate: () => db.query("update public.sprints set name='Synthetic updated source Sprint' where id=$1", [sprint]) },
       { name: "actor preferences", mutate: () => db.query("insert into public.profile_ui_preferences(profile_id,expanded_item_ids) values($1,array[$2])", [actors.founder.profileId, parent]) },
       { name: "avatar identity", mutate: () => db.query("update auth.identities set identity_data=jsonb_set(identity_data,'{picture}','\"https://example.test/avatar.png\"') where user_id=$1 and provider='google'", [actors.founder.userId]) },
       { name: "off-page endpoint lifecycle", mutate: async () => {
@@ -141,41 +142,36 @@ test("summary reads retain supported roles and direct RPC denial without leaking
   });
 }, 120_000);
 
-test("summary temporal expiry without a source write does not become renewed authority or an empty result", async () => {
-  await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, local, request, observed }) => {
-    const parent = `${prefix}-week-summary`, sprint = `${prefix}-week-sprint`;
-    const today = new Date().toISOString().slice(0, 10), tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-    // A genuine local JWT outlives the independent week boundary. This is only
-    // fixture issuance; production session or membership policy is unchanged.
-    const [header, payload] = actors.founder.token.split(".");
-    const claims = { ...JSON.parse(Buffer.from(payload, "base64url").toString("utf8")), exp: Math.floor(Date.now() / 1000) + 172800 };
-    const unsigned = `${header}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}`;
-    actors.founder.token = `${unsigned}.${createHmac("sha256", local.JWT_SECRET).update(unsigned).digest("base64url")}`;
-    await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic week boundary',$2,$3)", [sprint, today, tomorrow]);
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,sprint_id,evidence_link)
-      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3,$4,'https://example.test/evidence')`, [parent, initiativeId, actors.founder.profileId, sprint]);
+test("summary expiry rejects stale SQL and the original delegation boundary without a source write", async () => {
+  await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
+    const parent = `${prefix}-expired-summary`;
+    const deadline = new Date(Date.now() + 60_000);
+    await db.query("update public.profiles set deputy_active_until=$1 where id=$2", [deadline, actors.deputy.profileId]);
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'Offen','P2',$3)`, [parent, initiativeId, actors.founder.profileId]);
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
-    const query = { view: "table", filters: { query: parent, quick: ["week"] } };
+    const query = { view: "board", column: "Offen", filters: { query: parent } };
     const initial = await GET(request("founder", `/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(query))}`));
     expect(initial.status).toBe(200);
-    const body = await initial.json(), token = body.model.table.summaryRequests[0].token, boundary = Date.parse(body.model.table.validUntil);
-    expect(body.model.table.rowIds).toEqual([parent]);
-    expect(boundary).toBeGreaterThan(Date.now());
+    const body = await initial.json(), token = body.model.board.summaryRequests[0].token;
+    expect(body.model.board.cardIds).toEqual([parent]);
+    const boundary = Date.parse(body.model.board.validUntil);
+    expect(boundary).toBe(deadline.getTime());
     expect(boundary).toBeLessThan(body.readAuthority.deadline);
+    expect(boundary).toBeGreaterThan(Date.now());
     const before = (await db.query("select public.planning_source_version() as revision")).rows[0].revision;
-    const expiredSql = (await db.query("select public.planning_deliverable_summaries($1,$2,$3,$4,statement_timestamp()-interval '1 millisecond') as summary", [actors.founder.profileId, [parent], before, body.model.table.observedAt])).rows[0].summary;
+    const expiredSql = (await db.query("select public.planning_deliverable_summaries($1,$2,$3,$4,statement_timestamp()-interval '1 millisecond') as summary", [actors.founder.profileId, [parent], before, body.model.board.observedAt])).rows[0].summary;
     expect(expiredSql).toEqual({ status: "staleContinuation" });
-    const reads = observed.filter(entry => entry.path.endsWith("/planning_table_risks")).length;
+    const reads = observed.filter(entry => entry.path.endsWith("/planning_deliverable_summaries")).length;
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(boundary);
-      expect(Date.now()).toBeLessThan(claims.exp * 1000);
       const stale = await GET(request("founder", `/api/planning-board-data?summaries=${encodeURIComponent(token)}`));
       expect(stale.status).toBe(409);
       const denied = await stale.json();
       expect(denied).not.toHaveProperty("summaries");
       expect(denied).not.toHaveProperty("readAuthority");
-      expect(observed.filter(entry => entry.path.endsWith("/planning_table_risks"))).toHaveLength(reads);
+      expect(observed.filter(entry => entry.path.endsWith("/planning_deliverable_summaries"))).toHaveLength(reads);
       expect((await db.query("select public.planning_source_version() as revision")).rows[0].revision).toBe(before);
     } finally { vi.useRealTimers(); }
   });

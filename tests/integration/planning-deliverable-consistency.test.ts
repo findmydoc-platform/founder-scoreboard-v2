@@ -60,7 +60,6 @@ test("selection continuations reject every contributing source change but do not
       ["insert into public.task_dependencies(task_id,note) values($1,'Synthetic changed dependency')", [root]],
       ["insert into public.task_blockers(task_id,profile_id,reason) values($1,$2,'Synthetic changed blocker')", [root, actors.founder.profileId]],
       ["update public.profiles set focus='Synthetic changed focus' where id=$1", [actors.founder.profileId]],
-      ["insert into public.sprints(id,project_id,name) values($1,'findmydoc-founder-execution','Synthetic source Sprint')", [`${prefix}-sprint`]],
       ["insert into public.profile_ui_preferences(profile_id,expanded_item_ids) values($1,array[$2])", [actors.founder.profileId, root]],
       ["update auth.identities set identity_data=jsonb_set(identity_data,'{picture}','\"https://example.test/avatar.png\"') where user_id=$1 and provider='google'", [actors.founder.userId]],
     ];
@@ -71,6 +70,8 @@ test("selection continuations reject every contributing source change but do not
       expect((await select()).source_revision, sql).not.toBe(previous.source_revision);
     }
     const beforeComment = await select();
+    await db.query("insert into public.sprints(id,project_id,name) values($1,'findmydoc-founder-execution','Synthetic source Sprint')", [`${prefix}-sprint`]);
+    expect((await select(beforeComment.source_revision)).status).toBe("ready");
     await db.query("insert into public.task_comments(task_id,profile_id,comment,github_delivery_applicable) values($1,$2,'Synthetic separate discussion',false)", [root, actors.founder.profileId]);
     expect((await select(beforeComment.source_revision)).status).toBe("ready");
   });
