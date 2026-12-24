@@ -30,7 +30,7 @@ test("Team aggregates retain complete association, open-priority and all-hours s
 
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, query: { view: "complete" } });
+  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, complete: true });
   expect(reference.status).toBe("ready");
   if (reference.status !== "ready") throw new Error("Complete Team metric reference unavailable");
   expect(reference.model.coverage?.items).toBe("complete");

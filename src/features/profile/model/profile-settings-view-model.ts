@@ -1,5 +1,6 @@
 import { googleChatDigestEventTypes } from "@/lib/notification-policy";
-import { appWorkspaceFromValue, type AppWorkspace } from "@/features/planning/model/workspace-routes";
+import { rootWorkspaceFromPreference, type AppWorkspace } from "@/features/planning/model/workspace-preferences";
+import { normalizePlanningFilters } from "@/features/planning/model/planning-board-query";
 import type { PlanningShellState, PlanningFilterPreferences, Profile, ViewMode } from "@/lib/types";
 
 export type ProfileSettingsSectionId = "profile" | "notifications" | "board" | "api";
@@ -20,28 +21,7 @@ function eventEnabled(data: PlanningShellState, profileId: string, eventType: st
   return preference?.enabled !== false;
 }
 
-export function defaultFilters(filters: Partial<PlanningFilterPreferences> = {}): PlanningFilterPreferences {
-  return {
-    query: filters.query || "",
-    assignee: filters.assignee || "Alle",
-    status: filters.status || "Alle",
-    priority: filters.priority || "Alle",
-    review: filters.review || "Alle",
-    initiativeId: filters.initiativeId || "Alle",
-    quick: filters.quick || [],
-    sprintId: filters.sprintId || "Alle",
-    workstream: filters.workstream || "Alle",
-    risk: filters.risk || "Alle",
-    targetFrom: filters.targetFrom || "",
-    targetTo: filters.targetTo || "",
-    sort: filters.sort || "priority",
-    direction: filters.direction === "desc" ? "desc" : "asc",
-  };
-}
-
-function normalizedDefaultWorkspace(value: string) {
-  return appWorkspaceFromValue(value) || "planning";
-}
+export const defaultFilters = normalizePlanningFilters;
 
 export function buildInitialDraft({
   currentProfile,
@@ -57,8 +37,8 @@ export function buildInitialDraft({
     color: currentProfile.color || "#64748b",
     notificationsEnabled: currentProfile.notificationsEnabled !== false,
     notificationEvents: Object.fromEntries(googleChatDigestEventTypes.map((eventType) => [eventType, eventEnabled(data, currentProfile.id, eventType)])),
-    defaultWorkspace: profileUiPreference?.defaultWorkspace ? normalizedDefaultWorkspace(profileUiPreference.defaultWorkspace) : "planning",
-    defaultTaskView: profileUiPreference?.defaultTaskView || "board",
+    defaultWorkspace: profileUiPreference?.defaultWorkspace ? rootWorkspaceFromPreference(profileUiPreference.defaultWorkspace) : "planning",
+    defaultTaskView: "board",
     planningFilters: defaultFilters(profileUiPreference?.planningFilters),
     expandedInitiativeIds: profileUiPreference?.expandedInitiativeIds || [],
   };

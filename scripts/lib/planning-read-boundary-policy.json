@@ -11,9 +11,6 @@
     "src/features/planning-items/server/planning-backlog-read-source.ts",
     "src/features/planning-items/server/planning-backlog-support-read-source.ts",
     "src/features/planning-items/server/planning-backlog-rank-read-source.ts",
-    "src/features/planning-items/server/planning-structure-read-source.ts",
-    "src/features/planning-items/server/planning-structure-controls-read-source.ts",
-    "src/features/planning-items/server/planning-gantt-read-source.ts",
     "src/features/planning-items/server/planning-sprint-task-read-source.ts",
     "src/features/planning-items/server/planning-sprint-assessment-source.ts",
     "src/features/planning-items/server/planning-sprint-completion-source.ts",
@@ -45,16 +42,16 @@
       "expiresWhen": "Remove when the Deliverable Review basis read is retired."
     },
     "BOARD": {
-      "consumer": "BOARD / PERSONAL / TABLE selection",
+      "consumer": "BOARD / PERSONAL selection",
       "owner": "Planning feature owner",
-      "reason": "The declared credential-bound adapter owns bounded Board and Table selection and selected scalar content. All Board levels use independent column hydration and a separate complete direct-child/attention batch. Table pages use their own ordering, scalar discovery and the separately declared TABLE risk contract; no complete-read fallback or performance equivalence is implied.",
-      "evidence": "tests/unit/planning/planning-selected-deliverables.test.ts; tests/unit/planning/planning-query-delivery.test.ts; tests/unit/planning/planning-server-query-delivery.test.tsx; tests/integration/planning-deliverable-selection.test.ts; tests/integration/planning-board-query-delivery.test.ts; tests/unit/planning/planning-summary-delivery.test.ts; tests/integration/planning-board-aggregates.test.ts; tests/integration/planning-summary-consistency.test.ts; tests/integration/planning-summary-semantics.test.ts; tests/integration/planning-hierarchy-selection.test.ts; tests/integration/planning-epic-selection.test.ts; tests/integration/planning-strategic-query-delivery.test.ts; tests/integration/planning-strategic-parent-options.test.ts; tests/integration/planning-table-selection.test.ts; tests/integration/planning-table-ordering.test.ts; tests/integration/planning-table-unicode-ordering.test.ts",
+      "reason": "The credential-bound Board adapter selects only operational Deliverables placed on the Board. Independent column hydration and selected-identity summaries preserve the original source and authority.",
+      "evidence": "tests/unit/planning/planning-selected-deliverables.test.ts; tests/unit/planning/planning-query-delivery.test.ts; tests/unit/planning/planning-server-query-delivery.test.tsx; tests/integration/planning-deliverable-selection.test.ts; tests/integration/planning-board-query-delivery.test.ts; tests/unit/planning/planning-summary-delivery.test.ts; tests/integration/planning-board-aggregates.test.ts; tests/integration/planning-summary-consistency.test.ts; tests/integration/planning-summary-semantics.test.ts",
       "expiresWhen": "Revalidate when the BOARD or PERSONAL contract changes under #641."
     },
     "COMPLETE": {
-      "consumer": "Explicit complete / legacy unscoped / STRATEGY / TEAM / PROFILE / NOTIFICATIONS / SPRINT / GANTT compatibility",
+      "consumer": "STRATEGY / TEAM / PROFILE / NOTIFICATIONS / SPRINT compatibility",
       "owner": "Owner of each named feature in the consumer inventory",
-      "reason": "Preserve explicit complete and legacy unscoped contracts and the existing shared source for remaining consumers. Migrated Boards and Table use scoped reads; sufficient compatible complete cache reuse remains valid. No new caller or changed SELECT is covered.",
+      "reason": "Maintain declared shared read edges for consumers with their own established scopes. The Kanban loader does not use this path.",
       "evidence": "tests/unit/planning/planning-compact-board.test.ts; tests/integration/planning-enumeration-consistency.test.ts; consumer-specific evidence in docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove each source statement only after its final named consumer and compatible machine path pass their governing #641 gate."
     },
@@ -76,7 +73,7 @@
       "consumer": "STRATEGY",
       "owner": "Projects feature owner",
       "reason": "Retain the existing complete strategic source until selected hierarchy migration.",
-      "evidence": "tests/unit/planning/planning-strategic-board.test.ts; docs/planning-item-read-contracts.md",
+      "evidence": "tests/unit/planning/planning-workspace-read-model.test.mjs; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove on accepted STRATEGY migration #652."
     },
     "TEAM": {
@@ -163,13 +160,6 @@
       "evidence": "tests/integration/resource-credential-closeout.test.ts; src/lib/credentials/internal/public-resources.ts",
       "expiresWhen": "Recheck on any material change to health.inspect or its fixed table tuple; remove when this exact probe is retired."
     },
-    "TABLE": {
-      "consumer": "TABLE risks",
-      "owner": "Planning feature owner",
-      "reason": "One fixed service-only Table risk read supplies complete directed relation counts and Planning attention for the signed selected row batch on its original source/time/authority basis. It returns no child progress or Item content and does not authorize neighboring reads.",
-      "evidence": "tests/integration/planning-table-risk-delivery.test.ts; src/features/planning/PlanningApp.table-risks.stories.tsx; tests/architecture/planning-read-boundary.test.mjs",
-      "expiresWhen": "Revalidate when the TABLE risk contract changes under #641."
-    },
     "CHILDREN": {
       "consumer": "Independent direct-child lists and complete progress",
       "owner": "Tasks feature owner",
@@ -204,34 +194,6 @@
       "reason": "The service-only fixed resolver selects at most one relative target from the complete unfinished Deliverable class before any page limit. It retains numeric rank and German ID ties, original displayed source version, source revision, fresh mapped Actor publication and original deadline. Boundary no-ops hydrate nothing; the shared bounded context hydrator reads only the known target. This is not full membership, canonical source replacement, optimistic renumbering authority or a write permission.",
       "evidence": "tests/integration/backlog-rank-target.test.ts; tests/migrations/20261116230848_planning_backlog_rank_target.test.mjs",
       "expiresWhen": "Revalidate when relative actions, eligibility, ordering, source/target versions, authority or bounded hydration changes."
-    },
-    "STRUCTURE-ROOTS": {
-      "consumer": "Selected Structure Initiative roots and bounded header context",
-      "owner": "Planning and Planning Item feature owners",
-      "reason": "The credential-bound service-only root scope preserves all nontrashed Initiatives including proposed and completed rows, in the existing source order/ID sequence before paging. Only returned root and ancestor IDs enter the shared bounded hydrator. This root projection reads description and complete strategy fields for those known IDs because they are visible header context; omitted notes, evidence and other canonical fields remain unknown. Fresh Actor/source publication, signed continuations and each original authority deadline remain required. This root receipt does not certify Deliverable membership, child progress, relationships or a complete hierarchy.",
-      "evidence": "tests/integration/planning-structure-selection.test.ts; tests/migrations/20261117022303_planning_structure_roots.test.mjs",
-      "expiresWhen": "Revalidate when Structure root membership, source ordering, bounded context field coverage, continuation or authorization changes; the visible Structure and opened-child callers need separate evidence."
-    },
-    "STRUCTURE-CHILDREN": {
-      "consumer": "Opened Structure Initiative approved Deliverable membership",
-      "owner": "Planning and Planning Item feature owners",
-      "reason": "The fixed Structure adapter delegates to the established database Planning selection basis with an additional validated Initiative parent conjunction before ordering and limits. Existing approval, completed-row, full-text/owner/risk/quick and date predicates remain in that basis. Structure keeps its existing priority/order/source-ID order independently of table-sort controls. The Structure parent and normalized filters bind the independent continuation key; the delegated user-bound publication fence supplies the raw source revision without a cache. This selection does not certify full child or relationship coverage.",
-      "evidence": "tests/integration/planning-structure-selection.test.ts; tests/migrations/20261117024037_planning_structure_child_selection.test.mjs",
-      "expiresWhen": "Revalidate when Structure child eligibility, parent conjunction, reused Planning predicates/order, continuation, source or authorization changes."
-    },
-    "STRUCTURE-CONTROLS": {
-      "consumer": "Structure filter controls",
-      "owner": "Planning Structure owner",
-      "reason": "Complete scalar profile, Sprint, Initiative and workstream options from the existing Table populations, independent of paged membership. No canonical Task, hierarchy snapshot or mutation authority.",
-      "evidence": "tests/integration/planning-structure-controls.test.ts; tests/migrations/20261117032638_planning_structure_controls.test.mjs",
-      "expiresWhen": "Revalidate when Structure filter population, source or authorization changes."
-    },
-    "GANTT-SELECTED": {
-      "consumer": "Complete selected Gantt API basis",
-      "owner": "Planning and Planning Item feature owners",
-      "reason": "The credential-bound service-only reader selects every matching approved Deliverable with the existing rich predicates and fixed Gantt priority/manual/source-ID order. One SQL statement hydrates only selected records, incident endpoints and required ancestors, referenced profiles/Sprints and the existing first-Sprint schedule fallback. Selected completeness does not imply complete workspace, directory, child or machine coverage. Original Actor/session/environment/deadline and final user-bound source publication remain required. The visible Gantt consumer is not migrated by this API-only slice.",
-      "evidence": "tests/integration/planning-gantt-selection.test.ts; tests/migrations/20261118074553_planning_gantt_selection.test.mjs",
-      "expiresWhen": "Revalidate when Gantt eligibility, ordering, schedule, incident context, field coverage, source/time or authorization changes."
     },
     "SPRINT-SCOPED": {
       "consumer": "Selected Sprint task membership and on-demand assignment discovery",
@@ -293,16 +255,6 @@
       "from": "src/features/planning-items/server/planning-notification-targets.ts",
       "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
       "contract": "NOTIFICATIONS"
-    },
-    {
-      "from": "src/features/planning/server/planning-board-projection.ts",
-      "to": "src/features/planning-items/server/planning-card-summary.ts",
-      "contract": "BOARD"
-    },
-    {
-      "from": "src/features/planning/server/planning-board-read-model-supabase.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "COMPLETE"
     },
     {
       "from": "src/features/planning/server/planning-board-read-model-supabase.ts",
@@ -406,31 +358,6 @@
     },
     {
       "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "to": "src/features/planning-items/server/planning-backlog-read-source.ts",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "to": "src/features/planning-items/server/planning-card-summary.ts",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "to": "src/features/planning-items/server/planning-deliverable-read-source.ts",
-      "contract": "STRUCTURE-CHILDREN"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-structure-controls-read-source.ts",
-      "contract": "STRUCTURE-CONTROLS"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
       "to": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
       "contract": "SPRINT-SCOPED"
     },
@@ -438,21 +365,6 @@
       "from": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
       "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
       "contract": "SPRINT-SCOPED"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "contract": "GANTT-SELECTED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "GANTT-SELECTED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "to": "src/features/planning-items/server/planning-card-summary.ts",
-      "contract": "GANTT-SELECTED"
     },
     {
       "from": "src/lib/credentials/internal/resources.ts",
@@ -730,7 +642,7 @@
       "from": "src/features/planning-items/server/planning-deliverable-read-source.ts",
       "kind": "rpc",
       "target": "planning_deliverable_selection",
-      "fingerprint": "7209e427dfc783049de8881ce21c1ab085de08d83e0dd8c5a23a493ce4d192e0",
+      "fingerprint": "592ce6dd499ebf7eff4d5311e4cd5b102a9e81752714a8694950a789923331b0",
       "contract": "BOARD",
       "references": 1
     },
@@ -1256,14 +1168,6 @@
       "reason": "This fixed original-user RPC reads the live mapped actor, role and Planning source together at each publication boundary, retaining the original JWT, Workspace dispatch preparation and permit."
     },
     {
-      "from": "src/features/planning-items/server/planning-deliverable-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_table_risks",
-      "fingerprint": "e817cfeab997856831c3098cbefd579bd41452c009814ba9b6e68581a69f68d1",
-      "contract": "TABLE",
-      "references": 1
-    },
-    {
       "from": "src/features/planning-items/server/planning-detail-source.ts",
       "kind": "rpc",
       "target": "planning_detail_source",
@@ -1347,27 +1251,6 @@
       "contract": "BACKLOG-RANK"
     },
     {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_structure_selection",
-      "fingerprint": "9213fc551eeb8c88dbcaac7674aa34eb2b628deb3f6455b324f0b9ada4cfc55c",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-backlog-read-source.ts",
-      "kind": "from",
-      "target": "planning_item_strategy",
-      "fingerprint": "790ede2d1c947bf177faa06be95f311993539237065667fcae4a5977cc2b2ba2",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-controls-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_structure_controls",
-      "fingerprint": "7e1e45e6aebf5a7296be323872ee6f31f753c7919308166a6698013ecdb92f56",
-      "contract": "STRUCTURE-CONTROLS"
-    },
-    {
       "from": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
       "kind": "rpc",
       "target": "planning_sprint_assignment_and_selected_matches",
@@ -1387,13 +1270,6 @@
       "target": "planning_sprint_task_scope",
       "fingerprint": "ee4723c993a523526f484b3f1c1fc54df74321ae67ac09231789c5295e26990a",
       "contract": "SPRINT-SCOPED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_gantt_selection",
-      "fingerprint": "0f815d4a53d8d1aa7a0aee3bb459d326a534a091a4febc22f0bed11383e1b52a",
-      "contract": "GANTT-SELECTED"
     },
     {
       "from": "src/features/planning-items/server/planning-team-metrics-read-source.ts",

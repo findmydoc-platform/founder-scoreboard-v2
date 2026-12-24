@@ -4,7 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import type { AppWorkspace } from "@/features/planning/organisms/app-sidebar";
 import type { ProfileSettingsDraft } from "@/features/profile/model/profile-settings-view-model";
 import { SettingsPane, SettingsRow } from "@/features/profile/molecules/profile-settings-layout";
-import type { PlanningFilterPreferences, ViewMode } from "@/lib/types";
+import type { PlanningFilterPreferences } from "@/lib/types";
 import { CustomSelect } from "@/shared/atoms/custom-select";
 import { classNames, UiButton, UiEmptyState, UiField, UiTextInput } from "@/shared/atoms/ui-primitives";
 import { FilterToggleGroup } from "@/shared/molecules/filter-toolbar";
@@ -17,10 +17,8 @@ export function BoardSettingsSection({
   priorityOptions,
   quickFilterOptions,
   statusOptions,
-  viewOptions,
   workspaceOptions,
   onAdvancedBoardOpenChange,
-  onDefaultTaskViewChange,
   onDefaultWorkspaceChange,
   onInitiativeToggle,
   onPlanningFiltersChange,
@@ -32,10 +30,8 @@ export function BoardSettingsSection({
   priorityOptions: Array<{ value: string; label: string }>;
   quickFilterOptions: Array<{ value: string; label: string }>;
   statusOptions: Array<{ value: string; label: string }>;
-  viewOptions: Array<{ value: string; label: string }>;
   workspaceOptions: Array<{ value: string; label: string }>;
   onAdvancedBoardOpenChange: (open: boolean) => void;
-  onDefaultTaskViewChange: (view: ViewMode) => void;
   onDefaultWorkspaceChange: (workspace: AppWorkspace) => void;
   onInitiativeToggle: (initiativeId: string) => void;
   onPlanningFiltersChange: (patch: Partial<PlanningFilterPreferences>) => void;
@@ -62,12 +58,9 @@ export function BoardSettingsSection({
   const initiativeOptions = [{ value: "Alle", label: "Alle" }, ...initiatives.map(item => ({ value: item.id, label: item.title }))];
   const changeSearch = (value: string) => { explicit.current = false; setSearch(value.slice(0, 2048)); };
   return (
-    <SettingsPane eyebrow="Planung" title="Planungs-Defaults" description="Legt fest, wo die App startet und wie die Planung standardmäßig dargestellt wird.">
+    <SettingsPane eyebrow="Planung" title="Planungs-Defaults" description="Wähle die Startseite und die Standardfilter für Kanban.">
       <SettingsRow label="Startbereich" description="Bereich, der beim Öffnen der App startet.">
         <CustomSelect aria-label="Startbereich" value={draft.defaultWorkspace} onChange={(value) => onDefaultWorkspaceChange(value as AppWorkspace)} options={workspaceOptions} className="h-9 text-sm md:min-w-80" />
-      </SettingsRow>
-      <SettingsRow label="Standardansicht für Planung" description="Darstellung beim Öffnen des Bereichs Planung.">
-        <CustomSelect aria-label="Standardansicht für Planung" value={draft.defaultTaskView} onChange={(value) => onDefaultTaskViewChange(value as ViewMode)} options={viewOptions} className="h-9 text-sm md:min-w-80" />
       </SettingsRow>
       <div data-profile-advanced-board-defaults={advancedBoardOpen ? "open" : "closed"}>
         <SettingsRow label="Erweiterte Planungs-Defaults" description="Optionale Filter und aufgeklappte Initiativen für die Planung.">

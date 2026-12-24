@@ -1,7 +1,4 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
-import { buildPlanningTaskTableViewModel } from "@/features/planning/model/planning-task-table-view-model";
-import { DEFAULT_PLANNING_FILTERS } from "@/features/planning/model/planning-board-query";
-import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-items/model/planning-shell-projection";
 import { randomUUID } from "node:crypto";
 import * as nextServer from "next/server";
 import { expect, it, vi } from "vitest";
@@ -32,7 +29,6 @@ async function deliveredBoardReceipts(children: ReactNode): Promise<BoardReceipt
 
 it.each([
   { level: "deliverable", status: "Erledigt" }, { level: "deliverable", status: "Offen" },
-  { level: "epic", status: "Erledigt" }, { level: "initiative", status: "Pausiert" },
 ] as const)("authorized $level $status Board HTTP pages keep exact totals beyond the upstream cap and reject foreign continuations", async ({ level, status }) => {
   const fixture = await createCalendarLiveFixture();
   const nativeFetch = globalThis.fetch;
@@ -51,7 +47,7 @@ it.each([
     await fixture.database.query("insert into public.tasks(id,project_id,title,status,priority,task_type,parent_task_id,approval_status) values($1,'findmydoc-founder-execution','Synthetic Initiative','Offen','P2','initiative',$2,'approved')", [`${prefix}-initiative`, `${prefix}-epic`]);
     await fixture.database.query(`insert into public.tasks(id,project_id,title,status,priority,task_type,approval_status,sort_order,parent_task_id,placement)
       select $1 || '-' || lpad(n::text,4,'0'),'findmydoc-founder-execution','Synthetic history ' || n,$2, 'P2',$3,$4,n,$5,case when $3='deliverable' then 'board' end
-      from generate_series(1,1027) n`, [prefix, status, level, level === "epic" ? null : "approved", level === "epic" ? null : `${prefix}-${level === "initiative" ? "epic" : "initiative"}`]);
+      from generate_series(1,1027) n`, [prefix, status, level, (level as string) === "epic" ? null : "approved", (level as string) === "epic" ? null : `${prefix}-${(level as string) === "initiative" ? "epic" : "initiative"}`]);
     if (level === "deliverable" && status === "Erledigt") {
       await fixture.database.query("insert into public.tasks(id,project_id,title,status,priority,task_type,parent_task_id,approval_status,placement) values($1,'findmydoc-founder-execution','Synthetic history SSR open','Offen','P2','deliverable',$2,'approved','board')", [ssrOpenId, `${prefix}-initiative`]);
     }
@@ -99,13 +95,14 @@ it.each([
     expect(first.taskOmittedFields).toEqual(expect.arrayContaining(["description", "acceptanceCriteria", "definitionOfDone"]));
     expect(first.items.every(item => !("description" in item) && !("acceptanceCriteria" in item) && !("definitionOfDone" in item))).toBe(true);
     if (level === "deliverable" && status === "Erledigt") {
-      const legacyResponse = await GET(request());
-      expect(legacyResponse.status).toBe(200);
-      const legacy = (await legacyResponse.json()).model as PlanningWorkspaceModel;
-      expect(legacy.board).toBeUndefined();
-      expect(legacy.items.filter(item => item.id.startsWith(prefix) && item.taskType === "deliverable")).toHaveLength(1027);
-      const searched = buildPlanningTaskTableViewModel({ currentProfile: null, data: planningWorkspaceModelToPlanningShellState(legacy), filters: { ...DEFAULT_PLANNING_FILTERS, query: "Synthetic history 1027" } });
-      expect(searched.visibleTasks.map(item => item.id)).toEqual([`${prefix}-1027`]);
+      const defaultResponse = await GET(request());
+      expect(defaultResponse.status).toBe(200);
+      const defaultModel = (await defaultResponse.json()).model as PlanningWorkspaceModel;
+      expect(defaultModel.board?.query).toMatchObject({ view: "board", level: "deliverable" });
+      expect(defaultModel.board?.cardIds.length).toBeLessThanOrEqual(20);
+      for (const scope of [{ view: "gantt" }, { view: "structure" }, { view: "table" }, { view: "complete" }, { view: "board", level: "initiative" }]) {
+        expect((await GET(request(scope))).status).toBe(400);
+      }
       vi.resetModules();
       const cookie = { name: base, value: `base64-${Buffer.from(JSON.stringify(actor.session)).toString("base64url")}` };
       const { default: PlanningPage } = await importTestModule("src/app/(workspaces)/planning/page.tsx", {
@@ -139,7 +136,7 @@ it.each([
       expect(completed.props.outcome.taskOmittedFields).toEqual(expect.arrayContaining(["description", "acceptanceCriteria", "definitionOfDone"]));
       expect(completed.props.outcome.items.every(item => !("description" in item) && !("acceptanceCriteria" in item) && !("definitionOfDone" in item))).toBe(true);
       const invalid = await PlanningPage({ searchParams: Promise.resolve({ "tasks.query": "Synthetic history", "tasks.status": status, "tasks.review": "bogus", "tasks.sort": "bogus", "tasks.targetFrom": "2026-02-30", "tasks.targetTo": "tomorrow" }) });
-      expect(invalid.props.initialWorkspaceRead?.query?.filters).toMatchObject({ review: "Alle", sort: "priority", targetFrom: "", targetTo: "" });
+      expect(invalid.props.initialWorkspaceRead?.query?.filters).toMatchObject({ targetFrom: "", targetTo: "" });
       expect(invalid.props.initialWorkspaceRead?.board?.columns.Erledigt.total).toBe(1027);
       await deliveredBoardReceipts(invalid.props.children);
       expect(afterCallbacks).toHaveLength(2);
@@ -150,7 +147,7 @@ it.each([
     tampered.offset = 100;
     expect((await GET(request({ ...page, continuation: Buffer.from(JSON.stringify(tampered)).toString("base64url") }))).status).toBe(409);
     expect((await GET(request({ ...page, column: status === "Offen" ? "Review" : "Offen", continuation }))).status).toBe(409);
-    expect((await GET(request({ ...page, level: level === "epic" ? "initiative" : "epic", continuation }))).status).toBe(409);
+    expect((await GET(request({ ...page, level: "epic", continuation }))).status).toBe(400);
     const nextResponse = await GET(request({ ...page, continuation }));
     expect(nextResponse.status).toBe(200);
     const next = (await nextResponse.json()).model as PlanningWorkspaceModel;

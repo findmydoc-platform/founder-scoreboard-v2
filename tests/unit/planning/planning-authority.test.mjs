@@ -5,6 +5,23 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
+function emptyBoardSelection() {
+  return {
+    status: "ready", source_revision: "42", evaluated_at: new Date().toISOString(), temporal_key: "steady", valid_until: null,
+    project: { id: "findmydoc-founder-execution", name: "Planning" }, rows: [], card_ids: [], profiles: [], sprints: [], preferences: [],
+    relationships: [], columns: { Offen: { total: 0 } }, metrics: { total: 0, open: 0, done: 0, blocked: 0 }, level_totals: { deliverable: 0 },
+    personal_children: {}, workstreams: [], initiative_options: [], workspace_revision: { activeTaskCount: 0, latestUpdatedAt: "" },
+  };
+}
+
+function boardReadResponses(role) {
+  return {
+    planning_source_version: "42",
+    planning_board_publication_context: { profile_id: "synthetic-profile", platform_role: role, source_revision: "42" },
+    planning_deliverable_selection: emptyBoardSelection(),
+  };
+}
+
 test("a mapped viewer reads the planning revision through an action-bound capability", async () => {
   const protocol = administratorProtocol({ role: "viewer" });
   const authFetch = globalThis.fetch;
@@ -25,7 +42,7 @@ test("a mapped viewer reads the planning revision through an action-bound capabi
 });
 
 test("the planning board preserves its project and current actor through the public seam", async () => {
-  const protocol = administratorProtocol({ role: "founder" });
+  const protocol = administratorProtocol({ role: "founder", responses: boardReadResponses("founder") });
   const authFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
@@ -399,7 +416,7 @@ test("GitHub comment import keeps viewer read access and binds the imported task
 
 
 test("server rendered planning uses the same real cookie-bound read policy", async () => {
-  const protocol = administratorProtocol({ role: "viewer" });
+  const protocol = administratorProtocol({ role: "viewer", responses: boardReadResponses("viewer") });
   const authFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
@@ -553,12 +570,12 @@ test.each(["unmapped", "expired"])("a shared header cache warmed by another acto
 });
 
 test("ordinary planning data outages retain the safe HTTP unavailable response", async () => {
-  const protocol = administratorProtocol({ role: "viewer" });
+  const protocol = administratorProtocol({ role: "viewer", responses: boardReadResponses("viewer") });
   const authFetch = globalThis.fetch;
-  let projectReads = 0;
+  let selectionReads = 0;
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/rpc/planning_workspace_snapshot") { projectReads += 1; return Response.json({ code: "storage_unavailable", message: "Private upstream detail" }, { status: 503 }); }
+    if (url.pathname === "/rest/v1/rpc/planning_deliverable_selection") { selectionReads += 1; return Response.json({ code: "storage_unavailable", message: "Private upstream detail" }, { status: 503 }); }
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/")) return Response.json([], { headers: { "content-range": "*/0" } });
     return authFetch(request);
   });
@@ -566,7 +583,7 @@ test("ordinary planning data outages retain the safe HTTP unavailable response",
   const response = await GET(protocol.request("/api/planning-board-data"));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: "Planung konnte nicht geladen werden." });
-  expect(projectReads).toBe(1);
+  expect(selectionReads).toBe(1);
 });
 
 

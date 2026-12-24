@@ -1,13 +1,13 @@
 import { Plus, SlidersHorizontal, UserRound } from "lucide-react";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
-import { DEFAULT_PLANNING_FILTERS, normalizePlanningBoardQuery } from "@/features/planning/model/planning-board-query";
+import { DEFAULT_PLANNING_FILTERS, normalizePlanningFilters } from "@/features/planning/model/planning-board-query";
 
 type PlanningContextControlsProps = Pick<PlanningAppController,
   "filters" | "filtersAvailable" | "headerActions" | "workspace" | "setFilters" | "setShowFilters" | "showFilters"
 >;
 
 export function PlanningContextControls({ filters: requestedFilters, filtersAvailable, headerActions, workspace, setFilters, setShowFilters, showFilters }: PlanningContextControlsProps) {
-  const filters = { ...normalizePlanningBoardQuery({ filters: requestedFilters }).filters, query: requestedFilters.query };
+  const filters = normalizePlanningFilters(requestedFilters);
   const planningFiltersDirty = JSON.stringify(filters) !== JSON.stringify(DEFAULT_PLANNING_FILTERS);
   const mineActive = filters.quick.includes("mine");
   const actionButtons = headerActions.map((action) => (

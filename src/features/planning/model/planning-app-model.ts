@@ -1,4 +1,3 @@
-import { Columns3, GanttChart, ListTree, Table2 } from "lucide-react";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
 import type { SprintPlanningOptions } from "@/features/sprint/model/sprint-planning-options";
 import { mapScoreObjection as mapScoreObjectionResponse } from "@/lib/planning-row-mappers";
@@ -7,7 +6,7 @@ import { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS, MAX_REVIEW_OBJECTION_WINDOW_HOUR
 import { DEFAULT_GITHUB_PROJECT_NUMBER, DEFAULT_GITHUB_PROJECT_OWNER, validGitHubProjectNumber, validGitHubProjectOwner } from "@/lib/github-project-config";
 import { normalizeStatus, taskStatuses } from "@/lib/status";
 export { profileColor } from "@/lib/profile-style";
-import type { PlanningShellState, Profile, Sprint, Task, TaskStatus, ViewMode } from "@/lib/types";
+import type { PlanningShellState, Profile, Sprint, Task, TaskStatus } from "@/lib/types";
 
 type Workspace = AppWorkspace;
 
@@ -62,13 +61,6 @@ export function normalizePlanningShellState(data: PlanningShellState): PlanningS
 }
 
 export { mapScoreObjectionResponse };
-
-export const viewTabs: Array<{ id: ViewMode; label: string; icon: typeof Columns3 }> = [
-  { id: "board", label: "Board", icon: Columns3 },
-  { id: "structure", label: "Struktur", icon: ListTree },
-  { id: "table", label: "Tabelle", icon: Table2 },
-  { id: "gantt", label: "Gantt", icon: GanttChart },
-];
 
 export const workspaceLabels: Record<Workspace, string> = {
   planning: "Kanban",
@@ -209,7 +201,6 @@ export function taskText(task: Task) {
     task.assignee,
     task.workstream,
     task.priority,
-    task.definitionOfDone,
     task.fixedDate,
     task.githubRepo,
     task.githubIssueUrl,

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { createPlanningState, type PlanningWorkspaceRead } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
-import type { BacklogSupportQuery, BacklogControls, BacklogSprintBasis } from "@/features/backlog/model/backlog-support";
+import type { BacklogSupportQuery, BacklogControls } from "@/features/backlog/model/backlog-support";
 import { normalizeBacklogSelection } from "@/features/backlog/model/backlog-selection";
 import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
@@ -9,10 +9,9 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 const actor = { id: "backlog-support-reader", name: "Synthetic support reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
 const userId = "backlog-support-user";
 const controlsQuery: BacklogSupportQuery = { view: "backlog-support", area: "controls", day: "2026-11-17" };
-const sprintsQuery: BacklogSupportQuery = { ...controlsQuery, area: "sprints" };
 const selectedQuery = normalizeBacklogSelection({ view: "backlog", filters: DEFAULT_BACKLOG_FILTERS, limit: 20 })!;
 const selected = taskDetailStoryTask({ id: "support-selected-row", title: "Selected row", note: "Retained canonical note", updatedAt: "2026-11-01T12:00:00Z" });
-type SupportRead = PlanningWorkspaceRead & { backlogControls?: BacklogControls; backlogSprintBasis?: BacklogSprintBasis };
+type SupportRead = PlanningWorkspaceRead & { backlogControls?: BacklogControls };
 type SupportPort = { loadBacklogSupport?(query: BacklogSupportQuery, options?: { signal?: AbortSignal }): Promise<boolean> };
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 function frame(deadline: number): PlanningWorkspaceRead {
@@ -32,31 +31,26 @@ function selectedFrame(deadline: number): PlanningWorkspaceRead {
     backlogSelection: { ...receipt(deadline), query: selectedQuery, itemIds: [selected.id], contextIds: [], rankById: { [selected.id]: 1008 }, total: 1, continuation: null } };
 }
 
-test("Backlog controls and Sprint receipts remain independent of held selected membership and of each other's original deadlines", async () => {
+test("Backlog controls stay independent of held membership and expire at their original deadline", async () => {
   let now = Date.now(); const member = deferred<PlanningWorkspaceRead>(); const reads: string[] = []; let memberSignal: AbortSignal | undefined;
-  const controlsDeadline = now + 1000, selectedDeadline = now + 120_000, sprintDeadline = now + 60_000;
-  const sprintBasis: BacklogSprintBasis = { ...receipt(sprintDeadline), day: sprintsQuery.day, buckets: [] };
+  const controlsDeadline = now + 1000, selectedDeadline = now + 120_000;
   const owner = createPlanningState({ userId, initialData: emptyPlanningShellState, initialCurrentProfile: actor,
     initialSession: { userId, user: { id: userId }, revision: "support-session", expiresAt: (now + 3_600_000) / 1000 }, adapter: {
       now: () => now, saveTask: async () => ({ task: selected }), readWorkspace: async () => { throw new Error("No workspace fallback"); },
       readBacklogSelection: async (_query, options) => { reads.push("selection"); memberSignal = options?.signal; return member.promise; },
-      ...{ readBacklogSupport: async (query: BacklogSupportQuery) => { reads.push(query.area); return query.area === "controls" ? controls(controlsDeadline) : { ...frame(sprintDeadline), backlogSprintBasis: sprintBasis }; } },
+      readBacklogSupport: async () => { reads.push("controls"); return controls(controlsDeadline); },
     } });
   try {
     const port = owner.planning as typeof owner.planning & SupportPort;
     const pendingMember = owner.planning.loadBacklogSelection(selectedQuery);
     expect(await port.loadBacklogSupport?.(controlsQuery)).toBe(true);
-    expect(await port.loadBacklogSupport?.(sprintsQuery)).toBe(true);
-    expect(reads).toEqual(["selection", "controls", "sprints"]);
+    expect(reads).toEqual(["selection", "controls"]);
     expect(memberSignal?.aborted).toBe(false);
-    expect(owner.planning.backlog()).toMatchObject({ readStatus: "loading", model: { controls: { levelTotals: { deliverable: 1008 } }, sprintBasis } });
     expect(owner.planning.backlog().model.selection).toBeUndefined();
     expect(owner.planning.taskDetail("support-epic").task).toBeNull();
     member.resolve(selectedFrame(selectedDeadline)); expect(await pendingMember).toBe(true);
-    expect(owner.planning.backlog()).toMatchObject({ readStatus: "current", model: { selection: { itemIds: [selected.id] }, controls: { coverage: "complete" }, sprintBasis } });
     now = controlsDeadline + 1;
     expect(owner.planning.backlog().model.controls).toBeUndefined();
-    expect(owner.planning.backlog()).toMatchObject({ readStatus: "current", model: { selection: { itemIds: [selected.id] }, sprintBasis } });
   } finally { owner.internal.dispose(); }
 });
 

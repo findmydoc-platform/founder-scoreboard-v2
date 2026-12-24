@@ -70,7 +70,7 @@ test("Sprint separates complete selected members from all searchable other tasks
 
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, query: { view: "complete" } });
+  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, complete: true });
   if (reference.status !== "ready") throw new Error("Complete Sprint reference unavailable");
   const data = planningWorkspaceModelToPlanningShellState(reference.model);
   const filters = { ...DEFAULT_SPRINT_TASK_FILTERS, query: "%_Ä", sort: "title" as const, direction: "desc" as const };

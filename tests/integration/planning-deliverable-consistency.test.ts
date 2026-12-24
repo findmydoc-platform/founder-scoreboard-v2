@@ -2,10 +2,9 @@ import { expect, test, vi } from "vitest";
 import { DEFAULT_PLANNING_FILTERS, normalizePlanningBoardQuery } from "@/features/planning/model/planning-board-query";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
 import { importTestModule } from "../helpers/vitest-module.mjs";
-import { createClient } from "@supabase/supabase-js";
 
 test("the actual selected API preserves saved personal defaults and discovers options outside hydrated cards", async () => {
-  await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed, local }) => {
+  await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
     const root = `${prefix}-personal-parent`, child = `${prefix}-personal-child`, hidden = `${prefix}-hidden`, otherInitiative = `${prefix}-other-initiative`, sprint = `${prefix}-other-sprint`;
     const epic = (await db.query("select parent_task_id from public.tasks where id=$1", [initiativeId])).rows[0].parent_task_id;
     await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,assignee,owner,workstream) values($1,'findmydoc-founder-execution',$2,'deliverable','board','Offen','P1','approved',$3,$4,$4,'Visible workstream')", [root, `${prefix} personal parent`, initiativeId, actors.other.profileId]);
@@ -29,33 +28,19 @@ test("the actual selected API preserves saved personal defaults and discovers op
     expect(observed.some(value => value.path.endsWith("/active_tasks"))).toBe(false);
     const explicit = await read({ view: "board", filters: { query: prefix, status: "Erledigt", assignee: actors.other.profileId } }); expect(explicit.status).toBe(200);
     expect((await explicit.json()).model.board.cardIds).toEqual([hidden]);
-    const owned = `${prefix}-owned-table-row`;
-    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,assignee,owner) values($1,'findmydoc-founder-execution',$2,'deliverable','board','Offen','P1','approved',$3,$4,$4)", [owned, `${prefix} personal Deliverable`, initiativeId, actors.founder.profileId]);
-    await db.query("update public.profile_ui_preferences set default_task_view='table' where profile_id=$1", [actors.founder.profileId]);
-    const beforeTable = observed.length;
-    const table = await read({}); expect(table.status).toBe(200);
-    const tableModel = (await table.json()).model;
-    expect(tableModel.query.view).toBe("table");
-    expect(tableModel.query.filters).toMatchObject({ query: prefix, priority: "P1", quick: ["mine"] });
-    expect(tableModel.table.rowIds).toEqual([owned]);
-    expect(tableModel.table.page).toMatchObject({ total: 1, loaded: 1, completeness: "complete", continuation: null });
-    expect(tableModel.coverage.items).toBe("partial");
-    expect(tableModel.items.some((item: { id: string }) => [root, child, hidden].includes(item.id))).toBe(false);
-    const { createSupabasePlanningBoardReadModel } = await importTestModule("src/features/planning/server/planning-board-read-model-supabase.ts", { "server-only": {} });
-    const source = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-    const entry = await createSupabasePlanningBoardReadModel(source).startQuery({ authorized: true, actorProfileId: actors.founder.profileId, query: {} });
-    expect(entry.status).toBe("ready");
-    expect(entry.model.table.rowIds).toEqual([owned]);
-    expect(entry.model.table.page).toEqual(tableModel.table.page);
-    expect(entry.model.coverage.items).toBe("partial");
-    expect(entry.model).not.toHaveProperty("board");
-    expect(observed.slice(beforeTable).some(value => /\/(active_tasks|tasks)$/.test(value.path))).toBe(false);
-    // Explicit complete consumers retain their established machine contract.
-    const complete = await read({ view: "complete" }); expect(complete.status).toBe(200);
-    const completeModel = (await complete.json()).model;
-    expect(completeModel.board).toBeUndefined();
-    expect(completeModel.coverage.items).toBe("complete");
-    expect(completeModel.items.map((item: { id: string }) => item.id)).toEqual(expect.arrayContaining([root, child, hidden]));
+    await db.query("update public.profile_ui_preferences set default_task_view='table', planning_filters=planning_filters || $2::jsonb where profile_id=$1", [
+      actors.founder.profileId, JSON.stringify({ sprintId: sprint, review: "requested", sort: "sprint", quick: ["mine", "week"] }),
+    ]);
+    const beforeLegacy = observed.length;
+    const savedLegacy = await read({}); expect(savedLegacy.status).toBe(200);
+    const savedModel = (await savedLegacy.json()).model;
+    expect(savedModel.query).toMatchObject({ view: "board", level: "deliverable", filters: { query: prefix, priority: "P1", quick: ["mine"] } });
+    expect(savedModel.query.filters).not.toHaveProperty("sprintId");
+    expect(savedModel.query.filters).not.toHaveProperty("review");
+    expect(savedModel.board.cardIds).toEqual([root]);
+    expect(savedModel.board.columns.Offen).toMatchObject({ total: 1, loaded: 1, completeness: "complete", continuation: null });
+    expect(savedModel.coverage.items).toBe("partial");
+    expect(observed.slice(beforeLegacy).some(value => /\/(active_tasks|tasks)$/.test(value.path))).toBe(false);
   });
 }, 120_000);
 
@@ -88,45 +73,6 @@ test("selection continuations reject every contributing source change but do not
     const beforeComment = await select();
     await db.query("insert into public.task_comments(task_id,profile_id,comment,github_delivery_applicable) values($1,$2,'Synthetic separate discussion',false)", [root, actors.founder.profileId]);
     expect((await select(beforeComment.source_revision)).status).toBe("ready");
-  });
-}, 120_000);
-
-test("compatible Table week membership has inclusive boundaries and an expired temporal continuation without a source write", async () => {
-  await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors }) => {
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10), sprint = `${prefix}-time-sprint`, id = `${prefix}-time-card`;
-    const start = new Date(`${yesterday}T00:00:00Z`); start.setUTCDate(start.getUTCDate() - 7);
-    await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic temporal Sprint',$2,$3)", [sprint, start.toISOString().slice(0, 10), yesterday]);
-    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,owner,sprint_id) values($1,'findmydoc-founder-execution',$1,'deliverable','board','Offen','P2','approved',$2,$3,$4)", [id, initiativeId, actors.founder.profileId, sprint]);
-    const query = normalizePlanningBoardQuery({ view: "table", filters: { query: id, quick: ["week"] } });
-    const select = async (at: string, source: string | null = null) => (await db.query("select public.planning_deliverable_selection($1,$2,null,0,20,$3,$4) as selection", [actors.founder.profileId, query, source, at])).rows[0].selection;
-    const inclusive = await select(`${yesterday}T00:00:00.000Z`);
-    if (!Array.isArray(inclusive.card_ids)) {
-      const probe = (await db.query(`select
-        exists(select 1 from public.profiles where id=$1 and auth_user_id=$2) as actor_bound,
-        $3::jsonb #>> '{filters,query}' = $4 as query_bound,
-        $5::timestamptz <= statement_timestamp() as expired,
-        public.planning_deliverable_column($1,array[$4]::text[],$6,$7,$5)->>'status' as column_status`,
-      [actors.founder.profileId, actors.founder.userId, query, id, inclusive.valid_until, inclusive.source_revision, inclusive.evaluated_at])).rows[0];
-      throw new Error(`Temporal selection protocol mismatch: ${JSON.stringify({
-        topStatus: ["ready", "forbidden", "staleContinuation"].includes(inclusive.status) ? inclusive.status : "other",
-        hasCardIds: false, validUntilExpired: probe.expired === true,
-        directColumnStatus: ["ready", "forbidden", "staleContinuation"].includes(probe.column_status) ? probe.column_status : "other",
-        actorBound: probe.actor_bound === true, queryBound: probe.query_bound === true,
-      })}`);
-    }
-    expect(inclusive.card_ids).toEqual([id]);
-    expect(Date.parse(inclusive.valid_until)).toBe(Date.parse(`${yesterday}T00:00:00.001Z`));
-    const lateHydration = (await db.query("select public.planning_deliverable_column($1,$2,$3,$4,$5) as selection", [actors.founder.profileId, [id], inclusive.source_revision, inclusive.evaluated_at, inclusive.valid_until])).rows[0].selection;
-    expect(lateHydration).toEqual({ status: "staleContinuation" });
-    const current = await select(new Date().toISOString());
-    expect(current.status).toBe("ready");
-    expect(current.card_ids).toEqual([]);
-    expect((await select(`${yesterday}T00:00:00.001Z`)).card_ids).toEqual([]);
-    expect((await select(inclusive.evaluated_at, inclusive.source_revision)).status).toBe("staleContinuation");
-    expect((await select(`${yesterday}T00:00:00.001Z`)).source_revision).toBe(inclusive.source_revision);
-    const weekStart = new Date(start); weekStart.setUTCDate(weekStart.getUTCDate() - 7);
-    expect((await select(new Date(weekStart.getTime() - 1).toISOString())).card_ids).toEqual([]);
-    expect((await select(weekStart.toISOString())).card_ids).toEqual([id]);
   });
 }, 120_000);
 

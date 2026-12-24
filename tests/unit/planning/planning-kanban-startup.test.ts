@@ -20,15 +20,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test("saved Gantt entry preserves its own preference without loading the complete workspace", async () => {
-  const protocol = administratorProtocol({ role: "founder", origin: "https://gantt-startup.example.test" });
+test("saved Gantt entry opens Kanban with supported filters and no alternate reads", async () => {
+  const protocol = administratorProtocol({ role: "founder", origin: "https://kanban-startup.example.test" });
   context.jar = protocol.cookieJar();
   const authenticatedFetch = globalThis.fetch;
   const preference = {
     profile_id: "synthetic-profile", default_workspace: "planning", default_task_view: "gantt",
-    planning_filters: {}, expanded_item_ids: [], created_at: "2026-11-01T12:00:00Z", updated_at: "2026-11-01T12:00:00Z",
+    planning_filters: { query: "Retained search", sprintId: "old-sprint", review: "requested", quick: ["week", "mine"] }, expanded_item_ids: [], created_at: "2026-11-01T12:00:00Z", updated_at: "2026-11-01T12:00:00Z",
   };
   const preferenceReads: string[] = [], completeReads: string[] = [];
+  const boardQueries: unknown[] = [];
   const completeTables = new Set(["active_tasks", "profiles", "sprints", "planning_item_strategy", "planning_item_raci_assignments", "task_links", "task_relationship_edges", "task_blockers"]);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), url = new URL(request.url);
@@ -45,11 +46,16 @@ test("saved Gantt entry preserves its own preference without loading the complet
       preferenceReads.push(url.searchParams.get("profile_id") || "");
       return Response.json([preference], { headers: { "content-range": "0-0/1" } });
     }
-    if (url.pathname === "/rest/v1/projects" && url.searchParams.get("id") === "eq.findmydoc-founder-execution") {
-      return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: null, review_objection_window_hours: 48 });
-    }
-    if (url.pathname === "/rest/v1/profiles" && url.searchParams.get("id") === "eq.synthetic-profile") {
-      return Response.json({ id: "synthetic-profile", name: "Synthetic Founder", platform_role: "founder", org_role: "Founder", github_login: "", deputy_for: null, deputy_active_from: null, deputy_active_until: null, focus: "", weekly_capacity: 40, profile_color: null });
+    if (url.pathname === "/rest/v1/rpc/planning_deliverable_query_plan") {
+      const { p_query } = await request.json();
+      boardQueries.push(p_query);
+      return Response.json({
+        status: "ready", source_revision: "42", evaluated_at: new Date().toISOString(), temporal_key: "steady", valid_until: null,
+        project: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], sprints: [], preferences: [preference],
+        workstreams: [], initiative_options: [], columns: Object.fromEntries(["Offen", "In Arbeit", "Blockiert", "Erledigt"].map(status => [status, { total: 0, ids: [] }])),
+        metrics: { total: 0, open: 0, done: 0, blocked: 0 }, level_totals: { epic: 0, initiative: 0, deliverable: 0 },
+        workspace_revision: { activeTaskCount: 0, latestUpdatedAt: "" }, personal_children: {},
+      });
     }
     if (url.pathname === "/rest/v1/rpc/planning_workspace_snapshot") {
       completeReads.push("planning_workspace_snapshot");
@@ -60,7 +66,6 @@ test("saved Gantt entry preserves its own preference without loading the complet
       completeReads.push(table);
       return Response.json([], { headers: { "content-range": "*/0" } });
     }
-    // Header reconciliation owns separate reads and does not establish Gantt membership.
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/")) return Response.json([], { headers: { "content-range": "*/0" } });
     return authenticatedFetch(request);
   });
@@ -72,8 +77,14 @@ test("saved Gantt entry preserves its own preference without loading the complet
   expect(preferenceReads.length).toBeGreaterThan(0);
   expect(preferenceReads.every(binding => binding === "eq.synthetic-profile")).toBe(true);
   expect(page.props.initialData.profileUiPreferences).toEqual([
-    expect.objectContaining({ profileId: "synthetic-profile", defaultTaskView: "gantt" }),
+    expect.objectContaining({ profileId: "synthetic-profile", defaultTaskView: "board" }),
   ]);
   expect(completeReads).toEqual([]);
-  expect(page.props.initialWorkspaceRead?.query?.view).not.toBe("complete");
+  expect(page.props.initialWorkspaceRead?.board?.query).toMatchObject({
+    view: "board", level: "deliverable",
+    filters: { query: "retained search", quick: ["mine"] },
+  });
+  expect(page.props.initialWorkspaceRead?.board?.query.filters).not.toHaveProperty("sprintId");
+  expect(page.props.initialWorkspaceRead?.board?.query.filters).not.toHaveProperty("review");
+  expect(boardQueries).toEqual([page.props.initialWorkspaceRead?.board?.query]);
 });

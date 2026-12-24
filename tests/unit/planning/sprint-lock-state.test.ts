@@ -70,29 +70,6 @@ test("old reads and legacy rollback preserve confirmed lock scores and independe
 });
 
 
-test("unknown Backlog assignment pauses only its dependent lock while an independent Sprint can close", async () => {
- let locks=0;
- const otherSprint={...sprint,id:"independent-sprint"};
- const owner=createPlanningState({userId:"user",initialWorkspace:"backlog",initialData:{...initial,sprints:[sprint,otherSprint]},adapter:{saveTask:async()=>({task:{}}),readWorkspace:async()=>null,assignBacklog:async()=>{throw new Error("Unknown assignment");},lockSprint:async basis=>{locks++;return {...receipt,sprint:{...receipt.sprint,id:basis.sprint.id}};}}});
- await owner.planning.beginBacklogAssignment([task],[sprint],false).assign(sprint.id);
- const dependent=owner.planning.beginSprintLock(sprint,[task]);
- await expect(dependent.lock(options)).resolves.toMatchObject({kind:"unconfirmed"});
- expect(dependent.view().phase).toBe("blocked");
- await expect(owner.planning.beginSprintLock(otherSprint,[]).lock(options)).resolves.toMatchObject({ok:true});
- expect(locks).toBe(1);
-});
-
-test("an unknown lock pauses Backlog admission to its Sprint without blocking assignment to an independent Sprint",async()=>{
- let assignments=0;
- const otherSprint={...sprint,id:"independent-sprint"};const unassigned={...independent,sprintId:""};
- const owner=createPlanningState({userId:"user",initialWorkspace:"backlog",initialData:{...initial,tasks:[task,unassigned],sprints:[sprint,otherSprint]},adapter:{saveTask:async()=>({task:{}}),readWorkspace:async()=>null,lockSprint:async()=>{throw new Error("Unknown lock");},assignBacklog:async(tasks,target)=>{assignments++;return{updates:tasks.map(task=>({id:task.id,sprintId:target?.id||"",scoreRelevant:true,updatedAt:"confirmed"}))};}}});
- await owner.planning.beginSprintLock(sprint,[task]).lock(options);
- const dependent=owner.planning.beginBacklogAssignment([unassigned],[sprint,otherSprint],false);
- expect(await dependent.assign(sprint.id)).toMatchObject({phase:"blocked"});
- expect(await owner.planning.beginBacklogAssignment([unassigned],[sprint,otherSprint],false).assign(otherSprint.id)).toMatchObject({phase:"saved"});
- expect(assignments).toBe(1);
-});
-
 test.each([["sprint_lock_objections","rejected"],["sprint_lock_window","rejected"],["session_superseded","unconfirmed"]] as const)("409 %s keeps its actual taxonomy and never removes independent confirmation",async(code,phase)=>{
  const write=deferred<SprintLockReceipt>();
  const owner=createPlanningState({userId:"user",initialWorkspace:"sprint",initialData:initial,adapter:{saveTask:async(_task,patch)=>({task:{...patch,updatedAt:"independent/confirmed"}}),readWorkspace:async()=>null,lockSprint:()=>write.promise}});

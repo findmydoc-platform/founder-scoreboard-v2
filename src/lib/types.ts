@@ -396,16 +396,12 @@ export type PlanningFilterPreferences = {
   assignee: string;
   status: string;
   priority: string;
-  review: string;
   initiativeId: string;
   quick: string[];
-  sprintId: string;
   workstream: string;
   risk: string;
   targetFrom: string;
   targetTo: string;
-  sort: string;
-  direction: "asc" | "desc";
 };
 
 export type ProfileUiPersistenceBasis = { default_workspace: string | null; default_task_view: string | null; planning_filters: unknown; expanded_item_ids: string[] | null };

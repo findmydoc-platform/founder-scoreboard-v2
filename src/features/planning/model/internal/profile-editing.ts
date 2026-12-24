@@ -23,7 +23,7 @@ export function uiBasis(preference: ProfileUiPreference | null): OwnProfileSetti
   return preference ? copy(preference.persistenceBasis || { default_workspace: preference.defaultWorkspace, default_task_view: preference.defaultTaskView, planning_filters: preference.planningFilters, expanded_item_ids: preference.expandedInitiativeIds }) : null;
 }
 function uiValues(preference: ProfileUiPreference | null) {
-  return { defaultWorkspace: preference?.defaultWorkspace || "planning", defaultTaskView: preference?.defaultTaskView || "board", planningFilters: defaultFilters(preference?.planningFilters), expandedInitiativeIds: preference?.expandedInitiativeIds || [] };
+  return { defaultWorkspace: preference?.defaultWorkspace || "planning", defaultTaskView: "board" as const, planningFilters: defaultFilters(preference?.planningFilters), expandedInitiativeIds: preference?.expandedInitiativeIds || [] };
 }
 function ownValues(snapshot: OwnProfileEditingSnapshot): Record<string, unknown> {
   const values: Record<string, unknown> = Object.fromEntries((["focus", "color", "notificationsEnabled"] as const).map(field => [`profile.${field}`, normalizedProfileValue(snapshot.profile, field)]));

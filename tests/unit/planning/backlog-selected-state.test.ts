@@ -256,7 +256,7 @@ test("a cold Backlog owner admits the exact server-selected receipt after browse
     expect(owner.planning.taskDetail(parent.id).task?.id).toBe(parent.id);
     expect(owner.planning.taskDetail(selected.id).task?.title).toBe(selected.title);
     expect(owner.planning.taskDetail(selected.id).task?.description).toBeUndefined();
-    expect(owner.planning.backlog().supportReadStatus).toMatchObject({ controls: "not-loaded", sprints: "not-loaded" });
+    expect(owner.planning.backlog().supportReadStatus).toMatchObject({ controls: "not-loaded" });
     expect(frame.readAuthority.deadline).toBeGreaterThan(Date.parse(frame.backlogSelection.validUntil));
     now = Date.parse(frame.backlogSelection.validUntil) + 1;
     expect(owner.planning.backlog().readStatus).toBe("stale");

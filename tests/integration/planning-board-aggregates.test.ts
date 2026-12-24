@@ -1,3 +1,4 @@
+import { projectPlanningBoard } from "../helpers/planning-board-reference";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test, vi } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
@@ -19,9 +20,8 @@ test("the selected Board API returns complete direct-child progress without load
     const query = { view: "board" as const, column: "Offen" as const, filters: { query: parentId } };
     const context = { authorized: true, actorProfileId: actors.founder.profileId, query };
     const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
-    const { projectPlanningBoard } = await importTestModule("src/features/planning/server/planning-board-projection.ts", { "server-only": {} });
     const referenceClient = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-    const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, query: { view: "complete" } });
+    const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, complete: true });
     expect(complete.status).toBe("ready");
     if (complete.status !== "ready") throw new Error("Complete legacy aggregate reference was unavailable");
     const reference = projectPlanningBoard(complete.model, context);
@@ -163,9 +163,8 @@ test("filtered summaries preserve complete attention in both waiting directions 
     const query = { view: "board" as const, filters: { query: `${prefix}-signals`, quick: ["blocked"] } };
     const context = { authorized: true, actorProfileId: actors.founder.profileId, query };
     const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
-    const { projectPlanningBoard } = await importTestModule("src/features/planning/server/planning-board-projection.ts", { "server-only": {} });
     const referenceClient = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-    const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, query: { view: "complete" } });
+    const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, complete: true });
     expect(complete.status).toBe("ready");
     if (complete.status !== "ready") throw new Error("Complete legacy attention reference was unavailable");
     const reference = projectPlanningBoard(complete.model, context);
@@ -213,9 +212,8 @@ test("direct-child percentages preserve legacy division order and JavaScript pos
     const query = { view: "board" as const, column: "Offen" as const, filters: { query: `${prefix}-rounding` } };
     const context = { authorized: true, actorProfileId: actors.founder.profileId, query };
     const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
-    const { projectPlanningBoard } = await importTestModule("src/features/planning/server/planning-board-projection.ts", { "server-only": {} });
     const referenceClient = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-    const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, query: { view: "complete" } });
+    const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, complete: true });
     expect(complete.status).toBe("ready");
     if (complete.status !== "ready") throw new Error("Complete legacy rounding reference was unavailable");
     const reference = projectPlanningBoard(complete.model, context);
