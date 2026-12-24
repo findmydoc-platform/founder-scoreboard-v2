@@ -28,6 +28,21 @@ export async function verifyAuthorizationSecurity(client, failures) {
       (select not prosecdef from pg_proc where oid=to_regprocedure($1)) as invoker`, [signature])).rows[0];
     if (!privileges?.present || privileges.anonymous_execute || privileges.user_execute || !privileges.server_execute || !privileges.invoker) failures.push(`Planning selection must remain invoker-only and server-executable: ${signature}`);
   }
+  const retiredLayouts = await client.query(`select routine.oid::regprocedure as signature
+    from pg_proc routine
+    where routine.pronamespace='public'::regnamespace
+      and routine.proname in ('planning_structure_controls','planning_structure_selection','planning_gantt_selection','planning_table_risks')
+      and exists (select 1 from pg_roles principal where principal.rolname in ('anon','authenticated','service_role')
+        and has_function_privilege(principal.oid,routine.oid,'execute'))`);
+  if (retiredLayouts.rowCount) failures.push("Retired Planning layouts must deny all API callers");
+  const taskReads = await client.query(`select relname, attname from pg_class relation
+    join pg_attribute field on field.attrelid=relation.oid and field.attnum>0 and not field.attisdropped
+    where relation.relnamespace='public'::regnamespace and relation.relname in ('tasks','active_tasks','projects')
+      and (field.attname ~ '^(sprint_|review_|estimate_hours|definition_of_done|evidence_required|dod_template_version|score_|original_sprint_id|carried_from_|carryover_|self_|start_date|end_date|deadline)'
+        or field.attname in ('creation_request_payload','creation_request_id') or field.attname like 'intake_%')
+      and (has_column_privilege('authenticated',relation.oid,field.attnum,'select')
+        or has_column_privilege('anon',relation.oid,field.attnum,'select'))`);
+  if (taskReads.rowCount) failures.push("Historical Planning columns must stay outside direct API reads");
   const publication = (await client.query(`select to_regprocedure('public.planning_board_publication_context()') is not null as present,
     has_function_privilege('anon',to_regprocedure('public.planning_board_publication_context()'),'EXECUTE') as anonymous_execute,
     has_function_privilege('authenticated',to_regprocedure('public.planning_board_publication_context()'),'EXECUTE') as user_execute,
@@ -36,6 +51,11 @@ export async function verifyAuthorizationSecurity(client, failures) {
   if (!publication?.present || publication.anonymous_execute || !publication.user_execute || publication.server_execute
     || !publication.definer || !publication.proconfig?.includes('search_path=""')) failures.push("Planning publication context must remain a fixed user-bound fence with an empty search path");
   for (const [signature, userAllowed, definer] of [
+    ["public.planning_backlog_selection(text,jsonb,integer,integer,text,timestamptz,timestamptz)", false, true],
+    ["public.planning_backlog_support(text,text,date,timestamptz,timestamptz)", false, true],
+    ["public.planning_item_candidates(text,text,text,integer,integer,text,timestamptz,timestamptz,text)", false, true],
+    ["public.planning_item_candidates(text,text,text,integer,integer,text,timestamptz,timestamptz)", false, true],
+    ["public.planning_initiative_candidates(text,text,integer,integer,text,timestamptz,timestamptz)", false, true],
     ["public.planning_task_timeline(text,integer)", false, false],
     ["public.platform_release_document_snapshot(text,uuid,text,text)", false, false],
     ["public.planning_release_reference_snapshot(uuid,uuid,text,text,timestamptz,jsonb)", false, true],
