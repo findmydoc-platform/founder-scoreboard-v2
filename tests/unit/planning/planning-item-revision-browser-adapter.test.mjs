@@ -37,6 +37,26 @@ test.each([
   assert.equal(response.status, status);
   assert.deepEqual(await response.json(), { error: message, ...(responseCode ? { code: responseCode } : {}), ...(code === "P0001" ? { conflictReason: "revision" } : {}) });
 });
+test("Browser PATCH reports a Sub-Issue's unavailable Deliverable as a state conflict", async () => {
+  const subIssue = { ...task, task_type: "sub_issue", parent_task_id: "missing-parent" };
+  const protocol = setup({
+    tables: { tasks: subIssue },
+    responses: {
+      update_browser_planning_task_transaction_v2: () => Response.json({
+        code: "P0008", message: "Sub-Issue parent must be an active Deliverable",
+      }, { status: 400 }),
+    },
+  });
+  const { PATCH } = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
+  const response = await PATCH(
+    protocol.request("/api/tasks/task", "PATCH", { expectedUpdatedAt: task.updated_at, status: "Erledigt" }),
+    { params: Promise.resolve({ id: task.id }) },
+  );
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "Das übergeordnete Deliverable ist nicht mehr verfügbar. Bitte Kontext erneut laden.",
+  });
+});
 test("Browser adapter preserves structured length errors", async () => {
   const protocol = setup(), response = await update(protocol, { expectedUpdatedAt: task.updated_at, title: "x".repeat(241) }), body = await response.json();
   assert.equal(response.status, 400);

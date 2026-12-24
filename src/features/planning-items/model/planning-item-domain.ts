@@ -7,6 +7,7 @@ export const DELIVERABLE_PLACEMENTS = ["backlog", "board"] as const;
 export const COMPLETION_EVIDENCE_REQUIRED_MESSAGE = "Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt.";
 export const COMPLETED_BACKLOG_CONFLICT_MESSAGE = "Öffne diese Aufgabe zuerst wieder, bevor du sie ins Backlog verschiebst.";
 export const COMPLETED_ITEM_LOCKED_MESSAGE = "Öffne diese Aufgabe zuerst wieder, bevor du sie bearbeitest.";
+export const DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE = "Das übergeordnete Deliverable ist nicht mehr verfügbar. Bitte Kontext erneut laden.";
 export const PLANNING_APPROVAL_STATUSES = ["draft", "proposed", "approved", "rejected"] as const;
 export const PLANNING_REVIEW_STATUSES = ["not_requested", "requested", "accepted", "partial", "changes_requested"] as const;
 export const PLANNING_RACI_ROLES = ["accountable", "responsible", "consulted", "informed"] as const;

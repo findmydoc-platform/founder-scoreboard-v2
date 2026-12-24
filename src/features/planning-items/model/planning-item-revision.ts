@@ -17,6 +17,7 @@ import {
   buildPlanningItemUpdatePreview, parsePlanningItemPatchPayload, teamRevisionConflict, type PlanningItemUpdatePreview,
 } from "./planning-item-update";
 import type { PlanningError } from "./planning-items";
+import { DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE } from "./planning-item-domain";
 import { hasOperationalCorrection, type ActorContext } from "./actor-context";
 import { isOperationalLeadRole } from "@/lib/platform";
 import { createNotificationPayload } from "@/lib/notification-catalog";
@@ -137,7 +138,13 @@ async function commitRevision(supabase: SupabaseClient, actor: ActorContext, wri
       p_notifications: writer.params.notifications,
       ...(administratorCorrection ? {} : { p_actor_profile_id: actor.profileId }),
     });
-  if (result.error) return { ok: false as const, error: reviseError(result.error) };
+  if (result.error) {
+    return {
+      ok: false as const,
+      error: reviseError(result.error),
+      parentUnavailable: writer.kind === "delivery" && result.error.code === "P0008",
+    };
+  }
   return { ok: true as const, transaction: result.data as unknown };
 }
 
@@ -494,6 +501,7 @@ async function commitBrowserRevision(
     },
   });
   if (!reviseResult.ok) {
+    if (reviseResult.parentUnavailable) return browserFailure(DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE, 409);
     if (operationalCorrection && reviseResult.error.code === "forbidden" && reviseResult.error.reason === "administratorAccessRequired") {
       return administratorFailure(await administratorFailureForSession!());
     }

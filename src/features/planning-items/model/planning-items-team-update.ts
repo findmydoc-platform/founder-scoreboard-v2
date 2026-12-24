@@ -4,6 +4,7 @@ import type { ContentLengthError } from "@/lib/github-issue-content";
 import type { ActorContext } from "./actor-context";
 import type { PlanningInvocation, PlanningError } from "./planning-items";
 import type { PlanningItemGitHubSyncResult } from "./planning-items-contract";
+import { DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE } from "./planning-item-domain";
 import {
   persistTeamPlanningItemRevision,
   prepareTeamPlanningItemRevision,
@@ -103,7 +104,7 @@ function reviseFailure(error: PlanningError, warnings: string[] = []): UpdateFai
     if (error.reason === "revision") return failure("Planungselement wurde zwischenzeitlich geändert. Bitte Kontext erneut laden.", 409);
     const conflict = teamRevisionConflict(error);
     if (conflict) return conflict;
-    if (error.details?.parentUnavailable) return failure("Das übergeordnete Deliverable ist nicht mehr verfügbar. Bitte Kontext erneut laden.", 409);
+    if (error.details?.parentUnavailable) return failure(DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE, 409);
     if (error.details?.githubProjection) return failure("GitHub-Sync ist für dieses Planungselement im aktuellen Zustand nicht möglich.", 409);
     return failure("Planungselement kann im aktuellen Zustand nicht geändert werden.", 409);
   }
