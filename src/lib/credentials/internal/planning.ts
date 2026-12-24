@@ -395,6 +395,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     },
     async loadCandidates(query: PlanningItemCandidateQuery, options?: { signal?: AbortSignal }) {
       if (action !== "planning.board.read") return { status: "forbidden" as const };
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
       let admissionChecked = false, admissionDenied = false;
       const admitCandidates = async () => {
         admissionChecked = true;
@@ -417,8 +418,8 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
             .update(JSON.stringify(["planning-candidate-continuation-v1", resolveSessionRequest(request).token, profile?.id, profile?.platformRole])).digest("hex") }, query) : { status: "unavailable" as const };
         // Cursor and local validation failures must be admitted before disclosure, too.
         if (!admissionChecked) await admitCandidates();
-        if (admissionDenied) return { status: "forbidden" as const };
         if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
+        if (admissionDenied) return { status: "forbidden" as const };
         try { assertKnown(); } catch { return { status: "forbidden" as const }; }
         if (result.status === "ready") return readAuthority
           ? { ...result, readAuthority: { ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline) } }
@@ -431,9 +432,13 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       }
     },
     async loadBoard(query?: PlanningBoardQueryInput, options?: { signal?: AbortSignal }) {
-      const denial = action === "planning.board.read" ? await current() : forbidden();
+      if (action !== "planning.board.read") return { status: "forbidden" as const };
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
+      const denial = await current();
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
       if (denial) return { status: "forbidden" as const };
       const result = await createSupabasePlanningBoardReadModel(service).load({ authorized: true, actorProfileId: profile?.id || null, authorityDeadline: readAuthority?.deadline, signal: options?.signal, query, publicationSource, authorityKey: createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || resolveSessionRequest(request).token || "local-planning").update(JSON.stringify(["planning-board-continuation-v1", resolveSessionRequest(request).token, profile?.id, profile?.platformRole])).digest("hex") });
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
       try { assertKnown(); } catch { return { status: "forbidden" as const }; }
       if (result.status === "ready" && readAuthority) {
         const deadline = Math.min(readAuthority.deadline, result.authorityDeadline ?? Infinity);

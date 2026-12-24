@@ -155,3 +155,24 @@ test("a stale Chat capability loses dispatch authority when the database check c
   await expect(permission.chat.send({ text: "Pausiert" })).rejects.toThrow();
   expect(sent).toBe(false);
 });
+
+test.each([
+  ["NEXT_PUBLIC_SUPABASE_URL", "https://workspace.example.test/rest/v1"],
+  ["NEXT_PUBLIC_SUPABASE_URL", "https://workspace.example.test?profile=other"],
+  ["NEXT_PUBLIC_SUPABASE_URL", "https://workspace.example.test#other"],
+  ["NEXT_PUBLIC_SUPABASE_URL", "https://workspace.example.test "],
+  ["SUPABASE_SERVICE_ROLE_KEY", "synthetic service"],
+])("a malformed %s never reaches the operator endpoint", async (name, value) => {
+  const { proxy } = await application();
+  vi.stubEnv(name, value);
+  let attempts = 0;
+  vi.stubGlobal("fetch", async () => { attempts++; return Response.json(false); });
+  expect((await proxy(new NextRequest("https://app.example.test/planning"))).status).toBe(503);
+  expect(attempts).toBe(0);
+});
+
+test("a non-JSON maintenance media type cannot open a write", async () => {
+  const { proxy } = await application();
+  vi.stubGlobal("fetch", async () => new Response("false", { headers: { "content-type": "application/jsonp" } }));
+  expect((await proxy(new NextRequest("https://app.example.test/api/tasks", { method: "POST" }))).status).toBe(503);
+});

@@ -11,6 +11,24 @@ export async function observedSupabaseFetch(input: RequestInfo | URL, init?: Req
   return dispatchSupabase(input, init);
 }
 
+// These two parameterless user RPCs are STABLE. Their Workspace preparation
+// and permit release are separate writes and always take the normal guard.
+export async function observedPreparedSessionFetch(request: Request, assertCurrent: () => void): Promise<Response> {
+  const { origin } = new URL(request.url);
+  if (request.method === "POST"
+    && (request.url === origin + "/rest/v1/rpc/current_authenticated_profile"
+      || request.url === origin + "/rest/v1/rpc/planning_board_publication_context")
+    && request.headers.get("content-profile") === "public"
+    && request.headers.get("content-type") === "application/json"
+    && !request.headers.has("prefer")
+    && await request.clone().text() === "{}") {
+    const read = new Request(request, { redirect: "error", cache: "no-store" });
+    assertCurrent();
+    return dispatchSupabase(read);
+  }
+  return observedSupabaseFetch(request, undefined, assertCurrent);
+}
+
 // The private receipt store only inserts verified deliveries and reads their deduplication keys.
 export const observedGitHubReceiptFetch: typeof fetch = (input, init) => {
   const request = new Request(input, init);
