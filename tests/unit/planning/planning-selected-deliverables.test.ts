@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabasePlanningBoardReadModel } from "@/features/planning/server/planning-board-read-model-supabase";
+import { preparePlanningServerBoardColumns } from "@/features/planning/server/planning-server-board-columns";
 
 vi.mock("server-only", () => ({}));
 
@@ -18,11 +19,13 @@ function source(level: "deliverable" | "epic" | "initiative" = "deliverable") {
     return read;
   }, rpc(name: string, args?: Record<string, unknown>) {
     calls.push({ name, args });
+    const plan = name === "planning_deliverable_query_plan";
     const data = name === "planning_source_version" ? revision : name === "workspace_access_contexts" ? [] : {
       status: "ready", source_revision: revision, evaluated_at: "2026-11-13T12:00:00Z", temporal_key: "stable", valid_until: validUntil,
       project: { id: "findmydoc-founder-execution", name: "Synthetic Planning" }, rows: [{ id: "selected", title: "Selected", task_type: level, approval_status: "approved", status: args?.p_column || "Offen" }],
       card_ids: ["selected"], context_ids: ["selected"], profiles: [], preferences: [], relationships: [], blockers: [], strategies: [], raci: [], links: [],
-      columns: Object.fromEntries(["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"].map(status => [status, { total: status === (args?.p_column || "Offen") ? 25 : 0 }])),
+      columns: Object.fromEntries(["Offen", "In Arbeit", "Blockiert", "Erledigt"].map(status =>
+        [status, plan ? { total: status === "Offen" ? 1 : 0, ids: status === "Offen" ? ["selected"] : [] } : { total: status === (args?.p_column || "Offen") ? 25 : 0 }])),
       metrics: { total: 25, open: 25, done: 0, blocked: 0 }, level_totals: { epic: level === "epic" ? 25 : 0, initiative: level === "initiative" ? 25 : 0, deliverable: level === "deliverable" ? 25 : 0 }, child_progress: {}, personal_children: {}, workspace_revision: { activeTaskCount: 25, latestUpdatedAt: "2026-11-01T00:00:00Z" },
       ...(choices ? { workstreams: [], initiative_options: [], epic_options: [] } : {}),
     };
@@ -113,4 +116,43 @@ test("selected summary and source-fence reads propagate cancellation while unava
   expect(result.model.taskOmittedFields).toContain("evidenceLink");
   expect(result.model.items[0]).not.toHaveProperty("dependsOn");
   expect(result.model.items[0]).not.toHaveProperty("evidenceLink");
+});
+
+test("SSR cannot seed a card twice from the same authorized Kanban delivery", async () => {
+  const { client } = source();
+  const result = await createSupabasePlanningBoardReadModel(client).startQuery({ ...context, query: { view: "board", filters: {} } });
+  if (result.status !== "ready" || !result.delivery) throw new Error("Expected a bounded Kanban delivery");
+  try {
+    const first = await preparePlanningServerBoardColumns(result);
+    expect(first.status).toBe("ready");
+    if (first.status === "ready") expect(first.model.board?.cardIds).toEqual(["selected"]);
+    const repeated = await preparePlanningServerBoardColumns(result);
+    expect(repeated.status).toBe("unavailable");
+    expect(repeated).not.toHaveProperty("model");
+    expect(repeated).not.toHaveProperty("delivery");
+  } finally { result.delivery.abort(); }
+});
+
+test("a card changed while its live publication check is pending cannot seed SSR", async () => {
+  const { client } = source();
+  let signalRead!: () => void, release!: () => void;
+  const held = new Promise<void>(resolve => { signalRead = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let hold = false;
+  const publicationSource = { async read() {
+    if (hold) { signalRead(); await gate; }
+    return { status: "ready" as const, revision: "42" };
+  } };
+  const result = await createSupabasePlanningBoardReadModel(client).startQuery({ ...context, publicationSource, query: { filters: {} } });
+  if (result.status !== "ready" || !result.delivery) throw new Error("Expected a bounded Kanban delivery");
+  const column = await result.delivery.columns.Offen!;
+  if (column.kind !== "column") throw new Error("Expected a selected card");
+  hold = true;
+  const publishing = preparePlanningServerBoardColumns(result);
+  try {
+    await Promise.race([held, publishing.then(() => { throw new Error("SSR missed the live publication check"); })]);
+    column.items[0].title = "Changed after SQL hydration";
+    release();
+    expect(await publishing).toEqual({ status: "unavailable" });
+  } finally { release(); await publishing; result.delivery.abort(); }
 });

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "@/features/planning/model/planning-board-query";
 import { mapPlanningItemRows, mapPlanningProject } from "./planning-workspace-read-source";
@@ -372,21 +373,36 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
         return terminal || failure(column, status);
       }
     }
+    // SSR and HTTP publish columns and summaries independently. Keep each
+    // issued payload private so a caller cannot change it during the live read.
+    const rejected = (): PlanningBoardFailureFrame => ({
+      kind: "failure", readId: id, status: 403, error: "Planung darf nicht geladen werden.",
+    });
+    const issued = new WeakMap<PlanningBoardOutcome, PlanningBoardOutcome>();
+    function issue<T extends PlanningBoardOutcome>(outcome: T): T {
+      const draft = structuredClone(outcome);
+      issued.set(draft, outcome);
+      return draft;
+    }
     const unpublished = new Set<TaskStatus>(pending);
     let summaryPending = Boolean(rawSummaries);
     async function checkPublication<T extends PlanningBoardOutcome>(outcome: T): Promise<T | PlanningBoardFailureFrame> {
       if (terminal) return terminal;
-      const column = outcome.kind === "summaries" ? undefined : outcome.column;
-      const area = outcome.kind === "summaries" || outcome.kind === "failure" && outcome.area === "summaries" ? "summaries" : undefined;
+      const original = issued.get(outcome);
+      if (!original || !isDeepStrictEqual(original, outcome)) return rejected();
+      issued.delete(outcome);
+      const column = original.kind === "summaries" ? undefined : original.column;
+      const area = original.kind === "summaries" || original.kind === "failure" && original.area === "summaries" ? "summaries" : undefined;
       try {
-        if (outcome.kind === "failure" && outcome.status !== 503) return outcome;
+        if (original.kind === "failure" && original.status !== 503) return original;
         // Run at the actual HTTP/SSR publication boundary, even if hydration
         // settled earlier. The guarded client rechecks original JWT/live access.
         const fence = await readSourceRevision(supabase, bound);
         if (terminal) return terminal;
         if (fence.error || typeof fence.data !== "string") return failure(column, fence.status === 401 || fence.status === 403 ? 403 : 503, area);
         if (fence.data !== plan.source_revision || plan.valid_until && Date.parse(plan.valid_until) <= Date.now()) return failure(column, 409, area);
-        return outcome;
+        if (!isDeepStrictEqual(original, outcome)) return rejected();
+        return original as T;
       } catch (error) {
         const status = typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403) ? 403 : 503;
         return terminal || failure(column, status, area);
@@ -397,9 +413,9 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
       }
     }
     // Start every nonempty column now. No column waits for Offen or a sibling.
-    const results = Object.fromEntries(pending.map(column => [column, hydrate(column)])) as Partial<Record<TaskStatus, Promise<PlanningBoardColumnOutcome>>>;
+    const results = Object.fromEntries(pending.map(column => [column, hydrate(column).then(issue)])) as Partial<Record<TaskStatus, Promise<PlanningBoardColumnOutcome>>>;
     if (!pending.length) cleanup();
-    return { status: "ready", model, delivery: { id, columns: results, summaries: rawSummaries ? summarize() : undefined, abort, checkPublication } };
+    return { status: "ready", model, delivery: { id, columns: results, summaries: rawSummaries ? summarize().then(issue) : undefined, abort, checkPublication } };
   } catch (error) {
     cleanup(); abort();
     return { status: typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403) ? "forbidden" : "unavailable" };
