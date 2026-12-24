@@ -95,7 +95,7 @@ test("actual notification route delivers a claimed DM through central Chat crede
 
 
 test("actual notification route keeps webhook digest mode and finalizes its claim",async()=>{
-  routeRows=[{...routeRows[0],type:"task.review_completed",recipient_profile_id:null}];
+  routeRows=[{...routeRows[0],type:"task.blocker_reported",recipient_profile_id:null}];
   vi.stubEnv("GOOGLE_CHAT_SERVICE_ACCOUNT_EMAIL","");vi.stubEnv("GOOGLE_CHAT_PRIVATE_KEY","");
   const api=await route();const response=await api.POST(trigger());
   expect(response.status).toBe(200);expect(await response.json()).toMatchObject({sent:1});

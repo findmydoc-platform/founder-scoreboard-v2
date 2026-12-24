@@ -17,6 +17,7 @@ test("standalone header loads reconcile unless the caller already did", async ()
     select() { return notificationQuery; },
     eq() { return notificationQuery; },
     is() { return notificationQuery; },
+    or() { return notificationQuery; },
     order() { return notificationQuery; },
     limit() { return notificationQuery; },
     then(resolve) { return Promise.resolve(resolve({ data: [], count: 0, error: null })); },

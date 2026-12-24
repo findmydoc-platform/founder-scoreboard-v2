@@ -1,4 +1,5 @@
 import { authorizeCredentialAction } from "./credentials";
+import { canDeliverNotificationInGoogleChat, notificationTypeLabel } from "./notification-catalog";
 import type { NotificationEvent, Profile } from "./types";
 
 export type GoogleChatDeliveryEvent = Pick<NotificationEvent, "id" | "type" | "title" | "body" | "entityType" | "entityId" | "createdAt"> & {
@@ -40,27 +41,17 @@ export function formatGoogleChatMessage(event: GoogleChatDeliveryEvent) {
 function eventUrl(event: Pick<GoogleChatDeliveryEvent, "entityType" | "entityId">, appUrl: string) {
   const baseUrl = appUrl.replace(/\/$/, "");
   if (event.entityType === "task" && event.entityId) return `${baseUrl}/tasks/${encodeURIComponent(event.entityId)}`;
+  if (event.entityType === "initiative" && event.entityId) return `${baseUrl}/initiatives/${encodeURIComponent(event.entityId)}`;
+  if (event.entityType === "founder_event") return `${baseUrl}/events`;
   return baseUrl;
-}
-
-function digestTypeLabel(type: string) {
-  if (type === "task.blocker_reported") return "Blocker";
-  if (type === "task.mention") return "Erwähnung";
-  if (type === "task.review_requested") return "Review";
-  if (type === "task.proposed") return "Vorschlag";
-  if (type === "sprint.task_carried_over") return "Carry-over";
-  if (type === "meeting.attendance_updated") return "Weekly";
-  return "Hinweis";
 }
 
 function digestIntro(events: GoogleChatDigestEvent[]) {
   const blockerCount = events.filter((event) => event.type === "task.blocker_reported").length;
-  const reviewCount = events.filter((event) => event.type === "task.review_requested").length;
-  const proposalCount = events.filter((event) => event.type === "task.proposed").length;
+  const proposalCount = events.filter((event) => event.type === "initiative.proposed").length;
   const parts = [
     blockerCount ? `${blockerCount} Blocker` : "",
-    reviewCount ? `${reviewCount} Reviews` : "",
-    proposalCount ? `${proposalCount} Vorschläge` : "",
+    proposalCount ? `${proposalCount} offene Freigaben` : "",
   ].filter(Boolean);
 
   return parts.length ? parts.join(" · ") : `${events.length} wichtige Hinweise`;
@@ -70,7 +61,7 @@ export function formatGoogleChatDigestCard(events: GoogleChatDigestEvent[], appU
   const lines = events.slice(0, 8).map((event) => {
     const target = event.recipientName ? ` für ${event.recipientName}` : "";
     const actor = event.actorName ? ` · von ${event.actorName}` : "";
-    return `<b>${digestTypeLabel(event.type)}:</b> ${event.title}${target}${actor}`;
+    return `<b>${notificationTypeLabel(event.type)}:</b> ${event.title}${target}${actor}`;
   }).join("\n");
   const overflow = events.length > 8 ? `\n\n+ ${events.length - 8} weitere Hinweise in FounderOps` : "";
 
@@ -110,16 +101,19 @@ export function formatGoogleChatDigestCard(events: GoogleChatDigestEvent[], appU
 }
 
 export async function sendGoogleChatSpaceDigest(spaceName: string, events: GoogleChatDigestEvent[], appUrl: string) {
+  if (!events.length || events.some(event => !canDeliverNotificationInGoogleChat(event.type, event.entityType) || event.type === "google_chat.test")) return;
   const authorized = await authorizeCredentialAction({ credential: { kind: "google-chat-bot" }, action: "google-chat.space.deliver", target: spaceName });
   await authorized.chat.send(formatGoogleChatDigestCard(events, appUrl));
 }
 
 export async function sendGoogleChatWebhook(event: GoogleChatDeliveryEvent) {
+  if (!canDeliverNotificationInGoogleChat(event.type, event.entityType) || event.type === "google_chat.test") return;
   const authorized = await authorizeCredentialAction({ credential: { kind: "google-chat-webhook" }, action: "google-chat.webhook.deliver" });
   await authorized.chat.send({ text: formatGoogleChatMessage(event) });
 }
 
 export async function sendGoogleChatDigest(events: GoogleChatDigestEvent[], appUrl: string) {
+  if (!events.length || events.some(event => !canDeliverNotificationInGoogleChat(event.type, event.entityType) || event.type === "google_chat.test")) return;
   const authorized = await authorizeCredentialAction({ credential: { kind: "google-chat-webhook" }, action: "google-chat.webhook.deliver" });
   await authorized.chat.send(formatGoogleChatDigestCard(events, appUrl));
 }
