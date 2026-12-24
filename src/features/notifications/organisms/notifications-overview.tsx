@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { notificationBadgeTone, notificationTypeLabel } from "@/features/notifications/model/notification-display";
 import { TaskReferenceLink } from "@/features/tasks/atoms/task-reference-link";
 import { formatDate } from "@/lib/display";
+import { isVisibleNotification } from "@/lib/notification-catalog";
 import { notificationLifecycleLabel } from "@/lib/notification-lifecycle";
 import { isOperationalLeadRole } from "@/lib/platform";
 import type { HeaderDataSlot, NotificationEvent, PlanningShellState, Profile } from "@/lib/types";
@@ -95,11 +96,11 @@ export function NotificationsOverview({
   useEffect(() => () => { if (interaction.current.timer) clearTimeout(interaction.current.timer); onInteraction.current?.(false); }, []);
   const personalNotifications = useMemo(
     () => currentProfile
-      ? data.notificationEvents.filter((event) => (
+      ? data.notificationEvents.filter((event) => isVisibleNotification(event.type, event.entityType) && (
         event.recipientProfileId === currentProfile.id
         || !event.recipientProfileId && isOperationalLeadRole(currentProfile.platformRole)
       ))
-      : data.notificationEvents,
+      : data.notificationEvents.filter(event => isVisibleNotification(event.type, event.entityType)),
     [currentProfile, data.notificationEvents],
   );
   const filteredPersonalNotifications = personalNotifications.filter((event) => {

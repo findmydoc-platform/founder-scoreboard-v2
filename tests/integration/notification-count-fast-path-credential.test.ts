@@ -62,32 +62,23 @@ it("denies direct user calls and stale or mismatched identities at the server SQ
   expect(await (await read()).json()).toEqual({ status: "forbidden" });
 }, "linking"), 60_000);
 
-it("proves task, sprint, meeting and event lifecycle evidence before publishing a count", () => withPlanningCredentialDatabase(async f => {
+it("proves task, open blocker, fixed date and event evidence before publishing a count", () => withPlanningCredentialDatabase(async f => {
   const actor = f.actors.ceo;
   const base = f.prefix + "-";
-  const task = base + "deliverable", rework = base + "rework", sprint = base + "sprint";
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,parent_task_id,owner,review_status,review_owner_profile_id,fixed_date)
-    values ($1,'findmydoc-founder-execution','Requested','deliverable','Review','P2','proposed',$3,$4,'requested',$4,(now() at time zone 'Europe/Berlin')::date),
-      ($2,'findmydoc-founder-execution','Rework','deliverable','Nacharbeit','P2','approved',$3,$4,'changes_requested',$4,null)`,
-    [task, rework, f.initiativeId, actor.profileId]);
+  const task = base + "deliverable";
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,parent_task_id,assignee,fixed_date)
+    values ($1,'findmydoc-founder-execution','Explicit date','deliverable','Offen','P2',$2,$3,(now() at time zone 'Europe/Berlin')::date)`,
+    [task, f.initiativeId, actor.profileId]);
   await f.db.query("insert into public.task_blockers(task_id,reason) values($1,'A blocker is open')", [task]);
-  await f.db.query(`insert into public.sprints(id,project_id,name,status,review_due_at)
-    values ($1,'findmydoc-founder-execution','Review evidence','review',now()-interval '1 day')`, [sprint]);
-  const { rows: [{ id: meeting }] } = await f.db.query(`insert into public.meetings(sprint_id,title,meeting_at)
-    values($1,'Attendance fixture',now()) returning id`, [sprint]);
   const { rows: [{ id: eventId, starts_at: startsAt }] } = await f.db.query(`insert into public.founder_events(title,starts_at,audience_mode,participant_profile_ids)
     values ('Reminder fixture',now()+interval '2 minutes','selected',array[$1]::text[]) returning id, starts_at`, [actor.profileId]);
 
   try {
     const pending: [string, string, string][] = [
       ["task.comment", "task", task], ["task.mention", "task", task],
-      ["task.review_completed", "task", task], ["task.review_reopened", "task", task],
-      ["sprint.task_carried_over", "task", task], ["task.review_requested", "task", task],
-      ["task.review_rework", "task", rework], ["task.blocker_reported", "task", task],
-      ["task.deadline_overdue", "task", task], ["task.proposed", "task", task],
-      ["sprint.review_due", "sprint", sprint], ["event.upcoming", "founder_event", String(eventId)],
-      ["meeting.attendance_updated", "meeting", String(meeting)], ["platform_release.published", "platform_release", base + "release"],
-      ["planning_item.rejected", "task", task], ["task.review_withdrawn", "task", task],
+      ["task.blocker_reported", "task", task], ["task.deadline_overdue", "task", task],
+      ["event.upcoming", "founder_event", String(eventId)],
+      ["platform_release.published", "platform_release", base + "release"],
     ];
     await f.db.query(`insert into public.notification_events(type,entity_type,entity_id,title,recipient_profile_id,actor_profile_id,status)
       select item.type,item.entity_type,item.entity_id,'Lifecycle evidence',$2,$2,'pending'
@@ -99,7 +90,7 @@ it("proves task, sprint, meeting and event lifecycle evidence before publishing 
       p_platform_role: "ceo", p_deadline: new Date(Date.now() + 60_000).toISOString(),
     })).json();
     const initial = await read();
-    expect(initial).toMatchObject({ status: "ready", unread_count: 16 });
+    expect(initial).toMatchObject({ status: "ready", unread_count: 6 });
     expect(Date.parse(initial.valid_until)).toBeLessThanOrEqual(startsAt.getTime());
 
     await f.db.query("update public.founder_events set status='cancelled' where id=$1", [eventId]);
@@ -110,6 +101,5 @@ it("proves task, sprint, meeting and event lifecycle evidence before publishing 
     expect((await f.db.query("select status from public.notification_events where recipient_profile_id=$1 and type='event.upcoming'", [actor.profileId])).rows).toEqual([{ status: "pending" }]);
   } finally {
     await f.db.query("delete from public.founder_events where id=$1", [eventId]);
-    await f.db.query("delete from public.meetings where id=$1", [meeting]);
   }
 }, "linking"), 90_000);
