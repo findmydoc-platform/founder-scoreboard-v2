@@ -4,7 +4,7 @@ import {
   taskDetailOperationalHeaderView,
 } from "@/features/tasks/model/task-detail-operational-header-view";
 import { taskDetailPlanningView } from "@/features/tasks/model/task-detail-planning-view";
-import type { Profile, Sprint, Task, TaskRelation } from "@/lib/types";
+import type { Profile, Task, TaskRelation } from "@/lib/types";
 
 function task(overrides: Partial<Task> = {}): Task {
   return {
@@ -128,16 +128,6 @@ describe("task detail operational header view", () => {
 });
 
 describe("task detail planning view", () => {
-  const sprint: Sprint = {
-    id: "sprint-1",
-    name: "Sprint 1",
-    status: "active",
-    startDate: "2026-06-02",
-    endDate: "2026-06-04",
-    reviewDueAt: "2026-06-05T10:00:00.000Z",
-    scoreLocked: false,
-  };
-
   it("projects strategic hierarchy without exposing it before the component expands", () => {
     const epic = task({ id: "epic-1", title: "Parent Epic", taskType: "epic" });
     const initiative = task({
@@ -151,7 +141,6 @@ describe("task detail planning view", () => {
     expect(taskDetailPlanningView({
       task: initiative,
       allTasks: [epic, initiative],
-      sprints: [],
       canManageTaskMeta: false,
       canReparentSubIssue: false,
     })).toMatchObject({
@@ -162,22 +151,19 @@ describe("task detail planning view", () => {
     });
   });
 
-  it("projects the assigned sprint and initiative for a deliverable", () => {
+  it("projects the assigned initiative for a deliverable", () => {
     const initiative = task({ id: "initiative-1", title: "Parent Initiative", taskType: "initiative" });
-    const deliverable = task({ parentTaskId: initiative.id, sprintId: sprint.id });
+    const deliverable = task({ parentTaskId: initiative.id });
 
     expect(taskDetailPlanningView({
       task: deliverable,
       allTasks: [initiative, deliverable],
-      sprints: [sprint],
       canManageTaskMeta: false,
       canReparentSubIssue: false,
     })).toMatchObject({
       kind: "deliverable",
       currentParent: initiative,
       currentInitiative: initiative,
-      currentSprint: sprint,
-      sprintPeriod: "02.–04. Juni",
       canEditPlanning: false,
     });
   });

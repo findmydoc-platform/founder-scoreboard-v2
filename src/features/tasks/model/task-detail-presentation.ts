@@ -1,3 +1,5 @@
+import { taskManualEvidenceLinks } from "./task-evidence-links";
+import { isReviewDecisionActivity, isUsefulActivity } from "./task-comment-timeline-policy";
 import { normalizeStatus } from "@/lib/status";
 import type {
   Task,
@@ -16,9 +18,7 @@ export type TaskOverviewDraft = {
   intendedOutcome: string;
   scopeConstraints: string;
   acceptanceCriteria: string;
-  evidenceRequired: string;
   evidenceLinks: string[];
-  definitionOfDone: string;
   note: string;
   strategyGoal: string;
   strategySuccessCriteria: string;
@@ -27,7 +27,6 @@ export type TaskOverviewDraft = {
 
 export type TaskOverviewEditPermissions = {
   canEditBrief: boolean;
-  canEditChecklist: boolean;
   canEditEvidence: boolean;
   canEditNotes: boolean;
 };
@@ -53,9 +52,7 @@ export function buildTaskOverviewDraft(task: Task): TaskOverviewDraft {
     intendedOutcome: task.intendedOutcome || "",
     scopeConstraints: task.scopeConstraints || "",
     acceptanceCriteria: task.acceptanceCriteria || "",
-    evidenceRequired: task.evidenceRequired || "",
-    evidenceLinks: task.evidenceLinks?.length ? [...task.evidenceLinks] : task.evidenceLink ? [task.evidenceLink] : [],
-    definitionOfDone: task.definitionOfDone || "",
+    evidenceLinks: taskManualEvidenceLinks(task),
     note: task.note || "",
     strategyGoal: task.strategy?.goal || "",
     strategySuccessCriteria: task.strategy?.successCriteria || "",
@@ -95,26 +92,15 @@ export function taskOverviewPatch(
           scopeConstraints: draft.strategyScopeConstraints,
         };
       }
-    } else if (task.taskType === "sub_issue") {
-      assignWhenChanged("description");
+    } else {
+      if (task.taskType === "sub_issue") assignWhenChanged("description");
       assignWhenChanged("problemStatement");
       assignWhenChanged("intendedOutcome");
       assignWhenChanged("scopeConstraints");
       assignWhenChanged("acceptanceCriteria");
-      assignWhenChanged("evidenceRequired");
-      assignWhenChanged("definitionOfDone");
-    } else {
-      assignWhenChanged("problemStatement");
-      assignWhenChanged("intendedOutcome");
-      assignWhenChanged("scopeConstraints");
-      assignWhenChanged("evidenceRequired");
     }
   }
-  if (permissions.canEditChecklist && task.taskType === "deliverable") {
-    assignWhenChanged("acceptanceCriteria");
-    assignWhenChanged("definitionOfDone");
-  }
-  if (permissions.canEditEvidence && task.taskType === "deliverable") {
+  if (permissions.canEditEvidence && (task.taskType === "deliverable" || task.taskType === "sub_issue")) {
     const nextEvidenceLinks = normalizedEvidenceLinks(draft.evidenceLinks);
     const baselineEvidenceLinks = normalizedEvidenceLinks(baseline.evidenceLinks);
     if (JSON.stringify(nextEvidenceLinks) !== JSON.stringify(baselineEvidenceLinks)) {
@@ -156,44 +142,6 @@ export function uniqueRelationshipCount(
   return groups.waitsOn.length + groups.blocks.length + groups.related.length;
 }
 
-export function repairTaskActivityText(value: string) {
-  return value
-    .replace(new RegExp("\u00c3\u00a4", "g"), "ä")
-    .replace(new RegExp("\u00c3\u00b6", "g"), "ö")
-    .replace(new RegExp("\u00c3\u00bc", "g"), "ü")
-    .replace(new RegExp("\u00c3\u0084", "g"), "Ä")
-    .replace(new RegExp("\u00c3\u0096", "g"), "Ö")
-    .replace(new RegExp("\u00c3\u009c", "g"), "Ü")
-    .replace(new RegExp("\u00c3\u009f", "g"), "ß")
-    .replace(new RegExp("\u00c2\u00b7", "g"), "·");
-}
-
-export function isUsefulTaskActivity(message: string) {
-  const normalized = repairTaskActivityText(message).trim();
-  if (!normalized || normalized === "Aufgabe aktualisiert") return false;
-
-  return [
-    "Status geändert",
-    "Review geändert",
-    "Kommentar hinzugefügt",
-    "GitHub-Sync",
-    "GitHub-Kommentare importiert",
-    "Blocker",
-    "Relationship",
-    "Sprint",
-    "Priorität",
-    "Evidence",
-    "Zuständigkeit",
-    "Assignee",
-    "Owner",
-    "Nacharbeit",
-    "Anhang",
-    "Aufgabenbrief",
-    "Founder-Checkliste",
-    "Fokus",
-  ].some((prefix) => normalized.startsWith(prefix) || normalized.includes(prefix));
-}
-
 export function visibleTaskActivityCount({
   activities,
   comments,
@@ -205,7 +153,7 @@ export function visibleTaskActivityCount({
 }) {
   return comments.length
     + externalComments.length
-    + activities.filter((activity) => isUsefulTaskActivity(activity.message)).length;
+    + activities.filter(activity => isUsefulActivity(activity) && !isReviewDecisionActivity(activity)).length;
 }
 
 export function safeEvidenceHost(value: string) {

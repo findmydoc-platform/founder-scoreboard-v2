@@ -21,6 +21,7 @@ type TaskDetailProfile = Pick<AuthenticatedProfile, "id" | "name" | "platformRol
 
 export function useTaskDetailController({
   task,
+  parentStatus,
   currentProfile,
   unrestricted = false,
   operationalCorrection = false,
@@ -29,6 +30,7 @@ export function useTaskDetailController({
   onOverviewDirtyChange,
 }: {
   task: Task;
+  parentStatus?: string;
   currentProfile?: TaskDetailProfile | null;
   unrestricted?: boolean;
   operationalCorrection?: boolean;
@@ -45,13 +47,12 @@ export function useTaskDetailController({
   const [overviewError, setOverviewError] = useState("");
   const [blockerDraft, setBlockerDraft] = useState({ reason: "", impact: "", needsHelpFrom: "" });
   const [relationDraft, setRelationDraft] = useState<TaskRelationshipDraft>({ relationType: "blocked_by", relatedTaskId: "", note: "" });
-  const permissions = taskDetailPermissions({ task, profile: currentProfile, unrestricted, operationalCorrection });
+  const permissions = taskDetailPermissions({ task, parentStatus, profile: currentProfile, unrestricted, operationalCorrection });
   const overviewPermissions = useMemo(() => ({
     canEditBrief: permissions.canEditBrief,
-    canEditChecklist: permissions.canEditChecklist,
     canEditEvidence: permissions.canEditEvidence,
     canEditNotes: permissions.canEditNotes,
-  }), [permissions.canEditBrief, permissions.canEditChecklist, permissions.canEditEvidence, permissions.canEditNotes]);
+  }), [permissions.canEditBrief, permissions.canEditEvidence, permissions.canEditNotes]);
   useEffect(() => () => overviewEditor?.close(), [overviewEditor]);
   const overviewDirty = overviewEditing && taskOverviewIsDirty(overviewBaseline, overviewDraft, overviewPermissions);
 

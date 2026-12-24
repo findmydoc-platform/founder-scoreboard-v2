@@ -83,12 +83,6 @@ export function taskQualityAttentionSignals(task: Task): TaskAttentionSignal[] {
   if (!task.acceptanceCriteria?.trim()) {
     signals.push(planningSignal("acceptance-criteria-missing"));
   }
-  if (!task.definitionOfDone?.trim()) {
-    signals.push(planningSignal("definition-of-done-missing"));
-  }
-  if (taskMissingEvidence(task)) {
-    signals.push(planningSignal("evidence-missing"));
-  }
 
   return signals;
 }

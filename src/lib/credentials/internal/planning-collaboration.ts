@@ -105,7 +105,7 @@ export function planningCollaborationOperations({ action, targetId, profile, ser
         status: row.status || "",
         taskType: row.task_type === "sub_issue" ? "sub_issue" : "deliverable" }, profile, unrestricted: false });
       const previous = String(row.evidence_link || "").trim();
-      if (!permissions.canEditEvidence || (previous && previous !== String(row.issue_url || "").trim())) return denied();
+      if (row.task_type !== "deliverable" || !permissions.canEditEvidence || (previous && previous !== String(row.issue_url || "").trim())) return denied();
       if (!row.updated_at || row.evidence_link !== null && typeof row.evidence_link !== "string" || await current()) return denied();
       const saved = await service.rpc("update_browser_planning_task_transaction_v2", {
         p_task_id: targetId,

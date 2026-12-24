@@ -20,10 +20,40 @@ const meta = {
   beforeEach: async ({ parameters }) => {
     reads = 0; areas.splice(0); attempts.clear(); revealChildren = undefined;
     const restore = await mockItemPageBrowser({ respond: input => {
-      if (!new URL(String(input), window.location.origin).pathname.endsWith("/detail-data")) return undefined;
-      reads++; areas.push(new URL(String(input), window.location.origin).searchParams.get("area") || "complete");
+      const request = new URL(String(input), window.location.origin);
+      if (parameters.detailScenario === "completion" && request.pathname === "/api/tasks/item-page-task") {
+        return Response.json({ task: { status: "Erledigt", updatedAt: "2026-12-24T11:00:00Z" } });
+      }
+      if (!request.pathname.endsWith("/detail-data")) return undefined;
+      reads++; areas.push(request.searchParams.get("area") || "complete");
       const area = areas.at(-1)!;
       attempts.set(area, (attempts.get(area) || 0) + 1);
+      if (parameters.detailScenario === "child-evidence" || parameters.detailScenario === "completion") {
+        const ready = model();
+        const child = { ...itemPageModel("sub_issue").item, id: "proof-child", title: "Proof source", parentTaskId: ready.item.id };
+        const release = (section: Record<string, unknown>) => Response.json({
+          taskDetail: { ...ready, readArea: area, sourceRevision: area + "-source", ...section },
+          readAuthority: { userId: itemPageUser.id, deadline: ready.authorityDeadline }, unavailable: [],
+        });
+        if (area === "children") return release({ coverage: { children: "complete" }, children: [{
+          id: child.id, title: child.title, status: child.status, parentTaskId: child.parentTaskId, taskType: child.taskType, detailAvailability: "summary",
+        }] });
+        if (area === "child-evidence") return release({
+          childEvidence: { count: 1, groups: [{ source: { id: child.id, title: child.title }, entries: [{
+            url: "https://proof.example/direct-child", sources: [{ id: child.id, title: child.title }],
+          }] }] },
+        });
+        if (area === "discussion") return release({ coverage: { discussion: "complete" } });
+        if (area === "timeline") return release(attempts.get(area) === 1 ? { coverage: { timeline: "complete" } } : {
+          item: { ...ready.item, status: "Erledigt", updatedAt: "2026-12-24T11:00:00Z" },
+          coverage: { timeline: "complete" },
+          activity: [{
+            id: 836, taskId: ready.item.id, action: "planning_item.completed", actorProfileId: itemPageProfile.id, message: "",
+            createdAt: "2026-12-24T11:00:00Z",
+            afterData: { completionEvidence: { url: "https://proof.example/completion", sourceTaskId: ready.item.id } },
+          }],
+        });
+      }
       if (parameters.detailScenario === "children" && area === "children") {
         return new Promise<Response>(resolve => { revealChildren = () => {
           const ready = model();
@@ -112,5 +142,40 @@ export const VisibleChildrenLoadWithoutACompleteDetailRead: Story = {
     await expect(title).toHaveFocus();
     await expect(within(canvas.getByRole("region", { name: "Sub-Issues" })).getByRole("progressbar", { name: "0 von 1 Sub-Issues erledigt" })).toBeVisible();
     await expect(areas).toEqual(["children"]);
+  },
+};
+
+export const DirectChildEvidenceLoadsOnlyOnDemand: Story = {
+  args: { initialCommentTarget: undefined },
+  parameters: { detailScenario: "child-evidence" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("link", { name: "Proof source" })).toBeVisible();
+    await expect(areas).toEqual(["children"]);
+    await userEvent.click(canvas.getByRole("button", { name: "Nachweise aus Sub-Issues laden" }));
+    const disclosure = await canvas.findByLabelText("Nachweise aus Sub-Issues: 1");
+    await userEvent.click(disclosure);
+    await expect(within(disclosure.parentElement!).getByRole("link", { name: /proof\.example\/direct-child/ })).toHaveAttribute("href", "https://proof.example/direct-child");
+    await expect(areas).toEqual(["children", "child-evidence"]);
+    await userEvent.click(canvas.getByRole("tab", { name: /Aktivität/ }));
+    await userEvent.click(canvas.getByRole("tab", { name: "Übersicht" }));
+    await expect(canvas.getByLabelText("Nachweise aus Sub-Issues: 1")).toBeVisible();
+    await expect(areas.filter(area => area === "child-evidence")).toHaveLength(1);
+  },
+};
+
+export const OpenActivityRefreshesCompletionHistory: Story = {
+  parameters: { detailScenario: "completion" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(await canvas.findByRole("textbox", { name: "Kommentar oder Update" })).toBeVisible();
+    await waitFor(() => expect([...areas].sort()).toEqual(["discussion", "timeline"]));
+    await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
+    await userEvent.click(page.getByRole("option", { name: "Erledigt" }));
+    await expect(await canvas.findByRole("link", { name: "Verwendeten Nachweis öffnen" })).toHaveAttribute("href", "https://proof.example/completion");
+    await expect(canvas.getByText("Quelle: Dieses Deliverable")).toBeVisible();
+    await expect(areas.filter(area => area === "timeline")).toHaveLength(2);
+    await expect(areas.filter(area => area !== "timeline")).toEqual(["discussion"]);
   },
 };

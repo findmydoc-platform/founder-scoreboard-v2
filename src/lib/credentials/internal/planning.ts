@@ -444,8 +444,9 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
         }
       }
       if (options?.area && options.area !== "complete" && (result.status === "ready" || result.status === "degraded")) {
-        const detailPublication = !localProfileOverride ? planningPublicationSource(resourceData, profile, assertDetailCurrent, { itemId: targetId, area: options.area }) : undefined;
-        const publication = detailPublication ? await detailPublication.read(signal) : await current() ? { status: "forbidden" as const } : await service.rpc("planning_detail_source", { p_item_id: targetId, p_area: options.area }).then(value => value.error ? { status: "unavailable" as const } : { status: "ready" as const, revision: value.data?.source_revision });
+        const certificateArea = options.area === "child-evidence" ? "children" : options.area;
+        const detailPublication = !localProfileOverride ? planningPublicationSource(resourceData, profile, assertDetailCurrent, { itemId: targetId, area: certificateArea }) : undefined;
+        const publication = detailPublication ? await detailPublication.read(signal) : await current() ? { status: "forbidden" as const } : await service.rpc("planning_detail_source", { p_item_id: targetId, p_area: certificateArea }).then(value => value.error ? { status: "unavailable" as const } : { status: "ready" as const, revision: value.data?.source_revision });
         if (publication.status === "forbidden") return { status: "forbidden" as const };
         if (publication.status !== "ready") return { status: "unavailable" as const };
         if (publication.revision !== result.model.sourceRevision || result.model.validUntil && Date.parse(result.model.validUntil) <= Date.now()) return { status: "staleContinuation" as const };

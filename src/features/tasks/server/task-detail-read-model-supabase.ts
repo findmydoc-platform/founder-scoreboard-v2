@@ -34,6 +34,7 @@ import {
 import { mapProfile } from "@/lib/planning-profile-mappers";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
+import { subIssueEvidenceSummary } from "@/features/tasks/model/sub-issue-evidence";
 import { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS } from "@/lib/sprint-review-window";
 import type { Profile, Project, Task } from "@/lib/types";
 
@@ -112,6 +113,33 @@ async function loadDirectChildren(supabase: SupabaseClient, parentId: string) {
   }
 }
 
+async function loadDirectChildEvidence(supabase: SupabaseClient, parent: DbTask) {
+  const sources = parent.task_type === "deliverable" ? await loadAllSupabaseRows<DbTask>((from, to) => supabase.from(ACTIVE_TASKS_TABLE)
+    .select("id,title,sort_order,task_type,parent_task_id,evidence_link", { count: "exact" })
+    .eq("project_id", projectId).eq("parent_task_id", parent.id).eq("task_type", "sub_issue")
+    .order("sort_order").order("id").range(from, to).returns<DbTask[]>(), taskDetailReadLimits.children, true) : [];
+  const linksByTask = new Map<string, DbTaskLink[]>();
+  for (let from = 0; from < sources.length; from += taskDetailReadLimits.children) {
+    const ids = sources.slice(from, from + taskDetailReadLimits.children).map(source => source.id);
+    const links = await loadAllSupabaseRows<DbTaskLink>((start, end) => supabase.from("task_links")
+      .select("id,task_id,type,label,url,position,metadata", { count: "exact" })
+      .in("task_id", ids).in("type", ["evidence", "github_pull_request"])
+      .order("position").order("id").range(start, end), undefined, true);
+    for (const link of links) {
+      const current = linksByTask.get(link.task_id) || [];
+      current.push(link);
+      linksByTask.set(link.task_id, current);
+    }
+  }
+  const children = sources.map(source => ({
+    ...mapTaskRow(source, [], { taskLinks: linksByTask.get(source.id) || [] }),
+    evidenceLink: source.evidence_link || "",
+  }));
+  const summary = subIssueEvidenceSummary({ id: parent.id, taskType: parent.task_type as Task["taskType"] }, children);
+  if (summary.count === null) throw new Error("Incomplete direct child evidence.");
+  return summary;
+}
+
 function mapTasks(rows: readonly DbTask[], people: Profile[], supporting: Awaited<ReturnType<typeof loadSupportingRows>>) {
   const links = new Map<string, DbTaskLink[]>();
   for (const link of supporting.links) links.set(link.task_id, [...(links.get(link.task_id) || []), link]);
@@ -147,7 +175,7 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
       const normalizedItemId = itemId.trim();
       if (!normalizedItemId) return { status: "notFound", people: [] };
 
-      const source = area !== "complete" ? await readPlanningDetailSource(supabase, normalizedItemId, area) : null;
+      const source = area !== "complete" ? await readPlanningDetailSource(supabase, normalizedItemId, area === "child-evidence" ? "children" : area) : null;
       if (area !== "complete" && !source) return { status: "unavailable" };
 
       const scopedIds = source ? source.descriptor.targetId ? [source.descriptor.targetId, ...source.descriptor.ancestorIds] : [] : null;
@@ -162,7 +190,7 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
           || ancestors.some((row, index) => !row || (row.parent_task_id || null) !== (ancestors[index - 1]?.id || null))) return null;
         return { target, ancestors };
       };
-      if (area === "children") {
+      if (area === "children" || area === "child-evidence") {
         if (!source!.descriptor.targetId) return { status: "notFound", people: [] };
         const targetResult = await supabase.from(ACTIVE_TASKS_TABLE).select(childListRowSelect).eq("project_id", projectId).in("id", scopedIds!).returns<DbTask[]>();
         if (targetResult.error) return { status: "unavailable" };
@@ -170,13 +198,17 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
         if (!selected) return { status: "unavailable" };
         const { target, ancestors } = selected;
         try {
-          const children = await loadPlanningDirectChildren(supabase, target, []);
-          return { status: "ready", model: {
-            revision: target.updated_at, sourceRevision: source!.sourceRevision, observedAt: source!.observedAt, validUntil: source!.validUntil, readArea: "children",
-            supportingData: "omitted", coverage: { children: "complete" }, taskOmittedFields: childListOmittedFields,
-            item: mapChildListItem(target, []), ancestors: ancestors.map(row => mapChildListItem(row, [])), ...children, relatedItems: [],
+          const envelope = {
+            revision: target.updated_at, sourceRevision: source!.sourceRevision, observedAt: source!.observedAt, validUntil: source!.validUntil,
+            supportingData: "omitted" as const, taskOmittedFields: childListOmittedFields,
+            item: mapChildListItem(target, []), ancestors: ancestors.map(row => mapChildListItem(row, [])), relatedItems: [],
             discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+          };
+          if (area === "child-evidence") return { status: "ready", model: {
+            ...envelope, readArea: area, children: [], childEvidence: await loadDirectChildEvidence(supabase, target),
           } };
+          const children = await loadPlanningDirectChildren(supabase, target, []);
+          return { status: "ready", model: { ...envelope, readArea: area, coverage: { children: "complete" }, ...children } };
         } catch { return { status: "unavailable" }; }
       }
       const [targetResult, profileResult, projectResult] = await Promise.all([

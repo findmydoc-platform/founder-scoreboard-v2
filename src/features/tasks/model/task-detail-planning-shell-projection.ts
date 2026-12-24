@@ -78,7 +78,7 @@ export function applyTaskDetailModel(current: PlanningShellState, model: TaskDet
 const unavailableLabels: Record<TaskDetailUnavailableArea, string> = {
   discussion: "Diskussion",
   relationships: "Beziehungen und Blocker",
-  timeline: "Aktivität und Reviews",
+  timeline: "Aktivität",
 };
 
 export function taskDetailDegradationMessage(unavailable: readonly TaskDetailUnavailableArea[]) {

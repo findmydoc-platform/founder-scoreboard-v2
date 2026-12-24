@@ -16,14 +16,13 @@ const task = {
 
 const deliverableTask = { ...task, taskType: "deliverable" };
 
-test("CEO keeps operational Sub-Issue rights without review, evidence, or nesting controls", () => {
+test("CEO can record evidence without requiring it to complete a Sub-Issue", () => {
   const permissions = taskDetailPermissions({ task, profile: { id: "ceo", name: "CEO", platformRole: "ceo" } });
   assert.equal(permissions.canEditBrief, true);
   assert.equal(permissions.canCompleteSubIssue, true);
   assert.equal(permissions.canReopenSubIssue, true);
   assert.equal(permissions.canCreateSubIssue, false);
-  assert.equal(permissions.canEditChecklist, false);
-  assert.equal(permissions.canEditEvidence, false);
+  assert.equal(permissions.canEditEvidence, true);
   assert.equal(permissions.canOpenReview, false);
   assert.equal(permissions.canManageReviewOwner, false);
 });
@@ -42,7 +41,7 @@ test("Deputy keeps operational rights but not CEO-only controls", () => {
 test("assigned Founder can work on own task but cannot change planning metadata", () => {
   const permissions = taskDetailPermissions({ task, profile: { id: "founder-1", name: "Founder One", platformRole: "founder" } });
   assert.equal(permissions.canEditBrief, true);
-  assert.equal(permissions.canEditEvidence, false);
+  assert.equal(permissions.canEditEvidence, true);
   assert.equal(permissions.canEditNotes, false);
   assert.equal(permissions.canReportBlocker, true);
   assert.equal(permissions.canUpdateStatus, true);
@@ -181,4 +180,17 @@ test("effective Owner rights use profile IDs and fall back only when the assigne
   assert.equal(taskDetailPermissions({ task: owned, profile }).canChangePlacement, false);
   assert.equal(taskDetailPermissions({ task: { ...owned, assigneeId: " " }, profile }).canChangePlacement, true);
   assert.equal(taskDetailPermissions({ task: { ...owned, assigneeId: "", ownerId: "", assignee: profile.name }, profile }).canChangePlacement, false);
+});
+
+test("a completed Deliverable locks updates on its Sub-Issues while discussion stays open", () => {
+  const permissions = taskDetailPermissions({
+    task,
+    parentStatus: "Erledigt",
+    profile: { id: "founder-1", platformRole: "founder" },
+  });
+  assert.equal(permissions.canComment, true);
+  assert.equal(permissions.canEditEvidence, false);
+  assert.equal(permissions.canCompleteSubIssue, false);
+  assert.equal(permissions.canReopenSubIssue, false);
+  assert.deepEqual(taskStatusOptionsForPermissions(task.status, permissions, "sub_issue"), ["In Arbeit"]);
 });

@@ -22,7 +22,8 @@ export const taskDetailReadLimits = {
   reviews: 100,
 } as const;
 
-export type TaskDetailReadArea = "target" | "discussion" | "timeline" | "children";
+export type TaskDetailCertificateArea = "target" | "discussion" | "timeline" | "children";
+export type TaskDetailReadArea = TaskDetailCertificateArea | "child-evidence";
 
 export type TaskDetailUnavailableArea = "discussion" | "relationships" | "timeline";
 
@@ -35,6 +36,7 @@ type TaskDetailModelFields = Readonly<{
   authorityDeadline?: number;
   readActor?: Readonly<{ profileId: string; platformRole: Profile["platformRole"] }>;
   coverage?: Readonly<Partial<Record<TaskDetailUnavailableArea | "children", "complete" | "partial">>>;
+  childEvidence?: import("./sub-issue-evidence").CompleteSubIssueEvidence;
   childProgress?: ReturnType<typeof import("./task-card-presentation").taskChildProgress>;
   taskOmittedFields?: readonly (keyof Task)[];
   item: Task;
@@ -52,12 +54,12 @@ type TaskDetailModelFields = Readonly<{
 }>;
 
 // Canonical and legacy models retain their required supporting context. Only
-// independent children may explicitly omit data they did not read.
+// independent children and child evidence may omit data they did not read.
 export type HydratedTaskDetailModel = TaskDetailModelFields & Readonly<{
   supportingData?: never; project: Project; people: readonly Profile[]; sprints: readonly Sprint[];
 }>;
 export type TaskDetailModel = HydratedTaskDetailModel | (TaskDetailModelFields & Readonly<{
-  readArea: "children"; supportingData: "omitted"; project?: never; people?: never; sprints?: never;
+  readArea: "children" | "child-evidence"; supportingData: "omitted"; project?: never; people?: never; sprints?: never;
 }>);
 
 export type TaskDetailHydration = Readonly<{

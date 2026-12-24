@@ -89,7 +89,7 @@ export const CompactSignalsAndFullDetail: Story = { play: async ({ canvasElement
   await userEvent.click(within(board).getByRole("link", { name: "Compact card" }));
     const panel = await canvas.findByRole("dialog", { name: "Compact card" }, { timeout: 5000 });
   await expect(await within(panel).findByText("Full acceptance criteria")).toBeVisible();
-  await expect(await within(panel).findByText("Full definition of done")).toBeVisible();
+  await expect(await within(panel).findByRole("link", { name: /-Nachweis öffnen: https:\/\/example\.test\/evidence/ })).toBeVisible();
   await waitFor(() => expect(canvas.getByLabelText("Detail read areas").textContent?.split(",").sort()).toEqual(["children", "target"]));
   await expect(canvas.getByLabelText("Detail reads")).toHaveTextContent("2");
   await expect(canvas.getByLabelText("Unscoped reads")).toHaveTextContent("0");

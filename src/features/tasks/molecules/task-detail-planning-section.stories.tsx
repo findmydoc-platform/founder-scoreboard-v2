@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import type { Sprint } from "@/lib/types";
 import { TaskDetailPlanningSection } from "./task-detail-planning-section";
 import { taskDetailStoryTask } from "./task-detail-story-fixtures";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -41,7 +40,6 @@ export const InitiativeHierarchy: Story = {
   args: {
     task: initiative,
     allTasks: [epic, initiative],
-    sprints: [],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -60,31 +58,19 @@ const deliverable = taskDetailStoryTask({
   id: "deliverable-child",
   title: "Deliverable",
   parentTaskId: parentInitiative.id,
-  sprintId: "sprint-1",
+  workstream: "Klinikpipeline",
 });
-const sprint: Sprint = {
-  id: "sprint-1",
-  name: "Sprint 1",
-  status: "active",
-  startDate: "2026-06-02",
-  endDate: "2026-06-04",
-  reviewDueAt: "2026-06-05T10:00:00.000Z",
-  scoreLocked: false,
-};
-
 export const DeliverableHierarchy: Story = {
   args: {
     task: deliverable,
     allTasks: [parentInitiative, deliverable],
-    sprints: [sprint],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText("Sprint 1")).toBeVisible();
-    await expect(canvas.getByText("02.–04. Juni")).toBeVisible();
-    await expect(canvas.queryByText(parentInitiative.title)).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("button", { name: "Planung anzeigen" }));
     await expect(canvas.getByText(parentInitiative.title)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Planung anzeigen" }));
+    await expect(canvas.getByText("Arbeitsbereich")).toBeVisible();
+    await expect(canvas.getByText("Klinikpipeline")).toBeVisible();
   },
 };
 
@@ -96,13 +82,13 @@ function EpicDetailSelectionStory() {
   const task = data.tasks.find(item => item.id === epicDetailInitiative.id)!;
   return <PlanningBusinessStateContext.Provider value={fixture.state.owner.planning}>
     <output aria-label="Detail parent update">{writtenParent}</output>
-    <TaskDetailPlanningSection task={task} allTasks={data.tasks} teamProfiles={data.profiles} sprints={[]} canManageTaskMeta canReparentSubIssue={false} pending={false}
+    <TaskDetailPlanningSection task={task} allTasks={data.tasks} teamProfiles={data.profiles} canManageTaskMeta canReparentSubIssue={false} pending={false}
       onUpdate={patch => { void fixture.state.owner.planning.saveTask(task, patch); }} />
   </PlanningBusinessStateContext.Provider>;
 }
 
 export const InitiativeDetailDiscoversAndRetainsAnOffPageEpic: Story = {
-  args: { task: initiative, allTasks: [epic, initiative], sprints: [] },
+  args: { task: initiative, allTasks: [epic, initiative] },
   render: () => <EpicDetailSelectionStory />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement), page = within(document.body);
@@ -132,12 +118,12 @@ function ParentDetailDiscoveryStory({ subIssue }: { subIssue: boolean }) {
   const task = data.tasks.find(item => item.id === selected.id)!;
   return <PlanningBusinessStateContext.Provider value={fixture.state.owner.planning}>
     <output aria-label="Parent detail mutation">{writtenParent}</output>
-    <TaskDetailPlanningSection task={task} allTasks={data.tasks} teamProfiles={data.profiles} sprints={[]} canManageTaskMeta canReparentSubIssue pending={false}
+    <TaskDetailPlanningSection task={task} allTasks={data.tasks} teamProfiles={data.profiles} canManageTaskMeta canReparentSubIssue pending={false}
       onUpdate={patch => { void fixture.state.owner.planning.saveTask(task, patch); }} />
   </PlanningBusinessStateContext.Provider>;
 }
 export const DeliverableDetailDiscoversAndRetainsAnOffPageInitiative: Story = {
-  args: { task: parentDetailDeliverable, allTasks: [], sprints: [] }, render: () => <ParentDetailDiscoveryStory subIssue={false} />,
+  args: { task: parentDetailDeliverable, allTasks: [] }, render: () => <ParentDetailDiscoveryStory subIssue={false} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement), page = within(document.body);
     await userEvent.click(canvas.getByRole("button", { name: "Planung bearbeiten" }));
@@ -156,7 +142,7 @@ export const DeliverableDetailDiscoversAndRetainsAnOffPageInitiative: Story = {
   },
 };
 export const SubIssueDetailDiscoversAndRetainsAnUnapprovedOffPageDeliverable: Story = {
-  args: { task: parentDetailSubIssue, allTasks: [], sprints: [] }, render: () => <ParentDetailDiscoveryStory subIssue />,
+  args: { task: parentDetailSubIssue, allTasks: [] }, render: () => <ParentDetailDiscoveryStory subIssue />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement), page = within(document.body);
     await userEvent.click(canvas.getByRole("button", { name: "Parent ändern" }));

@@ -18,9 +18,7 @@ const presentation = await importTestModule(
 const {
   buildQuickSubIssueCreationDraft,
   buildTaskOverviewDraft,
-  isUsefulTaskActivity,
   partitionSubIssues,
-  repairTaskActivityText,
   safeEvidenceHost,
   taskOverviewIsDirty,
   taskOverviewPatch,
@@ -30,7 +28,6 @@ const {
 
 const fullPermissions = {
   canEditBrief: true,
-  canEditChecklist: true,
   canEditEvidence: true,
   canEditNotes: true,
 };
@@ -67,10 +64,8 @@ test("buildTaskOverviewDraft uses the description fallback and empty optional va
       intendedOutcome: undefined,
       scopeConstraints: undefined,
       acceptanceCriteria: undefined,
-      evidenceRequired: undefined,
       evidenceLink: undefined,
       evidenceLinks: [],
-      definitionOfDone: undefined,
       note: undefined,
     }),
   );
@@ -82,9 +77,7 @@ test("buildTaskOverviewDraft uses the description fallback and empty optional va
     intendedOutcome: "",
     scopeConstraints: "",
     acceptanceCriteria: "",
-    evidenceRequired: "",
     evidenceLinks: [],
-    definitionOfDone: "",
     note: "",
     strategyGoal: "",
     strategySuccessCriteria: "",
@@ -118,7 +111,6 @@ test("taskOverviewPatch includes only changed fields allowed by permissions", ()
   };
   const evidenceOnlyPermissions = {
     canEditBrief: false,
-    canEditChecklist: false,
     canEditEvidence: true,
     canEditNotes: false,
   };
@@ -130,7 +122,6 @@ test("taskOverviewPatch includes only changed fields allowed by permissions", ()
   assert.deepEqual(
     taskOverviewPatch(baseline, draft, {
       canEditBrief: false,
-      canEditChecklist: false,
       canEditEvidence: false,
       canEditNotes: false,
     }),
@@ -155,9 +146,7 @@ test("Sub-Issue overview edits title, context, and its optional work brief", () 
     intendedOutcome: "Legacy outcome",
     scopeConstraints: "Legacy scope",
     acceptanceCriteria: "Legacy acceptance",
-    evidenceRequired: "Legacy evidence",
     evidenceLinks: ["https://example.com/evidence"],
-    definitionOfDone: "Legacy completion",
     note: "Keep the scope narrow",
     strategyGoal: "",
     strategySuccessCriteria: "",
@@ -171,9 +160,7 @@ test("Sub-Issue overview edits title, context, and its optional work brief", () 
     intendedOutcome: "Updated outcome",
     scopeConstraints: "Updated scope",
     acceptanceCriteria: "Updated acceptance",
-    evidenceRequired: "Updated evidence context",
     evidenceLinks: ["https://proof.example/evidence"],
-    definitionOfDone: "Updated quality standard",
     note: "Must be ignored",
   };
 
@@ -184,8 +171,29 @@ test("Sub-Issue overview edits title, context, and its optional work brief", () 
     intendedOutcome: "Updated outcome",
     scopeConstraints: "Updated scope",
     acceptanceCriteria: "Updated acceptance",
-    evidenceRequired: "Updated evidence context",
-    definitionOfDone: "Updated quality standard",
+    evidenceLinks: ["https://proof.example/evidence"],
+  });
+});
+
+test("manual evidence edits preserve ordered links and leave provider PRs independent", () => {
+  const links = ["https://proof.example/first", "https://proof.example/second"];
+  const baseline = task({
+    taskType: "sub_issue",
+    evidenceLink: "https://proof.example/legacy",
+    evidenceLinks: links,
+    linkedPullRequests: [{ url: "https://github.com/example/project/pull/42" }],
+  });
+  const draft = buildTaskOverviewDraft(baseline);
+
+  assert.deepEqual(draft.evidenceLinks, [...links, "https://proof.example/legacy"]);
+  assert.deepEqual(taskOverviewPatch(baseline, { ...draft, title: "Keep existing proof" }, fullPermissions), {
+    title: "Keep existing proof",
+  });
+  assert.deepEqual(taskOverviewPatch(baseline, { ...draft, evidenceLinks: [...draft.evidenceLinks, "https://proof.example/new"] }, fullPermissions), {
+    evidenceLinks: [...links, "https://proof.example/legacy", "https://proof.example/new"],
+  });
+  assert.deepEqual(taskOverviewPatch(baseline, { ...draft, evidenceLinks: [] }, fullPermissions), {
+    evidenceLinks: [],
   });
 });
 
@@ -215,24 +223,15 @@ test("uniqueRelationshipCount counts the normalized rendered relationship groups
   assert.equal(uniqueRelationshipCount({ waitsOn: [], blocks: [], related: [] }), 0);
 });
 
-test("activity helpers repair text, filter noise, and count visible entries", () => {
-  assert.equal(
-    repairTaskActivityText("PrioritÃ¤t geÃ¤ndert Â· ZustÃ¤ndigkeit"),
-    "Priorität geändert · Zuständigkeit",
-  );
-  assert.equal(isUsefulTaskActivity(""), false);
-  assert.equal(isUsefulTaskActivity("Aufgabe aktualisiert"), false);
-  assert.equal(isUsefulTaskActivity("Unwichtige interne Änderung"), false);
-  assert.equal(isUsefulTaskActivity("PrioritÃ¤t geÃ¤ndert"), true);
-  assert.equal(isUsefulTaskActivity("GitHub-Sync erfolgreich"), true);
-
+test("activity counts include persisted completion receipts and exclude comment and review duplicates", () => {
   assert.equal(
     visibleTaskActivityCount({
       activities: [
-        { message: "Aufgabe aktualisiert" },
-        { message: "Status geändert: Offen → In Arbeit" },
-        { message: "Unwichtige interne Änderung" },
-        { message: "Evidence hinzugefügt" },
+        { action: "" },
+        { action: "task.status_changed" },
+        { action: "task.comment" },
+        { action: "task.review", message: "Review finalisiert" },
+        { action: "planning_item.completed" },
       ],
       comments: [{ id: 1 }],
       externalComments: [{ id: 2 }],

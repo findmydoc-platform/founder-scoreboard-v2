@@ -30,6 +30,7 @@ type Props = {
   reviews?: TaskReview[];
   profiles: Profile[];
   tasks?: Task[];
+  onOpenTask?: (id: string) => void;
   sprints?: Sprint[];
   currentProfileId?: string;
   requestedCommentTarget?: string;
@@ -134,6 +135,7 @@ export function TaskCommentThread({
   reviews = [],
   profiles,
   tasks = [],
+  onOpenTask,
   sprints = [],
   currentProfileId = "",
   requestedCommentTarget = "",
@@ -230,6 +232,8 @@ export function TaskCommentThread({
         onRetryCommentCreation={readOnly ? undefined : onRetryCommentCreation}
         profiles={profiles}
         labelsById={labelsById}
+        tasks={tasks}
+        onOpenTask={onOpenTask}
         currentProfileId={currentProfileId}
         requestedCommentTarget={requestedCommentTarget}
         error={error}
