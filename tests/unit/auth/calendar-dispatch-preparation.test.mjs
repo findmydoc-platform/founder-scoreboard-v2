@@ -1,3 +1,4 @@
+import { emptyBoardSelection } from "../../helpers/empty-board-selection.mjs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
@@ -57,6 +58,8 @@ async function protocol(input, init) {
     const page = remaining.slice(0,100).map(id => ({ id, calendar: [], tail: [] }));
     return Response.json(page, { headers: { "content-range": page.length ? `0-${page.length-1}/${remaining.length}` : "*/0" } });
   }
+  if (path === "/rest/v1/rpc/planning_board_publication_context") return Response.json({ profile_id: "calendar-member", platform_role: profileRole, source_revision: "42" });
+  if (path === "/rest/v1/rpc/planning_deliverable_selection") return Response.json(emptyBoardSelection());
   if (path === "/rest/v1/rpc/planning_workspace_snapshot") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "", review_objection_window_hours: 48, scope_revision: "42", active_task_count: 1, latest_updated_at: "2026-10-21T09:00:00Z" });
   if (path === "/rest/v1/projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "", review_objection_window_hours: 48 });
   if (["planning_item_strategy", "planning_item_raci_assignments", "task_links", "sprints", "task_relationship_edges", "profile_ui_preferences", "task_blockers"].some(table => path === `/rest/v1/${table}`)) return Response.json([], { headers: { "content-range": "*/0" } });
@@ -325,9 +328,10 @@ test("Planning board retains a successful result when bounded permit cleanup fai
   const authorized = await authorize(token(), "planning.board.read");
   expect(authorized.ok).toBe(true);
   expect(await authorized.planning.loadBoard()).toMatchObject({ status: "ready", model: { items: [] } });
-  expect(preparations).toHaveLength(13);
-  expect(releases).toHaveLength(13);
-  expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot")).toHaveLength(2);
+  expect(releases).toHaveLength(preparations.length);
+  expect(attempts.filter(path => path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(1);
+  expect(attempts.filter(path => path === "/rest/v1/rpc/planning_board_publication_context")).toHaveLength(2);
+  expect(attempts).not.toContain("/rest/v1/rpc/planning_workspace_snapshot");
 });
 
 test.each(["provider failure", "lost response"])("Planning board header retains unavailable status after preparation %s", async failure => {

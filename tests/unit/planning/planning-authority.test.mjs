@@ -1,18 +1,10 @@
+import { emptyBoardSelection } from "../../helpers/empty-board-selection.mjs";
 import { createCipheriv } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { administratorProtocol } from "../../helpers/administrator-protocol.mjs";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
-
-function emptyBoardSelection() {
-  return {
-    status: "ready", source_revision: "42", evaluated_at: new Date().toISOString(), temporal_key: "steady", valid_until: null,
-    project: { id: "findmydoc-founder-execution", name: "Planning" }, rows: [], card_ids: [], profiles: [], sprints: [], preferences: [],
-    relationships: [], columns: { Offen: { total: 0 } }, metrics: { total: 0, open: 0, done: 0, blocked: 0 }, level_totals: { deliverable: 0 },
-    personal_children: {}, workstreams: [], initiative_options: [], workspace_revision: { activeTaskCount: 0, latestUpdatedAt: "" },
-  };
-}
 
 function boardReadResponses(role) {
   return {
