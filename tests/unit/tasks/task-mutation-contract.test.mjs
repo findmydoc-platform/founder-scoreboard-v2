@@ -141,7 +141,7 @@ test("Sub-Issue parent updates keep CAS, activity, and sync state together", asy
   assert.equal(update.github_issue_sync_error, null);
 });
 
-test("parent Deliverable options include Initiative and inactive approval context", async () => {
+test("parent Deliverable options include open work with its Initiative", async () => {
   const { parentDeliverableOptions } = await importTestModule("src/features/tasks/model/task-form-options.ts", {
     "@/lib/display": {
       initiativeOptionLabel: (initiative) => initiative.title,
@@ -152,12 +152,13 @@ test("parent Deliverable options include Initiative and inactive approval contex
   });
 
   assert.deepEqual(parentDeliverableOptions([
-    { id: "approved", title: "Approved work", taskType: "deliverable", parentTaskId: "initiative", approvalStatus: "approved" },
-    { id: "proposed", title: "Proposed work", taskType: "deliverable", parentTaskId: "initiative", approvalStatus: "proposed" },
-    { id: "child", title: "Child", taskType: "sub_issue", parentTaskId: "initiative", approvalStatus: null },
+    { id: "planned", title: "Planned work", taskType: "deliverable", parentTaskId: "initiative", status: "In Arbeit" },
+    { id: "backlog", title: "Backlog work", taskType: "deliverable", parentTaskId: "initiative", status: "Offen" },
+    { id: "completed", title: "Completed work", taskType: "deliverable", parentTaskId: "initiative", status: "Erledigt" },
+    { id: "child", title: "Child", taskType: "sub_issue", parentTaskId: "planned", status: "Offen" },
   ], [{ id: "initiative", title: "Growth" }]), [
-    { value: "approved", label: "Approved work · Growth" },
-    { value: "proposed", label: "Proposed work · Growth · wartet auf Freigabe" },
+    { value: "planned", label: "Planned work · Growth" },
+    { value: "backlog", label: "Backlog work · Growth" },
   ]);
 });
 
