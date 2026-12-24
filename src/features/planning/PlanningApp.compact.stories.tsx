@@ -12,7 +12,7 @@ import { productUpdates } from "@/features/product-updates/model/product-update-
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import { itemPageModel, itemPageProfile, itemPageUser, itemPageHeaderData, mockItemPageBrowser } from "../../../tests/helpers/task-detail-page-browser-fixture";
 
-const full = taskDetailStoryTask({ id: "compact-card", title: "Compact card", description: "Complete description", problemStatement: "Full problem statement", acceptanceCriteria: "Full acceptance criteria", definitionOfDone: "Full definition of done", evidenceLink: "https://example.test/evidence", status: "Offen", updatedAt: "2026-11-01T12:00:00.000Z" });
+const full = taskDetailStoryTask({ id: "compact-card", placement: "board", title: "Compact card", description: "Complete description", problemStatement: "Full problem statement", acceptanceCriteria: "Full acceptance criteria", definitionOfDone: "Full definition of done", evidenceLink: "https://example.test/evidence", status: "Offen", updatedAt: "2026-11-01T12:00:00.000Z" });
 const omitted: (keyof Task)[] = ["description", "problemStatement", "acceptanceCriteria", "definitionOfDone"];
 const compact = { ...full, detailAvailability: "summary" as const };
 for (const field of omitted) delete compact[field];

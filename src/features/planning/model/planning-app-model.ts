@@ -101,13 +101,10 @@ export const workspaceDescriptions: Record<Workspace, string> = {
 export const planningWorkspaces: Workspace[] = ["planning"];
 
 export const quickFilters = [
-  { id: "my-reviews", label: "Meine Reviews" },
   { id: "open", label: "Offen" },
   { id: "critical", label: "Kritisch" },
   { id: "blocked", label: "Blockiert" },
-  { id: "week", label: "Nächste 7 Tage" },
   { id: "high", label: "Hohe Priorität" },
-  { id: "evidence", label: "Ohne Evidence" },
 ];
 
 export function profileForAssigneeValue(profiles: Profile[], value?: string) {

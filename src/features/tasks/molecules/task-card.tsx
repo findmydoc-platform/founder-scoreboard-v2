@@ -10,6 +10,7 @@ import {
   CircleDot,
   Ellipsis,
   ExternalLink,
+  ListTodo,
 } from "lucide-react";
 import { memo, useId, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { TaskChildProgress } from "@/features/tasks/atoms/task-child-progress";
@@ -24,7 +25,7 @@ import { hasOpenWaitingRelation, taskRelationsFor } from "@/lib/platform";
 import { profileColor } from "@/lib/profile-style";
 import { normalizeStatus, priorityBadgeTone } from "@/lib/status";
 import type { Profile, Task, TaskBlocker, TaskRelation, TaskStatus } from "@/lib/types";
-import { UiBadge, type UiTone } from "@/shared/atoms/ui-primitives";
+import { UiBadge, UiButton, type UiTone } from "@/shared/atoms/ui-primitives";
 import { CustomActionMenu } from "@/shared/molecules/custom-action-menu";
 
 export type TaskCardChildList = {
@@ -365,12 +366,14 @@ export function RelationBadge({ label, count, tone = "slate" }: { label: string;
 }
 
 function TaskCardStatusMenu({
+  disabled,
   onStatusChange,
   onStatusEditingStart,
   status,
   statusOptions,
   taskTitle,
 }: {
+  disabled: boolean;
   onStatusChange?: (status: TaskStatus) => void;
   onStatusEditingStart?: () => void;
   status: string;
@@ -392,35 +395,33 @@ function TaskCardStatusMenu({
   })();
 
   return (
-    <div data-task-card-interactive="true" className="mt-2.5 flex min-h-10 items-center justify-between gap-3 border-t border-slate-100 pt-2.5">
-      <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-600">Status</span>
-      <CustomActionMenu
-        onOpenChange={(open) => { if (open) onStatusEditingStart?.(); }}
-        label={`Status für ${taskTitle} ändern`}
-        triggerAriaLabel={`Status für ${taskTitle} ändern`}
-        triggerLabel={currentStatus}
-        triggerIcon={<CircleDot size={12} aria-hidden="true" />}
-        triggerClassName={`h-7 min-h-7 min-w-0 rounded-full px-2.5 text-[11px] ${triggerTone}`}
-        triggerButtonProps={{
-          draggable: false,
-          title: "Status ändern",
-          onDragStart: (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          },
-        }}
-        groups={[{
-          id: "status",
-          label: "Status ändern",
-          items: nextStatuses.map((option) => ({
-            id: option,
-            label: option,
-            icon: <CircleDot size={15} />,
-            onSelect: () => onStatusChange(option),
-          })),
-        }]}
-      />
-    </div>
+    <CustomActionMenu
+      disabled={disabled}
+      onOpenChange={(open) => { if (open) onStatusEditingStart?.(); }}
+      label={`Status für ${taskTitle} ändern`}
+      triggerAriaLabel={`Status für ${taskTitle} ändern`}
+      triggerLabel={currentStatus}
+      triggerIcon={<CircleDot size={12} aria-hidden="true" />}
+      triggerClassName={`coarse-touch-target min-h-11 min-w-0 rounded-full px-2.5 text-[11px] min-[1200px]:min-h-7 ${triggerTone}`}
+      triggerButtonProps={{
+        draggable: false,
+        title: "Status ändern",
+        onDragStart: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        },
+      }}
+      groups={[{
+        id: "status",
+        label: currentStatus === "Erledigt" ? "Wieder öffnen" : "Status ändern",
+        items: nextStatuses.map((option) => ({
+          id: option,
+          label: option,
+          icon: <CircleDot size={15} />,
+          onSelect: () => onStatusChange(option),
+        })),
+      }]}
+    />
   );
 }
 
@@ -455,6 +456,9 @@ function TaskCardRiskBadges({
   const hasOpenWait = hasOpenWaitingRelation(task.id, allTasks, relations);
   const signals = [
     ...(attentionSignals || taskPlanningAttentionSignals(task, { taskBlockers: blockers, taskRelations: relations, tasks: allTasks }))
+      .filter(signal => task.placement !== "board" || (
+        signal.kind !== "review" && signal.id !== "definition-of-done-missing" && signal.id !== "evidence-missing"
+      ))
       .map((signal) => ({ id: signal.id, label: signal.label, tone: attentionTone(signal) })),
     relationGroups.waitsOn.length ? { id: "waits-on", label: `Wartet auf ${relationGroups.waitsOn.length}`, tone: hasOpenWait ? "amber" : "slate" } : null,
     relationGroups.blocks.length ? { id: "blocks", label: `Blockiert ${relationGroups.blocks.length}`, tone: "blue" } : null,
@@ -497,6 +501,8 @@ export function TaskCard({
   prefetchTaskLinks,
   onStatusChange,
   onStatusEditingStart,
+  onMoveToBacklog,
+  workflowPending = false,
   onDragStart,
   onDragEnd,
   statusOptions,
@@ -519,6 +525,8 @@ export function TaskCard({
   prefetchTaskLinks?: false;
   onStatusChange?: (status: TaskStatus) => void;
   onStatusEditingStart?: () => void;
+  onMoveToBacklog?: () => void;
+  workflowPending?: boolean;
   onDragStart?: (task: Task, event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
   statusOptions?: TaskStatus[];
@@ -527,7 +535,8 @@ export function TaskCard({
   isSelected?: boolean;
   isDragging?: boolean;
 }) {
-  const showPriority = task.priority === "P0" || task.priority === "P1";
+  const canMoveToBacklog = task.taskType === "deliverable" && task.placement === "board"
+    && normalizeStatus(task.status) !== "Erledigt" && Boolean(onMoveToBacklog);
   const directChildren = childList?.items || childItems || subIssues || [];
   const directParentType = task.taskType === "initiative" ? "Epic" : task.taskType === "deliverable" ? "Initiative" : null;
   const directParent = directParentType && task.parentTaskId ? allTasks.find((candidate) => candidate.id === task.parentTaskId) : null;
@@ -536,14 +545,16 @@ export function TaskCard({
 
   return (
     <article
+      aria-busy={workflowPending || undefined}
       draggable={Boolean(onDragStart)}
       onClick={(event) => {
         if (draggedRef.current || event.defaultPrevented || isTaskCardControlClick(event)) return;
         onOpenTask(task.id);
       }}
       onDragStart={(event) => {
-        draggedRef.current = true;
-        onDragStart?.(task, event);
+        if (!onDragStart) return;
+        onDragStart(task, event);
+        draggedRef.current = !event.defaultPrevented;
       }}
       onDragEnd={() => {
         onDragEnd?.();
@@ -577,11 +588,12 @@ export function TaskCard({
       )}
       <TaskCardGitHubLink task={task} />
       <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
-        {showPriority && (
+        {task.priority && (
           <UiBadge tone={priorityBadgeTone(task.priority)} size="xs" className="text-[11px]">
             {task.priority}
           </UiBadge>
         )}
+        {task.workstream ? <UiBadge tone="slate" size="xs" className="text-[11px]">{task.workstream}</UiBadge> : null}
         <TaskCardRiskBadges task={task} relations={relations} allTasks={allTasks} blockers={blockers} attentionSignals={attentionSignals} maxVisible={2} />
       </div>
       <TaskCardChildRollup
@@ -598,15 +610,32 @@ export function TaskCard({
           <TaskAssigneeAvatar profile={assigneeProfile} color={ownerColor} />
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{taskAssigneeLabel(task)}</span>
         </span>
-        <span className="shrink-0">{task.taskType === "deliverable" && task.fixedDate ? `Fixtermin ${formatDate(task.fixedDate)}` : task.targetDate || ""}</span>
+        <span className="shrink-0">{task.taskType === "deliverable" && task.fixedDate ? `Zieltermin ${formatDate(task.fixedDate)}` : task.targetDate || ""}</span>
       </div>
-      <TaskCardStatusMenu
-        onStatusEditingStart={onStatusEditingStart}
-        onStatusChange={onStatusChange}
-        status={task.status}
-        statusOptions={statusOptions}
-        taskTitle={task.title}
-      />
+      {onStatusChange || canMoveToBacklog ? (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+          <TaskCardStatusMenu
+            disabled={workflowPending}
+            onStatusEditingStart={onStatusEditingStart}
+            onStatusChange={onStatusChange}
+            status={task.status}
+            statusOptions={statusOptions}
+            taskTitle={task.title}
+          />
+          {canMoveToBacklog ? <UiButton
+            type="button"
+            variant="ghost"
+            draggable={false}
+            aria-disabled={workflowPending}
+            aria-label={`${task.title} ins Backlog verschieben`}
+            className="coarse-touch-target min-h-11 gap-1.5 px-2 text-xs min-[1200px]:min-h-7"
+            onClick={() => { if (!workflowPending) onMoveToBacklog?.(); }}
+          >
+            <ListTodo size={14} aria-hidden="true" />
+            Ins Backlog
+          </UiButton> : null}
+        </div>
+      ) : null}
     </article>
   );
 }

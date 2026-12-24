@@ -19,7 +19,7 @@ import { planningBoardStoryResponse } from "./model/planning-board-story-stream"
 const profile: Profile = { id: "entry-profile", name: "Entry Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "entry-person", weeklyCapacity: 40 };
 const user = { id: "entry-user", email: "entry@example.com" } as User;
 const session = { user, userId: user.id, revision: "entry-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
-const task = taskDetailStoryTask({ id: "entry-task", title: "Planning entry task", updatedAt: "entry-r1", assigneeId: profile.id, ownerId: profile.id });
+const task = taskDetailStoryTask({ id: "entry-task", placement: "board", title: "Planning entry task", updatedAt: "entry-r1", assigneeId: profile.id, ownerId: profile.id });
 const headerData = { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([]), calendarEvents: readyHeaderSlot([]) };
 const model = { revision: "entry-r1", scopeRevision: "scope-r1", project: emptyPlanningShellState.project, items: [task], people: [profile], sprints: [], relationships: [], preferences: [], coverage: { items: "complete", people: "complete", strategies: "complete", raci: "complete", links: "complete", sprints: "complete", relationships: "complete", preferences: "complete" } } as const;
 

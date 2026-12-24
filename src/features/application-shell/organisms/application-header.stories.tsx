@@ -4,8 +4,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { PlanningContextControls } from "@/features/planning/molecules/planning-context-controls";
 import { DEFAULT_PLANNING_FILTERS } from "@/features/planning/hooks/use-planning-view-state";
 import { usePlanningHeaderActions } from "@/features/planning/hooks/use-planning-header-actions";
-import type { PlanningLevel } from "@/features/planning/model/planning-level";
-import type { PlanningHeaderData, ViewMode } from "@/lib/types";
+import type { PlanningHeaderData } from "@/lib/types";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
@@ -38,10 +37,8 @@ function PlanningComposition({ state = "ready", tours = false, areaTitle = "Plan
   const [destination, setDestination] = useState("");
   const [githubOpen, setGithubOpen] = useState(false);
   const [filters, setFilters] = useState(DEFAULT_PLANNING_FILTERS);
-  const [view, setView] = useState<ViewMode>("board");
-  const [planningLevel, setPlanningLevel] = useState<PlanningLevel>("deliverable");
   const [showFilters, setShowFilters] = useState(false);
-  const headerActions = usePlanningHeaderActions({ currentProfile: null, data: emptyPlanningShellState, planningLevel, view, workspace: "planning", setInitiativeDialogDefaults: () => {}, setEpicDialogDefaults: () => {}, setTaskDialogDefaults: draft => setDestination(`Create ${draft?.taskType}`) });
+  const headerActions = usePlanningHeaderActions({ currentProfile: null, data: emptyPlanningShellState, workspace: "planning", setInitiativeDialogDefaults: () => {}, setEpicDialogDefaults: () => {}, setTaskDialogDefaults: draft => setDestination(`Create ${draft?.taskType}`) });
   return <main className="min-h-screen w-full bg-slate-50">
     <ApplicationHeader
       area={{ title: areaTitle, description: "Planung und Prioritäten", supportingContext: "findmydoc · November 2026" }}
@@ -54,12 +51,11 @@ function PlanningComposition({ state = "ready", tours = false, areaTitle = "Plan
       }}
       navigation={{ mobileNavOpen: false, openMobileNav: () => setDestination("Navigation"), navigate: setDestination }}
       focus={{ active: focus, toggle: () => setFocus(value => !value) }}
-      context={<PlanningContextControls data={emptyPlanningShellState} filters={filters} filtersAvailable headerActions={headerActions} workspace="planning" planningParentFilterId="all" setFilters={setFilters} view={view} setView={setView} planningLevel={planningLevel} setPlanningLevel={setPlanningLevel} setShowFilters={setShowFilters} showFilters={showFilters} />}
+      context={<PlanningContextControls filters={filters} filtersAvailable headerActions={headerActions} workspace="planning" setFilters={setFilters} setShowFilters={setShowFilters} showFilters={showFilters} />}
     />
     <output className="sr-only" aria-label="Destination">{destination}</output>
-    <output className="sr-only" aria-label="Planning view">{view}</output>
     <TaskGitHubSyncQueue open={githubOpen} tasks={[]} comments={[]} pending={false} githubInstallationAvailable githubUserConnected githubConnectionState="connected" waitingGitHubCommentCount={0} githubReauthFailed={false} authBusy={false} onClose={() => setGithubOpen(false)} onOpenTask={() => {}} onReconnect={() => {}} onSyncLinkedGitHubTasks={() => {}} onSyncTaskToGitHub={() => {}} />
-    {tours ? <FeatureTourProvider planningState={owner.planning} currentProfile={null} data={emptyPlanningShellState} openTaskPanel={() => {}} selectedTaskId={null} setView={setView} setWorkspace={() => {}} source="supabase" workspace="planning" /> : null}
+    {tours ? <FeatureTourProvider planningState={owner.planning} currentProfile={null} data={emptyPlanningShellState} openTaskPanel={() => {}} selectedTaskId={null} setView={() => {}} setWorkspace={() => {}} source="supabase" workspace="planning" /> : null}
   </main>;
 }
 
@@ -103,10 +99,10 @@ export const FocusAndRestore: Story = {
     await expect(canvas.getByRole("heading", { name: "Planung" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Account-Menü öffnen" })).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Kuratierte Links" })).not.toBeInTheDocument();
-    await expect(canvas.queryByRole("button", { name: "Neues Deliverable" })).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Neue Aufgabe fürs Backlog" })).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Fokusmodus beenden" }));
     await expect(canvas.getByRole("button", { name: "Kuratierte Links" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Neues Deliverable" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Neue Aufgabe fürs Backlog" })).toBeVisible();
   },
 };
 
@@ -115,12 +111,7 @@ export const PlanningContextKeepsSelection: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Meine" }));
     await expect(canvas.getByRole("button", { name: "Meine" })).toHaveAttribute("aria-pressed", "true");
-    for (const [label, mode] of [["Struktur", "structure"], ["Tabelle", "table"], ["Gantt", "gantt"], ["Board", "board"]]) {
-      await userEvent.click(canvas.getByRole("button", { name: label }));
-      await expect(canvas.getByLabelText("Planning view")).toHaveTextContent(mode);
-      await expect(canvas.getByRole("button", { name: "Meine" })).toHaveAttribute("aria-pressed", "true");
-    }
-    await userEvent.click(canvas.getByRole("button", { name: "Neues Deliverable" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Neue Aufgabe fürs Backlog" }));
     await expect(canvas.getByLabelText("Destination")).toHaveTextContent("Create deliverable");
     await userEvent.click(canvas.getByRole("button", { name: "Kuratierte Links" }));
     await userEvent.keyboard("{Escape}");

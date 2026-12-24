@@ -22,8 +22,8 @@ const profile: Profile = { id: "summary-reader", name: "Synthetic reader", platf
 const user = { id: "summary-user", email: "summary@example.test" } as User;
 const session = { user, userId: user.id, revision: "summary-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const cards = [
-  taskDetailStoryTask({ id: "summary-outgoing", title: "Outgoing waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
-  taskDetailStoryTask({ id: "summary-incoming", title: "Incoming waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
+  taskDetailStoryTask({ id: "summary-outgoing", placement: "board", title: "Outgoing waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
+  taskDetailStoryTask({ id: "summary-incoming", placement: "board", title: "Incoming waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
 ];
 const query = normalizePlanningBoardQuery({ view: "board", filters: {} });
 const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, {

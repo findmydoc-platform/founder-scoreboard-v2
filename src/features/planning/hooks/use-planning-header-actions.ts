@@ -5,7 +5,7 @@ import { canManageEpics } from "@/features/projects/model/epic-policy";
 import type { InitiativeDraft } from "@/features/projects/model/hierarchy-state";
 import type { EpicDraft } from "@/features/projects/model/hierarchy-state";
 import type { NewTaskDraft } from "@/features/tasks/organisms/new-task-dialog";
-import { planningLevelCreateLabel, type PlanningLevel } from "@/features/planning/model/planning-level";
+import type { PlanningLevel } from "@/features/planning/model/planning-level";
 import { epicPlanningItems } from "@/features/planning/model/planning-app-model";
 import type { PlanningShellState, Profile, ViewMode } from "@/lib/types";
 
@@ -32,20 +32,17 @@ type UsePlanningHeaderActionsOptions = {
 export function usePlanningHeaderActions({
   currentProfile,
   data,
-  planningLevel = "deliverable",
   setInitiativeDialogDefaults,
   setEpicDialogDefaults,
   setTaskDialogDefaults,
-  view = "board",
   workspace,
 }: UsePlanningHeaderActionsOptions): HeaderAction[] {
   if (workspace === "planning") {
-    const taskType = view === "board" ? planningLevel : "deliverable";
     return [{
       id: "new-task",
-      label: planningLevelCreateLabel(taskType),
+      label: "Neue Aufgabe fürs Backlog",
       variant: "secondary",
-      onClick: () => setTaskDialogDefaults({ taskType }),
+      onClick: () => setTaskDialogDefaults({ taskType: "deliverable" }),
     }];
   }
 
