@@ -21,10 +21,10 @@ const RELEASE_CATEGORIES = [
   },
   {
     id: "planning",
-    title: "Planung, Workspaces und Review-Fluss",
+    title: "Aufgabenplanung",
     chatSummary:
-      "Die Planungs- und Review-Flächen wurden stärker auf die tatsächlichen Arbeitsabläufe ausgerichtet: bessere Workspaces, klarere Aufgabensteuerung und weniger Reibung in Review und Sprint.",
-    keywords: ["planning", "workspace", "task", "review", "score", "sprint", "assignee", "assignment", "gantt", "plan"],
+      "Im Backlog sammelt ihr Aufgaben. Auf dem Kanban-Board seht ihr den aktuellen Stand.",
+    keywords: ["planning", "workspace", "task", "backlog", "kanban", "assignee", "assignment", "plan"],
   },
   {
     id: "github",
