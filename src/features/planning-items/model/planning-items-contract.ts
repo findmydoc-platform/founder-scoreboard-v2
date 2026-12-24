@@ -22,10 +22,6 @@ export const TEAM_PLANNING_ITEM_SCOPES = [
 export const TEAM_PLANNING_ITEM_GITHUB_SYNC_MODES = ["async", "wait"] as const;
 export const TEAM_PLANNING_ITEMS_FORBIDDEN_WRITES = [
   "approval",
-  "score",
-  "final-review",
-  "review-owner",
-  "sprint-configuration",
 ] as const;
 
 export const PLANNING_ITEM_FIELD_RULES = {
@@ -35,11 +31,8 @@ export const PLANNING_ITEM_FIELD_RULES = {
   intendedOutcome: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
   scopeConstraints: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
   acceptanceCriteria: { kind: "string-or-string-array", maxLength: PLANNING_LONG_TEXT_LIMIT },
-  evidenceRequired: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
-  definitionOfDone: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
   taskType: { kind: "enum", values: TEAM_PLANNING_ITEM_TYPES },
   parentTaskId: { kind: "string", maxLength: 120 },
-  sprintId: { kind: "string", maxLength: 120 },
   assignee: { kind: "string", maxLength: 120 },
   owner: { kind: "string", maxLength: 120 },
   ownerId: { kind: "string", maxLength: 120 },
@@ -53,11 +46,9 @@ export const PLANNING_ITEM_FIELD_RULES = {
   targetDate: { kind: "date" },
   workstream: { kind: "string", maxLength: 120 },
   fixedDate: { kind: "date" },
-  hours: { kind: "number", minimum: 0, maximum: 200 },
   githubRepo: { kind: "string", maxLength: 120 },
   evidenceLink: { kind: "string", maxLength: 2_048 },
   evidenceLinks: { kind: "string-array", maxLength: 2_048 },
-  evidenceExceptionNote: { kind: "string", maxLength: 2_000 },
 } as const;
 
 export const TEAM_PLANNING_ITEM_CREATE_FIELDS = [
@@ -68,8 +59,6 @@ export const TEAM_PLANNING_ITEM_CREATE_FIELDS = [
   "intendedOutcome",
   "scopeConstraints",
   "acceptanceCriteria",
-  "evidenceRequired",
-  "definitionOfDone",
   "parentTaskId",
   "ownerId",
   "accountableProfileId",
@@ -79,7 +68,7 @@ export const TEAM_PLANNING_ITEM_CREATE_FIELDS = [
   "priority",
   "workstream",
   "fixedDate",
-  "hours",
+  "evidenceLinks",
   "githubRepo",
   "targetDate",
   "status",

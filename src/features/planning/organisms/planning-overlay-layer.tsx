@@ -231,7 +231,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
         <NewTaskDialog
           defaults={taskDialogDefaults}
           data={data}
-          canApproveNow={currentProfile?.platformRole === "ceo"}
           currentProfileId={currentProfile?.id || ""}
           pending={isPending}
           onClose={() => setTaskDialogDefaults(null)}

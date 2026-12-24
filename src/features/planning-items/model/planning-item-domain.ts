@@ -84,8 +84,6 @@ export type PlanningBrief = Readonly<{
   intendedOutcome: string;
   scopeConstraints: string;
   acceptanceCriteria: string;
-  evidenceRequired: string;
-  definitionOfDone: string;
 }>;
 
 export type Epic = PlanningItemBase<"epic"> & Readonly<{

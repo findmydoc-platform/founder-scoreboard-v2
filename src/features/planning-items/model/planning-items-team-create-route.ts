@@ -1,5 +1,6 @@
 import { after, type NextRequest } from "next/server";
 import { auditRequestMetadata } from "@/lib/api-input";
+import { mapPlanningItemDatabaseRow } from "./planning-item-update";
 import { isUuid } from "@/features/planning-items/model/planning-items-contract";
 import {
   parsePlanningItemCreatePayload,
@@ -43,7 +44,7 @@ export async function handleTeamPlanningItemsCreatePreview(
       if (!parsed.ok) return planningItemsError(parsed.error, 400);
       if (planningItemCreateRequiresOperationalLead(parsed.items)
         && !["ceo", "deputy"].includes(permission.profile.platformRole)) {
-        return planningItemsError("Nur CEO oder Deputy können Epics anlegen.", 403);
+        return planningItemsError("Nur CEO oder Deputy können Epics und Initiativen anlegen.", 403);
       }
       let items: readonly { errors: readonly string[] }[] | undefined;
       const result = await permission.planningItems.create({
@@ -93,7 +94,7 @@ export async function handleTeamPlanningItemsCreate(
       if (!parsed.ok) return planningItemsError(parsed.error, 400);
       if (planningItemCreateRequiresOperationalLead(parsed.items)
         && !["ceo", "deputy"].includes(permission.profile.platformRole)) {
-        return planningItemsError("Nur CEO oder Deputy können Epics anlegen.", 403);
+        return planningItemsError("Nur CEO oder Deputy können Epics und Initiativen anlegen.", 403);
       }
       let previewItems: readonly unknown[] | undefined;
       const runCreate = (call: Parameters<typeof permission.planningItems.create>[1]) => permission.planningItems.create({
@@ -128,6 +129,10 @@ export async function handleTeamPlanningItemsCreate(
       return planningItemsJson({
         ok: true,
         ...transaction,
+        items: transaction.items.map((entry) => ({
+          ...entry,
+          item: mapPlanningItemDatabaseRow(entry.itemType, entry.item),
+        })),
         replayed: result.status === "committed" && result.replayed,
       });
     },

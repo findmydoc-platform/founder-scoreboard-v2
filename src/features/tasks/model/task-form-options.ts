@@ -40,13 +40,12 @@ export function parentDeliverableOptions(tasks: Task[], legacyInitiatives: Array
     ...legacyInitiatives.map((initiative) => [initiative.id, initiative] as const),
   ]);
   return tasks
-    .filter((task) => task.taskType === "deliverable")
+    .filter((task) => task.taskType === "deliverable" && task.status !== "Erledigt")
     .map((task) => {
       const initiative = initiativeById.get(task.parentTaskId);
-      const approvalHint = task.approvalStatus === "approved" ? "" : " · wartet auf Freigabe";
       return {
         value: task.id,
-        label: `${task.title} · ${initiative?.title || "Ohne Initiative"}${approvalHint}`,
+        label: `${task.title} · ${initiative?.title || "Ohne Initiative"}`,
       };
     });
 }

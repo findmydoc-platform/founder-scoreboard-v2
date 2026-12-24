@@ -1,4 +1,5 @@
 import { linkedTaskBrief, type LinkedTaskBrief } from "@/lib/github-brief-references";
+import { preserveBriefLinks } from "./planning-item-content";
 import { validateStoredPlanningContent } from "./planning-item-content-server";
 import { samePlanningRevision } from "./planning-revision-timestamp";
 import type { ContentLengthError, IssueContentTask } from "@/lib/github-issue-content";
@@ -107,7 +108,7 @@ export type PlanningItemUpdatePreview = {
   currentItem: UnknownRecord;
   normalizedPatch: UnknownRecord;
   resultingItem: UnknownRecord;
-  linkedBrief?: Omit<LinkedTaskBrief, "evidenceRequired" | "definitionOfDone">;
+  linkedBrief?: LinkedTaskBrief;
   changedFields: string[];
   systemEffects: PlanningItemSystemEffect[];
   warnings: string[];
@@ -236,6 +237,9 @@ function publicInitiative(row: DatabaseRow, strategy?: StrategyRow, raciAssignme
 function publicTask(row: DatabaseRow): UnknownRecord {
   const itemType = taskTypeFromRow(row);
   const isSubIssue = itemType === "sub_issue";
+  const evidenceLinks = Array.isArray(row.evidence_links)
+    ? row.evidence_links.filter((link): link is string => typeof link === "string")
+    : typeof row.evidence_link === "string" && row.evidence_link.trim() ? [row.evidence_link.trim()] : [];
   const description = isSubIssue && !String(row.description || "").trim()
     ? String(row.problem_statement || "")
     : String(row.description || "");
@@ -248,8 +252,8 @@ function publicTask(row: DatabaseRow): UnknownRecord {
     intendedOutcome: String(row.intended_outcome || ""),
     scopeConstraints: String(row.scope_constraints || ""),
     acceptanceCriteria: String(row.acceptance_criteria || ""),
-    evidenceLink: String(row.evidence_link || ""),
-    ...(Array.isArray(row.evidence_links) ? { evidenceLinks: row.evidence_links } : {}),
+    evidenceLink: evidenceLinks[0] || "",
+    evidenceLinks,
     parentTaskId: String(row.parent_task_id || ""),
     ownerId: String(row.owner || row.assignee || ""),
     assigneeId: String(row.assignee || ""),
@@ -526,6 +530,17 @@ export async function buildPlanningItemUpdatePreview({
   if (permissionErrors.length) return { ok: false, status: 403, error: permissionErrors[0] };
   const { normalized: normalizedPatch, errors } = normalizePatch(parsed.raw, parsed.presentFields, target.itemType);
   const delivery = !isStrategicPlanningItemType(target.itemType);
+  if (delivery) {
+    for (const [field, column] of Object.entries({
+      description: "description",
+      problemStatement: "problem_statement",
+      intendedOutcome: "intended_outcome",
+      scopeConstraints: "scope_constraints",
+      acceptanceCriteria: "acceptance_criteria",
+    })) {
+      if (hasOwn(normalizedPatch, field)) normalizedPatch[field] = preserveBriefLinks(target.row[column], normalizedPatch[field]);
+    }
+  }
   if (parsed.githubSync && !delivery) errors.push("GitHub-Sync ist für Epic und Initiative nicht verfügbar.");
 
   if (parsed.presentFields.includes("parentTaskId") && parsed.presentFields.length > 1) {
@@ -658,14 +673,7 @@ export async function buildPlanningItemUpdatePreview({
     resultingItem.githubIssueSyncStatus = "not_synced";
   }
 
-  const linked = delivery ? linkedTaskBrief(resultingItem, { githubRepo }) : null;
-  const linkedBrief = linked && {
-    description: linked.description,
-    problemStatement: linked.problemStatement,
-    intendedOutcome: linked.intendedOutcome,
-    scopeConstraints: linked.scopeConstraints,
-    acceptanceCriteria: linked.acceptanceCriteria,
-  };
+  const linkedBrief = delivery ? linkedTaskBrief(resultingItem, { githubRepo }) : undefined;
   return {
     ok: true,
     preview: {
