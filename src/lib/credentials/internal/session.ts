@@ -181,7 +181,8 @@ function boundDataFetch(binding: SessionBinding, assertDispatch?: () => void): t
         if (Date.now() >= binding.deadline) throw loginRequired();
         assertDispatch?.();
       };
-      if (!binding.workspace) return observedSupabaseFetch(request, undefined, assertCurrent);
+      // Await dispatch so the catch below also maps late authorization failures to HTTP responses.
+      if (!binding.workspace) return await observedSupabaseFetch(request, undefined, assertCurrent);
       const permit = randomBytes(32).toString("base64url");
       const hash = digest(permit);
       const issued = await observeRuntimeResultPhase("workspace.permit.issue", () => binding.service.rpc("workspace_issue_permit", {

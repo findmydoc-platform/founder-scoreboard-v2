@@ -628,9 +628,12 @@ test("held workweek read cannot dispatch a new resource request after its origin
 test("administrator task correction retains named expiry across the final user-data binding await", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
-    const protocol = administratorProtocol({ role: "founder", snapshot: { eligible: true, active: true, expiresAt: new Date(Date.now()+10_000).toISOString() } });
+    const deadline = Date.now() + 10_000;
+    const protocol = administratorProtocol({ role: "founder", snapshot: { eligible: true, active: true, expiresAt: new Date(deadline).toISOString() } });
     const authFetch = globalThis.fetch;
-    let expireOnBinding = false, resourceCalls = 0;
+    let expireOnBinding = false;
+    let resourceCalls = 0;
+    let bindingsAfterExpiry = 0;
     vi.stubGlobal("fetch", async (input, init) => {
       const request = new Request(input, init), url = new URL(request.url);
       if (url.pathname === "/rest/v1/active_tasks") { resourceCalls++; return Response.json({ id: "admin-task", task_type: "deliverable", trashed_at: null }); }
@@ -639,10 +642,12 @@ test("administrator task correction retains named expiry across the final user-d
         expireOnBinding = true;
         return response;
       }
-      if (url.pathname.endsWith("/workspace_access_context") && expireOnBinding) {
+      const binding = url.pathname.endsWith("/workspace_access_context");
+      if (binding && Date.now() >= deadline) bindingsAfterExpiry++;
+      if (binding && expireOnBinding) {
         expireOnBinding = false;
         const response = await authFetch(request);
-        vi.setSystemTime(Date.now() + 10_001);
+        vi.setSystemTime(deadline + 1);
         return response;
       }
       return authFetch(request);
@@ -653,6 +658,7 @@ test("administrator task correction retains named expiry across the final user-d
     expireOnBinding = false;
     const result = await grant.planning.revise({ expectedUpdatedAt: "2026-10-17T08:00:00Z", title: "Correction" });
     expect(result).toMatchObject({ ok: false, error: { kind: "forbidden", code: "administrator_access_expired" } });
+    expect(bindingsAfterExpiry).toBe(0);
     expect(resourceCalls).toBe(0);
     expect(protocol.calls.some(call => call.name.includes("transaction"))).toBe(false);
   } finally { vi.useRealTimers(); }
