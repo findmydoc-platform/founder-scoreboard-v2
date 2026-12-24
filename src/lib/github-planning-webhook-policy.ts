@@ -3,6 +3,7 @@ import type { TaskPlacement } from "./types";
 import {
   githubIssuePriorityToFounderOps,
   githubProjectStatusToFounderOps,
+  type GitHubPlanningFieldValue,
 } from "./github-sync/project-field-context";
 
 export {
@@ -54,7 +55,7 @@ export type GitHubPlanningProjectDelivery = Readonly<{
 
 export type GitHubPlanningProjectSnapshot = Readonly<{
   changedFieldName: string | null;
-  changedFieldValue: string | number | Readonly<{ title: string; startDate: string }> | null;
+  changedFieldValue: GitHubPlanningFieldValue;
 }>;
 
 export type GitHubPlanningChangeDecision =

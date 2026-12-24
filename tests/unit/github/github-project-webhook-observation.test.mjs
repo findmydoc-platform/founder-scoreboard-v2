@@ -32,6 +32,9 @@ function data(overrides = {}) {
               dataType: "SINGLE_SELECT",
               options: [{ id: "option-blocked", name: "Blocked" }],
             },
+            { id: "PVTF_evidence", name: "Evidence URL", dataType: "TEXT" },
+            { id: "PVTF_target", name: "Target date", dataType: "DATE" },
+            { id: "PVTF_estimate", name: "Estimate hours", dataType: "NUMBER" },
             {
               id: "PVTF_sprint",
               name: "Sprint",
@@ -61,6 +64,9 @@ function data(overrides = {}) {
       fieldValues: {
         nodes: [
           { field: { id: "PVTF_status", name: "Status" }, optionId: "option-blocked" },
+          { field: { id: "PVTF_evidence", name: "Evidence URL" }, text: "https://example.test/evidence" },
+          { field: { id: "PVTF_target", name: "Target date" }, date: "2026-09-10" },
+          { field: { id: "PVTF_estimate", name: "Estimate hours" }, number: 12 },
           { field: { id: "PVTF_sprint", name: "Sprint" }, iterationId: "iteration-two" },
         ],
       },
@@ -95,10 +101,14 @@ test("Project observations reload stable Issue identity and the current field va
     changedFieldOptionId: "option-blocked",
     changedFieldOptions: [{ id: "option-blocked", name: "Blocked" }],
   });
-  assert.deepEqual((await load("PVTF_sprint")).changedFieldValue, {
-    title: "Sprint 2",
-    startDate: "2026-08-24",
-  });
+  assert.equal((await load("PVTF_evidence")).changedFieldValue, "https://example.test/evidence");
+  assert.equal((await load("PVTF_target")).changedFieldValue, "2026-09-10");
+});
+
+test("Project observations provide no values for unmanaged numbers or iterations", async () => {
+  observationData = data();
+  assert.equal((await load("PVTF_estimate")).changedFieldValue, null);
+  assert.equal((await load("PVTF_sprint")).changedFieldValue, null);
 });
 
 test("deleted Project items still resolve through the durable content node", async () => {
