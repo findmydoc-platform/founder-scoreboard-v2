@@ -106,10 +106,8 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
       : result?.cardIds.every(id => result.attentionById?.[id] != null)
         ? "Fortschritt und Signale aktuell." : "Kindfortschritt aktuell. Signale unbekannt.";
 
-  const isTaskWritePending = (task: Task) => {
-    const { saveStatus } = planningState.taskDetail(task.id);
-    return saveStatus === "saving" || saveStatus === "unconfirmed";
-  };
+  const canChangeTaskStatus = (task: Task) => mayChangeTaskStatus(task) && planningState.taskDetail(task.id).saveStatus !== "unconfirmed";
+  const isTaskWritePending = (task: Task) => planningState.taskDetail(task.id).saveStatus === "saving";
   const boardTasks = result ? [...board.tasks] : visibleTasks;
   if (!filtersAvailable) return null;
   if (controller.workspace === "planning" && board?.readStatus === "forbidden") return <UiNotice role="alert" tone="danger">Planung darf nicht geladen werden.</UiNotice>;
@@ -190,7 +188,7 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
         draggedTaskId={draggedTaskId}
         selectedTaskId={selectedTaskId}
         dragOverStatus={dragOverStatus}
-        canChangeTaskStatus={mayChangeTaskStatus}
+        canChangeTaskStatus={canChangeTaskStatus}
         isTaskWritePending={isTaskWritePending}
         assigneeProfileForTask={(task) => taskAssigneeProfile(task, data.profiles)}
         onOpenTask={openTaskPanel}

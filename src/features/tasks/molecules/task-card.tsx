@@ -401,6 +401,7 @@ function TaskCardStatusMenu({
       label={`Status für ${taskTitle} ändern`}
       triggerAriaLabel={`Status für ${taskTitle} ändern`}
       triggerLabel={currentStatus}
+      menuClassName="[&_button[role=menuitem]]:min-h-11 min-[1200px]:[&_button[role=menuitem]]:min-h-9"
       triggerIcon={<CircleDot size={12} aria-hidden="true" />}
       triggerClassName={`coarse-touch-target min-h-11 min-w-0 rounded-full px-2.5 text-[11px] min-[1200px]:min-h-7 ${triggerTone}`}
       triggerButtonProps={{

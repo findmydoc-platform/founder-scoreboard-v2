@@ -85,7 +85,7 @@ export const workspaceLabels: Record<Workspace, string> = {
 };
 
 export const workspaceDescriptions: Record<Workspace, string> = {
-  planning: "Zeigt die Gesamtplanung mit Board, Struktur, Tabelle und Gantt.",
+  planning: "Eingeplante Aufgaben nach Arbeitsstatus.",
   backlog: "Priorisiert Aufgaben, bereitet Vorschläge vor und ordnet freigegebene Deliverables Sprints zu.",
   "decision-log": "Unternehmensentscheidungen · Notion ist die Quelle der Wahrheit.",
   events: "Zeigt wichtige Termine, Zielgruppen und Erinnerungen.",
