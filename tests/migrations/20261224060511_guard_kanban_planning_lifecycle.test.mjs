@@ -21,11 +21,29 @@ it("constrains delivery creation, hierarchy, rank and approval without rewriting
         ('rejected',$1,'Rejected','initiative','Offen','P2','epic','rejected','lead','lead',null,3),
         ('active',$1,'Active','deliverable','Blockiert','P2','proposed','proposed','founder','founder','backlog',7),
         ('board',$1,'Board','deliverable','In Arbeit','P1','proposed','approved','founder','founder','board',8),
-        ('historical',$1,'Historical','deliverable','Erledigt','P2','proposed','approved','founder','founder','board',9)`, [projectId]);
+        ('historical',$1,'Historical','deliverable','Erledigt','P2','proposed','approved','founder','founder','board',9),
+        ('legacy-initiative',$1,'Legacy Initiative','initiative','Offen','P2','epic','proposed','lead','lead',null,10),
+        ('legacy-approval',$1,'Legacy approval','deliverable','Offen','P2','legacy-initiative','proposed','founder','founder','board',11)`, [projectId]);
+    await db.query(`insert into public.planning_item_raci_assignments(task_id,profile_id,role)
+      values ('legacy-initiative','lead','accountable'),('legacy-initiative','founder','responsible')`);
+    const approvalToken = randomUUID();
+    await db.query(`insert into public.team_task_intake_tokens(id,profile_id,label,token_hash,token_hint,expires_at)
+      values ($1,'lead','Synthetic approvals',$2,'fixture',now()+interval '1 day')`, [approvalToken, "e".repeat(64)]);
+    const initiativeKey = randomUUID();
+    const deliverableKey = randomUUID();
+    const personalApproval = async (id, key) => (await db.query(`select public.approve_team_planning_item_transaction(
+      $1,'lead',$2,1,$3) as result`, [approvalToken, id, key])).rows[0].result;
+    const initiativeApproval = await personalApproval("legacy-initiative", initiativeKey);
+    await expect(personalApproval("legacy-approval", deliverableKey)).resolves.toMatchObject({
+      replayed: false, task: { task_type: "deliverable", approval_status: "approved" },
+    });
     const revision = async id => (await db.query("select updated_at::text from public.active_tasks where id = $1", [id])).rows[0].updated_at;
     await db.query("update public.tasks set review_status='requested' where id='active'");
     const fixture = (await db.query("select * from public.tasks order by id")).rows;
     await applyMigration(db, migration);
+    expect((await db.query("select * from public.tasks order by id")).rows).toEqual(fixture);
+    await expect(personalApproval("legacy-initiative", initiativeKey)).resolves.toEqual({ ...initiativeApproval, replayed: true });
+    await expect(personalApproval("legacy-approval", deliverableKey)).rejects.toMatchObject({ code: "P0002" });
     expect((await db.query("select * from public.tasks order by id")).rows).toEqual(fixture);
 
     const create = async (id, patch = {}, actor = "founder") => (await db.query(

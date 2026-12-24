@@ -315,6 +315,9 @@ begin
        or v_request.expected_revision <> p_expected_revision then
       raise exception using errcode = 'P0020', message = 'idempotency key conflict';
     end if;
+    if v_request.response->'task'->>'task_type' is distinct from 'initiative' then
+      raise exception using errcode = 'P0002', message = 'planning item not found';
+    end if;
     return jsonb_set(v_request.response, '{replayed}', 'true'::jsonb);
   end if;
 
