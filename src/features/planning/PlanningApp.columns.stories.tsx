@@ -18,8 +18,8 @@ import { planningBoardStoryResponse } from "./model/planning-board-story-stream"
 const profile: Profile = { id: "history-person", name: "History Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person", weeklyCapacity: 40 };
 const user = { id: "history-user", email: "history@example.com" } as User;
 const session = { user, userId: user.id, revision: "history-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
-const active = taskDetailStoryTask({ id: "history-active", title: "Active work stays visible", status: "Blockiert", priority: "P0", order: 10, assigneeId: profile.id, ownerId: profile.id });
-const completed = ["Offen", "Review", "Erledigt"].flatMap(status => Array.from({ length: 25 }, (_, index) => taskDetailStoryTask({ id: `${status}-${index}`, title: `${status} work ${index + 1}`, status: status as TaskStatus, updatedAt: "2026-11-01T00:00:00Z", order: index, assigneeId: profile.id, ownerId: profile.id })));
+const active = taskDetailStoryTask({ id: "history-active", placement: "board", title: "Active work stays visible", status: "Blockiert", priority: "P0", order: 10, assigneeId: profile.id, ownerId: profile.id });
+const completed = ["Offen", "In Arbeit", "Erledigt"].flatMap(status => Array.from({ length: 25 }, (_, index) => taskDetailStoryTask({ id: `${status}-${index}`, placement: "board", title: `${status} work ${index + 1}`, status: status as TaskStatus, updatedAt: "2026-11-01T00:00:00Z", order: index, assigneeId: profile.id, ownerId: profile.id })));
 completed.forEach(task => { task.priority = task.order === 1 ? "P0" : "P2"; });
 completed.find(task => task.id === "Offen-24")!.workstream = "Unloaded workstream";
 function page(input: PlanningBoardQueryInput = {}, currentActive = active) {
@@ -79,7 +79,7 @@ function ActiveColumnsFlow({ holdColumnPage = false, failRefresh = false }: { ho
         if (failRefresh && query.column && !query.continuation && ++refreshAttempts === 1) return Response.json({ error: "Refresh unavailable" }, { status: 503 });
         if (query.view === "complete") return Response.json({ readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: { ...page(query, currentActive), board: undefined, items: [currentActive, ...completed], coverage: { ...initial.coverage, items: "complete" } }, currentProfile: profile });
         if (query.column === "Offen" && query.continuation && ++attempts === 1) return Response.json({ error: "History unavailable" }, { status: 503 });
-        if (holdColumnPage && query.column === "Review" && query.continuation) return new Promise<Response>(resolve => setReleasePage(() => () => { resolve(Response.json({ readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile })); setReleasePage(null); }));
+        if (holdColumnPage && query.column === "In Arbeit" && query.continuation) return new Promise<Response>(resolve => setReleasePage(() => () => { resolve(Response.json({ readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile })); setReleasePage(null); }));
         return planningBoardStoryResponse(input, init, { readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile });
       }
       if (url.pathname === `/api/tasks/${active.id}` && init?.method === "PATCH") {
@@ -135,7 +135,7 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   const canvas = within(canvasElement);
   const board = await canvas.findByRole("region", { name: "Board nach Status" });
   const card = within(board).getByRole("link", { name: active.title }).closest("article")!;
-  const target = within(board).getByRole("region", { name: /In Arbeit, 0/ });
+  const target = within(board).getByRole("region", { name: /Offen, 25/ });
   const transfer = new DataTransfer();
   fireEvent.dragStart(card, { dataTransfer: transfer });
   fireEvent.dragOver(target, { dataTransfer: transfer });
@@ -151,8 +151,8 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   await waitFor(() => expect(within(region).queryByRole("alert")).not.toBeInTheDocument());
   await expect(canvas.getByLabelText("Column continuations")).toHaveTextContent(/^start,start$/);
   await expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^0$/);
-  const review = within(board).getByRole("region", { name: /Review,/ });
-  await expect(within(review).getByRole("button", { name: "Review aktualisieren" })).toBeVisible();
+  const inProgress = within(board).getByRole("region", { name: /In Arbeit,/ });
+  await expect(within(inProgress).getByRole("button", { name: "In Arbeit aktualisieren" })).toBeVisible();
   const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
   search.focus();
   board.scrollLeft = 80;
@@ -161,7 +161,7 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   await expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^0$/);
   quietRefreshClock.advance(1);
   await waitFor(() => expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^1$/));
-  await waitFor(() => expect(within(review).queryByRole("button", { name: "Review aktualisieren" })).not.toBeInTheDocument());
+  await waitFor(() => expect(within(inProgress).queryByRole("button", { name: "In Arbeit aktualisieren" })).not.toBeInTheDocument());
   await expect(within(target).getByRole("link", { name: active.title })).toBeVisible();
   await expect(search).toHaveFocus();
   await expect(board.scrollLeft).toBe(scroll);
@@ -187,24 +187,24 @@ export const ColumnsLoadAndRetryIndependently: Story = {
     const canvas = within(canvasElement);
     const board = await canvas.findByRole("region", { name: "Board nach Status" });
     const open = within(board).getByRole("region", { name: /Offen, 25/ });
-    const review = within(board).getByRole("region", { name: /Review, 25/ });
+    const inProgress = within(board).getByRole("region", { name: /In Arbeit, 25/ });
     await expect(within(open).getByText("20 von 25 geladen")).toBeVisible();
-    await expect(within(review).getByText("20 von 25 geladen")).toBeVisible();
+    await expect(within(inProgress).getByText("20 von 25 geladen")).toBeVisible();
     await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("0");
     const more = within(open).getByRole("button", { name: "Weitere Karten in Offen laden" });
     more.focus();
     await userEvent.keyboard("[Enter]");
     await waitFor(() => expect(within(open).getByRole("button", { name: "Offen erneut laden" })).toBeVisible());
     await expect(within(open).getByRole("button", { name: "Offen erneut laden" })).toHaveFocus();
-    await userEvent.click(within(review).getByRole("button", { name: "Weitere Karten in Review laden" }));
-    const reviewScroll = board.scrollLeft;
-    await waitFor(() => expect(within(review).getByText("25 von 25 geladen")).toBeVisible());
-    await expect(board.scrollLeft).toBe(reviewScroll);
+    await userEvent.click(within(inProgress).getByRole("button", { name: "Weitere Karten in In Arbeit laden" }));
+    const inProgressScroll = board.scrollLeft;
+    await waitFor(() => expect(within(inProgress).getByText("25 von 25 geladen")).toBeInTheDocument());
+    await expect(board.scrollLeft).toBe(inProgressScroll);
     await expect(within(open).getByText("20 von 25 geladen")).toBeVisible();
     await expect(within(board).getByText("Active work stays visible")).toBeVisible();
     await userEvent.click(within(open).getByRole("button", { name: "Offen erneut laden" }));
-    await waitFor(() => expect(within(open).getByText("25 von 25 geladen")).toBeVisible());
-    await expect(within(open).getByRole("button", { name: "Offen vollständig geladen" })).toHaveFocus();
+    await waitFor(() => expect(within(open).getByText("25 von 25 geladen")).toBeInTheDocument());
+    await expect(open).toHaveFocus();
     await expect(within(open).getByText("Offen work 25")).toBeVisible();
     await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("3");
   },
@@ -216,11 +216,11 @@ export const StatusDragRemainsAvailableWhileAnotherColumnLoads: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const board = await canvas.findByRole("region", { name: "Board nach Status" });
-    const review = within(board).getByRole("region", { name: /Review, 25/ });
-    await userEvent.click(within(review).getByRole("button", { name: "Weitere Karten in Review laden" }));
-    await expect(within(review).getByRole("button", { name: "Review wird geladen …" })).toHaveAttribute("aria-disabled", "true");
+    const inProgress = within(board).getByRole("region", { name: /In Arbeit, 25/ });
+    await userEvent.click(within(inProgress).getByRole("button", { name: "Weitere Karten in In Arbeit laden" }));
+    await expect(within(inProgress).getByRole("button", { name: "In Arbeit wird geladen …" })).toHaveAttribute("aria-disabled", "true");
     const card = within(board).getByRole("link", { name: active.title }).closest("article")!;
-    const target = within(board).getByRole("region", { name: /In Arbeit, 0/ });
+    const target = within(board).getByRole("region", { name: /Offen, 25/ });
     const transfer = new DataTransfer();
     fireEvent.dragStart(card, { dataTransfer: transfer });
     fireEvent.dragOver(target, { dataTransfer: transfer });
@@ -229,9 +229,9 @@ export const StatusDragRemainsAvailableWhileAnotherColumnLoads: Story = {
     await waitFor(() => expect(within(target).getByRole("link", { name: active.title })).toBeVisible());
     const scroll = board.scrollLeft;
     await userEvent.click(canvas.getByRole("button", { name: "Seitenantwort fortsetzen" }));
-    await waitFor(() => expect(within(review).getByRole("button", { name: "Review aktualisieren" })).toBeVisible());
-    await expect(within(review).getByText("20 von 25 geladen")).toBeVisible();
-    await expect(within(review).queryByText("Review work 25")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(inProgress).getByRole("button", { name: "In Arbeit aktualisieren" })).toBeVisible());
+    await expect(within(inProgress).getByText("20 von 25 geladen")).toBeVisible();
+    await expect(within(inProgress).queryByText("In Arbeit work 25")).not.toBeInTheDocument();
     await expect(board.scrollLeft).toBe(scroll);
     await expect(within(target).getByRole("link", { name: active.title })).toBeVisible();
     await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("1");

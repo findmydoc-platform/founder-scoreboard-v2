@@ -2,6 +2,7 @@ import { projectValidationQuery } from "./github-graphql-documents";
 import type { GitHubResourceCredential } from "./github-http";
 import { githubGraphql } from "./github-graphql";
 import {
+  FOUNDEROPS_GITHUB_ISSUE_FIELDS,
   FOUNDEROPS_GITHUB_PROJECT_FIELDS,
   FOUNDEROPS_GITHUB_PROJECT_STATUSES,
   FOUNDEROPS_GITHUB_REPOSITORIES,
@@ -18,6 +19,7 @@ type ProjectFieldWithOptions = ProjectField & { options?: { name: string }[] };
 
 type ProjectValidationData = {
   organization?: {
+    issueFields?: { nodes: Array<ProjectField | null> };
     projectV2?: {
       id: string;
       number: number;
@@ -34,6 +36,12 @@ type ProjectValidationData = {
     } | null;
   } | null;
 };
+
+function missingFieldDescriptions(expected: readonly ProjectField[], configured: readonly ProjectField[]) {
+  return expected
+    .filter(({ name, dataType }) => !configured.some((field) => field.name === name && field.dataType === dataType))
+    .map(({ name, dataType }) => `${name} (${dataType})`);
+}
 
 export type GitHubProjectValidation = {
   id: string;
@@ -71,11 +79,16 @@ export async function validateFounderOpsGitHubProject(owner: string, number: num
   }
 
   const fields = project.fields.nodes.filter((field): field is ProjectFieldWithOptions => Boolean(field?.name && field.dataType));
-  const missingFields = FOUNDEROPS_GITHUB_PROJECT_FIELDS.filter((expected) => (
-    !fields.some((field) => field.name === expected.name && field.dataType === expected.dataType)
-  ));
+  const missingFields = missingFieldDescriptions(FOUNDEROPS_GITHUB_PROJECT_FIELDS, fields);
   if (missingFields.length) {
-    throw new Error(`Im GitHub Project fehlen erwartete Felder: ${missingFields.map((field) => `${field.name} (${field.dataType})`).join(", ")}.`);
+    throw new Error(`Im GitHub Project fehlen erwartete Felder: ${missingFields.join(", ")}.`);
+  }
+
+  const issueFields = (data.organization.issueFields?.nodes || [])
+    .filter((field): field is ProjectField => FOUNDEROPS_GITHUB_ISSUE_FIELDS.some(({ name }) => name === field?.name));
+  const missingIssueFields = missingFieldDescriptions(FOUNDEROPS_GITHUB_ISSUE_FIELDS, issueFields);
+  if (missingIssueFields.length) {
+    throw new Error(`In der GitHub-Organisation fehlen erwartete Issue-Felder: ${missingIssueFields.join(", ")}.`);
   }
 
   const statuses = fields.find((field) => field.name === "Status" && field.dataType === "SINGLE_SELECT")?.options || [];
@@ -84,6 +97,7 @@ export async function validateFounderOpsGitHubProject(owner: string, number: num
     throw new Error(`Im GitHub Project fehlen eindeutige Statusoptionen: ${missingStatuses.join(", ")}.`);
   }
 
+  const reportedProjectFields = fields.filter((field) => !issueFields.some(({ name }) => name === field.name));
   return {
     id: project.id,
     number: project.number,
@@ -91,6 +105,6 @@ export async function validateFounderOpsGitHubProject(owner: string, number: num
     title: project.title,
     url: project.url,
     repositories,
-    fields: fields.map(({ name, dataType }) => ({ name, dataType })),
+    fields: [...reportedProjectFields, ...issueFields].map(({ name, dataType }) => ({ name, dataType })),
   };
 }

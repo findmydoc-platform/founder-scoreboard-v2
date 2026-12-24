@@ -85,7 +85,7 @@ export const workspaceLabels: Record<Workspace, string> = {
 };
 
 export const workspaceDescriptions: Record<Workspace, string> = {
-  planning: "Zeigt die Gesamtplanung mit Board, Struktur, Tabelle und Gantt.",
+  planning: "Eingeplante Aufgaben nach Arbeitsstatus.",
   backlog: "Priorisiert Aufgaben, bereitet Vorschläge vor und ordnet freigegebene Deliverables Sprints zu.",
   "decision-log": "Unternehmensentscheidungen · Notion ist die Quelle der Wahrheit.",
   events: "Zeigt wichtige Termine, Zielgruppen und Erinnerungen.",
@@ -101,13 +101,10 @@ export const workspaceDescriptions: Record<Workspace, string> = {
 export const planningWorkspaces: Workspace[] = ["planning"];
 
 export const quickFilters = [
-  { id: "my-reviews", label: "Meine Reviews" },
   { id: "open", label: "Offen" },
   { id: "critical", label: "Kritisch" },
   { id: "blocked", label: "Blockiert" },
-  { id: "week", label: "Nächste 7 Tage" },
   { id: "high", label: "Hohe Priorität" },
-  { id: "evidence", label: "Ohne Evidence" },
 ];
 
 export function profileForAssigneeValue(profiles: Profile[], value?: string) {

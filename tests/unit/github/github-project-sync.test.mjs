@@ -7,6 +7,12 @@ const projectFieldContext = await importTestModule("src/lib/github-sync/project-
 function projectValidationData(overrides = {}) {
   return {
     organization: {
+      issueFields: {
+        nodes: [
+          { name: "Priority", dataType: "SINGLE_SELECT" },
+          { name: "Target date", dataType: "DATE" },
+        ],
+      },
       projectV2: {
         id: "project-21",
         number: 21,
@@ -26,8 +32,6 @@ function projectValidationData(overrides = {}) {
             { name: "Status", dataType: "SINGLE_SELECT", options: ["Backlog", "Todo", "In Progress", "Blocked", "Done"].map((name) => ({ name })) },
             { name: "Workstream", dataType: "SINGLE_SELECT" },
             { name: "Evidence URL", dataType: "TEXT" },
-            { name: "Priority", dataType: "SINGLE_SELECT" },
-            { name: "Target date", dataType: "DATE" },
           ],
         },
         ...overrides,
