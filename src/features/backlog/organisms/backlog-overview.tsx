@@ -133,7 +133,7 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
         onOpenTask={onOpenTask}
         visibleTaskIds={view.visibleTaskIds}
         rankByTaskId={rankByTaskId}
-        renderDeliverableActions={canEdit ? task => <BacklogDeliverableActions task={task} profile={currentProfile} updateTask={save} /> : undefined}
+        renderDeliverableActions={selectionCurrent ? task => <BacklogDeliverableActions task={task} profile={currentProfile} planningState={planningState} readCurrent={canEdit} updateTask={save} /> : undefined}
       /> : null}
       {level === "deliverable" && selectionCurrent ? (
         <details className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white" data-tour-id="backlog-deliverable-ranking">

@@ -107,7 +107,7 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
       >
         <DataTableHead>
           <tr>
-            {canManageBacklog ? <DataHeaderCell aria-label="Rangaktionen" /> : null}
+            {canManageBacklog ? <DataHeaderCell><span className="sr-only">Rangaktionen</span></DataHeaderCell> : null}
             {sortColumns.map(({ id, label }) => <DataColumnHeader key={id} label={label}
               direction={filters.sort === id ? filters.direction : null}
               onSort={() => onFiltersChange({ sort: id, direction: filters.sort === id && filters.direction === "asc" ? "desc" : "asc" })} />)}

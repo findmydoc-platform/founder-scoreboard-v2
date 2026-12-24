@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { createBrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
@@ -124,5 +125,46 @@ export const ViewerCannotChangePlacementPriorityOrRanking: Story = {
     await expect(canvas.queryByRole("combobox", { name: /Priorität ändern/ })).not.toBeInTheDocument();
     await userEvent.click(canvas.getByText("Deliverable-Rangfolge"));
     await expect(canvas.queryByRole("button", { name: /Backlog-Aktionen/ })).not.toBeInTheDocument();
+  },
+};
+
+function UnconfirmedPlacementStory() {
+  const [writes, setWrites] = useState(0);
+  const [checks, setChecks] = useState(0);
+  const profile: AuthenticatedProfile = { ...founder, platformRole: "ceo" };
+  const task = tasks[0];
+  const [owner] = useState(() => {
+    const data = { ...emptyPlanningShellState, tasks: [task] };
+    return createPlanningState({ userId: "unconfirmed-backlog", initialData: data, initialWorkspace: "backlog", adapter: {
+      readWorkspace: async () => ({ data, coverage: { tasks: "complete" } }),
+      readTaskDetail: async () => {
+        setChecks(count => count + 1);
+        return { model: { revision: "detail", project: data.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } };
+      },
+      saveTask: async () => { setWrites(count => count + 1); throw new Error("Antwort verloren"); },
+    } });
+  });
+  useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
+  return <main>
+    <output aria-label="Schreibversuche">{writes}</output>
+    <output aria-label="Prüfversuche">{checks}</output>
+    <BacklogOverview readMode="legacy" planningState={owner.planning} currentProfile={profile}
+      updateTask={(item, patch) => owner.planning.beginTaskEdit(item).save(patch)} onOpenTask={() => {}} onCreatePlanningItem={() => {}} />
+  </main>;
+}
+
+export const UnconfirmedWriteBlocksPlacementAndPriorityUntilChecked: Story = {
+  render: () => <UnconfirmedPlacementStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const placement = await canvas.findByRole("button", { name: "Aufs Board: Offen ohne Initiative" });
+    await userEvent.click(placement);
+    await expect(canvas.getByLabelText("Schreibversuche")).toHaveTextContent("1");
+    await expect(placement).toBeDisabled();
+    await expect(canvas.getByRole("combobox", { name: "Priorität ändern für Offen ohne Initiative" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Speicherung prüfen" }));
+    await expect(canvas.getByLabelText("Prüfversuche")).toHaveTextContent("1");
+    await expect(canvas.getByLabelText("Schreibversuche")).toHaveTextContent("1");
+    await expect(placement).toBeDisabled();
   },
 };
