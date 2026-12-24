@@ -1,3 +1,4 @@
+import { effectivePlanningOwnerId } from "@/features/planning-items/model/planning-item-domain";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import { normalizeStatus } from "@/lib/status";
 import type { Task } from "@/lib/types";
@@ -39,6 +40,13 @@ export type BacklogItem = {
   rank: number;
   task: Task;
 };
+
+export function backlogAssigneeLabel(task: Pick<Task, "assigneeId" | "assignee" | "ownerId" | "owner">, profileNames: ReadonlyMap<string, string>) {
+  const ownerId = effectivePlanningOwnerId(task.assigneeId, task.ownerId);
+  if (!ownerId) return "Nicht zugeordnet";
+  const name = profileNames.get(ownerId) || (task.assigneeId?.trim() ? task.assignee : task.owner || task.assignee);
+  return name?.trim() && name.trim() !== ownerId ? name : "Zuständigkeit nicht verfügbar";
+}
 
 function taskIsDone(task: Task) {
   return normalizeStatus(task.status) === "Erledigt";
