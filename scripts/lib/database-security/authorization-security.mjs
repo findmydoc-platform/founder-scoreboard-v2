@@ -475,6 +475,21 @@ export async function verifyAuthorizationSecurity(client, failures) {
     has_function_privilege('service_role','public.update_profile_settings_transaction(text,jsonb,jsonb,jsonb,text,text)','EXECUTE') as settings_service`)).rows[0];
   if (!profileBoundary?.settings_service || profileBoundary.capacity_access || profileBoundary.anonymous_capacity
     || profileBoundary.settings_write || profileBoundary.anonymous_write) failures.push("Retired profile capacity must stay private and profile settings writes must remain service-only");
+  const gate = (await client.query(`select
+      gate.relrowsecurity and not exists (
+        select 1 from pg_roles r where r.rolname in ('anon','authenticated','service_role')
+          and (has_table_privilege(r.oid, gate.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+            or has_any_column_privilege(r.oid, gate.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
+      ) as private,
+      check_gate.prosecdef and check_gate.provolatile='s' and check_gate.prorettype='boolean'::regtype
+        and check_gate.proconfig @> array['search_path=""']
+        and has_function_privilege('service_role',check_gate.oid,'EXECUTE')
+        and not has_function_privilege('authenticated',check_gate.oid,'EXECUTE')
+        and not has_function_privilege('anon',check_gate.oid,'EXECUTE') as server_only
+    from pg_class gate cross join pg_proc check_gate
+    where gate.oid=to_regclass('workspace_private.production_maintenance')
+      and check_gate.oid=to_regprocedure('public.production_maintenance_active()')`)).rows[0];
+  if (!gate?.private || !gate.server_only) failures.push("Production maintenance must remain private with a read-only service check");
   const profileWritePrivileges = await client.query(
     `with client_role(role_name) as (
        values ('anon'::name), ('authenticated'::name)
