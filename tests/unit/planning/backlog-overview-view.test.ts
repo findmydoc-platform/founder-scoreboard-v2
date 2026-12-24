@@ -40,6 +40,7 @@ function task(overrides: Partial<Task>): Task {
     githubIssueLastSyncedAt: "",
     githubIssueSyncError: "",
     taskType: "deliverable",
+    placement: "backlog",
     parentTaskId: "",
     approvalStatus: "approved",
     approvalRevision: 1,
@@ -81,30 +82,19 @@ const deliverableSelection: NonNullable<BacklogModel["selection"]> = {
 };
 
 describe("backlog overview view", () => {
-  it("uses the independent sprint receipt to display buckets in the selected backlog", () => {
-    const bucket = {
-      sprint: { id: "sprint-1", name: "Winter", status: "active" as const, startDate: "2026-11-16", endDate: "2026-11-29", reviewDueAt: "", scoreLocked: false },
-      capacityHours: 40,
-      capacityUnavailable: false,
-      isCurrent: true,
-      locked: false,
-      overCapacity: false,
-      overCapacityHours: 0,
-      plannedHours: 12,
-      utilization: 0.3,
-    };
-    const selected: BacklogModel = {
+  it("keeps parked completed items visible while excluding them from manual ranking", () => {
+    const parked = task({ id: "parked", placement: "backlog", status: "Erledigt", order: 10 });
+    const queued = task({ id: "queued", placement: "backlog", status: "Blockiert", order: 20 });
+    const selected = {
       ...model,
-      selection: deliverableSelection,
-      sprintBasis: { ...receipt, coverage: "complete", day: "2026-11-18", buckets: [bucket] },
-      get sprints(): never { throw new Error("The selected backlog has no legacy sprint collection"); },
+      items: [...model.items, parked, queued],
+      selection: { ...deliverableSelection, itemIds: [queued.id, parked.id], rankById: { [queued.id]: 1 }, total: 2 },
     };
 
     const view = buildSelectedBacklogOverviewViewModel(selected, DEFAULT_BACKLOG_FILTERS, true);
 
-    expect(view.sprintBuckets).toEqual([bucket]);
-    expect(view.visibleItems.map(({ task, initiative, rank }) => [task.id, initiative?.id, rank])).toEqual([["deliverable-1", "initiative-1", 7]]);
-    expect(view.rankEditingEnabled).toBe(true);
+    expect(view.visibleLevelTasks.map(({ id }) => id)).toEqual([queued.id, parked.id]);
+    expect(view.orderedTasks.map(({ id }) => id)).toEqual([queued.id]);
   });
 
   it("displays server-matched rows in their selected order, with exact independent controls", () => {
@@ -144,7 +134,6 @@ describe("backlog overview view", () => {
     expect(view.selectionCurrent).toBe(true);
     expect(view.visibleItems.map(({ task, rank }) => [task.id, rank])).toEqual([["deliverable-2", 11], ["deliverable-1", 7]]);
     expect(view.orderedTasks.map(({ id }) => id)).toEqual(["deliverable-1", "deliverable-2"]);
-    expect(view.scopeCounts).toEqual({ all: 40, proposals: 2, ready: 32, unscheduled: 33 });
     expect(view.activeFilters.map(({ label }) => label)).toEqual(["Status: Offen", "Initiative: Nicht verfügbar", "Zuständig: Authoritative name"]);
     expect(view.filterOptions.statuses.map(({ value }) => value)).toEqual(["Alle", "Offen", "In Arbeit"]);
     expect(view.filterStateIsDirty).toBe(true);
@@ -169,7 +158,6 @@ describe("backlog overview view", () => {
     expect(waiting.selectionCurrent).toBe(false);
     expect(waiting.visibleLevelTasks.map(({ id }) => id)).toEqual(["deliverable-1"]);
     expect(waiting.activeFilters.map(({ label }) => label)).toEqual(["Initiative: Kontext wird geladen"]);
-    expect(waiting.scopeCounts).toBeUndefined();
     expect(empty.selectionCurrent).toBe(true);
     expect(empty.visibleLevelTasks).toEqual([]);
   });

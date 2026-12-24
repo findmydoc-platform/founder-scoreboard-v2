@@ -42,7 +42,7 @@ export function useBacklogModel(planningState: PlanningState, readMode: "legacy"
   const orphanDeliverables = useBacklogOrphanSection(planningState, "orphanDeliverables", scoped && filters.level === "epic", awaitingAdmission);
   const query = useMemo(() => scoped ? normalizeBacklogSelection({ view: "backlog", filters, limit: 20 }) : null, [scoped, filters]);
   const pending = useRef<{ key: string; controller: AbortController; timer?: ReturnType<typeof setTimeout>; start(): void } | null>(null);
-  const supportControllers = useRef(new Map<"controls" | "sprints", AbortController>());
+  const controlsController = useRef<AbortController | null>(null);
   const day = currentIsoDate();
   const [pageRequest, setPageRequest] = useState<{ key: string; status: "loading" | "unavailable" | "idle" } | null>(null);
   const pageController = useRef<AbortController | null>(null);
@@ -78,29 +78,23 @@ export function useBacklogModel(planningState: PlanningState, readMode: "legacy"
       if (!legacyRequested.current || awaitingAdmission) { legacyRequested.current = true; if (changed || !shared.model.coverage?.items) void planningState.loadLegacyBacklog(); }
     }
   }, [planningState, query, request, shared.model.coverage?.items, awaitingAdmission]);
-  const loadSupport = useCallback((area: "controls" | "sprints") => {
-    if (planningState.backlog().supportReadStatus[area] === "loading") return;
-    supportControllers.current.get(area)?.abort();
-    const controller = new AbortController(); supportControllers.current.set(area, controller);
-    void planningState.loadBacklogSupport({ view: "backlog-support", area, day }, { signal: controller.signal });
+  const loadControls = useCallback(() => {
+    if (planningState.backlog().supportReadStatus.controls === "loading") return;
+    controlsController.current?.abort();
+    const controller = new AbortController(); controlsController.current = controller;
+    void planningState.loadBacklogSupport({ view: "backlog-support", area: "controls", day }, { signal: controller.signal });
   }, [planningState, day]);
   useEffect(() => {
     if (!scoped || !["not-loaded", "stale"].includes(shared.supportReadStatus.controls)) return;
     if (shared.supportReadStatus.controls === "stale") {
-      const timer = setTimeout(() => loadSupport("controls"), 500); return () => clearTimeout(timer);
+      const timer = setTimeout(() => loadControls(), 500); return () => clearTimeout(timer);
     }
-    loadSupport("controls");
-  }, [scoped, shared.supportReadStatus.controls, shared.invalidationEpoch, loadSupport, awaitingAdmission]);
-  useEffect(() => {
-    if (!scoped || filters.level !== "deliverable") return;
-    if (shared.supportReadStatus.sprints === "stale") {
-      const timer = setTimeout(() => loadSupport("sprints"), 500); return () => clearTimeout(timer);
-    }
-    if (shared.supportReadStatus.sprints === "not-loaded" || shared.model.sprintBasis && shared.model.sprintBasis.day !== day) loadSupport("sprints");
-  }, [scoped, filters.level, shared.supportReadStatus.sprints, shared.invalidationEpoch, shared.model.sprintBasis, day, loadSupport, awaitingAdmission]);
-  useEffect(() => {
-    const controllers = supportControllers.current;
-    return () => { pending.current?.controller.abort(); clearTimeout(pending.current?.timer); for (const controller of controllers.values()) controller.abort(); };
+    loadControls();
+  }, [scoped, shared.supportReadStatus.controls, shared.invalidationEpoch, loadControls, awaitingAdmission]);
+  useEffect(() => () => {
+    pending.current?.controller.abort();
+    clearTimeout(pending.current?.timer);
+    controlsController.current?.abort();
   }, [planningState]);
   useEffect(() => {
     if (!query || shared.readStatus !== "stale") return;
@@ -112,5 +106,5 @@ export function useBacklogModel(planningState: PlanningState, readMode: "legacy"
     const next = normalizeBacklogSelection({ ...query, filters: { ...query.filters, query: value } });
     if (next) request(next, false);
   }, [query, request]);
-  return { ...shared, scoped, orphanGroups: filters.level === "epic" && scoped ? { orphanInitiatives, orphanDeliverables } : undefined, commitSearch, loadMore, pageStatus, reload: () => { void planningState.refreshWorkspace("backlog"); }, loadSupport };
+  return { ...shared, scoped, orphanGroups: filters.level === "epic" && scoped ? { orphanInitiatives, orphanDeliverables } : undefined, commitSearch, loadMore, pageStatus, reload: () => { void planningState.refreshWorkspace("backlog"); }, loadControls };
 }

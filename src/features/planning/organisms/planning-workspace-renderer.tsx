@@ -120,10 +120,10 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
         initialBacklogModel ? <BacklogOverview
           readMode="selected"
           planningState={planningState}
-          canManageBacklog={canManageTaskMeta}
+          currentProfile={currentProfile}
+          updateTask={updateTask}
           onOpenTask={openTaskPanel}
-          onCreatePlanningItem={(taskType) => setTaskDialogDefaults({ taskType })}
-          onProposeDeliverable={() => setTaskDialogDefaults({ taskType: "deliverable" })}
+          onCreatePlanningItem={taskType => taskType === "epic" ? setEpicDialogDefaults({}) : setTaskDialogDefaults({ taskType })}
         /> : null
       )}
       {workspace === "events" && (
