@@ -6,10 +6,6 @@ const statusMock = {
   normalizeStatus: (status) => status,
 };
 
-const scheduleMock = {
-  findCurrentSprint: (sprints) => sprints.find((sprint) => sprint.status === "active") || sprints[0],
-};
-
 function basePlanningShellState() {
   return {
     project: { id: "findmydoc-founder-execution", name: "findmydoc Planning", range: "" },
@@ -128,47 +124,16 @@ function basePlanningShellState() {
   };
 }
 
-test("backlog view model sorts by rank not priority and keeps sprint as assignment", async () => {
-  const planningState = await importTestModule("src/features/backlog/model/backlog-planning-state.ts", {
+test("backlog order stays independent from priority and respects placement", async () => {
+  const { buildBacklogTableViewModel, DEFAULT_BACKLOG_FILTERS } = await importTestModule("src/features/backlog/model/backlog-view-model.ts", {
     "@/lib/status": statusMock,
   });
-  const { buildBacklogTableViewModel, buildBacklogViewModel, DEFAULT_BACKLOG_FILTERS, filterBacklogItemsByQuery } = await importTestModule("src/features/backlog/model/backlog-view-model.ts", {
-    "@/features/backlog/model/backlog-planning-state": planningState,
-    "@/lib/planning-schedule": scheduleMock,
-    "@/lib/status": statusMock,
-    "@/features/planning/model/approval-domain": {
-      isApprovedDeliverable: (task) => task.taskType === "deliverable" && task.approvalStatus === "approved",
-      isProposedDeliverable: (task) => task.taskType === "deliverable" && task.approvalStatus === "proposed",
-    },
-  });
-  const { backlogTableColumns, backlogTableColumnCount, backlogTableMinWidth } = await importTestModule("src/features/backlog/model/backlog-table-layout.ts");
+  const model = basePlanningShellState();
+  const byRank = buildBacklogTableViewModel(model, DEFAULT_BACKLOG_FILTERS);
+  const byPriority = buildBacklogTableViewModel(model, { ...DEFAULT_BACKLOG_FILTERS, sort: "priority" });
+  const filtered = buildBacklogTableViewModel(model, { ...DEFAULT_BACKLOG_FILTERS, priority: "P0", assignee: "CEO", query: "später" });
 
-  const all = buildBacklogViewModel(basePlanningShellState(), "all");
-  const ready = buildBacklogViewModel(basePlanningShellState(), "ready");
-  const proposals = buildBacklogViewModel(basePlanningShellState(), "proposals");
-  const queried = filterBacklogItemsByQuery(all.visibleItems, "später");
-  const combined = buildBacklogTableViewModel(basePlanningShellState(), {
-    ...DEFAULT_BACKLOG_FILTERS,
-    priority: "P0",
-    assignee: "CEO",
-  });
-
-  assert.deepEqual(all.visibleItems.map((item) => item.task.id), ["first-p2", "planned", "late-p0"]);
-  assert.deepEqual(proposals.visibleItems.map((item) => item.task.id), ["first-p2"]);
-  assert.deepEqual(ready.visibleItems.map((item) => item.task.id), ["late-p0"]);
-  assert.deepEqual(queried.map((item) => item.task.id), ["late-p0"]);
-  assert.deepEqual(combined.visibleItems.map((item) => item.task.id), ["late-p0"]);
-  assert.equal(all.sprintBuckets[0].sprint.id, "sprint-4");
-  assert.equal(all.sprintBuckets[0].plannedHours, 13);
-  assert.equal(all.sprintBuckets[0].capacityHours, 84);
-  assert.equal(backlogTableColumns.length, 9);
-  assert.equal(backlogTableColumnCount, 9);
-  assert.equal(backlogTableMinWidth, 960);
-});
-
-test("partial Backlog coverage cannot fabricate Sprint capacity or a complete planned-hours total", async () => {
- const { buildBacklogViewModel } = await importTestModule("src/features/backlog/model/backlog-view-model.ts");
- const model = { ...basePlanningShellState(), coverage: { items: "partial", people: "complete", commitments: "partial", sprints: "complete" } };
- const bucket = buildBacklogViewModel(model, "all").sprintBuckets[0];
- assert.equal(bucket.capacityHours, null); assert.equal(bucket.plannedHoursComplete, false); assert.equal(bucket.overCapacity, false);
+  assert.deepEqual(byRank.visibleItems.map(item => [item.task.id, item.rank]), [["first-p2", 1], ["planned", 2], ["late-p0", 3]]);
+  assert.deepEqual(byPriority.visibleItems.map(item => [item.task.id, item.rank]), [["late-p0", 3], ["planned", 2], ["first-p2", 1]]);
+  assert.deepEqual(filtered.visibleItems.map(item => item.task.id), ["late-p0"]);
 });

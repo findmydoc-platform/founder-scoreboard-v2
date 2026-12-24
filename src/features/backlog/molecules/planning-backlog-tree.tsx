@@ -1,9 +1,7 @@
 "use client";
 
-import { ChevronDown, ChevronRight, ChevronUp, GripVertical, Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { BacklogSprintAssignmentMenu } from "@/features/backlog/molecules/backlog-sprint-actions";
-import type { BacklogSprintBucket } from "@/features/backlog/model/backlog-view-model";
+import { ChevronDown, ChevronRight, ChevronUp, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TaskChildProgress } from "@/features/tasks/atoms/task-child-progress";
 import { TaskStatusBadge } from "@/features/tasks/atoms/task-status-control";
 import { TaskReferenceLink } from "@/features/tasks/atoms/task-reference-link";
@@ -11,8 +9,8 @@ import { TaskTypeIndicator } from "@/features/tasks/atoms/task-type-indicator";
 import { directChildPluralLabel, taskChildProgress } from "@/features/tasks/model/task-card-presentation";
 import type { PlanningState } from "@/features/planning/model/planning-state";
 import type { PlanningLevel } from "@/features/planning/model/planning-level";
-import { normalizeStatus, taskStatuses } from "@/lib/status";
-import type { Sprint, Task } from "@/lib/types";
+import { normalizeStatus } from "@/lib/status";
+import type { Task } from "@/lib/types";
 import { classNames, UiBadge, UiButton, UiEmptyState } from "@/shared/atoms/ui-primitives";
 
 export type BacklogPlanningLevel = PlanningLevel;
@@ -33,30 +31,18 @@ type PlanningBacklogTreeProps = {
   parentProgressById?: import("../model/backlog-selection").BacklogSelection["parentProgressById"];
   collectionCoverage?: "complete" | "partial";
   independentMembership?: boolean;
-  canAssignSprints: boolean;
   canCreate: boolean;
   data: Task[];
-  draggedTaskId?: string;
   level: BacklogPlanningLevel;
-  onAssignTaskToSprint: (task: Task, sprint: Sprint | null) => void;
   onCreateItem: (taskType: BacklogPlanningLevel) => void;
-  onDragTaskEnd?: () => void;
-  onDragTaskStart?: (taskId: string) => void;
   onOpenTask: (taskId: string) => void;
-  sprintBuckets: BacklogSprintBucket[];
-  sprintById: ReadonlyMap<string, Sprint>;
   visibleTaskIds?: ReadonlySet<string>;
-};
-
-type SprintAssignment = {
-  buckets: BacklogSprintBucket[];
-  canManageBacklog: boolean;
-  onAssignTaskToSprint: (task: Task, sprint: Sprint | null) => void;
-  sprintById: ReadonlyMap<string, Sprint>;
+  rankByTaskId: ReadonlyMap<string, number>;
+  renderDeliverableActions?: (task: Task) => ReactNode;
 };
 
 function approvalBadge(task: Task) {
-  if (task.taskType === "epic") return null;
+  if (task.taskType !== "initiative") return null;
   if (task.approvalStatus === "approved") return <UiBadge tone="emerald" shape="rectangular">Freigegeben</UiBadge>;
   if (task.approvalStatus === "proposed") return <UiBadge tone="amber" shape="rectangular">Vorgeschlagen</UiBadge>;
   if (task.approvalStatus === "rejected") return <UiBadge tone="rose" shape="rectangular">Abgelehnt</UiBadge>;
@@ -68,28 +54,22 @@ function TreeRow({
   collectionCoverage,
   childByParent,
   depth,
-  draggedTaskId,
   expanded,
-  onDragTaskEnd,
-  onDragTaskStart,
   onOpenTask,
   onToggle,
   rankByTaskId,
-  sprintAssignment,
+  renderDeliverableActions,
   task,
 }: {
   owner?: PlanningState;
   collectionCoverage?: "complete" | "partial";
   childByParent: ReadonlyMap<string, Task[]>;
   depth: number;
-  draggedTaskId?: string;
   expanded: ReadonlySet<string>;
-  onDragTaskEnd?: () => void;
-  onDragTaskStart?: (taskId: string) => void;
   onOpenTask: (taskId: string) => void;
   onToggle: (taskId: string) => void;
   rankByTaskId: ReadonlyMap<string, number>;
-  sprintAssignment?: SprintAssignment;
+  renderDeliverableActions?: (task: Task) => ReactNode;
   task: Task;
 }) {
   const isExpanded = expanded.has(task.id);
@@ -122,31 +102,11 @@ function TreeRow({
   }, [owner, independent, isExpanded, task.id, detail?.childrenReadStatus]);
   const retry = () => { if (owner && lease.current) void owner.loadTaskDetail(task.id, { area: "children", refresh: true, signal: lease.current.signal }); };
   const rank = task.taskType === "deliverable" ? rankByTaskId.get(task.id) : undefined;
-  const isDraggable = task.taskType === "deliverable" && task.detailAvailability !== "summary" && Boolean(onDragTaskStart);
-  const isDragging = isDraggable && draggedTaskId === task.id;
-
-  const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
-    if (!isDraggable || !onDragTaskStart) {
-      event.preventDefault();
-      return;
-    }
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", task.id);
-    onDragTaskStart(task.id);
-  };
-
   return (
     <li className="border-b border-slate-200 last:border-b-0">
       <div
-        draggable={isDraggable}
-        onDragStart={handleDragStart}
-        onDragEnd={onDragTaskEnd}
-        className={classNames(
-          "group flex min-w-0 items-start gap-2 bg-white px-3 py-3 hover:bg-slate-50 sm:px-4",
-          isDraggable && "cursor-grab active:cursor-grabbing",
-          isDragging && "bg-blue-50/70 opacity-60 ring-2 ring-inset ring-blue-200",
-        )}
-        style={{ paddingLeft: `${Math.min(1 + depth, 4) * 1.25}rem` }}
+        className="group flex min-w-0 flex-wrap items-start gap-2 bg-white py-3 pr-3 hover:bg-slate-50 sm:pr-4"
+        style={{ paddingLeft: `${Math.min(1 + depth, 4)}rem` }}
       >
         {hasChildren ? (
           <button
@@ -157,18 +117,14 @@ function TreeRow({
               onToggle(task.id);
               if (knownEmpty && isExpanded) event.currentTarget.parentElement?.querySelector<HTMLAnchorElement>("a[href]")?.focus();
             }}
-            className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="mt-0.5 grid h-11 w-11 shrink-0 sm:h-7 sm:w-7 place-items-center rounded-md border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             {isExpanded ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
           </button>
-        ) : isDraggable ? (
-          <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center text-slate-400" title="In einen Sprint ziehen" aria-hidden="true">
-            <GripVertical size={16} />
-          </span>
         ) : (
-          <span className="mt-0.5 h-7 w-7 shrink-0" aria-hidden="true" />
+          <span className="mt-0.5 h-11 w-11 shrink-0 sm:h-7 sm:w-7" aria-hidden="true" />
         )}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_10rem]">
           <div className="flex flex-wrap items-center gap-2">
             <TaskTypeIndicator taskType={task.taskType} size={14} className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-600" />
             {approvalBadge(task)}
@@ -176,7 +132,7 @@ function TreeRow({
           </div>
           <div className="mt-1 flex min-w-0 items-start gap-2">
             {rank ? <span className="mt-px w-8 shrink-0 text-right font-mono text-xs font-semibold tabular-nums text-slate-500">#{rank}</span> : null}
-            <TaskReferenceLink task={task} onOpenTask={onOpenTask} prefetch={false} draggable={false} className="block w-fit min-w-0 max-w-full text-left text-sm font-semibold text-slate-950 hover:text-blue-700">
+            <TaskReferenceLink task={task} onOpenTask={onOpenTask} prefetch={false} draggable={false} className="block w-fit min-w-0 max-w-full text-left text-sm font-semibold text-slate-950 [overflow-wrap:anywhere] hover:text-blue-700">
               {task.title}
             </TaskReferenceLink>
           </div>
@@ -197,17 +153,7 @@ function TreeRow({
             </div>
           ) : null}
         </div>
-        {isDraggable && sprintAssignment ? (
-          <div className="mt-0.5 shrink-0">
-            <BacklogSprintAssignmentMenu
-              buckets={sprintAssignment.buckets}
-              canManageBacklog={sprintAssignment.canManageBacklog}
-              onAssignTaskToSprint={sprintAssignment.onAssignTaskToSprint}
-              sprintById={sprintAssignment.sprintById}
-              task={task}
-            />
-          </div>
-        ) : null}
+        {task.taskType === "deliverable" ? renderDeliverableActions?.(task) : null}
       </div>
       {hasChildren && isExpanded ? <div className="border-t border-slate-100 bg-slate-50/40">
         {independent && detail?.childrenReadStatus === "forbidden" ? <p role="status" className="px-4 py-3 text-sm">Unteraufgaben dürfen nicht angezeigt werden.</p>
@@ -222,14 +168,11 @@ function TreeRow({
               collectionCoverage={collectionCoverage}
               childByParent={childByParent}
               depth={depth + 1}
-              draggedTaskId={draggedTaskId}
               expanded={expanded}
-              onDragTaskEnd={onDragTaskEnd}
-              onDragTaskStart={onDragTaskStart}
               onOpenTask={onOpenTask}
               onToggle={onToggle}
               rankByTaskId={rankByTaskId}
-              sprintAssignment={sprintAssignment}
+              renderDeliverableActions={renderDeliverableActions}
               task={child}
             />
           ))}
@@ -329,8 +272,7 @@ function ParentGroup({ owner, parent, parentProgress, membershipComplete, collec
   const currentChildren = detail?.childrenReadStatus === "current" && ["complete", "complete-empty"].includes(detail.childrenCoverage);
   const forbidden = detail?.childrenReadStatus === "forbidden";
   const displayed = forbidden ? [] : independent && currentChildren && independentMembership
-    ? detail.children.filter(child => child.taskType === itemType && (itemType !== "deliverable"
-      || ((taskStatuses as readonly string[]).includes(child.status) || child.status === "Pausiert") && normalizeStatus(child.status) !== "Erledigt")) : tasks;
+    ? detail.children.filter(child => child.taskType === itemType && (itemType !== "deliverable" || child.placement === "backlog" && normalizeStatus(child.status) !== "Erledigt" || tasks.some(task => task.id === child.id))) : tasks;
   const progress = owner && collectionCoverage !== "complete" ? parentProgress || detail?.childProgress || null : undefined;
   const failed = detail?.childrenReadStatus === "unavailable" || detail?.childrenReadStatus === "stale";
   const retry = () => { if (owner && parentId && lease.current) void owner.loadTaskDetail(parentId, { area: "children", signal: lease.current.signal }); };
@@ -350,19 +292,14 @@ export function PlanningBacklogTree({
   orphanGroups,
   collectionCoverage,
   independentMembership = false,
-  canAssignSprints,
   canCreate,
   data,
-  draggedTaskId,
   level,
-  onAssignTaskToSprint,
   onCreateItem,
-  onDragTaskEnd,
-  onDragTaskStart,
   onOpenTask,
-  sprintBuckets,
-  sprintById,
   visibleTaskIds,
+  rankByTaskId,
+  renderDeliverableActions,
 }: PlanningBacklogTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
@@ -378,10 +315,6 @@ export function PlanningBacklogTree({
   const epics = useMemo(() => data.filter((task) => task.taskType === "epic").sort((left, right) => left.order - right.order || left.title.localeCompare(right.title, "de")), [data]);
   const initiatives = useMemo(() => data.filter((task) => task.taskType === "initiative").sort((left, right) => left.order - right.order || left.title.localeCompare(right.title, "de")), [data]);
   const deliverables = useMemo(() => data.filter((task) => task.taskType === "deliverable").sort((left, right) => left.order - right.order || left.title.localeCompare(right.title, "de")), [data]);
-  const rankByTaskId = useMemo(
-    () => new Map(deliverables.map((task, index) => [task.id, index + 1])),
-    [deliverables],
-  );
   const toggle = (taskId: string) => setExpanded((current) => {
     const next = new Set(current);
     if (next.has(taskId)) next.delete(taskId);
@@ -394,12 +327,6 @@ export function PlanningBacklogTree({
     else next.add(groupId);
     return next;
   });
-  const sprintAssignment = canAssignSprints && level === "deliverable" ? {
-    buckets: sprintBuckets,
-    canManageBacklog: true,
-    onAssignTaskToSprint,
-    sprintById,
-  } : undefined;
   const row = (task: Task, depth = 0) => (
     <TreeRow
       key={task.id}
@@ -407,14 +334,11 @@ export function PlanningBacklogTree({
       collectionCoverage={collectionCoverage}
       childByParent={childByParent}
       depth={depth}
-      draggedTaskId={draggedTaskId}
       expanded={expanded}
-      onDragTaskEnd={onDragTaskEnd}
-      onDragTaskStart={onDragTaskStart}
       onOpenTask={onOpenTask}
       onToggle={toggle}
       rankByTaskId={rankByTaskId}
-      sprintAssignment={sprintAssignment}
+      renderDeliverableActions={renderDeliverableActions}
       task={task}
     />
   );
@@ -489,20 +413,12 @@ export function PlanningBacklogTree({
   const label = level === "epic" ? "Epic" : level === "initiative" ? "Initiative" : "Deliverable";
 
   return (
-    <div className="grid gap-4" data-tour-id="backlog-level-tree">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          {level === "deliverable"
-            ? "Deliverables in einen Sprint ziehen. Ein Klick auf das Item öffnet sein Detail."
-            : "Der Pfeil öffnet nur direkte Kinder. Ein Klick auf das Item öffnet sein Detail."}
-        </p>
-        {canCreate ? <UiButton variant="blue" size="sm" onClick={() => onCreateItem(level)}><Plus size={15} /> {label} anlegen</UiButton> : null}
-      </div>
+    <div className="grid min-w-0 gap-4" data-tour-id="backlog-level-tree">
+      {canCreate ? <UiButton className="min-h-11 justify-self-start" variant="blue" onClick={() => onCreateItem(level)}><Plus size={15} /> {label} anlegen</UiButton> : null}
       {visibleGroups.length ? <div className="grid gap-4">{visibleGroups}</div> : (
         <UiEmptyState className="border border-dashed border-slate-300 bg-white px-6 py-12">
           <div className="grid justify-items-center gap-3 text-center">
             <span>Noch keine {level === "epic" ? "Epics" : level === "initiative" ? "Initiativen" : "Deliverables"} vorhanden.</span>
-            {canCreate ? <UiButton variant="blue" size="sm" onClick={() => onCreateItem(level)}><Plus size={15} /> {label} anlegen</UiButton> : null}
           </div>
         </UiEmptyState>
       )}

@@ -6,15 +6,6 @@ const statusMock = {
   normalizeStatus: (status) => status,
 };
 
-const approvalMock = {
-  isApprovedDeliverable: (task) => task.taskType === "deliverable" && task.approvalStatus === "approved",
-  isProposedDeliverable: (task) => task.taskType === "deliverable" && task.approvalStatus === "proposed",
-};
-
-const scheduleMock = {
-  findCurrentSprint: (sprints) => sprints.find((sprint) => sprint.status === "active") || sprints[0],
-};
-
 function planningTask(overrides = {}) {
   return {
     taskType: "deliverable", placement: "backlog",
@@ -33,76 +24,6 @@ async function loadPlanningState() {
   return importTestModule("src/features/backlog/model/backlog-planning-state.ts", {
     "@/lib/status": statusMock,
   });
-}
-
-function planningData() {
-  return {
-    people: [{ id: "ceo", name: "CEO", weeklyCapacity: 42 }],
-    items: [
-      {
-        id: "initiative-1",
-        order: 1,
-        title: "Wachstum",
-        taskType: "initiative",
-      },
-      {
-        id: "ready",
-        order: 10,
-        title: "Bereite Aufgabe",
-        description: "",
-        status: "Offen",
-        priority: "P1",
-        assigneeId: "ceo",
-        assignee: "CEO",
-        ownerId: "ceo",
-        owner: "CEO",
-        parentTaskId: "initiative-1",
-        taskType: "deliverable", placement: "backlog",
-        approvalStatus: "approved",
-        sprintId: "",
-        hours: 4,
-      },
-      {
-        id: "planned",
-        order: 20,
-        title: "Eingeplante Aufgabe",
-        description: "",
-        status: "Offen",
-        priority: "P1",
-        assigneeId: "ceo",
-        assignee: "CEO",
-        ownerId: "ceo",
-        owner: "CEO",
-        parentTaskId: "initiative-1",
-        taskType: "deliverable", placement: "backlog",
-        approvalStatus: "approved",
-        sprintId: "sprint-14",
-        hours: 100,
-      },
-      {
-        id: "blocked",
-        order: 30,
-        title: "Freigabe fehlt",
-        description: "",
-        status: "Offen",
-        priority: "P1",
-        assigneeId: "ceo",
-        assignee: "CEO",
-        ownerId: "ceo",
-        owner: "CEO",
-        parentTaskId: "initiative-1",
-        taskType: "deliverable", placement: "backlog",
-        approvalStatus: "proposed",
-        sprintId: "",
-        hours: 4,
-      },
-    ],
-    sprints: [
-      { id: "sprint-14", name: "Sprint 14", status: "active", startDate: "2026-07-06", endDate: "2026-07-19", reviewDueAt: "", scoreLocked: false },
-      { id: "invalid", name: "Ungültig", status: "planning", startDate: "2026-07-32", endDate: "2026-08-02", reviewDueAt: "", scoreLocked: false },
-    ],
-    commitments: [{ id: 1, sprintId: "sprint-14", profileId: "ceo", commitmentLevel: "Standard", weeklyHours: 42, note: "" }],
-  };
 }
 
 test("planning state separates ready, scheduled, blocked, completed, and unsupported tasks", async () => {
@@ -171,29 +92,4 @@ test("bulk Sprint action state allows mixed no-op assignments and exposes every 
     getBacklogBulkSprintAssignmentState([assignable], target, { canManage: true, isPending: true }),
     { disabled: true, disabledReason: "Sprint-Zuordnungen werden gerade gespeichert." },
   );
-});
-
-test("backlog view model reports explicit readiness and sprint capacity over the full sprint duration", async () => {
-  const planningState = await loadPlanningState();
-  const { buildBacklogTableViewModel, buildBacklogViewModel, DEFAULT_BACKLOG_FILTERS } = await importTestModule("src/features/backlog/model/backlog-view-model.ts", {
-    "@/features/backlog/model/backlog-planning-state": planningState,
-    "@/features/planning/model/approval-domain": approvalMock,
-    "@/lib/planning-schedule": scheduleMock,
-    "@/lib/status": statusMock,
-  });
-  const data = planningData();
-  const all = buildBacklogViewModel(data, "all");
-  const incomplete = buildBacklogTableViewModel(data, { ...DEFAULT_BACKLOG_FILTERS, readiness: "incomplete" });
-  const bucket = all.sprintBuckets.find((item) => item.sprint.id === "sprint-14");
-  const invalidBucket = all.sprintBuckets.find((item) => item.sprint.id === "invalid");
-
-  assert.equal(all.allItems.find((item) => item.task.id === "ready").planningState.kind, "ready");
-  assert.equal(all.allItems.find((item) => item.task.id === "planned").planningState.kind, "scheduled");
-  assert.deepEqual(incomplete.visibleItems.map((item) => item.task.id), ["blocked"]);
-  assert.equal(bucket.capacityHours, 84);
-  assert.equal(bucket.overCapacity, true);
-  assert.equal(bucket.overCapacityHours, 16);
-  assert.equal(bucket.utilization, 100 / 84);
-  assert.equal(invalidBucket.capacityHours, null);
-  assert.equal(invalidBucket.capacityUnavailable, true);
 });

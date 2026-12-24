@@ -1,4 +1,4 @@
-import type { BacklogSprintBucket } from "./backlog-view-model";
+import type { Sprint } from "@/lib/types";
 import type { PlanningLevel } from "@/features/planning/model/planning-level";
 
 export type BacklogSupportQuery = Readonly<{ view: "backlog-support"; area: "controls" | "sprints"; day: string }>;
@@ -13,6 +13,19 @@ export type BacklogControls = Receipt & Readonly<{
   epics: readonly Option[];
   initiatives: readonly Option[];
 }>;
+type BacklogSprintBucket = {
+  capacityHours: number | null;
+  capacityUnavailable: boolean;
+  isCurrent: boolean;
+  locked: boolean;
+  overCapacity: boolean;
+  overCapacityHours: number;
+  plannedHours: number;
+  plannedHoursComplete?: boolean;
+  sprint: Sprint;
+  utilization: number;
+};
+
 export type BacklogSprintBasis = Receipt & Readonly<{ day: string; buckets: readonly BacklogSprintBucket[] }>;
 
 export function normalizeBacklogSupport(input: unknown): BacklogSupportQuery | null {
