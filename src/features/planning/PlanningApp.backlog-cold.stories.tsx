@@ -40,12 +40,11 @@ function ColdBacklogFlow() {
       if (url.pathname !== "/api/backlog-data") return undefined;
       const scope = JSON.parse(url.searchParams.get("scope") || "{}");
       if (scope.view === "backlog") { setCounts(value => ({ ...value, selected: value.selected + 1 })); return Response.json({ model: basis.model, readActor: basis.seed.read.readActor, readAuthority: basis.seed.read.readAuthority }); }
-      if (scope.view !== "backlog-support") { setCounts(value => ({ ...value, unscoped: value.unscoped + 1 })); return Response.json({ error: "No unscoped Backlog" }, { status: 503 }); }
-      setCounts(value => ({ ...value, [scope.area]: value[scope.area as "controls"] + 1 }));
+      if (scope.view !== "backlog-support" || scope.area !== "controls") { setCounts(value => ({ ...value, unscoped: value.unscoped + 1 })); return Response.json({ error: "No unscoped Backlog" }, { status: 503 }); }
+      setCounts(value => ({ ...value, controls: value.controls + 1 }));
       const receipt = { ...basis.receipt, scopeRevision: scope.area };
-      const model = scope.area === "controls" ? { controls: { ...receipt, levelTotals: { epic: 0, initiative: 1, deliverable: 1 }, scopeCounts: { all: 1, proposals: 0, ready: 0, unscheduled: 1 },
-        statuses: { epic: ["Offen"], initiative: ["Offen"], deliverable: ["Offen"] }, assignees: [], epics: [], initiatives: [{ value: parent.id, label: parent.title }] } }
-        : { sprintBasis: { ...receipt, day: scope.day, buckets: [] } };
+      const model = { controls: { ...receipt, levelTotals: { epic: 0, initiative: 1, deliverable: 1 }, scopeCounts: { all: 1, proposals: 0, ready: 0, unscheduled: 1 },
+        statuses: { epic: ["Offen"], initiative: ["Offen"], deliverable: ["Offen"] }, assignees: [], epics: [], initiatives: [{ value: parent.id, label: parent.title }] } };
       return Response.json({ model: { revision: "cold-source", items: [], people: [], coverage, ...model }, readActor: basis.seed.read.readActor, readAuthority: basis.seed.read.readAuthority });
     } }).then(cleanup => { if (!active) cleanup(); else { restore = cleanup; setReady(true); } });
     return () => { active = false; restore?.(); if (previous === null) localStorage.removeItem(key); else localStorage.setItem(key, previous); };
@@ -62,7 +61,6 @@ export const ColdSelectedHydrationKeepsIndependentSupportStarts: Story = {
     await expect(await group.findByRole("link", { name: item.title })).toBeVisible();
     await expect(group.getByRole("link", { name: item.title })).toHaveAttribute("href", `/tasks/${item.id}`);
     await waitFor(() => expect(canvas.getByLabelText("Cold Backlog requests controls")).toHaveTextContent("1"));
-    await waitFor(() => expect(canvas.getByLabelText("Cold Backlog requests sprints")).toHaveTextContent("0"));
     await expect(canvas.getByLabelText("Cold Backlog requests selected")).toHaveTextContent("0");
     await expect(canvas.getByLabelText("Cold Backlog requests unscoped")).toHaveTextContent("0");
   },

@@ -80,7 +80,7 @@ function githubSyncResourceKey(
 
 async function loadTaskForSync(supabase: SupabaseClient, id: string): Promise<LoadedSyncTask> {
   const [{ data, error }, links] = await Promise.all([
-    supabase.from(ACTIVE_TASKS_TABLE).select(taskRowColumns.join(",")).eq("id", id).single(),
+    supabase.from(ACTIVE_TASKS_TABLE).select(taskRowColumns.join(",")).eq("id", id).single<TaskRowForMapping>(),
     supabase.from("task_links").select("id,task_id,type,url,label,position,metadata").eq("task_id", id).eq("type", "evidence"),
   ]);
   if (error || !data) throw new Error(error?.message || "Aufgabe nicht gefunden.");
@@ -102,7 +102,7 @@ async function loadTaskForSync(supabase: SupabaseClient, id: string): Promise<Lo
     }
   }
 
-  const task = mapTaskRow(data as TaskRowForMapping, profileNameById, { taskLinks: (links.data || []) as DbTaskLink[] });
+  const task = mapTaskRow(data, profileNameById, { taskLinks: (links.data || []) as DbTaskLink[] });
   const assigneeProfileId = data.assignee || "";
   const assigneeLogin = assigneeProfileId
     ? profileGitHubLoginById.get(assigneeProfileId) || ""

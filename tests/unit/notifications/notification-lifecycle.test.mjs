@@ -103,6 +103,7 @@ test("only proposed initiatives need a lead decision and returned initiatives st
   assert.equal(resolution.notificationResolution({ ...proposal, dedupeKey: "initiative.proposed:initiative:task-1:revision:6" }, basis({}), now).reason, "proposal_closed");
   const approved = { ...returned, type: "planning_item.approved", dedupeKey: "planning_item.approved:initiative:task-1:revision:7" };
   assert.equal(resolution.notificationResolution(approved, basis({ approvalStatus: "approved" }), now), null);
+  assert.equal(resolution.notificationResolution(approved, basis({ approvalStatus: "approved", approvalRevision: undefined }), now).reason, "proposal_closed");
   assert.equal(resolution.notificationResolution(approved, basis({ approvalStatus: "approved", proposedById: "other" }), now).reason, "recipient_changed");
 });
 
