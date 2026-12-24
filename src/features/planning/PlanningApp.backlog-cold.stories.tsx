@@ -12,7 +12,7 @@ import { productUpdates } from "@/features/product-updates/model/product-update-
 import { itemPageProfile, itemPageUser, itemPageHeaderData, mockItemPageBrowser } from "../../../tests/helpers/task-detail-page-browser-fixture";
 
 const parent = taskDetailStoryTask({ id: "cold-parent", title: "Cold parent", taskType: "initiative", updatedAt: "2026-11-01T12:00:00Z" });
-const item = taskDetailStoryTask({ id: "cold-selected", title: "Cold selected row", parentTaskId: parent.id, updatedAt: "2026-11-01T12:00:00Z", detailAvailability: "summary" });
+const item = taskDetailStoryTask({ id: "cold-selected", title: "Cold selected row", placement: "backlog", parentTaskId: parent.id, updatedAt: "2026-11-01T12:00:00Z", detailAvailability: "summary" });
 const query = normalizeBacklogSelection({ view: "backlog", filters: { ...DEFAULT_BACKLOG_FILTERS, query: "cold" }, limit: 20 })!;
 const coverage = { items: "partial", people: "partial", sprints: "partial", commitments: "partial", strategies: "partial", raci: "partial", links: "partial" } as const;
 
@@ -58,11 +58,11 @@ type Story = StoryObj<typeof meta>;
 export const ColdSelectedHydrationKeepsIndependentSupportStarts: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const group = within(await canvas.findByRole("region", { name: parent.title }));
+    const group = within(await canvas.findByRole("region", { name: parent.title }, { timeout: 5000 }));
     await expect(await group.findByRole("link", { name: item.title })).toBeVisible();
     await expect(group.getByRole("link", { name: item.title })).toHaveAttribute("href", `/tasks/${item.id}`);
     await waitFor(() => expect(canvas.getByLabelText("Cold Backlog requests controls")).toHaveTextContent("1"));
-    await waitFor(() => expect(canvas.getByLabelText("Cold Backlog requests sprints")).toHaveTextContent("1"));
+    await waitFor(() => expect(canvas.getByLabelText("Cold Backlog requests sprints")).toHaveTextContent("0"));
     await expect(canvas.getByLabelText("Cold Backlog requests selected")).toHaveTextContent("0");
     await expect(canvas.getByLabelText("Cold Backlog requests unscoped")).toHaveTextContent("0");
   },

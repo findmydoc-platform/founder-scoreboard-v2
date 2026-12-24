@@ -51,54 +51,6 @@ test("review lock allows only optimistic concurrency and owner reassignment patc
   assert.equal(reviewState.hasReviewLockedTaskChanges({ status: "In Arbeit" }), true);
 });
 
-test("planning review filters and My Reviews use the issue review state", async () => {
-  const { buildPlanningTaskTableViewModel } = await importTestModule(
-    "src/features/planning/model/planning-task-table-view-model.ts",
-    {
-      "@/features/planning/model/planning-app-model": {
-        isThisWeek: () => false,
-        sortTasks: (tasks) => tasks,
-        taskText: (task) => task.title,
-      },
-      "@/features/tasks/model/task-attention-signals": {
-        taskHasCriticalAttention: () => false,
-        taskHasMissingEvidenceAttention: () => false,
-      },
-      "@/lib/platform": {
-        hasGitHubIssue: () => true,
-        hasOpenWaitingRelation: () => false,
-        taskBelongsToProfile: () => false,
-      },
-      "@/lib/status": { normalizeStatus: (status) => status },
-    },
-  );
-  const tasks = [
-    { id: "mine", taskType: "deliverable", title: "Mine", status: "Review", reviewStatus: "requested", scoreFinal: false, reviewOwnerProfileId: "reviewer", priority: "P1", assignee: "Ada", workstream: "Product" },
-    { id: "locked", taskType: "deliverable", title: "Locked", status: "Review", reviewStatus: "requested", scoreFinal: true, reviewOwnerProfileId: "reviewer", priority: "P1", assignee: "Ada", workstream: "Product" },
-    { id: "other", taskType: "deliverable", title: "Other", status: "Review", reviewStatus: "requested", scoreFinal: false, reviewOwnerProfileId: "other-reviewer", priority: "P1", assignee: "Bob", workstream: "Product" },
-    { id: "partial", taskType: "deliverable", title: "Partial", status: "Nacharbeit", reviewStatus: "partial", scoreFinal: false, reviewOwnerProfileId: "reviewer", priority: "P1", assignee: "Ada", workstream: "Product" },
-  ];
-  const data = { tasks, packages: [], sprints: [], profiles: [], taskRelations: [] };
-  const baseFilters = {
-    query: "", assignee: "Alle", status: "Alle", priority: "Alle", review: "Alle", initiativeId: "Alle",
-    quick: [], sprintId: "Alle", workstream: "Alle", risk: "Alle", targetFrom: "", targetTo: "", sort: "priority", direction: "asc",
-  };
-
-  const mine = buildPlanningTaskTableViewModel({
-    currentProfile: { id: "reviewer" },
-    data,
-    filters: { ...baseFilters, quick: ["my-reviews"] },
-  });
-  const partial = buildPlanningTaskTableViewModel({
-    currentProfile: { id: "reviewer" },
-    data,
-    filters: { ...baseFilters, review: "partial" },
-  });
-
-  assert.deepEqual(mine.visibleTasks.map((task) => task.id), ["mine"]);
-  assert.deepEqual(partial.visibleTasks.map((task) => task.id), ["partial"]);
-});
-
 test("only accepted reviews contribute while both rework decisions stay open", async () => {
   const platform = await importTestModule("src/lib/platform.ts");
   const scoring = await importTestModule("src/lib/founderops-scoring.ts");

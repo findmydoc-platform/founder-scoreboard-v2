@@ -879,7 +879,7 @@ function WorkweekGuide({ apiClient }: { apiClient: BrowserApiClient }) {
       setData(current => ({ ...current, profileFeatureTourAcknowledgements: [body.acknowledgement!] }));
       return { ok: true };
     } }} currentProfile={profile} data={data}
-      openTaskPanel={() => undefined} selectedTaskId={null} setView={() => undefined} setWorkspace={() => undefined}
+      openTaskPanel={() => undefined} selectedTaskId={null} setWorkspace={() => undefined}
       source="supabase" workspace="team" />
   </>;
 }

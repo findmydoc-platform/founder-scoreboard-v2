@@ -396,16 +396,12 @@ export type PlanningFilterPreferences = {
   assignee: string;
   status: string;
   priority: string;
-  review: string;
   initiativeId: string;
   quick: string[];
-  sprintId: string;
   workstream: string;
   risk: string;
   targetFrom: string;
   targetTo: string;
-  sort: string;
-  direction: "asc" | "desc";
 };
 
 export type ProfileUiPersistenceBasis = { default_workspace: string | null; default_task_view: string | null; planning_filters: unknown; expanded_item_ids: string[] | null };
@@ -414,7 +410,7 @@ export type ProfileUiPreference = {
   persistenceBasis?: ProfileUiPersistenceBasis;
   profileId: string;
   defaultWorkspace: string;
-  defaultTaskView: ViewMode;
+  defaultTaskView: "board";
   planningFilters: PlanningFilterPreferences;
   expandedInitiativeIds: string[];
   createdAt: string;
@@ -550,5 +546,3 @@ export type PlanningShellState = {
   meetingAttendance: MeetingAttendance[];
   audit: AuditEntry[];
 };
-
-export type ViewMode = "board" | "structure" | "table" | "gantt";

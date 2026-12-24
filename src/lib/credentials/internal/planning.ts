@@ -1,7 +1,3 @@
-import { loadPlanningStructureControls } from "@/features/planning-items/server/planning-structure-controls-read-source";
-import { loadPlanningGantt } from "@/features/planning-items/server/planning-gantt-read-source";
-import type { PlanningGanttQuery } from "@/features/planning/model/planning-gantt-query";
-import { loadPlanningStructureSelection } from "@/features/planning-items/server/planning-structure-read-source";
 import { loadPlanningBacklogRankTarget } from "@/features/planning-items/server/planning-backlog-rank-read-source";
 import { loadPlanningBacklogSupport } from "@/features/planning-items/server/planning-backlog-support-read-source";
 import type { BacklogSelectionQuery } from "@/features/backlog/model/backlog-selection";
@@ -460,17 +456,6 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       if (action !== "planning.task.read" || !targetId || !detailPeople || await current()) return { ok: false as const, status: 403, error: "Keine Berechtigung für diese Aktion." };
       return loadPlanningTrashTaskDetail(service, targetId, detailPeople);
     },
-    async loadGantt(query: PlanningGanttQuery, options?: { signal?: AbortSignal }) {
-      if (action !== "planning.board.read" || await current()) return { status: "forbidden" as const };
-      const deadlineSignal = readAuthority ? AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now()))) : undefined;
-      const signal = options?.signal && deadlineSignal ? AbortSignal.any([options.signal, deadlineSignal]) : options?.signal || deadlineSignal;
-      const result = await loadPlanningGantt(service, { authorized: true, actorProfileId: profile?.id || null,
-        actorUserId: readAuthority?.userId, authorityDeadline: readAuthority?.deadline, publicationSource, signal }, query);
-      try { assertKnown(); } catch { return { status: "forbidden" as const }; }
-      return result.status === "ready" && readAuthority ? { ...result, readAuthority: {
-        ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline ?? readAuthority.deadline),
-      } } : result;
-    },
     async startBoardQuery(query?: PlanningBoardQueryInput, options?: { signal?: AbortSignal }) {
       const denial = action === "planning.board.read" ? await current() : forbidden();
       if (denial) return { status: "forbidden" as const };
@@ -480,8 +465,8 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       try { assertKnown(); } catch { if (result.status === "ready") result.delivery?.abort(); return { status: "forbidden" as const }; }
       if (result.status !== "ready" || !result.delivery) return result;
       const delivery = result.delivery;
-      return { ...result, delivery: { ...delivery, async checkPublication<T extends import("@/features/planning/model/planning-board-delivery").PlanningBoardOutcome>(outcome: T, initialSummary?: import("@/features/planning/model/planning-board-summaries").PlanningBoardSummaryFrame): Promise<T | import("@/features/planning/model/planning-board-delivery").PlanningBoardFailureFrame> {
-        const frame = initialSummary ? await delivery.checkPublication(outcome, initialSummary) : await delivery.checkPublication(outcome);
+      return { ...result, delivery: { ...delivery, async checkPublication<T extends import("@/features/planning/model/planning-board-delivery").PlanningBoardOutcome>(outcome: T): Promise<T | import("@/features/planning/model/planning-board-delivery").PlanningBoardFailureFrame> {
+        const frame = await delivery.checkPublication(outcome);
         try { assertKnown(); return frame; } catch {
           delivery.abort();
           return { kind: "failure" as const, readId: delivery.id, status: 403 as const, error: "Planung darf nicht geladen werden." };
@@ -539,28 +524,6 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
         if (admissionDenied) return { status: "forbidden" as const };
         throw error;
       }
-    },
-    async loadStructureControls(options?: { signal?: AbortSignal }) {
-      if (action !== "planning.board.read" || await current()) return { status: "forbidden" as const };
-      const deadlineSignal = readAuthority ? AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now()))) : undefined;
-      const signal = options?.signal && deadlineSignal ? AbortSignal.any([options.signal, deadlineSignal]) : options?.signal || deadlineSignal;
-      const result = await loadPlanningStructureControls(service, { authorized: true, actorProfileId: profile?.id || null,
-        authorityDeadline: readAuthority?.deadline, signal, publicationSource });
-      try { assertKnown(); } catch { return { status: "forbidden" as const }; }
-      return result.status === "ready" && readAuthority
-        ? { ...result, readAuthority: { ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline) } } : result;
-    },
-    async loadStructure(query: import("@/features/planning/model/planning-structure-query").PlanningStructureQuery, options?: { signal?: AbortSignal }) {
-      if (action !== "planning.board.read" || await current()) return { status: "forbidden" as const };
-      const deadlineSignal = readAuthority ? AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now()))) : undefined;
-      const signal = options?.signal && deadlineSignal ? AbortSignal.any([options.signal, deadlineSignal]) : options?.signal || deadlineSignal;
-      const result = await loadPlanningStructureSelection(service, { authorized: true, actorProfileId: profile?.id || null,
-        authorityDeadline: readAuthority?.deadline, signal, publicationSource,
-        authorityKey: createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || resolveSessionRequest(request).token || "local-planning")
-          .update(JSON.stringify(["planning-structure-continuation-v1", resolveSessionRequest(request).token, profile?.id, profile?.platformRole])).digest("hex") }, query);
-      try { assertKnown(); } catch { return { status: "forbidden" as const }; }
-      return result.status === "ready" && readAuthority
-        ? { ...result, readAuthority: { ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline) } } : result;
     },
     async loadBoard(query?: PlanningBoardQueryInput, options?: { signal?: AbortSignal }) {
       const denial = action === "planning.board.read" ? await current() : forbidden();

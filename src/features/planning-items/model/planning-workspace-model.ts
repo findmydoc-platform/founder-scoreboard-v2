@@ -8,8 +8,6 @@ export type PlanningWorkspaceModel = Readonly<{
   queryRevision?: string;
   scopeRevision?: string;
   board?: import("@/features/planning/model/planning-board-query").PlanningBoardResult;
-  table?: import("@/features/planning/model/planning-table-result").PlanningTableResult;
-  gantt?: import("@/features/planning/model/planning-gantt-result").PlanningGanttResult;
   coverage?: PlanningWorkspaceReadCoverage;
   taskOmittedFields?: readonly (keyof Task)[];
   project: Project;
@@ -25,7 +23,6 @@ export type PlanningWorkspaceLoadContext = Readonly<{
   authorized: boolean;
   actorProfileId: string | null;
   actorUserId?: string;
-  structureParentId?: string;
   authorityKey?: string;
   authorityDeadline?: number;
   signal?: AbortSignal;

@@ -3,7 +3,6 @@
 import { useState, type DragEvent } from "react";
 import type { PlanningShellState, Task, TaskStatus } from "@/lib/types";
 import {
-  initiativePlanningItems,
   taskWorkflowForbiddenMessage,
 } from "@/features/planning/model/planning-app-model";
 import { normalizeStatus } from "@/lib/status";
@@ -49,7 +48,6 @@ export function usePlanningBoardState({
     if (task && submitted) await updateTask(task, submitted, { editor, resave: true });
   };
   const reloadBoardTaskConflict = async () => { await conflictedEntry?.[1].refreshConflict(); };
-  const [expandedInitiatives, setExpandedInitiatives] = useState<Record<string, boolean>>({});
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
 
@@ -82,18 +80,6 @@ export function usePlanningBoardState({
     setDragOverStatus(null);
   };
 
-  const toggleInitiativeCollapse = (initiativeId: string) => {
-    setExpandedInitiatives((current) => ({ ...current, [initiativeId]: !current[initiativeId] }));
-  };
-
-  const setAllInitiativeCollapse = (collapsed: boolean) => {
-    setExpandedInitiatives(Object.fromEntries(initiativePlanningItems(data.tasks).map((initiative) => [initiative.id, !collapsed])));
-  };
-
-  const setExpandedInitiativeIds = (initiativeIds: string[]) => {
-    setExpandedInitiatives(Object.fromEntries(initiativeIds.map((initiativeId) => [initiativeId, true])));
-  };
-
   return {
     beginBoardTaskEdit,
     updateBoardTask,
@@ -104,11 +90,7 @@ export function usePlanningBoardState({
     draggedTaskId,
     dropTaskOnStatus,
     endTaskDrag,
-    expandedInitiatives,
-    setAllInitiativeCollapse,
     setDragOverStatus,
-    setExpandedInitiativeIds,
     startTaskDrag,
-    toggleInitiativeCollapse,
   };
 }

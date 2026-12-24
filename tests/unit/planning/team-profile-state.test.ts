@@ -222,10 +222,10 @@ test("an editor submits only dirty fields and preserves unrelated accepted prefe
     saveOwnProfileSettings: async patch => { sent = patch; return { profile: { ...ceo, ...patch.profilePatch }, notificationPreferences: [] }; },
   } });
   const editor = planning.beginOwnProfileEdit({ profile: ceo, uiPreference: preference, notificationPreferences: [] });
-  data = { ...data, profiles: [{ ...ceo, color: "#f00" }, founder], profileUiPreferences: [{ ...preference, planningFilters: { ...preference.planningFilters, sort: "title" } }] };
+  data = { ...data, profiles: [{ ...ceo, color: "#f00" }, founder], profileUiPreferences: [{ ...preference, planningFilters: { ...preference.planningFilters } }] };
   await planning.refreshWorkspace("profile");
   await editor.save({ profilePatch: { focus: "Draft", color: ceo.color }, uiPreferences: { ...preference, planningFilters: { ...preference.planningFilters, query: "mine" } } });
-  expect(sent).toMatchObject({ profilePatch: { focus: "Draft" }, uiPreferences: { planningFilters: { query: "mine", sort: "title" } } });
+  expect(sent).toMatchObject({ profilePatch: { focus: "Draft" }, uiPreferences: { planningFilters: { query: "mine" } } });
   expect((sent as {profilePatch: object}).profilePatch).not.toHaveProperty("color");
 });
 

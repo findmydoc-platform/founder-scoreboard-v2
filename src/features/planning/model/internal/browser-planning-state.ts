@@ -353,20 +353,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         if (!Array.isArray(body?.updates)) throw new Error("Ob die Reihenfolge gespeichert wurde, ist noch unklar.");
         return { updates: body.updates, completeness: body.completeness === "complete" ? "complete" : "partial" };
       },
-      async assignBacklog(tasks, target, bulk) {
-        if (bulk && target) {
-          const { response, body } = await taskApi.assignBacklogTasksToSprintRequest(ownedApiClient, { assignments: tasks.map(task => ({ taskId: task.id, expectedUpdatedAt: task.updatedAt! })), sprintId: target.id, expectedSprintUpdatedAt: target.updatedAt });
-          if (!response.ok) throw Object.assign(new Error(body?.error || "Sprint-Zuordnung ist nicht bestätigt."), { status: response.status, code: body?.code });
-          if (!Array.isArray(body?.updates)) throw new Error("Sprint-Zuordnung ist nicht vollständig bestätigt.");
-          return { updates: body.updates };
-        }
-        const task = tasks[0];
-        const { response, body } = await taskApi.updateTaskRequest(ownedApiClient, task.id, { ...taskUpdateRequestPayload({ sprintId: target?.id || "" }, task.updatedAt || ""), ...(target ? { expectedSprintUpdatedAt: target.updatedAt } : {}) });
-        if (!response.ok) throw Object.assign(new Error(body?.error || "Sprint-Zuordnung ist nicht bestätigt."), { status: response.status, code: body?.code, kind: body?.conflictReason === "revision" ? "versionConflict" : undefined });
-        if (!body?.task) throw new Error("Sprint-Zuordnung ist noch nicht bestätigt.");
-        return { updates: [{ ...body.task, id: task.id }], activities: body.activities };
-
-      },
       async createSprintPlan(input, basis) {
         const { response, body } = await planningApi.createSprintPlanRequest(ownedApiClient, { ...input, expectedSprints: basis.sprints.map(sprint => ({ id: sprint.id, number: Math.max(sprintNumber(sprint.name), sprintNumber(sprint.id)), updatedAt: sprint.updatedAt })) });
         if (!response.ok) throw Object.assign(new Error(body?.error || "Sprint-Plan konnte nicht gespeichert werden."), { status: response.status, code: body?.code });
@@ -596,12 +582,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         requireReadAuthority(body.readAuthority);
         return { candidates: body.candidates, readAuthority: body.readAuthority!, readActor: body.readActor };
       },
-      async readTableRisks(token, options) {
-        const { response, body } = await ownedApiClient.requestJson<{ summaries?: import("../planning-table-result").PlanningTableRiskFrame; readAuthority?: import("../planning-server-header-read").PlanningReadAuthority; error?: string; code?: string }>(`/api/planning-board-data?summaries=${encodeURIComponent(token)}`, options);
-        if (!response.ok || body?.summaries?.kind !== "table-risks") throw Object.assign(new Error(body?.error || "Risiken konnten nicht geladen werden."), { status: response.status, code: body?.code });
-        requireReadAuthority(body.readAuthority);
-        return { summaries: body.summaries, readAuthority: body.readAuthority! };
-      },
       async readBoardSummaries(token, options) {
         const { response, body } = await ownedApiClient.requestJson<{ summaries?: import("../planning-board-summaries").PlanningBoardSummaryFrame; readAuthority?: import("../planning-server-header-read").PlanningReadAuthority; error?: string; code?: string }>(`/api/planning-board-data?summaries=${encodeURIComponent(token)}`, options);
         if (!response.ok || !body?.summaries) throw Object.assign(new Error(body?.error || "Fortschritt und Signale konnten nicht geladen werden."), { status: response.status, code: body?.code });
@@ -620,34 +600,8 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         const { response, body } = await requestBacklogSupport(ownedApiClient, query, options?.signal);
         if (!response.ok || !body?.model) throw Object.assign(new Error(body?.error || "Backlog-Grundlage konnte nicht geladen werden."), { status: response.status });
         requireReadAuthority(body.readAuthority);
-        const sprintRows = body.model.sprintBasis?.buckets.map(bucket => bucket.sprint) || [];
-        return { data: { ...emptyPlanningShellState, sprints: sprintRows }, coverage: sprintRows.length ? { sprints: "partial" } : {}, taskCoverage: "none",
-          readAuthority: body.readAuthority, readActor: body.readActor, backlogControls: body.model.controls, backlogSprintBasis: body.model.sprintBasis };
-      },
-      async readStructureControls(options) {
-        const { response, body } = await ownedApiClient.requestJson<{ model?: import("../planning-structure-controls").PlanningStructureControlsModel; readAuthority?: import("../planning-server-header-read").PlanningReadAuthority; readActor?: { profileId: string; platformRole: string }; error?: string; code?: string }>(`/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify({ view: "structure", area: "controls" }))}`, { signal: options.signal });
-        if (!response.ok || !body?.model?.controls) throw Object.assign(new Error(body?.error || "Strukturfilter konnten nicht geladen werden."), { status: response.status, code: body?.code });
-        requireReadAuthority(body.readAuthority);
-        if (!body.readAuthority || !body.readActor) throw new Error("Die Leseberechtigung fehlt.");
-        return { model: body.model, readAuthority: body.readAuthority, readActor: body.readActor };
-      },
-      async readGantt(query, options) {
-        const { response, body } = await ownedApiClient.requestJson<{ model?: import("@/features/planning-items/model/planning-workspace-model").PlanningWorkspaceModel; readAuthority?: import("../planning-server-header-read").PlanningReadAuthority; currentProfile?: AuthenticatedProfile; error?: string }>(`/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(query))}`, { signal: options.signal });
-        if (!response.ok || !body?.model?.gantt) throw Object.assign(new Error(body?.error || "Gantt konnte nicht geladen werden."), { status: response.status });
-        requireReadAuthority(body.readAuthority);
-        if (!body.readAuthority || !body.currentProfile) throw new Error("Die Leseberechtigung fehlt.");
-        const coverage = hierarchyReadCoverage(body.model); delete coverage.project;
-        return { gantt: body.model.gantt, readAuthority: body.readAuthority, readActor: { profileId: body.currentProfile.id, platformRole: body.currentProfile.platformRole },
-          scopeRevision: body.model.scopeRevision, data: normalizePlanningShellState(planningWorkspaceModelToPlanningShellState(body.model)), coverage,
-          taskCoverage: body.model.coverage?.items || "partial", taskOmittedFields: hierarchyOmittedFields(body.model),
-          profileOmittedFields: ["notificationsEnabled", "googleChatUserId", "googleChatDmSpace"], projectOmittedFields: ["githubProjectOwner", "githubProjectNumber"], currentProfile: body.currentProfile };
-      },
-      async readStructure(query, options) {
-        const { response, body } = await ownedApiClient.requestJson<{ model?: import("../planning-structure-query").PlanningStructureModel; code?: string; readAuthority?: import("../planning-server-header-read").PlanningReadAuthority; readActor?: { profileId: string; platformRole: string }; error?: string }>(`/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(query))}`, { signal: options.signal });
-        if (!response.ok || !body?.model?.structure) throw Object.assign(new Error(body?.error || "Struktur konnte nicht geladen werden."), { status: response.status, code: body?.code });
-        requireReadAuthority(body.readAuthority);
-        if (!body.readAuthority || !body.readActor) throw new Error("Die Leseberechtigung fehlt.");
-        return { model: body.model, readAuthority: body.readAuthority, readActor: body.readActor };
+        return { data: emptyPlanningShellState, coverage: {}, taskCoverage: "none",
+          readAuthority: body.readAuthority, readActor: body.readActor, backlogControls: body.model.controls };
       },
       async readBacklogSelection(query, options) {
         const { response, body } = await requestBacklogSelection(ownedApiClient, query, options?.signal);
@@ -700,7 +654,7 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
           const { response, body } = await planningApi.requestPlanningWorkspaceData(ownedApiClient, workspace, workspace === "planning" ? query || { view: "board" } : query, { signal: options?.signal, independentHeader: true });
           if (!response.ok) throw Object.assign(new Error(body?.error || "Planungsdaten konnten nicht geladen werden."), { status: response.status, code: body?.code });
           if (workspace === "planning") requireReadAuthority(body?.readAuthority);
-          return body?.model ? { readAuthority: body.readAuthority, scopeRevision: body.model.scopeRevision, board: body.model.board, table: body.model.table, query: body.model.query || body.model.table?.query || query, queryRevision: body.model.queryRevision || body.model.board?.revision || body.model.table?.revision, data: normalizePlanningShellState(planningWorkspaceModelToPlanningShellState(body.model)), coverage: hierarchyReadCoverage(body.model), profileOmittedFields: ["notificationsEnabled", "googleChatUserId", "googleChatDmSpace"], projectOmittedFields: ["githubProjectOwner", "githubProjectNumber"], taskCoverage: body.model.coverage?.items || "partial", taskOmittedFields: hierarchyOmittedFields(body.model), headerData: body.headerData, currentProfile: body.currentProfile } : null;
+          return body?.model ? { readAuthority: body.readAuthority, scopeRevision: body.model.scopeRevision, board: body.model.board, query: body.model.query || query, queryRevision: body.model.queryRevision || body.model.board?.revision, data: normalizePlanningShellState(planningWorkspaceModelToPlanningShellState(body.model)), coverage: hierarchyReadCoverage(body.model), profileOmittedFields: ["notificationsEnabled", "googleChatUserId", "googleChatDmSpace"], projectOmittedFields: ["githubProjectOwner", "githubProjectNumber"], taskCoverage: body.model.coverage?.items || "partial", taskOmittedFields: hierarchyOmittedFields(body.model), headerData: body.headerData, currentProfile: body.currentProfile } : null;
         }
         if (workspace === "backlog") {
           const { response, body } = await requestBacklogModel(ownedApiClient);

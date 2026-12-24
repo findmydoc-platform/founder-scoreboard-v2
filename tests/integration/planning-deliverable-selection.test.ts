@@ -1,8 +1,9 @@
+import { projectPlanningBoard } from "../helpers/planning-board-reference";
 import { expect, test, vi } from "vitest";
 import fixture from "../fixtures/planning-reads/contract.json";
 import materialized from "../fixtures/planning-reads/materialized-deliverables.json";
 import { DEFAULT_PLANNING_FILTERS, normalizePlanningBoardQuery } from "@/features/planning/model/planning-board-query";
-import { buildPlanningTaskTableViewModel } from "@/features/planning/model/planning-task-table-view-model";
+import { buildPlanningBoardViewModel } from "@/features/planning/model/planning-board-view-model";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import type { PlanningFilterPreferences, PlanningShellState, Task } from "@/lib/types";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
@@ -18,25 +19,27 @@ test("real Deliverable selection preserves the frozen complete reference and ind
     try {
       for (const profile of fixture.profiles) await db.query("insert into public.profiles(id,name,platform_role) values($1,$2,$3)", [profile.id, profile.name, profile.platformRole]);
       for (const sprint of fixture.sprints) await db.query("insert into public.sprints(id,project_id,name,status,start_date,end_date) values($1,'findmydoc-founder-execution',$2,$3,$4,$5)", [sprint.id, sprint.name, sprint.status, sprint.startDate, sprint.endDate]);
-      const tasks = fixture.tasks.map(task => ({ ...fixture.taskDefaults, ...task })) as Task[];
+      const tasks = fixture.tasks.map(task => {
+        const source = { ...fixture.taskDefaults, ...task };
+        return { ...source, placement: source.taskType === "deliverable" ? source.id === "fixture-unscheduled" ? "backlog" : "board" : null };
+      }) as Task[];
       for (const task of tasks) {
         await db.query(`insert into public.tasks(id,project_id,title,description,status,priority,assignee,owner,workstream,fixed_date,target_date,definition_of_done,task_type,parent_task_id,approval_status,sprint_id,review_status,review_owner_profile_id,score_final,github_repo,github_issue_number,github_issue_url,issue_number,issue_url,evidence_link,sort_order,updated_at,placement)
           values($1,'findmydoc-founder-execution',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
         [task.id, task.title, task.description, task.status, task.priority, task.assigneeId || null, task.ownerId || null, task.workstream, task.fixedDate || null, task.targetDate || null, task.definitionOfDone, task.taskType, task.parentTaskId || null, task.approvalStatus, task.sprintId || null, task.reviewStatus, task.reviewOwnerProfileId || null, task.scoreFinal, task.githubRepo || null, task.githubIssueNumber, task.githubIssueUrl || null, String(task.issueNumber || ""), task.issueUrl || null, task.evidenceLink || null, task.order, task.updatedAt,
-          task.taskType === "deliverable" ? task.id === "fixture-unscheduled" ? "backlog" : "board" : null]);
+          task.placement]);
         if (task.strategy) await db.query("insert into public.planning_item_strategy(task_id,goal) values($1,$2)", [task.id, task.strategy.goal]);
         if (task.dependsOn) await db.query("insert into public.task_dependencies(task_id,note) values($1,$2)", [task.id, task.dependsOn]);
       }
       for (const edge of fixture.relationships) await db.query("insert into public.task_relationship_edges(task_id,related_task_id,relation_type) values($1,$2,$3)", [edge.taskId, edge.relatedTaskId, edge.relationType]);
       const data = { ...emptyPlanningShellState, tasks, profiles: fixture.profiles, sprints: fixture.sprints, taskRelations: fixture.relationships } as PlanningShellState;
       const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
-      const { projectPlanningBoard } = await importTestModule("src/features/planning/server/planning-board-projection.ts", { "server-only": {} });
       const legacyClient = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
       // The public provider cannot see this transaction's uncommitted fixture.
       // Commit only this isolated fixture before observing the complete legacy
       // source. The finally block removes these exact fixed synthetic identities.
       await db.query("commit");
-      const legacy = await loadPlanningWorkspaceModel(legacyClient, { authorized: true, actorProfileId: fixture.profiles[0].id, query: { view: "complete" } });
+      const legacy = await loadPlanningWorkspaceModel(legacyClient, { authorized: true, actorProfileId: fixture.profiles[0].id, complete: true });
       expect(legacy.status).toBe("ready");
       if (legacy.status !== "ready") throw new Error("Complete legacy database reference was unavailable");
       const legacyData = planningWorkspaceModelToPlanningShellState(legacy.model);
@@ -44,19 +47,20 @@ test("real Deliverable selection preserves the frozen complete reference and ind
       try {
         for (const example of fixture.searchCases) {
           const filters = { ...DEFAULT_PLANNING_FILTERS, ...example.filters } as PlanningFilterPreferences;
-          const reference = buildPlanningTaskTableViewModel({ data, filters, currentProfile: data.profiles[0], includeAssignedSubIssueParents: true }).visibleTasks.filter(task => task.taskType === "deliverable").map(task => task.id);
-          expect(reference, example.name).toEqual(example.ids);
-          const legacyReference = buildPlanningTaskTableViewModel({ data: legacyData, filters, currentProfile: legacyData.profiles.find(profile => profile.id === fixture.profiles[0].id)!, includeAssignedSubIssueParents: true }).visibleTasks.filter(task => task.taskType === "deliverable");
+          const retiredSearchFields = ["review owner", "Definition of Done field"];
+          const eligible = (ids: string[]) => retiredSearchFields.includes(example.name)
+            ? []
+            : ids.filter(id => id !== "fixture-unscheduled");
+          const reference = buildPlanningBoardViewModel({ data, filters, currentProfile: data.profiles[0] }).visibleTasks.map(task => task.id);
+          expect(reference, example.name).toEqual(eligible(example.ids));
+          const legacyReference = buildPlanningBoardViewModel({ data: legacyData, filters, currentProfile: legacyData.profiles.find(profile => profile.id === fixture.profiles[0].id)! }).visibleTasks;
           const overrides = materialized.caseOverrides as Record<string, { ids: string[] }>;
-          const expectedIds = overrides[example.name]?.ids || example.ids;
+          const expectedIds = eligible(overrides[example.name]?.ids || example.ids);
           expect(legacyReference.map(task => task.id), `${example.name}: independent persisted membership`).toEqual(expectedIds);
           const legacyBoard = projectPlanningBoard(legacy.model, { authorized: true, actorProfileId: fixture.profiles[0].id, query: { filters } });
           expect(legacyBoard.status).toBe("ready");
           if (legacyBoard.status !== "ready") throw new Error("Complete legacy Board reference was unavailable");
-          const retiredSearchFields = ["review owner", "Definition of Done field"];
-          const expectedOrder = retiredSearchFields.includes(example.name)
-            ? []
-            : materialized.boardOrder.filter(id => id !== "fixture-unscheduled" && expectedIds.includes(id));
+          const expectedOrder = materialized.boardOrder.filter(id => expectedIds.includes(id));
           expect(legacyBoard.model.board!.cardIds, `${example.name}: persisted Board placement and order`).toEqual(expectedOrder);
           const result = (await db.query("select public.planning_deliverable_selection($1,$2,null,0,20,null,$3) as selection", [fixture.profiles[0].id, normalizePlanningBoardQuery({ filters }), fixture.evaluationTime])).rows[0].selection;
           expect(result.status, example.name).toBe("ready");

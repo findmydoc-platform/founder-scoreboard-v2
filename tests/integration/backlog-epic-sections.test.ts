@@ -17,7 +17,7 @@ test("Epic Backlog pages its filtered primary class independently from unfiltere
   }
   const {loadPlanningWorkspaceModel}=await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts",{"server-only":{}});
   const client=createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-  const reference=await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,query:{view:"complete"}});
+  const reference=await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete Epic section reference was unavailable");
   const filters={...DEFAULT_BACKLOG_FILTERS,level:"epic" as const,query,status:"Offen"};
   const model={revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete" as const,people:"complete" as const,sprints:"complete" as const,commitments:"complete" as const}};
@@ -62,7 +62,7 @@ test("Epic orphan rollups are complete in the independent controls receipt befor
   }
   const {loadPlanningWorkspaceModel}=await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts",{"server-only":{}});
   const client=createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-  const reference=await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,query:{view:"complete"}});
+  const reference=await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete orphan rollup reference was unavailable");
   for(const kind of ["initiative","deliverable"]){const rows:Task[]=reference.model.items.filter((row:Task)=>row.taskType===kind&&!row.parentTaskId);expect(rows).toHaveLength(1008);expect(rows.filter(row=>row.status==="Erledigt").map(row=>row.id)).toEqual([`${f.prefix}-rollup-${kind}-1008`]);}
   const {GET}=await importTestModule("src/app/api/backlog-data/route.ts",{"server-only":{}});

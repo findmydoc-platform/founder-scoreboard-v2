@@ -7,7 +7,7 @@ test("Team people preserve the complete directory and CEO CAS basis with one fre
   await f.db.query("update public.profiles set name='Independent cost fixture',org_role='Operations',weekly_capacity=37 where id=$1", [f.actors.other.profileId]);
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, query: { view: "complete" } });
+  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, complete: true });
   expect(reference.status).toBe("ready");
   if (reference.status !== "ready") throw new Error("Complete People reference unavailable");
   const byId = <T extends { id: string }>(rows: readonly T[]) => [...rows].sort((left, right) => left.id.localeCompare(right.id));

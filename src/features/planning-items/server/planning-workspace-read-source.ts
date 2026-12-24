@@ -24,7 +24,6 @@ import { mapSprint } from "@/lib/planning-sprint-mappers";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
 import { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS } from "@/lib/sprint-review-window";
 import type { Profile, Project } from "@/lib/types";
-import { projectPlanningBoard } from "@/features/planning/server/planning-board-projection";
 import { withWorkspaceProfileAvatars } from "./workspace-profile-avatars";
 
 export const planningProjectId = "findmydoc-founder-execution";
@@ -122,7 +121,7 @@ async function countedRows<T>(query: () => PromiseLike<{ data: T[] | null; count
 
 export async function loadPlanningWorkspaceModel(
   supabase: SupabaseClient,
-  context: PlanningWorkspaceLoadContext,
+  context: Omit<PlanningWorkspaceLoadContext, "query"> & { complete?: boolean },
 ): Promise<PlanningWorkspaceLoadResult> {
   if (!context.authorized) return { status: "forbidden" };
   // The matching post-enumeration fence rejects mixed provider pages.
@@ -130,7 +129,7 @@ export async function loadPlanningWorkspaceModel(
   const snapshot = await observeRuntimePhase("board.project", () => cancellable(supabase.rpc("planning_workspace_snapshot")));
   const project = snapshot.data as (ProjectRow & { scope_revision?: string }) | null;
   if (snapshot.error || !project?.id || typeof project.scope_revision !== "string") return { status: "unavailable" };
-  const completeRead = <T, Q extends PromiseLike<{ data: T[] | null; count: number | null; error: unknown }> & { abortSignal(signal: AbortSignal): Q; range(from: number, to: number): PromiseLike<{ data: T[] | null; count: number | null; error: unknown }> }>(query: () => Q) => context.query ? countedRows(() => cancellable(query())) : Promise.resolve(cancellable(query()));
+  const completeRead = <T, Q extends PromiseLike<{ data: T[] | null; count: number | null; error: unknown }> & { abortSignal(signal: AbortSignal): Q; range(from: number, to: number): PromiseLike<{ data: T[] | null; count: number | null; error: unknown }> }>(query: () => Q) => context.complete ? countedRows(() => cancellable(query())) : Promise.resolve(cancellable(query()));
   let baseReadFailed = false;
   const trackRead = <T extends { error: unknown }>(read: Promise<T>, missingData?: (result: T) => boolean): Promise<T> => read.then(
     (result) => {
@@ -160,9 +159,9 @@ export async function loadPlanningWorkspaceModel(
     trackRead(observeRuntimePhase("board.raci", () => completeRead(() => supabase.from("planning_item_raci_assignments").select("task_id,profile_id,role,sort_order,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("task_id").order("sort_order").order("profile_id").order("role")))),
     trackRead(observeRuntimePhase("board.links", () => completeRead(() => supabase.from("task_links").select("id,task_id,type,label,url,position,metadata,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("position").order("id")))),
     trackRead(observeRuntimePhase("board.sprints", () => completeRead(() => supabase.from("sprints").select("id,name,status,start_date,end_date,review_due_at,score_locked,updated_at", { count: "exact" }).order("start_date").order("id")))),
-    trackRead(observeRuntimePhase("board.relationships", () => completeRead(() => { const query = supabase.from("task_relationship_edges").select("id,task_id,related_task_id,relation_type,note,created_by,created_at,scope:tasks!task_relationship_edges_task_id_fkey!inner(id),related:tasks!task_relationship_edges_related_task_id_fkey!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).eq("related.project_id", planningProjectId).is("related.trashed_at", null).order("created_at", { ascending: false }).order("id"); return context.query ? query : query.limit(500); }))),
+    trackRead(observeRuntimePhase("board.relationships", () => completeRead(() => { const query = supabase.from("task_relationship_edges").select("id,task_id,related_task_id,relation_type,note,created_by,created_at,scope:tasks!task_relationship_edges_task_id_fkey!inner(id),related:tasks!task_relationship_edges_related_task_id_fkey!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).eq("related.project_id", planningProjectId).is("related.trashed_at", null).order("created_at", { ascending: false }).order("id"); return context.complete ? query : query.limit(500); }))),
     trackRead(observeRuntimePhase("board.preferences", () => completeRead(() => supabase.from("profile_ui_preferences").select("profile_id,default_workspace,default_task_view,planning_filters,expanded_item_ids,created_at,updated_at", { count: "exact" }).eq("profile_id", context.actorProfileId || "").order("profile_id")))),
-    context.query ? trackRead(completeRead(() => supabase.from("task_blockers").select("id,task_id,profile_id,reason,impact,needs_help_from,status,created_at,resolved_at,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("id"))) : Promise.resolve({ data: [], error: null, count: 0 }),
+    context.complete ? trackRead(completeRead(() => supabase.from("task_blockers").select("id,task_id,profile_id,reason,impact,needs_help_from,status,created_at,resolved_at,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("id"))) : Promise.resolve({ data: [], error: null, count: 0 }),
   ]);
   const [profileResult, itemResult, strategyResult, raciResult, linkResult, sprintResult, relationResult, preferenceResult, blockerResult] = await baseReads.catch(async (error: unknown) => {
     // A failed base read owns the result, but started avatar dispatch must finish cleanup.
@@ -175,11 +174,11 @@ export async function loadPlanningWorkspaceModel(
     return { status: "unavailable" };
   }
   if ("error" in avatars) throw avatars.error;
-  if (context.query) {
+  if (context.complete) {
     const current = await observeRuntimePhase("board.project", () => cancellable(supabase.rpc("planning_workspace_snapshot")));
     if (current.error || typeof current.data?.scope_revision !== "string") return { status: "unavailable" };
     if (current.data.scope_revision !== project.scope_revision) {
-      return { status: context.query.continuation ? "staleContinuation" : "unavailable" };
+      return { status: "unavailable" };
     }
   }
   const people = avatars.people;
@@ -196,10 +195,10 @@ export async function loadPlanningWorkspaceModel(
     const model = {
         revision: items.reduce((latest, item) => item.updatedAt && item.updatedAt > latest ? item.updatedAt : latest, ""),
         scopeRevision: project.scope_revision,
-        coverage: { items: complete(itemResult), people: complete(profileResult), strategies: complete(strategyResult), raci: complete(raciResult), links: complete(linkResult), sprints: complete(sprintResult), relationships: complete(itemResult) === "complete" ? complete(relationResult) : "partial", preferences: complete(preferenceResult), ...(context.query ? { blockers: complete(blockerResult) } : {}) },
+        coverage: { items: complete(itemResult), people: complete(profileResult), strategies: complete(strategyResult), raci: complete(raciResult), links: complete(linkResult), sprints: complete(sprintResult), relationships: complete(itemResult) === "complete" ? complete(relationResult) : "partial", preferences: complete(preferenceResult), ...(context.complete ? { blockers: complete(blockerResult) } : {}) },
         project: mapPlanningProject(project),
         items,
-        ...(context.query ? { blockers: ((blockerResult.data || []) as DbTaskBlocker[]).filter(row => activeIds.has(row.task_id)).map(mapTaskBlocker) } : {}),
+        ...(context.complete ? { blockers: ((blockerResult.data || []) as DbTaskBlocker[]).filter(row => activeIds.has(row.task_id)).map(mapTaskBlocker) } : {}),
         relationships: ((relationResult.data || []) as DbTaskRelation[])
           .filter((relation) => activeIds.has(relation.task_id) && activeIds.has(relation.related_task_id))
           .map(mapTaskRelation),
@@ -207,6 +206,6 @@ export async function loadPlanningWorkspaceModel(
         sprints: ((sprintResult.data || []) as DbSprint[]).map(mapSprint),
         preferences: ((preferenceResult.data || []) as DbProfileUiPreference[]).map(mapProfileUiPreference),
     };
-    return context.query ? projectPlanningBoard(model, context) : { status: "ready" as const, model };
+    return { status: "ready" as const, model };
   }, "board.map");
 }

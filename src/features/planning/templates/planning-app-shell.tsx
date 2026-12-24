@@ -46,7 +46,6 @@ export function PlanningAppShell({ authRequired, controller, administratorAccess
     releaseSidebarFocus,
     setFilters,
     setMobileNavOpen,
-    setView,
     setWorkspace,
     signIn,
     signOut,
@@ -119,7 +118,6 @@ export function PlanningAppShell({ authRequired, controller, administratorAccess
           data={data}
           openTaskPanel={controller.openTaskPanel}
           selectedTaskId={controller.selectedTaskId}
-          setView={setView}
           setWorkspace={setWorkspace}
           source={source}
           workspace={workspace}

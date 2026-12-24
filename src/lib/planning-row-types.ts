@@ -1,4 +1,4 @@
-import type { FmdTool, FounderEvent, Meeting, MeetingAttendance, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, ScoreObjection, Sprint, SprintCommitment, StrikeEvent, Task, TaskActivityPayload, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation, TaskReview } from "./types";
+import type { FmdTool, FounderEvent, Meeting, MeetingAttendance, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, ScoreObjection, Sprint, SprintCommitment, StrikeEvent, Task, TaskActivityPayload, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation, TaskReview } from "./types";
 
 export type DbProfile = {
   id: string;
@@ -412,7 +412,7 @@ export type DbNotificationPreference = {
 export type DbProfileUiPreference = {
   profile_id: string;
   default_workspace: string | null;
-  default_task_view: ProfileUiPreference["defaultTaskView"] | null;
+  default_task_view: string | null;
   planning_filters: Partial<PlanningFilterPreferences> | null;
   expanded_item_ids: string[] | null;
   created_at: string;

@@ -12,7 +12,7 @@ import type { Profile, Task } from "@/lib/types";
 import { FilterField, FilterToolbar, FilterToggleGroup, type ActiveFilter } from "@/shared/molecules/filter-toolbar";
 import { DEFAULT_PLANNING_FILTERS, type PlanningFilters as PlanningFiltersValue } from "@/features/planning/hooks/use-planning-view-state";
 import { quickFilters } from "@/features/planning/model/planning-app-model";
-import { normalizePlanningBoardQuery } from "@/features/planning/model/planning-board-query";
+import { normalizePlanningFilters } from "@/features/planning/model/planning-board-query";
 import type { TableUrlHistoryMode } from "@/shared/hooks/use-table-url-state";
 
 function useCompactPlanningViewport() {
@@ -56,7 +56,7 @@ export function PlanningFilters({
   onChange,
   onSearchSubmit,
 }: PlanningFiltersProps) {
-  const filters = { ...normalizePlanningBoardQuery({ filters: requestedFilters }).filters, query: requestedFilters.query };
+  const filters = normalizePlanningFilters(requestedFilters);
   const resultCounts = visibleCount !== null && totalCount !== null ? { visibleCount, totalCount } : undefined;
   const compactViewport = useCompactPlanningViewport();
   const mobileDialogRef = useModalDialog<HTMLDivElement>({

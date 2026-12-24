@@ -49,7 +49,7 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
 
   return <>
     <ApplicationHeader
-      area={{ title: workspace === "planning" ? "Planung" : workspaceLabels[workspace], description: workspaceDescriptions[workspace], supportingContext: workspace === "planning" ? `${data.project.name} · ${data.project.range}` : undefined }}
+      area={{ title: workspaceLabels[workspace], description: workspaceDescriptions[workspace], supportingContext: workspace === "planning" ? `${data.project.name} · ${data.project.range}` : undefined }}
       navigation={{ mobileNavOpen, openMobileNav: () => setMobileNavOpen(true), navigate: href => router.push(href) }}
       lifecycle={{
         planningState: controller.planningState,

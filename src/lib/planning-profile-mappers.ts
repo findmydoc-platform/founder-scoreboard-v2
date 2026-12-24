@@ -1,4 +1,6 @@
-import type { PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, ViewMode } from "./types";
+import { normalizePlanningFilters } from "@/features/planning/model/planning-board-query";
+import { rootWorkspaceFromPreference } from "@/features/planning/model/workspace-preferences";
+import type { Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference } from "./types";
 import type { DbProfile, DbProfileFeatureTourAcknowledgement, DbProfileUiPreference } from "./planning-row-types";
 
 const fallbackProfileColors: Record<string, string> = {
@@ -11,57 +13,6 @@ const fallbackProfileColors: Record<string, string> = {
 
 function profileColor(id: string, value?: string | null) {
   return value || fallbackProfileColors[id] || "#64748b";
-}
-
-const defaultPlanningFilters: PlanningFilterPreferences = {
-  query: "",
-  assignee: "Alle",
-  status: "Alle",
-  priority: "Alle",
-  review: "Alle",
-  initiativeId: "Alle",
-  quick: [],
-  sprintId: "Alle",
-  workstream: "Alle",
-  risk: "Alle",
-  targetFrom: "",
-  targetTo: "",
-  sort: "priority",
-  direction: "asc",
-};
-
-function filterString(value: unknown, fallback: string) {
-  return typeof value === "string" ? value : fallback;
-}
-
-function filterStringArray(value: unknown) {
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
-  return typeof value === "string" && value ? [value] : [];
-}
-
-function mapPlanningFilters(value: unknown): PlanningFilterPreferences {
-  if (!value || typeof value !== "object") return defaultPlanningFilters;
-  const candidate = value as Partial<Record<keyof PlanningFilterPreferences, unknown>>;
-  return {
-    query: filterString(candidate.query, defaultPlanningFilters.query),
-    assignee: filterString(candidate.assignee, defaultPlanningFilters.assignee),
-    status: filterString(candidate.status, defaultPlanningFilters.status),
-    priority: filterString(candidate.priority, defaultPlanningFilters.priority),
-    review: filterString(candidate.review, defaultPlanningFilters.review),
-    initiativeId: filterString(candidate.initiativeId, defaultPlanningFilters.initiativeId),
-    quick: filterStringArray(candidate.quick),
-    sprintId: filterString(candidate.sprintId, defaultPlanningFilters.sprintId),
-    workstream: filterString(candidate.workstream, defaultPlanningFilters.workstream),
-    risk: filterString(candidate.risk, defaultPlanningFilters.risk),
-    targetFrom: filterString(candidate.targetFrom, defaultPlanningFilters.targetFrom),
-    targetTo: filterString(candidate.targetTo, defaultPlanningFilters.targetTo),
-    sort: filterString(candidate.sort, defaultPlanningFilters.sort),
-    direction: candidate.direction === "desc" ? "desc" : "asc",
-  };
-}
-
-function mapViewMode(value: unknown): ViewMode {
-  return value === "structure" || value === "table" || value === "gantt" ? value : "board";
 }
 
 export function mapProfile(row: DbProfile): Profile {
@@ -92,12 +43,17 @@ function roleLabelFromPlatformRole(role: Profile["platformRole"]) {
 }
 
 export function mapProfileUiPreference(row: DbProfileUiPreference): ProfileUiPreference {
+  const filters = normalizePlanningFilters(row.planning_filters);
+  if (row.default_workspace === "mine") {
+    filters.assignee = "Alle";
+    filters.quick = [...new Set(["mine", ...filters.quick])].sort();
+  }
   return {
     persistenceBasis: { default_workspace: row.default_workspace ?? null, default_task_view: row.default_task_view ?? null, planning_filters: row.planning_filters ?? null, expanded_item_ids: row.expanded_item_ids ?? null },
     profileId: row.profile_id,
-    defaultWorkspace: row.default_workspace === "reviews" ? "planning" : row.default_workspace || "planning",
-    defaultTaskView: mapViewMode(row.default_task_view),
-    planningFilters: mapPlanningFilters(row.planning_filters),
+    defaultWorkspace: rootWorkspaceFromPreference(row.default_workspace),
+    defaultTaskView: "board",
+    planningFilters: filters,
     expandedInitiativeIds: row.expanded_item_ids || [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,

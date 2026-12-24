@@ -84,18 +84,18 @@ it("real Auth and PostgREST retain Planning revision roles, JWTs and live checks
   }
 }, 60_000);
 
-it("Planning revision detects older Item, relationship and Sprint changes and rejects a model changed during enumeration", async () => {
+it("Planning revision detects older Item, relationship and Sprint changes and rejects a Kanban model changed during selection", async () => {
   const fixture = await createCalendarLiveFixture();
   const nativeFetch = globalThis.fetch;
-  let afterSnapshot: (() => Promise<unknown>) | undefined;
+  let afterSelection: (() => Promise<unknown>) | undefined;
   let paths: string[] = [];
   try {
     await fixture.mode("legacy", false);
     const actor = await fixture.actor("viewer");
     await fixture.database.query("insert into public.projects(id,name) values('findmydoc-founder-execution','Synthetic Planning')");
-    await fixture.database.query(`insert into public.tasks(id,project_id,title,status,priority,updated_at) values
-      ('revision-old','findmydoc-founder-execution','Older Item','Offen','P2','2020-01-01'),
-      ('revision-new','findmydoc-founder-execution','Newest Item','Offen','P2','2090-01-01')`);
+    await fixture.database.query(`insert into public.tasks(id,project_id,title,status,priority,placement,updated_at) values
+      ('revision-old','findmydoc-founder-execution','Older Item','Offen','P2','board','2020-01-01'),
+      ('revision-new','findmydoc-founder-execution','Newest Item','Offen','P2','board','2090-01-01')`);
     for (const [name, value] of Object.entries({ NEXT_PUBLIC_SUPABASE_URL: fixture.local.API_URL,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: fixture.local.ANON_KEY, SUPABASE_SERVICE_ROLE_KEY: fixture.local.SERVICE_ROLE_KEY,
       REQUIRE_SUPABASE_AUTH: "true" })) vi.stubEnv(name, value);
@@ -104,8 +104,8 @@ it("Planning revision detects older Item, relationship and Sprint changes and re
       if (url.origin !== new URL(fixture.local.API_URL).origin) throw new Error("Unexpected external provider");
       paths.push(url.pathname);
       const response = await nativeFetch(request);
-      if (url.pathname === "/rest/v1/rpc/planning_workspace_snapshot" && afterSnapshot) {
-        const change = afterSnapshot; afterSnapshot = undefined; await change();
+      if (url.pathname === "/rest/v1/rpc/planning_deliverable_selection" && afterSelection) {
+        const change = afterSelection; afterSelection = undefined; await change();
       }
       return response;
     });
@@ -181,13 +181,13 @@ it("Planning revision detects older Item, relationship and Sprint changes and re
     const boardPermission = await authorize("planning.board.read");
     if (!boardPermission.ok) throw new Error("Expected mapped Board reader");
     const beforeModel = await read();
-    afterSnapshot = () => fixture.database.query("update public.tasks set title='Changed during enumeration' where id='revision-old'");
-    const loaded = await boardPermission.planning.loadBoard({ view: "complete" });
+    afterSelection = () => fixture.database.query("update public.tasks set title='Changed during selection' where id='revision-old'");
+    const loaded = await boardPermission.planning.loadBoard({ filters: {} });
     expect(loaded.status).toBe("unavailable");
-    const currentModel = await boardPermission.planning.loadBoard({ view: "complete" });
-    if (currentModel.status !== "ready") throw new Error("Expected stable complete Planning model");
+    const currentModel = await boardPermission.planning.loadBoard({ filters: {} });
+    if (currentModel.status !== "ready") throw new Error("Expected stable Kanban model");
     expect(currentModel.model.scopeRevision).not.toBe(beforeModel.scopeRevision);
-    expect(currentModel.model.items.find((item: { id: string; title: string }) => item.id === "revision-old")?.title).toBe("Changed during enumeration");
+    expect(currentModel.model.items.find((item: { id: string; title: string }) => item.id === "revision-old")?.title).toBe("Changed during selection");
     expect((await read()).scopeRevision).toBe(currentModel.model.scopeRevision);
     await fixture.database.query("select set_config('founderops.trash_lifecycle_write','on',false)");
     const beforeTrash = await read();

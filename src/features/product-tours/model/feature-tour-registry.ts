@@ -1,9 +1,7 @@
 import type { DriveStep } from "driver.js";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
-import type { ViewMode } from "@/lib/types";
 
 export type FeatureTourStepTransition = {
-  view?: ViewMode;
   workspace?: AppWorkspace;
 };
 
@@ -306,7 +304,7 @@ export const featureTours: readonly FeatureTourDefinition[] = [
     startWorkspace: "backlog",
     workspaceScope: "backlog",
     requiredSelectors: ["[data-tour-id='backlog-level-switch']"],
-    stepTransitions: [{ workspace: "planning", view: "board" }],
+    stepTransitions: [{ workspace: "planning" }],
     steps: [
       {
         element: "[data-tour-id='backlog-level-switch']",

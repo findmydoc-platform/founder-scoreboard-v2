@@ -114,39 +114,3 @@ test("selected summary and source-fence reads propagate cancellation while unava
   expect(result.model.items[0]).not.toHaveProperty("dependsOn");
   expect(result.model.items[0]).not.toHaveProperty("evidenceLink");
 });
-
-test("the explicit complete request retains its compatible source", async () => {
-  const query = { view: "complete" as const };
-  const calls: string[] = [];
-  const client = { rpc(name: string) { calls.push(name); return Promise.resolve({ data: { id: "findmydoc-founder-execution", name: "Synthetic", scope_revision: "42" }, error: null }); }, from(table: string) {
-    calls.push(table);
-    const read = { select() { return read; }, eq() { return read; }, is() { return read; }, order() { return read; }, limit() { return read; }, range() { return read; }, then(resolve: (value: unknown) => unknown) { return Promise.resolve({ data: [], count: 0, error: null }).then(resolve); } };
-    return read;
-  } } as unknown as SupabaseClient;
-  const result = await createSupabasePlanningBoardReadModel(client).load({ ...context, query });
-  expect(result.status).toBe("ready");
-  expect(calls).toContain("active_tasks");
-  expect(calls).not.toContain("planning_deliverable_selection");
-});
-
-
-test.each(["epic", "initiative"] as const)("the migrated %s adapter binds selected scope and original continuation authority without a complete read", async level => {
-  const fixture = source(level), reader = createSupabasePlanningBoardReadModel(fixture.client);
-  const query = { view: "board" as const, level, filters: { query: "selected" } };
-  const first = await reader.load({ ...context, query });
-  expect(first.status).toBe("ready");
-  if (first.status !== "ready") throw new Error("Expected migrated strategic selection");
-  expect(fixture.calls[0]).toMatchObject({ name: "planning_deliverable_selection", args: { p_actor_profile_id: "reader", p_column: "Offen", p_limit: 20, p_query: { view: "board", level, filters: { query: "selected" } } } });
-  expect(first.model.board?.cardIds).toEqual(["selected"]);
-  expect(first.model.items.map(item => [item.id, item.taskType])).toEqual([["selected", level]]);
-  expect(first.model.board?.columns.Offen).toMatchObject({ total: 25, loaded: 1, completeness: "partial", continuation: expect.any(String) });
-  expect(first.model.coverage?.items).toBe("partial");
-  expect(fixture.tables).toEqual([]);
-  const continuation = first.model.board!.columns.Offen.continuation!, count = fixture.calls.length;
-  for (const changed of [
-    { ...context, authorityKey: "replacement", query: { ...query, column: "Offen" as const, continuation } },
-    { ...context, actorProfileId: "other-reader", query: { ...query, column: "Offen" as const, continuation } },
-    { ...context, query: { ...query, level: level === "epic" ? "initiative" as const : "epic" as const, column: "Offen" as const, continuation } },
-  ]) expect(await reader.load(changed)).toEqual({ status: "staleContinuation" });
-  expect(fixture.calls).toHaveLength(count);
-});

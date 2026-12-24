@@ -75,7 +75,7 @@ test("selected Sprint assessment keeps full Item and support sets above the prov
 
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-  const legacy = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: founder, query: { view: "complete" } });
+  const legacy = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: founder, complete: true });
   if (legacy.status !== "ready") throw Error("Complete TypeScript Item reference unavailable");
   expect(legacy.model.coverage?.items).toBe("complete");
   expect(legacy.model.scopeRevision).toBe(read.sourceRevision);

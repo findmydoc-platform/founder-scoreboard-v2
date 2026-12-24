@@ -85,16 +85,12 @@ test("new profiles start with neutral planning defaults instead of current contr
     assignee: "Alle",
     status: "Alle",
     priority: "Alle",
-    review: "Alle",
     initiativeId: "Alle",
     quick: [],
-    sprintId: "Alle",
     workstream: "Alle",
     risk: "Alle",
     targetFrom: "",
     targetTo: "",
-    sort: "priority",
-    direction: "asc",
   });
 });
 
@@ -116,7 +112,7 @@ test("saved profile preferences remain intact while legacy workspaces are normal
   });
 
   assert.equal(draft.defaultWorkspace, "planning");
-  assert.equal(draft.defaultTaskView, "table");
+  assert.equal(draft.defaultTaskView, "board");
   assert.deepEqual(draft.planningFilters, planningFilters);
   assert.deepEqual(draft.expandedInitiativeIds, ["initiative-1"]);
 });

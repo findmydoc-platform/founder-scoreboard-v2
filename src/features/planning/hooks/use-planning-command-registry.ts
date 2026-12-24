@@ -23,7 +23,6 @@ type UsePlanningCommandRegistryOptions = {
   commandContext: PlanningCommandContext;
   currentProfileId: string;
   data: PlanningShellState;
-  hasPlanningBoardUrlState: boolean;
   hasPlanningFilterUrlState: boolean;
   openTaskPanel: (taskId: string) => void;
   refreshCurrentWorkspaceModel: () => Promise<void>;
@@ -31,7 +30,6 @@ type UsePlanningCommandRegistryOptions = {
   setFilters: PlanningViewState["setFilters"];
   setInitiativeDialogDefaults: PlanningViewState["setInitiativeDialogDefaults"];
   setTaskDialogDefaults: PlanningViewState["setTaskDialogDefaults"];
-  setView: PlanningViewState["setView"];
   setWorkspace: (workspace: AppWorkspace) => void;
   workspace: AppWorkspace;
 };
@@ -41,7 +39,6 @@ export function usePlanningCommandRegistry({
   commandContext,
   currentProfileId,
   data,
-  hasPlanningBoardUrlState,
   hasPlanningFilterUrlState,
   openTaskPanel,
   refreshCurrentWorkspaceModel,
@@ -49,7 +46,6 @@ export function usePlanningCommandRegistry({
   setFilters,
   setInitiativeDialogDefaults,
   setTaskDialogDefaults,
-  setView,
   setWorkspace,
   workspace,
 }: UsePlanningCommandRegistryOptions) {
@@ -75,11 +71,8 @@ export function usePlanningCommandRegistry({
   useProfileUiPreferenceSync({
     currentProfileId,
     data,
-    hasPlanningBoardUrlState,
     hasPlanningFilterUrlState,
-    setExpandedInitiativeIds: boardState.setExpandedInitiativeIds,
     setFilters,
-    setView,
   });
   const eventCommands = useFounderEventCommands(commandContext);
   const reviewCommands = useReviewCommands({

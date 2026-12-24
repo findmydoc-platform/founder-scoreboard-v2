@@ -15,7 +15,7 @@ test("explicit Backlog rank actions resolve global neighbors and boundaries befo
     [`${f.prefix}-z`, `${f.prefix}-ä`, f.initiativeId, f.actors.founder.profileId, `${f.prefix}-completed`]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const reference = await loadPlanningWorkspaceModel(client, { authorized: true, actorProfileId: f.actors.ceo.profileId, query: { view: "complete" } });
+  const reference = await loadPlanningWorkspaceModel(client, { authorized: true, actorProfileId: f.actors.ceo.profileId, complete: true });
   expect(reference.status).toBe("ready"); if (reference.status !== "ready") throw new Error("Complete rank reference unavailable");
   const full = buildBacklogTableViewModel({ revision: reference.model.revision, items: reference.model.items, people: reference.model.people,
     sprints: reference.model.sprints, commitments: [], coverage: { items: "complete" } }, DEFAULT_BACKLOG_FILTERS);

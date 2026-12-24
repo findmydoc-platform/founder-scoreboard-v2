@@ -3,7 +3,7 @@ import { createPlanningState, type PlanningStateAdapter, type PlanningWorkspaceR
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn, type PlanningBoardQueryInput } from "@/features/planning/model/planning-board-query";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { taskStatuses } from "@/lib/status";
-import type { Sprint, Task, TaskStatus } from "@/lib/types";
+import type { Task, TaskStatus } from "@/lib/types";
 
 const session = { userId: "reader", user: { id: "reader" }, revision: "session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const card = { id: "card", title: "Current card", status: "Offen", taskType: "deliverable", approvalStatus: "approved", updatedAt: "r1", order: 0 } as Task;
@@ -78,20 +78,6 @@ test("a confirmed status move invalidates its column metadata and rejects an old
   expect(planning.board().tasks.map(item => item.id)).toEqual(["card", "history"]);
   expect(planning.taskDetail(card.id).task).toMatchObject({ status: "Erledigt", updatedAt: "r2" });
   expect(planning.board().readStatus).toBe("stale");
-});
-
-test("a confirmed Sprint edit invalidates retained Board coverage even without a task receipt", async () => {
-  const sprint = { id: "sprint", name: "Old Sprint", startDate: "2026-11-01", endDate: "2026-11-14", updatedAt: "r1" } as Sprint;
-  const complete = { ...read({ view: "complete" }), board: undefined, coverage: { tasks: "complete", profiles: "complete", sprints: "complete", taskRelations: "complete", taskBlockers: "complete" } as const };
-  const reads: PlanningBoardQueryInput[] = [];
-  const { planning } = owner({
-    readWorkspace: async (_, query = {}) => { reads.push(query); return query.view === "complete" ? { ...complete, data: { ...complete.data, sprints: [sprint] } } : read(query); },
-    saveSprint: async (_, patch) => ({ sprint: { ...sprint, ...patch, updatedAt: "r2" } }),
-  });
-  await planning.ensureBoardQuery({ view: "complete" });
-  await expect(planning.beginSprintEdit(sprint).save({ name: "Renamed Sprint" })).resolves.toMatchObject({ ok: true });
-  await planning.ensureBoardQuery({ view: "board" });
-  expect(reads).toHaveLength(2);
 });
 
 test("authority replacement immediately detaches cards, detail and metadata and rejects previous detail responses", async () => {

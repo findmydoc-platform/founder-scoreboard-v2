@@ -69,7 +69,6 @@ export function usePlanningBootstrapState({
     workspace,
     initialData: safeInitialData,
     initialQuery: initialWorkspaceRead?.query || initialWorkspaceRead?.board?.query,
-    initialView: safeInitialData.profileUiPreferences.find(item => item.profileId === initialCurrentProfile?.id)?.defaultTaskView,
   });
   const { setSelectedTaskId } = viewState;
   const [isPending, startTransition] = useTransition();

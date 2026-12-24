@@ -135,7 +135,7 @@ export const ReturnReusesSufficientPageResult: Story = {
     await expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("0");
     await userEvent.click(canvas.getByRole("link", { name: "Termine & Erinnerungen" }));
     await expect(await canvas.findByRole("heading", { name: "Termine & Erinnerungen", level: 1 })).toBeVisible();
-    await userEvent.click(canvas.getByRole("link", { name: "Planung" }));
+    await userEvent.click(canvas.getByRole("link", { name: "Kanban" }));
     await expect(await canvas.findByText(task.title)).toBeVisible();
     await waitFor(() => expect(canvas.getByLabelText("Page results")).toHaveTextContent("3"));
     await expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("0");
@@ -147,7 +147,7 @@ export const FirstPlanningEntryAcceptsItsPageResult: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("heading", { name: "Termine & Erinnerungen", level: 1 })).toBeVisible();
-    await userEvent.click(canvas.getByRole("link", { name: "Planung" }));
+    await userEvent.click(canvas.getByRole("link", { name: "Kanban" }));
     await expect(await canvas.findByText(task.title)).toBeVisible();
     await expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("0");
   },
@@ -176,7 +176,7 @@ export const NewPageRejectsOlderBackgroundResult: Story = {
     await waitFor(() => expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("1"));
     await userEvent.click(canvas.getByRole("link", { name: "Termine & Erinnerungen" }));
     await expect(await canvas.findByRole("heading", { name: "Termine & Erinnerungen", level: 1 })).toBeVisible();
-    await userEvent.click(canvas.getByRole("link", { name: "Planung" }));
+    await userEvent.click(canvas.getByRole("link", { name: "Kanban" }));
     await expect(await canvas.findByText("New page task")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Finish background Board response" }));
     await waitFor(() => expect(canvas.getByLabelText("Finished Board responses")).toHaveTextContent("1"));
@@ -215,7 +215,7 @@ export const KeyboardSourceRetryRestoresPlanningHeadingFocus: Story = {
     await expect(retry).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(canvas.queryByRole("button", { name: "Aktualität der Planung erneut prüfen" })).not.toBeInTheDocument());
-    await expect(canvas.getByRole("heading", { name: "Planung", level: 1 })).toHaveFocus();
+    await expect(canvas.getByRole("heading", { name: "Kanban", level: 1 })).toHaveFocus();
     await expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("0");
     await expect(canvas.getByLabelText("Revision checks")).toHaveTextContent("2");
   },
@@ -331,7 +331,7 @@ export const ReturnRestoresBoardPositionAndSelection: Story = {
     // Route delivery is controlled here; modal interaction is tested by the detail stories.
     fireEvent.click(canvas.getByRole("link", { name: "Termine & Erinnerungen" }));
     await expect(await canvas.findByRole("heading", { name: "Termine & Erinnerungen", level: 1 })).toBeVisible();
-    fireEvent.click(canvas.getByRole("link", { name: "Planung" }));
+    fireEvent.click(canvas.getByRole("link", { name: "Kanban" }));
     await expect(await canvas.findByRole("dialog")).toBeVisible();
     await expect(await canvas.findByRole("button", { name: "Erneut laden" })).toBeVisible();
     await expect(canvas.getByRole("region", { name: "Board nach Status" }).scrollLeft).toBe(position);

@@ -8,11 +8,12 @@ import { googleChatDigestEventTypes } from "@/lib/notification-policy";
 import { apiError, authzError } from "@/lib/api-response";
 import { rootWorkspaceFromPreference } from "@/features/planning/model/workspace-preferences";
 import { buildProfileColorPatch, mapProfileColorTransactionError } from "@/features/profile/model/profile-color-api";
-import type { PlanningFilterPreferences, ViewMode } from "@/lib/types";
+import type { PlanningFilterPreferences } from "@/lib/types";
+import { normalizePlanningFilters } from "@/features/planning/model/planning-board-query";
 
 type UiPreferencesPayload = Partial<{
   defaultWorkspace: string;
-  defaultTaskView: ViewMode;
+  defaultTaskView: string;
   planningFilters: Partial<PlanningFilterPreferences> & { owner?: unknown; packageId?: unknown };
   expandedInitiativeIds: string[];
   expandedPackageIds: string[];
@@ -59,62 +60,40 @@ const blockedSelfServiceFields = new Set([
   "googleChatDmSpace",
 ]);
 const allowedEventTypes = new Set<string>(googleChatDigestEventTypes);
-const allowedTaskViews = new Set<ViewMode>(["board", "structure", "table", "gantt"]);
-const defaultPlanningFilters: PlanningFilterPreferences = {
-  query: "",
-  assignee: "Alle",
-  status: "Alle",
-  priority: "Alle",
-  review: "Alle",
-  initiativeId: "Alle",
-  quick: [],
-  sprintId: "Alle",
-  workstream: "Alle",
-  risk: "Alle",
-  targetFrom: "",
-  targetTo: "",
-  sort: "priority",
-  direction: "asc",
-};
-
 function cleanBoolean(value: unknown) {
   return typeof value === "boolean" ? value : undefined;
 }
 
 function cleanFilters(value: unknown): PlanningFilterPreferences {
-  if (!value || typeof value !== "object") return defaultPlanningFilters;
+  if (!value || typeof value !== "object") return normalizePlanningFilters(null);
   const candidate = value as Partial<Record<keyof PlanningFilterPreferences, unknown>> & {
     owner?: unknown;
     packageId?: unknown;
   };
-  return {
-    query: typeof candidate.query === "string" ? candidate.query.slice(0, 120) : defaultPlanningFilters.query,
+  return normalizePlanningFilters({
+    query: typeof candidate.query === "string" ? candidate.query.slice(0, 120) : undefined,
     assignee: typeof candidate.assignee === "string"
       ? candidate.assignee.slice(0, 120)
       : typeof candidate.owner === "string"
         ? candidate.owner.slice(0, 120)
-        : defaultPlanningFilters.assignee,
-    status: typeof candidate.status === "string" ? candidate.status.slice(0, 80) : defaultPlanningFilters.status,
-    priority: typeof candidate.priority === "string" ? candidate.priority.slice(0, 20) : defaultPlanningFilters.priority,
-    review: typeof candidate.review === "string" ? candidate.review.slice(0, 40) : defaultPlanningFilters.review,
+        : undefined,
+    status: typeof candidate.status === "string" ? candidate.status.slice(0, 80) : undefined,
+    priority: typeof candidate.priority === "string" ? candidate.priority.slice(0, 20) : undefined,
     initiativeId: typeof candidate.initiativeId === "string"
       ? candidate.initiativeId.slice(0, 160)
       : typeof candidate.packageId === "string"
         ? candidate.packageId.slice(0, 160)
-        : defaultPlanningFilters.initiativeId,
+        : undefined,
     quick: Array.isArray(candidate.quick)
       ? candidate.quick.filter((item): item is string => typeof item === "string").map((item) => item.slice(0, 80)).slice(0, 12)
       : typeof candidate.quick === "string" && candidate.quick
         ? [candidate.quick.slice(0, 80)]
-      : defaultPlanningFilters.quick,
-    sprintId: typeof candidate.sprintId === "string" ? candidate.sprintId.slice(0, 160) : defaultPlanningFilters.sprintId,
-    workstream: typeof candidate.workstream === "string" ? candidate.workstream.slice(0, 160) : defaultPlanningFilters.workstream,
-    risk: typeof candidate.risk === "string" ? candidate.risk.slice(0, 80) : defaultPlanningFilters.risk,
-    targetFrom: typeof candidate.targetFrom === "string" ? candidate.targetFrom.slice(0, 10) : defaultPlanningFilters.targetFrom,
-    targetTo: typeof candidate.targetTo === "string" ? candidate.targetTo.slice(0, 10) : defaultPlanningFilters.targetTo,
-    sort: typeof candidate.sort === "string" ? candidate.sort.slice(0, 40) : defaultPlanningFilters.sort,
-    direction: candidate.direction === "desc" ? "desc" : "asc",
-  };
+      : undefined,
+    workstream: typeof candidate.workstream === "string" ? candidate.workstream.slice(0, 160) : undefined,
+    risk: typeof candidate.risk === "string" ? candidate.risk.slice(0, 80) : undefined,
+    targetFrom: typeof candidate.targetFrom === "string" ? candidate.targetFrom.slice(0, 10) : undefined,
+    targetTo: typeof candidate.targetTo === "string" ? candidate.targetTo.slice(0, 10) : undefined,
+  });
 }
 
 function cleanInitiativeIds(value: unknown) {
@@ -160,12 +139,9 @@ export async function PATCH(request: NextRequest) {
     }
     const uiPayload = payload.uiPreferences;
     const defaultWorkspace = cleanDefaultWorkspace(uiPayload.defaultWorkspace);
-    const defaultTaskView = allowedTaskViews.has(uiPayload.defaultTaskView as ViewMode)
-      ? uiPayload.defaultTaskView as ViewMode
-      : "board";
     uiPreferenceUpdate = {
       default_workspace: defaultWorkspace,
-      default_task_view: defaultTaskView,
+      default_task_view: "board",
       planning_filters: cleanFilters(uiPayload.planningFilters),
       expanded_item_ids: cleanInitiativeIds(
         uiPayload.expandedInitiativeIds ?? uiPayload.expandedPackageIds,

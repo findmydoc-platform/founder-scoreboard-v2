@@ -45,7 +45,7 @@ export type PlanningTaskSaveCheck = {
 export type PlanningTaskSaveStatus = "saved" | "saving" | "rejected" | "unconfirmed";
 export type PlanningSourceStatus = "current" | "checking" | "changed" | "unverified";
 export type PlanningSourceObservation = "unchanged" | "changed" | "unverified" | "session-ended" | "content-read";
-export type PlanningBoardView = { table?: import("./planning-table-result").PlanningTableResult; query?: import("./planning-board-query").PlanningBoardQuery; sourceStatus?: PlanningSourceStatus; requiresQueryRead?: boolean; scopeRevision?: string; deniedChildListIds?: readonly string[]; tasks: readonly Task[]; freshness: "current" | "stale"; result?: import("./planning-board-query").PlanningBoardResult; queryKey?: string; pageStatus?: PlanningReadStatus; columnReadStatus?: Partial<Record<import("@/lib/types").TaskStatus, PlanningReadStatus>>; readStatus?: PlanningReadStatus };
+export type PlanningBoardView = { query?: import("./planning-board-query").PlanningBoardQuery; sourceStatus?: PlanningSourceStatus; requiresQueryRead?: boolean; scopeRevision?: string; deniedChildListIds?: readonly string[]; tasks: readonly Task[]; freshness: "current" | "stale"; result?: import("./planning-board-query").PlanningBoardResult; queryKey?: string; pageStatus?: PlanningReadStatus; columnReadStatus?: Partial<Record<import("@/lib/types").TaskStatus, PlanningReadStatus>>; readStatus?: PlanningReadStatus };
 export type PlanningReadStatus = "not-loaded" | "loading" | "current" | "stale" | "unavailable" | "forbidden";
 export type PlanningTaskDetailView = {
   removed: boolean;
@@ -99,23 +99,11 @@ export interface PlanningState extends PlanningCandidateAccess, PlanningHierarch
   beginBacklogOrder(tasks: readonly Task[], options?: { complete?: boolean }): import("@/features/backlog/model/backlog-ordering").BacklogOrderEditor;
   backlogOrders(): readonly import("@/features/backlog/model/backlog-ordering").BacklogOrderView[];
   resumeBacklogOrder(id: string): import("@/features/backlog/model/backlog-ordering").BacklogOrderEditor | null;
-  beginBacklogAssignment(tasks: readonly Task[], sprints: readonly import("@/lib/types").Sprint[], bulk: boolean): import("@/features/backlog/model/backlog-assignment").BacklogAssignmentEditor;
-  backlogAssignments(): readonly import("@/features/backlog/model/backlog-assignment").BacklogAssignmentView[];
-  resumeBacklogAssignment(id: string): import("@/features/backlog/model/backlog-assignment").BacklogAssignmentEditor | null;
   moveBacklogRelative(source: Task, action: import("@/features/backlog/model/backlog-ordering").BacklogMoveAction, options?: { signal?: AbortSignal }): Promise<import("@/features/backlog/model/backlog-ordering").BacklogOrderResult | null>;
-  activateGantt(): () => void;
-  loadGantt(query: import("./planning-gantt-query").PlanningGanttQuery, options?: { signal?: AbortSignal; refresh?: boolean }): Promise<boolean>;
-  gantt(): { readStatus: PlanningReadStatus; selection?: import("./planning-gantt-result").PlanningGanttResult; tasks: readonly Task[]; items: readonly Task[]; sprints: readonly import("@/lib/types").Sprint[]; relationships: readonly import("@/lib/types").TaskRelation[] };
-  activateStructureControls(): () => void;
-  loadStructureControls(options?: { signal?: AbortSignal; refresh?: boolean }): Promise<boolean>;
-  structureControls(): { readStatus: PlanningReadStatus; controls?: import("./planning-structure-controls").PlanningStructureControls };
-  activateStructure(query: import("./planning-structure-query").PlanningStructureQuery): () => void;
-  loadStructure(query: import("./planning-structure-query").PlanningStructureQuery, options?: { signal?: AbortSignal; append?: boolean; refresh?: boolean }): Promise<boolean>;
-  structure(query: import("./planning-structure-query").PlanningStructureQuery): { readStatus: PlanningReadStatus; selection?: import("./planning-structure-query").PlanningStructureSelection };
   loadLegacyBacklog(): Promise<boolean>;
   loadBacklogSupport(query: import("@/features/backlog/model/backlog-support").BacklogSupportQuery, options?: { signal?: AbortSignal }): Promise<boolean>;
   loadBacklogSelection(query: import("@/features/backlog/model/backlog-selection").BacklogSelectionQuery, options?: { immediate?: boolean; signal?: AbortSignal; refresh?: boolean; append?: boolean }): Promise<boolean>;
-  backlog(): { parentMembershipCompleteIds: readonly string[]; invalidationEpoch: number; orphanReadStatus: Record<import("@/features/backlog/model/backlog-selection").BacklogOrphanSection, PlanningReadStatus>; supportReadStatus: { controls: PlanningReadStatus; sprints: PlanningReadStatus }; model: import("@/features/backlog/model/backlog-read-model").BacklogModel; readStatus: PlanningReadStatus };
+  backlog(): { parentMembershipCompleteIds: readonly string[]; invalidationEpoch: number; orphanReadStatus: Record<import("@/features/backlog/model/backlog-selection").BacklogOrphanSection, PlanningReadStatus>; supportReadStatus: { controls: PlanningReadStatus }; model: import("@/features/backlog/model/backlog-read-model").BacklogModel; readStatus: PlanningReadStatus };
   sprintCommitmentEdits(sprintId: string, profileId: string): readonly import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentEditView[];
   resumeSprintCommitmentEdit(sprintId: string, profileId: string, includeHoursDraft?: boolean): import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentEditor | null;
   scoreObjectionScore(sprintId: string, profileId: string): { score: import("@/lib/types").FounderSprintScore | null; complete: boolean };
@@ -179,10 +167,7 @@ export interface PlanningState extends PlanningCandidateAccess, PlanningHierarch
   scheduleBoardQuery(query: import("./planning-board-query").PlanningBoardQueryInput, options?: { immediate?: boolean }): Promise<boolean>;
   acceptServerBoardColumn(readId: string, outcome: import("./planning-board-delivery").PlanningBoardColumnOutcome): Promise<boolean>;
   acceptServerBoardSummary(readId: string, outcome: import("./planning-board-delivery").PlanningBoardSummaryOutcome): Promise<boolean>;
-  refreshTableRisks(): Promise<boolean>;
   refreshBoardSummaries(): Promise<boolean>;
-  loadTablePage(): Promise<boolean>;
-  refreshTablePage(): Promise<boolean>;
   loadCompletedHistory(): Promise<boolean>;
   loadBoardColumn(status: import("@/lib/types").TaskStatus): Promise<boolean>;
   refreshBoardColumn(status: import("@/lib/types").TaskStatus): Promise<boolean>;

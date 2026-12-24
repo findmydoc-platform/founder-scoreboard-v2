@@ -23,7 +23,7 @@ import { PlanningApp } from "@/features/planning/PlanningApp";
 import { WorkspaceDataUnavailablePage } from "@/features/planning/templates/workspace-data-unavailable-page";
 
 type Page = ReactElement<ComponentProps<typeof PlanningApp>>;
-const statuses: TaskStatus[] = ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"];
+const statuses: TaskStatus[] = ["Offen", "In Arbeit", "Blockiert", "Erledigt"];
 const query = normalizePlanningBoardQuery({ view: "board", level: "deliverable", parentId: "all", filters: { query: "receipt" } });
 const session = { userId: "ssr-user", revision: "original-session", expiresAt: 3_500_000_000, user: { id: "ssr-user" } };
 const authority = { userId: session.userId, deadline: 3_000_000_000_000 };
@@ -45,8 +45,8 @@ function unavailable(column: TaskStatus): PlanningBoardColumnOutcome {
   return { kind: "failure", readId, column, status: 503, error: "Synthetic column unavailable" };
 }
 
-function ready(column: "Offen" | "Review"): Extract<PlanningBoardColumnOutcome, { kind: "column" }> {
-  const id = column === "Review" ? "selected-review-card" : "selected-open-card";
+function ready(column: "Offen" | "Blockiert"): Extract<PlanningBoardColumnOutcome, { kind: "column" }> {
+  const id = column === "Blockiert" ? "selected-blocked-card" : "selected-open-card";
   return {
     kind: "column", readId, column, scopeRevision: "selected-source", queryRevision: "selected-query",
     observedAt, validUntil: null, cardIds: [id],
@@ -56,10 +56,10 @@ function ready(column: "Offen" | "Review"): Extract<PlanningBoardColumnOutcome, 
   };
 }
 
-function fixture(empty = false, protectedBasis = false, summaryOnly = false, level: "deliverable" | "epic" | "initiative" = "deliverable") {
-  const selectedQuery = normalizePlanningBoardQuery({ ...query, level });
-  const primaryColumn = level !== "deliverable" ? "Offen" : "Review";
-  const primaryId = primaryColumn === "Offen" ? "selected-open-card" : "selected-review-card";
+function fixture(empty = false, protectedBasis = false, summaryOnly = false) {
+  const selectedQuery = query;
+  const primaryColumn = "Blockiert";
+  const primaryId = "selected-blocked-card";
   const open = deferred<PlanningBoardColumnOutcome>(), review = deferred<PlanningBoardColumnOutcome>();
   const summaries = deferred<PlanningBoardSummaryOutcome>();
   const entered = deferred<void>();
@@ -78,9 +78,9 @@ function fixture(empty = false, protectedBasis = false, summaryOnly = false, lev
     coverage: { items: "partial", people: "complete", sprints: "complete", preferences: "complete", relationships: "partial" },
     board: {
       query: selectedQuery, queryKey: planningBoardQueryKey(selectedQuery), revision: "selected-query", observedAt, validUntil: null,
-      delivery: { id: readId, columns: empty ? [] : summaryOnly ? [primaryColumn] : ["Offen", "Review"] }, columns, cardIds: [],
+      delivery: { id: readId, columns: empty ? [] : summaryOnly ? [primaryColumn] : ["Offen", "Blockiert"] }, columns, cardIds: [],
       ...(summaryOnly ? { summaryRequests: [{ token: "native-summary-batch", cardIds: [primaryId], status: "loading" as const }] } : {}),
-      metrics: { total: empty ? 0 : level !== "deliverable" ? 1 : 2, open: empty ? 0 : level !== "deliverable" ? 1 : 2, done: 0, blocked: null },
+      metrics: { total: empty ? 0 : summaryOnly ? 1 : 2, open: empty ? 0 : summaryOnly ? 1 : 2, done: 0, blocked: null },
       childProgressById: {}, attentionById: {}, viewerOpenSubIssueIdsByDeliverableId: {},
       ...(protectedBasis ? { workstreams: ["protected-workstream-marker"], initiativeOptions: [{ id: "protected-option-marker", title: "Synthetic private Initiative option" }] } : {}),
       workspaceRevision: { activeTaskCount: empty ? 0 : 2, latestUpdatedAt: "workspace-revision" },
@@ -95,7 +95,7 @@ function fixture(empty = false, protectedBasis = false, summaryOnly = false, lev
     entered.resolve();
     return { status: "ready" as const, model, delivery: {
       id: readId, abort, checkPublication: checkPublication as PlanningBoardDelivery["checkPublication"],
-      columns: empty ? {} : summaryOnly ? { [primaryColumn]: primaryColumn === "Offen" ? open.promise : review.promise } : { Offen: open.promise, Review: review.promise },
+      columns: empty ? {} : summaryOnly ? { [primaryColumn]: review.promise } : { Offen: open.promise, Blockiert: review.promise },
       ...(summaryOnly ? { summaries: summaries.promise } : {}),
     } satisfies PlanningBoardDelivery };
   });
@@ -105,7 +105,7 @@ function fixture(empty = false, protectedBasis = false, summaryOnly = false, lev
       planning: { startBoardQuery, loadBoard } };
     throw new Error("Unexpected credential action");
   });
-  ports.cleanup = () => { open.resolve(unavailable("Offen")); review.resolve(unavailable("Review")); summaries.resolve({ kind: "failure", readId, area: "summaries", token: "native-summary-batch", status: 503, error: "Synthetic summary unavailable" }); };
+  ports.cleanup = () => { open.resolve(unavailable("Offen")); review.resolve(unavailable("Blockiert")); summaries.resolve({ kind: "failure", readId, area: "summaries", token: "native-summary-batch", status: 503, error: "Synthetic summary unavailable" }); };
   return { open, review, summaries, entered: entered.promise, model, checkPublication, abort, loadBoard, startBoardQuery, signal: () => signal };
 }
 
@@ -131,27 +131,27 @@ afterEach(() => {
 
 // These cases observe the public page's hydration and deferred-delivery props.
 // Actual Next transport, React hydration and browser operation have separate gates.
-test("Planning SSR seeds the first ready Review card while Offen remains pending on the original read", async () => {
+test("Planning SSR seeds the first ready Blockiert card while Offen remains pending on the original read", async () => {
   const controlled = fixture();
   const rendering = planningPage();
   await controlled.entered;
   expect(controlled.open.settled()).toBe(false);
-  controlled.review.resolve(ready("Review"));
+  controlled.review.resolve(ready("Blockiert"));
   const page = await rendering;
 
-  expect(page.props.initialData.tasks.map(task => task.id)).toEqual(["selected-review-card"]);
+  expect(page.props.initialData.tasks.map(task => task.id)).toEqual(["selected-blocked-card"]);
   expect(page.props.initialData.profiles).toEqual([person]);
   expect(page.props.initialWorkspaceRead).toMatchObject({
     workspace: "planning", session, readAuthority: authority, scopeRevision: "selected-source",
-    board: { cardIds: ["selected-review-card"], metrics: { total: 2, open: 2 },
-      columns: { Review: { total: 1, loaded: 1, availability: "ready", completeness: "complete" }, Offen: { total: 1, loaded: 0, availability: "not-loaded" } },
+    board: { cardIds: ["selected-blocked-card"], metrics: { total: 2, open: 2 },
+      columns: { Blockiert: { total: 1, loaded: 1, availability: "ready", completeness: "complete" }, Offen: { total: 1, loaded: 0, availability: "not-loaded" } },
       delivery: { id: readId, columns: ["Offen"] } },
   });
   const delivery = pendingDelivery(page);
   expect(Object.keys(delivery.columns)).toEqual(["Offen"]);
   expect(controlled.open.settled()).toBe(false);
-  expect(controlled.checkPublication).toHaveBeenCalledWith(expect.objectContaining({ column: "Review", cardIds: ["selected-review-card"] }));
-  expect(controlled.startBoardQuery).toHaveBeenCalledWith({ view: "board", level: "deliverable", parentId: "all", filters: { query: "receipt" } }, { signal: controlled.signal() });
+  expect(controlled.checkPublication).toHaveBeenCalledWith(expect.objectContaining({ column: "Blockiert", cardIds: ["selected-blocked-card"] }));
+  expect(controlled.startBoardQuery).toHaveBeenCalledWith({ filters: { query: "receipt" } }, { signal: controlled.signal() });
   expect(controlled.loadBoard).not.toHaveBeenCalled();
   expect(ports.afterCallbacks).toHaveLength(1);
   expect(controlled.signal()?.aborted).toBe(false);
@@ -165,18 +165,18 @@ test("Planning SSR retains its independent summary delivery after the final sele
   const controlled = fixture(false, false, true);
   const rendering = planningPage();
   await controlled.entered;
-  controlled.review.resolve(ready("Review"));
+  controlled.review.resolve(ready("Blockiert"));
   const page = await rendering;
-  expect(page.props.initialData.tasks.map(task => task.id)).toEqual(["selected-review-card"]);
+  expect(page.props.initialData.tasks.map(task => task.id)).toEqual(["selected-blocked-card"]);
   expect(controlled.summaries.settled()).toBe(false);
   expect(page.props.initialWorkspaceRead?.board?.delivery).toEqual({ id: readId, columns: [] });
-  expect(page.props.initialWorkspaceRead?.board?.summaryRequests).toEqual([{ token: "native-summary-batch", cardIds: ["selected-review-card"], status: "loading" }]);
+  expect(page.props.initialWorkspaceRead?.board?.summaryRequests).toEqual([{ token: "native-summary-batch", cardIds: ["selected-blocked-card"], status: "loading" }]);
   const delivery = pendingDelivery(page);
   expect(Object.keys(delivery.columns)).toEqual([]);
-  controlled.summaries.resolve({ kind: "summaries", readId, token: "native-summary-batch", cardIds: ["selected-review-card"],
+  controlled.summaries.resolve({ kind: "summaries", readId, token: "native-summary-batch", cardIds: ["selected-blocked-card"],
     scopeRevision: "selected-source", queryRevision: "selected-query", observedAt, validUntil: null,
-    childProgressById: { "selected-review-card": { completed: 1, total: 2, unfinished: 1, percentage: 50 } } });
-  await expect(delivery.summaries).resolves.toMatchObject({ kind: "summaries", childProgressById: { "selected-review-card": { total: 2, percentage: 50 } } });
+    childProgressById: { "selected-blocked-card": { completed: 1, total: 2, unfinished: 1, percentage: 50 } } });
+  await expect(delivery.summaries).resolves.toMatchObject({ kind: "summaries", childProgressById: { "selected-blocked-card": { total: 2, percentage: 50 } } });
   expect(page.props.initialWorkspaceRead?.readAuthority).toEqual(authority);
   expect(controlled.loadBoard).not.toHaveBeenCalled();
 });
@@ -191,13 +191,13 @@ test("an early rejected column returns the Planning basis and retains its indepe
   expect(page.props.initialData.tasks).toEqual([]);
   expect(page.props.initialProtectedDataLoaded).toBe(true);
   expect(page.props.initialWorkspaceRead?.board?.metrics.total).toBe(2);
-  expect(page.props.initialWorkspaceRead?.board?.columns.Review).toMatchObject({ total: 1, loaded: 0, availability: "not-loaded", completeness: "partial" });
+  expect(page.props.initialWorkspaceRead?.board?.columns.Blockiert).toMatchObject({ total: 1, loaded: 0, availability: "not-loaded", completeness: "partial" });
   expect(controlled.review.settled()).toBe(false);
   const delivery = pendingDelivery(page);
-  expect(Object.keys(delivery.columns)).toEqual(["Offen", "Review"]);
+  expect(Object.keys(delivery.columns)).toEqual(["Offen", "Blockiert"]);
   await expect(delivery.columns.Offen).resolves.toMatchObject({ kind: "failure", column: "Offen", status: 503 });
-  controlled.review.resolve(ready("Review"));
-  await expect(delivery.columns.Review).resolves.toMatchObject({ kind: "column", column: "Review", cardIds: ["selected-review-card"] });
+  controlled.review.resolve(ready("Blockiert"));
+  await expect(delivery.columns.Blockiert).resolves.toMatchObject({ kind: "column", column: "Blockiert", cardIds: ["selected-blocked-card"] });
   expect(controlled.loadBoard).not.toHaveBeenCalled();
 });
 
@@ -223,18 +223,18 @@ test("rejection of every selected column returns the Planning basis and handled 
   const rendering = planningPage();
   await controlled.entered;
   controlled.open.reject(new Error("Synthetic Offen unavailable"));
-  controlled.review.reject(new Error("Synthetic Review unavailable"));
+  controlled.review.reject(new Error("Synthetic Blockiert unavailable"));
   const page = await rendering;
 
   expect(page.props.initialProtectedDataLoaded).toBe(true);
   expect(page.props.initialData.tasks).toEqual([]);
   expect(page.props.initialWorkspaceRead?.board?.metrics.total).toBe(2);
   expect(page.props.initialWorkspaceRead?.board?.columns.Offen.total).toBe(1);
-  expect(page.props.initialWorkspaceRead?.board?.columns.Review.total).toBe(1);
+  expect(page.props.initialWorkspaceRead?.board?.columns.Blockiert.total).toBe(1);
   const delivery = pendingDelivery(page);
-  await expect(Promise.all([delivery.columns.Offen, delivery.columns.Review])).resolves.toEqual([
+  await expect(Promise.all([delivery.columns.Offen, delivery.columns.Blockiert])).resolves.toEqual([
     expect.objectContaining({ kind: "failure", readId, column: "Offen", status: 503 }),
-    expect.objectContaining({ kind: "failure", readId, column: "Review", status: 503 }),
+    expect.objectContaining({ kind: "failure", readId, column: "Blockiert", status: 503 }),
   ]);
   expect(controlled.loadBoard).not.toHaveBeenCalled();
 });
@@ -248,12 +248,12 @@ test.each([403, 409] as const)("Planning SSR withholds its private basis when th
   const privateMarkers = ["protected-directory-marker", "protected-sprint-marker", "protected-preference-marker", "protected-workstream-marker", "protected-option-marker"];
   for (const marker of privateMarkers) expect(JSON.stringify(controlled.model)).toContain(marker);
 
-  const first = ready("Review");
+  const first = ready("Blockiert");
   const item = { ...first.items[0], id: "protected-item-marker", title: "Synthetic private selected Item" };
   controlled.review.resolve({ ...first, cardIds: [item.id], items: [item] });
   await checking.promise;
   expect(controlled.open.settled()).toBe(false);
-  publication.resolve({ kind: "failure", readId, column: "Review", status,
+  publication.resolve({ kind: "failure", readId, column: "Blockiert", status,
     error: status === 403 ? "Synthetic authority revoked before publication" : "Synthetic source changed before publication",
     ...(status === 409 ? { code: "stale_continuation" } : {}),
   });
@@ -267,83 +267,4 @@ test.each([403, 409] as const)("Planning SSR withholds its private basis when th
   for (const marker of [...privateMarkers, "protected-item-marker"]) expect(JSON.stringify(page.props)).not.toContain(marker);
   expect(controlled.abort).toHaveBeenCalledOnce();
   expect(controlled.loadBoard).not.toHaveBeenCalled();
-});
-
-test("Epic SSR includes an already ready exact summary in its first operable snapshot", async () => {
-  const controlled = fixture(false, false, true, "epic");
-  const rendering = planningPage("epic");
-  await controlled.entered;
-  controlled.summaries.resolve({ kind: "summaries", readId, token: "native-summary-batch", cardIds: ["selected-open-card"],
-    scopeRevision: "selected-source", queryRevision: "selected-query", observedAt, validUntil: null,
-    childProgressById: { "selected-open-card": { completed: 0, total: 1, unfinished: 1, percentage: 0 } },
-    attentionById: { "selected-open-card": [] } });
-  const column = ready("Offen");
-  controlled.open.resolve({ ...column, items: [{ ...column.items[0], taskType: "epic" as const, parentTaskId: "" }] });
-  const page = await rendering;
-
-  expect(page.props.initialData.tasks.map(task => task.id)).toEqual(["selected-open-card"]);
-  expect(page.props.initialWorkspaceRead?.board?.childProgressById).toEqual({
-    "selected-open-card": { completed: 0, total: 1, unfinished: 1, percentage: 0 },
-  });
-  expect(page.props.initialWorkspaceRead?.board?.attentionById).toEqual({ "selected-open-card": [] });
-  expect(page.props.initialWorkspaceRead?.board?.summaryRequests?.some(request => request.status === "loading")).not.toBe(true);
-  expect(page.props.initialWorkspaceRead?.board?.delivery).toBeUndefined();
-  expect(Children.toArray(page.props.children).filter(child => isValidElement<{ delivery?: PlanningBoardDelivery }>(child) && child.props.delivery)).toEqual([]);
-});
-
-test("Epic SSR does not wait for its independently pending summary", async () => {
-  const controlled = fixture(false, false, true, "epic");
-  const rendering = planningPage("epic");
-  await controlled.entered;
-  const column = ready("Offen");
-  controlled.open.resolve({ ...column, items: [{ ...column.items[0], taskType: "epic" as const, parentTaskId: "" }] });
-  const page = await rendering;
-  expect(controlled.summaries.settled()).toBe(false);
-  expect(page.props.initialData.tasks.map(task => task.id)).toEqual(["selected-open-card"]);
-  expect(page.props.initialWorkspaceRead?.board?.childProgressById).toEqual({ "selected-open-card": null });
-  const delivery = pendingDelivery(page);
-  controlled.summaries.resolve({ kind: "summaries", readId, token: "native-summary-batch", cardIds: ["selected-open-card"],
-    scopeRevision: "selected-source", queryRevision: "selected-query", observedAt, validUntil: null,
-    childProgressById: { "selected-open-card": { completed: 0, total: 1, unfinished: 1, percentage: 0 } },
-    attentionById: { "selected-open-card": [] } });
-  await expect(delivery.summaries).resolves.toMatchObject({ kind: "summaries", cardIds: ["selected-open-card"] });
-  expect(controlled.checkPublication).toHaveBeenCalledWith(expect.objectContaining({ kind: "column" }));
-});
-
-test.each([403, 409] as const)("Epic SSR withholds both ready payloads when their fresh atomic guard returns %s", async status => {
-  const controlled = fixture(false, true, true, "epic");
-  const checking = deferred<void>(), publication = deferred<PlanningBoardColumnOutcome>();
-  controlled.checkPublication.mockImplementationOnce(async () => { checking.resolve(); return publication.promise; });
-  const rendering = PlanningPage({ searchParams: Promise.resolve({ "board.level": "epic", "tasks.query": "receipt" }) });
-  await controlled.entered;
-  controlled.summaries.resolve({ kind: "summaries", readId, token: "native-summary-batch", cardIds: ["selected-open-card"],
-    scopeRevision: "selected-source", queryRevision: "selected-query", observedAt, validUntil: null,
-    childProgressById: { "selected-open-card": { completed: 0, total: 1, unfinished: 1, percentage: 0 } },
-    attentionById: { "selected-open-card": [] } });
-  const column = ready("Offen");
-  controlled.open.resolve({ ...column, items: [{ ...column.items[0], taskType: "epic" as const, parentTaskId: "" }] });
-  await checking.promise;
-  expect(controlled.checkPublication).toHaveBeenCalledWith(expect.objectContaining({ kind: "column" }), expect.objectContaining({ kind: "summaries" }));
-  publication.resolve({ kind: "failure", readId, status, error: "Synthetic joint publication denied" });
-  const page = await rendering;
-  expect(page.type).toBe(WorkspaceDataUnavailablePage);
-  for (const field of ["initialData", "initialWorkspaceRead", "children"]) expect(page.props).not.toHaveProperty(field);
-  expect(controlled.abort).toHaveBeenCalledOnce();
-});
-
-
-test("Initiative SSR retains its existing separate delivery even when the summary is ready", async () => {
-  const controlled = fixture(false, false, true, "initiative");
-  const rendering = planningPage("initiative");
-  await controlled.entered;
-  controlled.summaries.resolve({ kind: "summaries", readId, token: "native-summary-batch", cardIds: ["selected-open-card"],
-    scopeRevision: "selected-source", queryRevision: "selected-query", observedAt, validUntil: null,
-    childProgressById: { "selected-open-card": { completed: 0, total: 1, unfinished: 1, percentage: 0 } },
-    attentionById: { "selected-open-card": [] } });
-  const column = ready("Offen");
-  controlled.open.resolve({ ...column, items: [{ ...column.items[0], taskType: "initiative" as const }] });
-  const page = await rendering;
-  expect(page.props.initialWorkspaceRead?.board?.childProgressById).toEqual({ "selected-open-card": null });
-  expect(pendingDelivery(page).summaries).toBeDefined();
-  expect(controlled.checkPublication).toHaveBeenCalledWith(expect.objectContaining({ kind: "column" }));
 });

@@ -20,10 +20,10 @@ test("own settings appear together while pending and only the acknowledged profi
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data: initial }),
     saveOwnProfileSettings: () => response.promise,
   } });
-  const saving = planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "After" }, uiPreferences: { ...preference, defaultTaskView: "table" } });
-  expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: "After" }, uiPreference: { defaultTaskView: "table" }, save: { phase: "saving" } });
+  const saving = planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "After" }, uiPreferences: { ...preference, defaultWorkspace: "backlog" } });
+  expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: "After" }, uiPreference: { defaultWorkspace: "backlog" }, save: { phase: "saving" } });
   expect(planning.protectedCache()?.profiles[0].focus).toBe("Before");
-  response.resolve({ profile: { ...profile, focus: "After" }, uiPreference: { ...preference, defaultTaskView: "table", updatedAt: "saved" }, notificationPreferences: [] });
+  response.resolve({ profile: { ...profile, focus: "After" }, uiPreference: { ...preference, defaultWorkspace: "backlog", updatedAt: "saved" }, notificationPreferences: [] });
   await expect(saving).resolves.toMatchObject({ ok: true });
   expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: "After" }, uiPreference: { updatedAt: "saved" }, save: { phase: "saved" } });
   expect(planning.protectedCache()?.profiles[0].focus).toBe("After");
@@ -51,13 +51,13 @@ test("an old read from another area cannot replace a confirmed own profile or pe
   const read = deferred<typeof initial>();
   const { planning } = createPlanningState({ userId: "account-a", initialData: initial, initialWorkspace: "profile", adapter: {
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data: await read.promise }),
-    saveOwnProfileSettings: async () => ({ profile: { ...profile, focus: "Confirmed" }, uiPreference: { ...preference, defaultTaskView: "table" }, notificationPreferences: [] }),
+    saveOwnProfileSettings: async () => ({ profile: { ...profile, focus: "Confirmed" }, uiPreference: { ...preference, defaultWorkspace: "backlog" }, notificationPreferences: [] }),
   } });
   const reading = planning.refreshWorkspace("planning");
-  await planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "Confirmed" }, uiPreferences: { ...preference, defaultTaskView: "table" } });
+  await planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "Confirmed" }, uiPreferences: { ...preference, defaultWorkspace: "backlog" } });
   read.resolve(initial);
   await reading;
-  expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: "Confirmed" }, uiPreference: { defaultTaskView: "table" } });
+  expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: "Confirmed" }, uiPreference: { defaultWorkspace: "backlog" } });
   expect(planning.protectedCache()?.profiles[0].focus).toBe("Confirmed");
 });
 

@@ -55,7 +55,7 @@ function PlanningComposition({ state = "ready", tours = false, areaTitle = "Plan
     />
     <output className="sr-only" aria-label="Destination">{destination}</output>
     <TaskGitHubSyncQueue open={githubOpen} tasks={[]} comments={[]} pending={false} githubInstallationAvailable githubUserConnected githubConnectionState="connected" waitingGitHubCommentCount={0} githubReauthFailed={false} authBusy={false} onClose={() => setGithubOpen(false)} onOpenTask={() => {}} onReconnect={() => {}} onSyncLinkedGitHubTasks={() => {}} onSyncTaskToGitHub={() => {}} />
-    {tours ? <FeatureTourProvider planningState={owner.planning} currentProfile={null} data={emptyPlanningShellState} openTaskPanel={() => {}} selectedTaskId={null} setView={() => {}} setWorkspace={() => {}} source="supabase" workspace="planning" /> : null}
+    {tours ? <FeatureTourProvider planningState={owner.planning} currentProfile={null} data={emptyPlanningShellState} openTaskPanel={() => {}} selectedTaskId={null} setWorkspace={() => {}} source="supabase" workspace="planning" /> : null}
   </main>;
 }
 

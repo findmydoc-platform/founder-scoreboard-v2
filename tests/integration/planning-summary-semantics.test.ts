@@ -1,3 +1,4 @@
+import { projectPlanningBoard } from "../helpers/planning-board-reference";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
@@ -50,16 +51,15 @@ test("complete summary predicates preserve negative relationship blocker depende
       const query = { view: "board" as const, filters: { query: key } };
       const context = { authorized: true, actorProfileId: actors.founder.profileId, query };
       const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
-      const { projectPlanningBoard } = await importTestModule("src/features/planning/server/planning-board-projection.ts", { "server-only": {} });
       const referenceClient = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-      const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, query: { view: "complete" } });
+      const complete = await loadPlanningWorkspaceModel(referenceClient, { ...context, complete: true });
       expect(complete.status).toBe("ready");
       if (complete.status !== "ready") throw new Error("Complete legacy negative-signal reference was unavailable");
       const reference = projectPlanningBoard(complete.model, context);
       expect(reference.status).toBe("ready");
       if (reference.status !== "ready") throw new Error("Complete legacy negative-signal projection was unavailable");
       expect(new Set(reference.model.board!.cardIds)).toEqual(new Set(cases.map(example => id(example.id))));
-      for (const example of cases) expect(reference.model.board!.attentionById![id(example.id)].map((signal: { id: string }) => signal.id), example.id).toEqual(example.signals);
+      for (const example of cases) expect(reference.model.board!.attentionById![id(example.id)]!.map((signal: { id: string }) => signal.id), example.id).toEqual(example.signals);
       expect(reference.model.board!.metrics.blocked).toBe(5);
       const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
       const input = request("founder", `/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(query))}`);

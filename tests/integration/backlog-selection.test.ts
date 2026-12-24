@@ -16,7 +16,7 @@ test("selected Backlog searches the full authorized description scope before pag
   await f.db.query("update public.tasks set status='Erledigt',updated_at='2000-01-01T00:00:00Z' where id=$1", [epicId]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", {"server-only":{}});
   const client = createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,query:{view:"complete"}});
+  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete Backlog reference was unavailable");
   const filters = {...DEFAULT_BACKLOG_FILTERS,query};
   const full = buildBacklogTableViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete",people:"complete",sprints:"complete",commitments:"complete"}},filters);
@@ -154,7 +154,7 @@ test("selected Initiative Backlog searches beyond 1000 rows and includes complet
   await f.db.query("update public.tasks set status='Erledigt' where id=$1", [`${f.prefix}-selected-initiative-1008`]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", {"server-only":{}});
   const client = createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,query:{view:"complete"}});
+  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete strategic Backlog reference was unavailable");
   const filters = {...DEFAULT_BACKLOG_FILTERS,level:"initiative" as const,query,epic:epicId};
   const full = buildBacklogOverviewViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete",people:"complete",sprints:"complete",commitments:"complete"}},filters,false);
