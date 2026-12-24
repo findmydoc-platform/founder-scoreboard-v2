@@ -197,4 +197,10 @@ test("Discussion excludes confirmed and marked legacy review mirrors before the 
   ]);
   const direct = await fixture.rpc("planning_task_timeline", { p_item_id: id, p_limit: 500 }, "founder");
   expect(direct.status).toBeGreaterThanOrEqual(400);
+  const externalView = new URL("/rest/v1/planning_visible_external_comments", fixture.local.API_URL);
+  externalView.searchParams.set("task_id", `eq.${id}`);
+  const directDiscussion = await fixture.nativeFetch(externalView, {
+    headers: { apikey: fixture.local.ANON_KEY, Authorization: `Bearer ${fixture.actors.founder.token}` },
+  });
+  expect(directDiscussion.status).toBeGreaterThanOrEqual(400);
 }), 60_000);

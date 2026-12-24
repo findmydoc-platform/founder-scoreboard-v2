@@ -173,7 +173,7 @@ test.each([
   let now = Date.parse(observedAt);
   const session = { userId: "entry-user", revision: "entry-session", expiresAt: Date.parse("2026-11-13T01:00:00Z") / 1000, user: { id: "entry-user" } };
   const { normalizePlanningBoardQuery, planningBoardQueryKey } = await import("@/features/planning/model/planning-board-query");
-  const query = normalizePlanningBoardQuery({ filters: { quick: ["week"] } });
+  const query = normalizePlanningBoardQuery({ level: "initiative", filters: { quick: ["week"] } });
   const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, { total: status === "Offen" ? sample.before.length : 0, loaded: status === "Offen" ? sample.before.length : 0, completeness: "complete", continuation: null }])) as import("@/features/planning/model/planning-board-query").PlanningBoardResult["columns"];
   const board: import("@/features/planning/model/planning-board-query").PlanningBoardResult = { query, queryKey: planningBoardQueryKey(query), revision: "query-1", observedAt, cardIds: sample.before, columns, childProgressById: {}, metrics: { total: sample.before.length, open: sample.before.length, blocked: 0, done: 0 }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 1, latestUpdatedAt: "r1" } };
   const sprints = [{ id: "week-sprint", name: "Synthetic Sprint", status: "planning", startDate: sample.startDate, endDate: sample.endDate, reviewDueAt: "", scoreLocked: false }] as import("@/lib/types").Sprint[];
@@ -202,7 +202,7 @@ test.each([
 test("week reuse without a complete Sprint time basis requests its scope and cannot certify source equality", async () => {
   const { normalizePlanningBoardQuery, planningBoardQueryKey } = await import("@/features/planning/model/planning-board-query");
   const { session, read } = sourceOwner();
-  const query = normalizePlanningBoardQuery({ filters: { quick: ["week"] } });
+  const query = normalizePlanningBoardQuery({ level: "initiative", filters: { quick: ["week"] } });
   let contents = 0, versions = 0;
   const { planning } = createPlanningState({ userId: session.userId, initialData: data, initialSession: session,
     initialWorkspaceRead: { ...read, query, queryKey: planningBoardQueryKey(query), coverage: { ...read.coverage, sprints: "partial" } }, adapter: {

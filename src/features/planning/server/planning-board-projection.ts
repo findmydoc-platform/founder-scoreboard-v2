@@ -46,7 +46,11 @@ export function projectPlanningBoard(model: PlanningWorkspaceModel, context: Pla
     return { status: "ready", model: { ...model, query, queryRevision: revision } };
   }
   const data = planningWorkspaceModelToPlanningShellState(model);
-  const filtered = buildPlanningTaskTableViewModel({ currentProfile: model.people.find(person => person.id === context.actorProfileId) || null, data, filters: query.filters, includeAssignedSubIssueParents: true });
+  const deliveryBoard = query.level === "deliverable" && query.view === "board";
+  const filterData = deliveryBoard ? { ...data, sprints: [], tasks: data.tasks.map(task => ({
+    ...task, definitionOfDone: "", reviewOwnerProfileId: "",
+  })) } : data;
+  const filtered = buildPlanningTaskTableViewModel({ currentProfile: model.people.find(person => person.id === context.actorProfileId) || null, data: filterData, filters: query.filters, includeAssignedSubIssueParents: true });
   const matches = filtered.visibleTasks.filter(task => task.taskType === query.level && (query.level !== "deliverable" || task.placement === "board") && (query.parentId === "all" || task.parentTaskId === query.parentId));
   const completed = matches.filter(task => normalizeStatus(task.status) === "Erledigt").sort(query.level === "deliverable"
     ? (left, right) => left.order - right.order || left.id.localeCompare(right.id, "en")
@@ -83,7 +87,7 @@ export function projectPlanningBoard(model: PlanningWorkspaceModel, context: Pla
     blockers: model.blockers?.filter(blocker => contextIds.has(blocker.taskId)),
     board: { query, column, queryKey, revision, observedAt: new Date().toISOString(), cardIds: [...cardIds], childProgressById, columns,
       workstreams: [...new Set(model.items.map(item => item.workstream).filter(Boolean))].sort((left, right) => left.localeCompare(right, "de")),
-      attentionById: Object.fromEntries(cards.map(card => [card.id, taskPlanningAttentionSignals(card, data)])),
+      attentionById: Object.fromEntries(cards.map(card => [card.id, taskPlanningAttentionSignals(card, data).filter(signal => !deliveryBoard || !["definition-of-done-missing", "evidence-missing"].includes(signal.id))])),
       levelTotals: { epic: model.items.filter(task => task.taskType === "epic").length, initiative: model.items.filter(task => task.taskType === "initiative").length, deliverable: model.items.filter(task => task.taskType === "deliverable" && (query.level !== "deliverable" || task.placement === "board")).length },
       metrics: { total: matches.length, open: matches.length - completed.length, done: completed.length, blocked: matches.filter(task => normalizeStatus(task.status) === "Blockiert" || task.dependsOn || hasOpenWaitingRelation(task.id, data.tasks, data.taskRelations)).length },
       viewerOpenSubIssueIdsByDeliverableId: Object.fromEntries(Object.entries(filtered.viewerOpenSubIssueIdsByDeliverableId).filter(([id]) => cardIds.has(id))),

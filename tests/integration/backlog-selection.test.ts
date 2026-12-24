@@ -9,9 +9,9 @@ test("selected Backlog searches the full authorized description scope before pag
   await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee)
     select $1||'-selected-deliverable-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Selected Backlog Item '||n,$2,'deliverable',$3,'Offen','P2',n*2,'approved',$4,$4
     from generate_series(1,1008) n`, [f.prefix,query,f.initiativeId,f.actors.founder.profileId]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner)
-    values($1,'findmydoc-founder-execution','Unmatched rank context','Different description','deliverable',$3,'Offen','P2',1,'approved',$4),
-    ($2,'findmydoc-founder-execution','Completed matching history',$5,'deliverable',$3,'Erledigt','P2',0,'approved',$4)`, [`${f.prefix}-rank-decoy`,`${f.prefix}-completed-match`,f.initiativeId,f.actors.founder.profileId,query]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,placement)
+    values($1,'findmydoc-founder-execution','Unmatched rank context','Different description','deliverable',$3,'Offen','P2',1,'approved',$4,'backlog'),
+    ($2,'findmydoc-founder-execution','Completed matching history',$5,'deliverable',$3,'Erledigt','P2',0,'approved',$4,'board')`, [`${f.prefix}-rank-decoy`,`${f.prefix}-completed-match`,f.initiativeId,f.actors.founder.profileId,query]);
   // Context completion occurs after its descendants are created; no parent-lock bypass.
   await f.db.query("update public.tasks set status='Erledigt',updated_at='2000-01-01T00:00:00Z' where id=$1", [epicId]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", {"server-only":{}});
@@ -229,7 +229,7 @@ test("selected Backlog hydrates bounded references with one fresh pre-RPC admiss
   expect(body.model.items).toEqual(reference!.items);
   const byId=(rows:{id:string}[])=>[...rows].sort((left,right)=>left.id.localeCompare(right.id));
   expect(byId(body.model.people)).toEqual(byId(reference!.people));expect(byId(body.model.sprints)).toEqual(byId(reference!.sprints));
-  expect(body.model.items).toHaveLength(22);expect(body.model.sprints.map((row:{id:string})=>row.id)).toEqual([sprintId]);
+  expect(body.model.items).toHaveLength(22);expect(body.model.sprints).toEqual([]);
   expect(body.readActor).toEqual({profileId:f.actors.founder.profileId,platformRole:"founder"});expect(body.readAuthority.deadline).toBeGreaterThan(Date.now());
   expect(body.model.selection.sourceRevision).toBeTruthy();expect(Date.parse(body.model.selection.validUntil)).toBeGreaterThan(Date.now());
   const next=await GET(f.request("founder",`/api/backlog-data?scope=${encodeURIComponent(JSON.stringify({...scope,continuation:body.model.selection.continuation}))}`));expect(next.status).toBe(200);const second=await next.json();

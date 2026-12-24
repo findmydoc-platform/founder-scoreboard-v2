@@ -64,8 +64,8 @@ test.each(["epic", "initiative"] as const)("the complete TypeScript %s reference
   const parentId = `${level}-Erledigt-0046`;
   const childType = level === "epic" ? "initiative" : "deliverable";
   rows.push(
-    { id: "open-child", title: "Open child", task_type: childType, approval_status: "approved", status: "Offen", parent_task_id: parentId },
-    { id: "done-child", title: "Done child", task_type: childType, approval_status: "approved", status: "Erledigt", parent_task_id: parentId },
+    { id: "open-child", title: "Open child", task_type: childType, placement: childType === "deliverable" ? "board" : null, approval_status: "approved", status: "Offen", parent_task_id: parentId },
+    { id: "done-child", title: "Done child", task_type: childType, placement: childType === "deliverable" ? "board" : null, approval_status: "approved", status: "Erledigt", parent_task_id: parentId },
     { id: "grandchild", title: "Open grandchild", task_type: level === "epic" ? "deliverable" : "sub_issue", approval_status: "approved", status: "Offen", parent_task_id: "open-child" },
   );
   const first = await reader.load({ ...context, query: { level, filters: { query: "Strategic" } } });
