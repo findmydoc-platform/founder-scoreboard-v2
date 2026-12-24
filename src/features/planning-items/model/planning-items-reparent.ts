@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
 import type { DbPlanningItemRaciAssignment, DbPlanningItemStrategy, DbTask } from "@/lib/planning-row-types";
 import type { Task } from "@/lib/types";
+import { samePlanningRevision } from "./planning-revision-timestamp";
 import { createPlanningItems, type PlanningDecisionCore } from "./planning-items-runner";
 import { createSupabasePlanningItemsStore } from "./planning-items-store-supabase";
 import type { ActOnItem, PlanningAction, PlanningError, PlanningItems, PlanningResult } from "./planning-items";
@@ -61,14 +62,6 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 function records(value: unknown) { return Array.isArray(value) ? value.flatMap((row) => record(row) ? [row as Record<string, unknown>] : []) : []; }
 function validTimestamp(value: unknown): value is string { return typeof value === "string" && Boolean(value) && !Number.isNaN(Date.parse(value)); }
-function subMillisecondFraction(timestamp: string): string {
-  const match = /:\d{2}\.\d{3}(\d+)/.exec(timestamp);
-  return (match?.[1] || "").replace(/0+$/, "");
-}
-
-function sameRevision(left: string, right: string): boolean {
-  return Date.parse(left) === Date.parse(right) && subMillisecondFraction(left) === subMillisecondFraction(right);
-}
 function invalid(reason: string): PlanningError { return { code: "invalidCommand", issues: [{ path: "command.action", reason }] }; }
 function conflict(reason: string): PlanningError { return { code: "conflict", reason: "state", details: { planningReparentReason: reason } }; }
 function action(command: ActOnItem): ReparentAction | null { return command.action.kind === "changeParent" ? command.action : null; }
@@ -151,7 +144,7 @@ function decide(actionInput: ReparentAction, state: PlanningReparentState, profi
   if (!item || (state.expectedKind !== "any" && item.kind !== state.expectedKind)) return { ok: false as const, error: conflict("itemMissing") };
   if (item.kind !== "initiative" && item.kind !== "deliverable" && item.kind !== "sub_issue") return { ok: false as const, error: invalid("reparentUnsupported") };
   if (item.trashed) return { ok: false as const, error: conflict("trashed") };
-  if (actionInput.expectedRevision && !sameRevision(actionInput.expectedRevision, item.revision)) return { ok: false as const, error: { code: "conflict", reason: "revision" } as PlanningError };
+  if (actionInput.expectedRevision && !samePlanningRevision(actionInput.expectedRevision, item.revision)) return { ok: false as const, error: { code: "conflict", reason: "revision" } as PlanningError };
   if (!state.actor || state.actor.id !== profileId) return { ok: false as const, error: { code: "forbidden", reason: "reparentRequiresContributor" } as PlanningError };
   const operational = state.actor.role === "ceo" || state.actor.role === "deputy";
   if ((item.kind === "initiative" || item.kind === "deliverable") && !operational) return { ok: false as const, error: { code: "forbidden", reason: "reparentRequiresOperationalLead" } as PlanningError };

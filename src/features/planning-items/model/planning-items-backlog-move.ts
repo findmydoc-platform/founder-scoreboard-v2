@@ -1,4 +1,5 @@
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
+import { samePlanningRevision } from "./planning-revision-timestamp";
 import { createPlanningItems, type PlanningDecisionCore } from "./planning-items-runner";
 import { createSupabasePlanningItemsStore } from "./planning-items-store-supabase";
 import type {
@@ -168,7 +169,10 @@ export const backlogMoveDecisionCore: PlanningDecisionCore<BacklogMoveState, Bac
       || source.status === "Erledigt"
       || targetItem.status === "Erledigt"
     ) return { ok: false, error: { code: "conflict", reason: "state" } };
-    if (source.revision !== action.expectedRevision || targetItem.revision !== destination.reference.expectedRevision) {
+    if (
+      !samePlanningRevision(source.revision, action.expectedRevision)
+      || !samePlanningRevision(targetItem.revision, destination.reference.expectedRevision)
+    ) {
       return { ok: false, error: { code: "conflict", reason: "revision" } };
     }
     const orderChanges = plannedOrder(state, source.id, targetItem.id, destination.placement);

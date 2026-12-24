@@ -203,6 +203,30 @@ test("module denies role, stale revision, and inactive state before the writer",
   assert.equal(inactiveFixture.rpcCalls.length, 0);
 });
 
+test("rank revisions accept equivalent offsets and reject a one-microsecond difference", async () => {
+  const model = await loadBacklogMoveModule();
+  const source = row("source", 10, "2026-08-12 10:00:00.000123+00");
+  const targetRow = row("target", 20, "2026-08-12T10:01:00Z");
+  const fixture = supabaseFixture({ requested: [source, targetRow], active: [source, targetRow] });
+  const planning = model.createBacklogMovePlanningItems(fixture.client);
+  const move = {
+    taskId: source.id,
+    targetTaskId: targetRow.id,
+    placement: "after",
+    expectedTaskUpdatedAt: "2026-08-12T12:00:00.000123+02:00",
+    expectedTargetUpdatedAt: targetRow.updated_at,
+  };
+  const equivalent = await planning.run({ actor, mode: "preview", command: model.backlogMoveCommand(move) });
+  assert.equal(equivalent.status, "previewed");
+  const stale = await planning.run({
+    actor,
+    mode: "commit",
+    command: model.backlogMoveCommand({ ...move, expectedTaskUpdatedAt: "2026-08-12T12:00:00.000124+02:00" }),
+  });
+  assert.deepEqual(stale, { ok: false, error: { code: "conflict", reason: "revision" } });
+  assert.equal(fixture.rpcCalls.length, 0);
+});
+
 test("Browser error mapping remains stable", async () => {
   const protocol = await loadBacklogOrderRoute(true);
   const response = await protocol.PATCH({ taskId: "source", targetTaskId: "target", placement: "after", expectedTaskUpdatedAt: "2026-08-12T10:00:00.000Z", expectedTargetUpdatedAt: "2026-08-12T10:01:00.000Z" });
