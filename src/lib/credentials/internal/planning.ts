@@ -253,7 +253,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       const call = structuredClone(invocation);
       if (action !== "planning.approval.decide" || observedKind !== "initiative" || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== "decideApproval"
         || call.command.action.itemId !== targetId || !targetId || await current()) return rejected();
-      return createPlanningApprovalPlanningItems(service, "initiative").run({ ...call, actor: actor.actor, mode: "commit" });
+      return createPlanningApprovalPlanningItems(service).run({ ...call, actor: actor.actor, mode: "commit" });
     },
     async runBacklogMove(invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
@@ -282,7 +282,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       const call = structuredClone(invocation);
       if (action !== "planning.task.create" || !actor.ok || !profile || !rolePermitsAction("governance.ceo", profile.platformRole)
         || call.command.kind !== "actOnItem" || call.command.action.kind !== "decideApproval" || !createdInitiativeIds.has(call.command.action.itemId) || await current()) return rejected();
-      return createPlanningApprovalPlanningItems(service, "initiative").run({ ...call, actor: actor.actor, mode: "commit" });
+      return createPlanningApprovalPlanningItems(service).run({ ...call, actor: actor.actor, mode: "commit" });
     },
     async validateContent(content: Parameters<typeof validateStoredPlanningContent>[1]) {
       if (action !== "planning.task.create" || await current()) throw Object.assign(new Error("Planungselement konnte nicht geprüft werden."), { code: "42501" });

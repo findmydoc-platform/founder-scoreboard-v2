@@ -27,7 +27,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     }),
   });
   if (!result.ok) {
-    const mapped = planningApprovalError(result.error, "Initiative");
+    const mapped = planningApprovalError(result.error);
     return NextResponse.json({error:mapped.message,code:result.error.code,...(result.error.code==="conflict"&&result.error.reason==="revision"?{conflictReason:"revision"}:{})},{status:mapped.status});
   }
   const task = planningApprovalTaskFromResult(result);
