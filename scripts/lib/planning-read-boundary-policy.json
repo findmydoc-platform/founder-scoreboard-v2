@@ -1247,6 +1247,13 @@
     },
     {
       "from": "src/features/planning-items/server/planning-backlog-read-source.ts",
+      "kind": "from",
+      "target": "planning_item_strategy",
+      "fingerprint": "790ede2d1c947bf177faa06be95f311993539237065667fcae4a5977cc2b2ba2",
+      "contract": "BACKLOG-SELECTED"
+    },
+    {
+      "from": "src/features/planning-items/server/planning-backlog-read-source.ts",
       "kind": "rpc",
       "target": "planning_backlog_selection",
       "fingerprint": "e40c75a1f55a8a390aed9ab188bca789a8075767007270d610bed64003d86001",
