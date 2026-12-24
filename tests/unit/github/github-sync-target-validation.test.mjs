@@ -408,3 +408,19 @@ test("rejects an unrelated issue even when its number and repository match", asy
 function githubMarker(taskId) {
   return `<!-- founderops-task-id:${taskId} -->`;
 }
+
+
+test("correction replaces a damaged footer without duplicating managed markers or removing surrounding notes", async () => {
+  const task = sourceTask({ description: "Current FounderOps context" });
+  const { github, requests } = await loadGitHub({
+    number: 42, html_url: task.githubIssueUrl, title: "[Deliverable] Validate linked target",
+    body: ["Notes preceding the managed brief.", "", "<!-- founderops-managed-brief -->", "Outdated content", githubMarker(task.id), "", "## GitHub notes", "Keep this."].join("\n"),
+  });
+  await github.projectTaskGitHubIssue({ task, token: "installation-token" });
+  const body = requests[1].body.body;
+  assert.equal(body.match(/<!-- founderops-managed-brief -->/g).length, 1);
+  assert.match(body, /Notes preceding the managed brief/);
+  assert.match(body, /## Context\nCurrent FounderOps context/);
+  assert.match(body, /## GitHub notes\nKeep this/);
+  assert.doesNotMatch(body, /Outdated content/);
+});

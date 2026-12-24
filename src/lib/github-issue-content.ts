@@ -237,7 +237,15 @@ export function taskIssueUpdateBody(task: IssueContentTask, existingBody?: strin
   const marker = taskIssueMarker(task.id);
   const managed = githubIssueManagedBody(existingBody, task.id);
   if (!managed) {
-    if (task.taskType === "sub_issue" && !optionalBriefSections(task).length && !existingBody.includes(githubIssueBriefStart)) {
+    const start = existingBody.indexOf(githubIssueBriefStart);
+    if (start >= 0) {
+      const end = existingBody.indexOf(marker);
+      if (end < start || existingBody.lastIndexOf(githubIssueBriefStart) !== start || !hasExactTaskIssueMarker(existingBody, task.id)) {
+        throw new Error("Der verwaltete Abschnitt des GitHub Issues konnte nicht eindeutig abgegrenzt werden.");
+      }
+      return [existingBody.slice(0, start).trim(), desiredBody, existingBody.slice(end + marker.length).trim()].filter(Boolean).join("\n\n");
+    }
+    if (task.taskType === "sub_issue" && !optionalBriefSections(task).length) {
       return existingBody.includes(marker) ? existingBody : `${existingBody.trimEnd()}\n\n${marker}`;
     }
     return [existingBody.replace(marker, "").trim(), desiredBody].filter(Boolean).join("\n\n");
