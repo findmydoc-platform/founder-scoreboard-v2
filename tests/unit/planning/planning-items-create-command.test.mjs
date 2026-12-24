@@ -410,7 +410,7 @@ test("Create request hashes distinguish content beyond the former truncation bou
 
 test("create replay survives changed mention expansion diagnostics", async () => {
   const create = await loadCreate();
-  const rawItems = [{ itemType: "deliverable", title: "Mention replay", description: "x".repeat(65_000) + " @all other-org/outside-repo#123", ownerId: actor.profileId }];
+  const rawItems = [{ itemType: "deliverable", title: "Mention replay", description: "x".repeat(64_500) + " @all other-org/outside-repo#123", ownerId: actor.profileId }];
   const responseItems = [{ itemType: "deliverable", item: { id: "saved-task" } }];
   let expanded = false;
   let stored = null;

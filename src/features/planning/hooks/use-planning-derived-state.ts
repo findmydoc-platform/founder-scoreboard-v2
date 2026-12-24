@@ -21,7 +21,6 @@ type UsePlanningDerivedStateOptions = {
   setInitiativeDialogDefaults: PlanningViewState["setInitiativeDialogDefaults"];
   setEpicDialogDefaults: PlanningViewState["setEpicDialogDefaults"];
   setTaskDialogDefaults: PlanningViewState["setTaskDialogDefaults"];
-  statusGuardTaskId: string | null;
   view: ViewMode;
   workspace: AppWorkspace;
 };
@@ -37,7 +36,6 @@ export function usePlanningDerivedState({
   setInitiativeDialogDefaults,
   setEpicDialogDefaults,
   setTaskDialogDefaults,
-  statusGuardTaskId,
   view,
   workspace,
 }: UsePlanningDerivedStateOptions) {
@@ -62,14 +60,15 @@ export function usePlanningDerivedState({
     view,
     workspace,
   });
-  const statusGuardTask = statusGuardTaskId ? data.tasks.find((task) => task.id === statusGuardTaskId) : null;
 
+  const selectedBoardTasks = boardResult
+    ? sortTasks((workspaceTasks || data.tasks).filter(task => boardResult.cardIds.includes(task.id)).sort((left, right) => left.id.localeCompare(right.id, "en")))
+    : visibleTasks;
   return {
     filtersAvailable,
     headerActions,
     metrics: tableResult?.metrics || boardResult?.metrics || metrics,
-    statusGuardTask,
     viewerOpenSubIssueIdsByDeliverableId: boardResult?.viewerOpenSubIssueIdsByDeliverableId || viewerOpenSubIssueIdsByDeliverableId,
-    visibleTasks: tableResult ? tableResult.rowIds.flatMap(id => data.tasks.find(task => task.id === id) || []) : boardResult ? sortTasks(data.tasks.filter(task => boardResult.cardIds.includes(task.id)).sort((left, right) => left.id.localeCompare(right.id, "en"))) : visibleTasks,
+    visibleTasks: tableResult ? tableResult.rowIds.flatMap(id => data.tasks.find(task => task.id === id) || []) : selectedBoardTasks,
   };
 }

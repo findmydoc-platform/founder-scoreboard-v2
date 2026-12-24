@@ -201,7 +201,10 @@ function AuthorityPage({ restricted, network }: { restricted: boolean; network: 
     initialUserId: "navigation-user", initialWorkspace: "planning", initialCurrentProfile: { id: "authority-profile", name: "Authority Person", githubLogin: "authority-person", platformRole: restricted ? "viewer" : "ceo" } });
   useEffect(() => { owner.configure(network.client, "planning", null); }, [owner, network]);
   return <><p>Authority task: {owner.data.tasks[0]?.title || "cleared"}</p><p>Authority role: {owner.planningState.currentProfile()?.platformRole}</p>
-    <button onClick={() => { void owner.planningState.refreshWorkspace("planning"); }}>Read before authority change</button></>;
+    <p>Authority save: {owner.planningState.taskDetail(task.id).saveStatus}</p>
+    <button onClick={() => { void owner.planningState.refreshWorkspace("planning"); }}>Read before authority change</button>
+    {!restricted && <button onClick={() => { void owner.planningState.beginTaskEdit(task).save({ placement: "backlog" }); }}>Move before authority change</button>}
+  </>;
 }
 function AuthorityNavigationStory() {
   const [restricted, setRestricted] = useState(false);
@@ -212,7 +215,8 @@ function AuthorityNavigationStory() {
   return <PlanningStateLifetimeContext.Provider value={lifetime}>
     <button onClick={() => setRestricted(true)}>Receive restricted page</button>
     <button onClick={network.completeHeader}>Complete previous authority read</button>
-    <AuthorityPage key={String(restricted)} restricted={restricted} network={network} />
+    <button onClick={network.confirm}>Complete previous authority write</button>
+    <AuthorityPage restricted={restricted} network={network} />
   </PlanningStateLifetimeContext.Provider>;
 }
 export const ChangedAuthorityDiscardsPriorProtectedResult: Story = {
@@ -220,10 +224,13 @@ export const ChangedAuthorityDiscardsPriorProtectedResult: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Read before authority change" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Move before authority change" }));
+    await expect(canvas.getByText("Authority save: saving")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Receive restricted page" }));
     await expect(canvas.getByText("Authority task: cleared")).toBeVisible();
     await expect(canvas.getByText("Authority role: viewer")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Complete previous authority read" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Complete previous authority write" }));
     await expect(canvas.getByText("Authority task: cleared")).toBeVisible();
   },
 };

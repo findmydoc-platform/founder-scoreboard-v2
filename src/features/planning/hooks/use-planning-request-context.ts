@@ -8,15 +8,12 @@ const devProfileStateKey = "fmd-planning-dev-profile-v1";
 type UsePlanningRequestContextOptions = {
   source: "supabase";
   profiles: Profile[];
-  currentGithubLogin: string;
   currentProfileId?: string;
 };
 
-export function usePlanningRequestContext({ source, profiles, currentGithubLogin, currentProfileId = "" }: UsePlanningRequestContextOptions) {
+export function usePlanningRequestContext({ source, profiles, currentProfileId = "" }: UsePlanningRequestContextOptions) {
   const [devProfileId, setDevProfileId] = useState("");
-  const actualProfile = profiles.find((profile) => profile.id === currentProfileId)
-    || profiles.find((profile) => profile.githubLogin === currentGithubLogin)
-    || null;
+  const actualProfile = currentProfileId ? profiles.find(profile => profile.id === currentProfileId) || null : null;
   const devRoleSwitchAvailable = source === "supabase"
     && isLocalLoginSimulationEnabled()
     && (actualProfile?.platformRole === "ceo" || actualProfile?.platformRole === "deputy");

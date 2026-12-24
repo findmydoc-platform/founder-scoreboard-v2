@@ -1,6 +1,5 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
 import { useFounderEventCommands } from "@/features/events/hooks/use-founder-event-commands";
 import type { PlanningCommandContext } from "@/features/planning/hooks/planning-command-context";
 import { useNotificationCommands } from "@/features/planning/hooks/use-notification-commands";
@@ -31,8 +30,6 @@ type UsePlanningCommandRegistryOptions = {
   selectedTask: Task | null;
   setFilters: PlanningViewState["setFilters"];
   setInitiativeDialogDefaults: PlanningViewState["setInitiativeDialogDefaults"];
-  setStatusGuardNotice: Dispatch<SetStateAction<string>>;
-  setStatusGuardTaskId: Dispatch<SetStateAction<string | null>>;
   setTaskDialogDefaults: PlanningViewState["setTaskDialogDefaults"];
   setView: PlanningViewState["setView"];
   setWorkspace: (workspace: AppWorkspace) => void;
@@ -51,8 +48,6 @@ export function usePlanningCommandRegistry({
   selectedTask,
   setFilters,
   setInitiativeDialogDefaults,
-  setStatusGuardNotice,
-  setStatusGuardTaskId,
   setTaskDialogDefaults,
   setView,
   setWorkspace,
@@ -62,8 +57,6 @@ export function usePlanningCommandRegistry({
     ...commandContext,
     closeTaskPanel,
     refreshCurrentWorkspaceModel,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setTaskDialogDefaults,
   });
   const { syncTaskToGitHub, updateTask } = taskMutationCommands;
@@ -76,8 +69,7 @@ export function usePlanningCommandRegistry({
     planningState: commandContext.planningState,
     canChangeTaskStatus: commandContext.canChangeTaskStatus,
     data,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
+    setSaveError: commandContext.setSaveError,
     updateTask,
   });
   useProfileUiPreferenceSync({

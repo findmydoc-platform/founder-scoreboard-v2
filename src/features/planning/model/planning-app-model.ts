@@ -250,20 +250,8 @@ export function statusOptionsForRole(status: string, canManageTaskMeta: boolean,
   return taskStatuses.filter((item) => item !== "Erledigt");
 }
 
-export function founderStatusGuardMessage(status: TaskStatus, currentStatus?: string) {
-  if (currentStatus && normalizeStatus(currentStatus) === "Erledigt" && status !== "Erledigt") {
-    return founderCompletedTaskGuardMessage();
-  }
-  if (status !== "Erledigt") return "";
-  return "Founder können Aufgaben nicht direkt auf Erledigt setzen. Wenn die Arbeit fertig ist, verschiebe sie in Review. Wenn du gerade nicht weiterkommst, nutze Blockiert und melde den konkreten Blocker.";
-}
-
-export function founderCompletedTaskGuardMessage() {
-  return "Diese Aufgabe ist final erledigt. Nur CEO kann sie wieder öffnen.";
-}
-
-export function founderTaskAssignmentGuardMessage() {
-  return "Founder können nur den Status ihrer eigenen Aufgaben ändern.";
+export function taskWorkflowForbiddenMessage() {
+  return "Deine Rolle oder Zuständigkeit erlaubt diese Änderung nicht.";
 }
 
 export function reviewOwnerForTask(task: Pick<Task, "parentTaskId"> & Pick<Partial<Task>, "reviewOwnerProfileId">, items: Task[]) {
