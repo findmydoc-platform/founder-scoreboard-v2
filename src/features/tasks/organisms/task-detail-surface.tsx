@@ -249,7 +249,8 @@ function HydratedTaskDetailSurface({
     : [];
   const canCreateDirectChild = directChildType === "sub_issue"
     ? controller.permissions.canCreateSubIssue
-    : Boolean(directChildType && controller.permissions.canManageTaskMeta);
+    : Boolean(directChildType && controller.permissions.canManageTaskMeta
+      && !(directChildType === "deliverable" && task.approvalStatus === "rejected"));
   const currentInitiative = initiative;
   const relationshipGroups = buildTaskRelationshipRows(task, allTasks, relations);
   const relationshipAccess = taskRelationshipAccess({ task, initiative: currentInitiative, profile: currentProfile, unrestricted: false, operationalCorrection });

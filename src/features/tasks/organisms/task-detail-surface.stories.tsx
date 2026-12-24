@@ -134,6 +134,46 @@ export const CommentDraftSurvivesTabsItemsAndDetailSurfaces: Story = {
   },
 };
 
+function initiativeWithDeliverable(approvalStatus: "proposed" | "approved" | "rejected") {
+  const initiative = taskDetailStoryTask({
+    id: "initiative",
+    title: "Onboarding verbessern",
+    taskType: "initiative",
+    approvalStatus,
+  });
+  const deliverable = taskDetailStoryTask({
+    id: "deliverable",
+    title: "Einstieg testen",
+    parentTaskId: initiative.id,
+    parentApprovalStatus: approvalStatus,
+  });
+  return { task: initiative, allTasks: [initiative, deliverable], subIssues: [deliverable] };
+}
+
+export const RejectedInitiativeKeepsExistingDeliverables: Story = {
+  args: { ...initiativeWithDeliverable("rejected"), surface: "modal" },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button", { name: "Deliverable hinzufügen" })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("link", { name: "Einstieg testen" }));
+    await expect(args.onOpenTask).toHaveBeenCalledWith("deliverable");
+  },
+};
+
+export const ProposedInitiativeAllowsNewDeliverables: Story = {
+  args: initiativeWithDeliverable("proposed"),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable hinzufügen" }));
+    await expect(args.onCreateSubIssue).toHaveBeenCalledOnce();
+  },
+};
+
+export const ApprovedInitiativeAllowsNewDeliverables: Story = {
+  args: initiativeWithDeliverable("approved"),
+  play: ProposedInitiativeAllowsNewDeliverables.play,
+};
+
 export const StoredUpdateTimestamp: Story = {
   args: {
     task: { ...task, updatedAt: "2026-11-05T14:51:00", fixedDate: "2026-11-19" },
