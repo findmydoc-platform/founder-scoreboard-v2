@@ -132,6 +132,32 @@ export async function verifyAuthorizationSecurity(client, failures) {
       and has_table_privilege(role.oid, relation.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) as exposed
     from pg_class as relation where relation.oid=to_regclass('workspace_private.planning_detail_area_revision')`)).rows[0];
   if (!detailRevision?.rls || detailRevision.exposed) failures.push("Detail area revisions must remain private with RLS and no client or service table grants");
+  const completionBoundary = (await client.query(`select
+    exists(select 1 from pg_policies where schemaname = 'public' and tablename = 'audit_log'
+      and policyname = 'audit_log_protect_completion_insert' and permissive = 'RESTRICTIVE'
+      and cmd = 'INSERT' and roles = array['authenticated']::name[]
+      and with_check = '(action <> ''planning_item.completed''::text)') as reserved,
+    (select count(*) = 2 from information_schema.triggers
+      where event_object_schema = 'public' and event_object_table = 'audit_log'
+        and trigger_name = 'audit_log_guard_completion' and action_timing = 'BEFORE'
+        and action_orientation = 'ROW' and event_manipulation in ('UPDATE', 'DELETE')
+        and action_statement = 'EXECUTE FUNCTION workspace_private.guard_completion_audit()')
+      and exists(select 1 from pg_trigger where tgrelid = 'public.audit_log'::regclass
+        and tgname = 'audit_log_guard_completion' and tgenabled in ('O', 'A')) as immutable`)).rows[0];
+  if (!completionBoundary?.reserved || !completionBoundary.immutable) {
+    failures.push("Completion audit events must be reserved for trusted writes and immutable");
+  }
+  const reviewImports = (await client.query(`select relation.relrowsecurity,
+    has_table_privilege('service_role', relation.oid, 'SELECT') as service_read,
+    has_table_privilege('service_role', relation.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') as service_write,
+    exists(select 1 from (values ('anon'), ('authenticated')) as client_role(name)
+      where has_table_privilege(client_role.name, relation.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')) as client_access,
+    exists(select 1 from pg_policy where polrelid = relation.oid) as has_policies
+    from pg_class relation where relation.oid = to_regclass('public.task_review_comment_imports')`)).rows[0];
+  if (!reviewImports?.relrowsecurity || !reviewImports.service_read || reviewImports.service_write
+    || reviewImports.client_access || reviewImports.has_policies) {
+    failures.push("Review comment import receipts must allow only service-role reads with RLS enabled");
+  }
   const observationConfirmation = "public.apply_google_team_workweek_observations(uuid,integer,jsonb,timestamptz)";
   const confirmationPrivileges = await client.query(
     `select to_regprocedure($1) is not null as exists,
