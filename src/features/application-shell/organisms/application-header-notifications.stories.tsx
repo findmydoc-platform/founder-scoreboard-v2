@@ -11,7 +11,11 @@ import { taskDetailModelToPlanningShellState } from "@/features/tasks/model/task
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
 import type { HeaderNotification } from "@/lib/types";
 import { createBrowserSessionAdapter } from "@/lib/credentials/browser";
-import { itemPageHeaderData, itemPageModel, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../../tests/helpers/task-detail-page-browser-fixture";
+import { itemPageBoardResponse, itemPageHeaderData, itemPageModel, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../../tests/helpers/task-detail-page-browser-fixture";
+
+const model = itemPageModel();
+const boardItem = { ...model.item, placement: "board" as const };
+const boardDetail = { ...model, item: boardItem };
 
 const notification: HeaderNotification = {
   id: 597, type: "task.assigned", actorProfileId: "", actorLabel: "System", recipientProfileId: itemPageProfile.id,
@@ -36,7 +40,7 @@ function NotificationPlanningPage({ host = "planning", targetPath = "", outcome,
     initialCurrentProfile={itemPageProfile} headerData={pageHeader} calendarProfiles={readyHeaderSlot([itemPageProfile])}>
     <PlatformReleaseArchive releases={[releaseStoryFixture()]} />
   </PlatformReleasesShell>;
-  const data = taskDetailModelToPlanningShellState(itemPageModel());
+  const data = taskDetailModelToPlanningShellState(boardDetail);
   return <><PlanningApp
     initialData={loaded ? data : { ...data, tasks: [] }} initialHeaderData={pageHeader}
     initialWorkspace="planning" source="supabase" authRequired initialAuthUser={itemPageUser}
@@ -70,7 +74,8 @@ const meta = {
         if (args.delayedCount) return new Promise<Response>(resolve => { completeCountResponse = () => resolve(Response.json({ ...receipt, unreadCount: slot.unreadCount })); });
         return Response.json({ ...receipt, unreadCount: slot.unreadCount });
       }
-      if (path === "/api/tasks/item-page-task/detail-data") return Response.json({ taskDetail: itemPageModel(), unavailable: [] });
+      if (path === "/api/planning-board-data") return itemPageBoardResponse(input, init, args.loaded === false ? [] : [{ ...boardItem, detailAvailability: "summary" }]);
+      if (path === "/api/tasks/item-page-task/detail-data") return Response.json({ taskDetail: boardDetail, unavailable: [] });
       if (path === "/api/notifications/597" && init?.method === "PATCH") {
         const action = JSON.parse(String(init.body)).action;
         statusActions.push(action);
