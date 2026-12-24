@@ -26,9 +26,9 @@
     "SPRINT-COMPLETION": {
       "consumer": "COMPLETE / current Sprint completion foundation",
       "owner": "Planning",
-      "reason": "Scope all completion inputs to one verified Sprint and check original user admission before publication and commit.",
+      "reason": "Scope completion details to one verified Sprint and check original user admission before publication.",
       "evidence": "tests/unit/planning/sprint-completion-basis-route.test.ts; tests/integration/sprint-completion-basis-credential.test.ts; docs/planning-item-read-contracts.md",
-      "expiresWhen": "Replace only with an equally complete authorized Sprint completion foundation."
+      "expiresWhen": "Remove when Sprint completion details and receipt reads are retired."
     },
     "SPRINT-ASSESSMENT": {
       "consumer": "ASSESS / complete selected Sprint assessment",
@@ -38,11 +38,11 @@
       "expiresWhen": "Replace only with an equally complete current authorized assessment contract."
     },
     "DELIVERABLE-REVIEW": {
-      "consumer": "REVIEW / decision for one opened Deliverable",
+      "consumer": "REVIEW / historical basis for one opened Deliverable",
       "owner": "Planning",
       "reason": "Read proved target evidence and Sprint-lock and temporal support with an original-user publication fence.",
       "evidence": "tests/unit/planning/deliverable-review-basis-route.test.ts; tests/integration/deliverable-review-basis-credential.test.ts; docs/planning-item-read-contracts.md",
-      "expiresWhen": "Replace only with an equally scoped authorized decision foundation."
+      "expiresWhen": "Remove when the Deliverable Review basis read is retired."
     },
     "BOARD": {
       "consumer": "BOARD / PERSONAL / TABLE selection",
@@ -62,7 +62,7 @@
       "consumer": "BACKLOG",
       "owner": "Backlog feature owner",
       "reason": "Preserve the explicitly selected capped unscoped compatibility API and legacy fixture callers. Visible Backlog levels and Structure use their scoped contracts; a failed or missing receipt never selects this path.",
-      "evidence": "tests/unit/planning/backlog-planning-state.test.mjs; tests/integration/sprint-commitment-concurrency.test.ts",
+      "evidence": "tests/unit/planning/backlog-planning-state.test.mjs; tests/integration/backlog-support.test.ts",
       "expiresWhen": "Remove only after the explicit unscoped compatibility operation and its retained callers are retired."
     },
     "DETAIL": {
@@ -111,7 +111,7 @@
       "consumer": "SPRINT-TASKS / SPRINT-ASSIGN / REVIEW / ASSESS / COMPLETE",
       "owner": "Sprint feature owner",
       "reason": "Retain existing complete and action-specific Sprint bases, lock checks and authority.",
-      "evidence": "tests/integration/planning-credential-actions.test.ts; tests/integration/sprint-commitment-concurrency.test.ts; docs/planning-item-read-contracts.md",
+      "evidence": "tests/integration/planning-credential-actions.test.ts; tests/integration/backlog-support.test.ts; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove each corresponding read on accepted #658, #659, #660 or #661."
     },
     "CONTEXT": {
@@ -136,7 +136,7 @@
       "expiresWhen": "Remove corresponding reads on accepted #664 and #665; recheck discussion binding under #649."
     },
     "OPERATION": {
-      "consumer": "DETAIL / BACKLOG / SPRINT-ASSIGN / REVIEW operation admission",
+      "consumer": "DETAIL / BACKLOG operation admission",
       "owner": "Owner of the named feature or integration in the consumer inventory",
       "reason": "Existing mutation preparation retains its target, parent, canonical version and lock basis. A UI collection cannot replace admission.",
       "evidence": "tests/integration/planning-credential-actions.test.ts; tests/integration/planning-trash-maintenance-credential.test.ts; docs/planning-item-read-contracts.md",
@@ -702,30 +702,6 @@
       "references": 1
     },
     {
-      "from": "src/features/planning-items/model/planning-items-review.ts",
-      "kind": "rpc",
-      "target": "prepare_planning_review_command",
-      "fingerprint": "64c1b5e5e5ecde996817f9076bb0d19cb26954ad3dbe2eba022d44eb7bf6535f",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-items-sprint-assignment.ts",
-      "kind": "from",
-      "target": "tasks",
-      "fingerprint": "3dae945242d4e31930aeb70331f730350d03f87bdfbb0f3189a6484a90b49daf",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-items-sprint-assignment.ts",
-      "kind": "from",
-      "target": "tasks",
-      "fingerprint": "4601173b15536af985c139ec250669e76f860a273b8e95e0ed83b00c4d8eb6d3",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
       "from": "src/features/planning-items/model/planning-items-team-canonical-item.ts",
       "kind": "from",
       "target": "active_tasks",
@@ -1191,22 +1167,6 @@
       "references": 1
     },
     {
-      "from": "src/lib/credentials/internal/planning-sprint.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "d2abe5267d20a44bd672dae632d9da03a1c62502dda9bebbce8a90866a03a83b",
-      "contract": "SPRINT",
-      "references": 1
-    },
-    {
-      "from": "src/lib/credentials/internal/planning-sprint.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "dc6138ff80cd96f5fad473196ca3a6d78d7e9c7d5865c5f7ffdf6871dbcabdaa",
-      "contract": "SPRINT",
-      "references": 1
-    },
-    {
       "from": "src/lib/credentials/internal/planning.ts",
       "kind": "from",
       "target": "tasks",
@@ -1218,15 +1178,7 @@
       "from": "src/lib/credentials/internal/planning.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "083d3f1c79e70135697cf3833f268d79462ed1b5b3bd1fee5128f67645625bc0",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "kind": "from",
-      "target": "planning_item_raci_assignments",
-      "fingerprint": "59a2ec26bfe660411fe75e5376dd5bb775b3da33d2b2ee1e8d8b934e0ddb7464",
+      "fingerprint": "cee8386d7297a300395ff38084e913299560939d8609bda1289d8c72c688bd9f",
       "contract": "OPERATION",
       "references": 1
     },

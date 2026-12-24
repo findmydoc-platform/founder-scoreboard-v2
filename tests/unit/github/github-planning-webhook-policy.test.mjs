@@ -120,7 +120,7 @@ test("owned label additions map to explicit desired state while removals reconci
     kind: "update",
     patch: { status: "Blockiert" },
   });
-  assert.deepEqual(decide("labeled", ["label:review:ready"], { issue: issue({ labels: ["review:ready"] }) }), { kind: "request_review" });
+  assert.deepEqual(decide("labeled", ["label:review:ready"], { issue: issue({ labels: ["review:ready"] }) }), { kind: "reconcile", reason: "review_retired" });
   assert.deepEqual(decide("unlabeled", ["label:p1-high"]), {
     kind: "reconcile",
     reason: "managed_label_removed",
@@ -206,7 +206,7 @@ test("managed Project fields become FounderOps changes while unowned fields stay
     kind: "update",
     patch: { status: "Blockiert" },
   });
-  assert.deepEqual(decideProject("Status", "Review"), { kind: "request_review" });
+  assert.deepEqual(decideProject("Status", "Review"), { kind: "reconcile", reason: "review_retired" });
   assert.deepEqual(decideProject("Sprint", { title: "Sprint 2", startDate: "2026-08-24" }, {
     resolvedSprintId: "sprint-two",
   }), {

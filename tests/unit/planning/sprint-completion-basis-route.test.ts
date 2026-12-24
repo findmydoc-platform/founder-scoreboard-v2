@@ -32,7 +32,7 @@ test("completion preflight publishes a separate authorized result without loadin
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(await response.json()).toEqual(read);
-  expect(requirePlanningContext).toHaveBeenCalledWith(request, "planning.sprint.lock", id);
+  expect(requirePlanningContext).toHaveBeenCalledWith(request, "planning.sprint.completion.read", id);
   expect(loadSprintCompletion).toHaveBeenCalledWith(request.signal);
   expect(readSprintLock).not.toHaveBeenCalled();
   expect(readSprintTaskRows).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DeliverableReviewBasis, DeliverableReviewBasisResult } from "@/features/reviews/model/deliverable-review-basis";
 import type { PlatformRole } from "@/lib/types";
@@ -12,14 +12,6 @@ export type ReviewBasisActor = Readonly<{
   role: PlatformRole;
   deadline: number;
   key: string;
-}>;
-
-export type ReviewDecisionFence = Readonly<{
-  actor: ReviewBasisActor;
-  taskUpdatedAt: string;
-  sourceRevision: string;
-  validUntil: string;
-  deadline: number;
 }>;
 
 type SignedBasis = Readonly<{
@@ -62,23 +54,6 @@ function sign(actor: ReviewBasisActor, basis: SignedBasis) {
 
 function encode(actor: ReviewBasisActor, basis: SignedBasis) {
   return Buffer.from(JSON.stringify({ ...basis, signature: sign(actor, basis) })).toString("base64url");
-}
-
-export function readReviewDecisionFence(actor: ReviewBasisActor, token: string, taskId: string, taskUpdatedAt?: string): ReviewDecisionFence | null {
-  try {
-    if (token.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
-    const { signature, ...basis } = JSON.parse(Buffer.from(token, "base64url").toString()) as SignedBasis & { signature: string };
-    const now = Date.now();
-    if (basis.taskId !== taskId || (taskUpdatedAt && basis.taskUpdatedAt !== taskUpdatedAt) || !timestamp(basis.taskUpdatedAt)
-      || typeof basis.sourceRevision !== "string" || !basis.sourceRevision
-      || !timestamp(basis.evaluatedAt) || Date.parse(basis.evaluatedAt) > now || !timestamp(basis.validUntil) || Date.parse(basis.validUntil) <= now
-      || !Number.isSafeInteger(basis.deadline) || basis.deadline <= now || actor.deadline <= now
-      || typeof signature !== "string" || !/^[a-f0-9]{64}$/.test(signature)
-      || !timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(sign(actor, basis), "hex"))) return null;
-    return { actor, taskUpdatedAt: basis.taskUpdatedAt, sourceRevision: basis.sourceRevision, validUntil: basis.validUntil, deadline: Math.min(actor.deadline, basis.deadline) };
-  } catch {
-    return null;
-  }
 }
 
 export async function readPlanningDeliverableReviewBasis(

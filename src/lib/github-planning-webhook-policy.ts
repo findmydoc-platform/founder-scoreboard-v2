@@ -64,8 +64,7 @@ export type GitHubPlanningProjectSnapshot = Readonly<{
 export type GitHubPlanningChangeDecision =
   | Readonly<{ kind: "ignored"; reason: "unowned_change" | "already_aligned" }>
   | Readonly<{ kind: "reconcile"; reason: string }>
-  | Readonly<{ kind: "update"; patch: Readonly<Record<string, unknown>> }>
-  | Readonly<{ kind: "request_review" }>;
+  | Readonly<{ kind: "update"; patch: Readonly<Record<string, unknown>> }>;
 
 const managedLabels = new Set([
   "task",
@@ -294,11 +293,7 @@ export function decideGitHubIssuePlanningChange({
         ? { kind: "ignored", reason: "already_aligned" }
         : { kind: "update", patch: { status: "Blockiert" } };
     }
-    if (label === "review:ready") {
-      return task.taskType === "deliverable" && task.status !== "Review"
-        ? { kind: "request_review" }
-        : { kind: "reconcile", reason: "review_label_not_actionable" };
-    }
+    if (label === "review:ready") return { kind: "reconcile", reason: "review_retired" };
     return { kind: "reconcile", reason: "projection_only_label" };
   }
 
@@ -373,13 +368,7 @@ export function decideGitHubProjectPlanningChange({
   if (field === "Status") {
     const status = typeof value === "string" ? githubProjectStatusToFounderOps(value) : null;
     if (!status) return { kind: "reconcile", reason: "project_status_invalid" };
-    if (status === "Review") {
-      return task.taskType === "deliverable" && task.status !== "Review"
-        ? { kind: "request_review" }
-        : task.status === "Review"
-          ? { kind: "ignored", reason: "already_aligned" }
-          : { kind: "reconcile", reason: "review_status_not_actionable" };
-    }
+    if (status === "Review") return { kind: "reconcile", reason: "review_retired" };
     return task.status === status
       ? { kind: "ignored", reason: "already_aligned" }
       : { kind: "update", patch: { status } };

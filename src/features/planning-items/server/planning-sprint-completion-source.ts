@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SprintCompletionOutcome, SprintCompletionRead, SprintCompletionSource } from "@/features/sprint/model/sprint-completion-read";
 import type { SprintLockReceipt } from "@/features/sprint/model/sprint-lock";
@@ -17,7 +17,7 @@ export type SprintCompletionAccess = Readonly<{
 }>;
 
 type RawCompletionSprint = DbSprint & { project_id: string; lock_result: unknown };
-export type SprintCompletionTask = Pick<DbTask, "id" | "parent_task_id" | "title" | "description" | "status" | "priority"
+type SprintCompletionTask = Pick<DbTask, "id" | "parent_task_id" | "title" | "description" | "status" | "priority"
   | "owner" | "assignee" | "workstream" | "sort_order" | "estimate_hours" | "definition_of_done" | "evidence_link" | "issue_number" | "issue_url"
   | "github_issue_number" | "github_issue_url" | "sprint_id" | "review_status" | "score_points" | "score_final" | "task_type" | "approval_status"
   | "score_relevant" | "carryover_count" | "original_sprint_id" | "problem_statement" | "intended_outcome" | "scope_constraints"
@@ -54,12 +54,6 @@ type CompletionFence = {
   deadline: number;
 };
 
-export type PreparedSprintCompletion = {
-  read: SprintCompletionRead;
-  foundation?: RawFoundation;
-  fence?: CompletionFence;
-};
-
 const date = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
 
 function sign(access: SprintCompletionAccess, fence: CompletionFence) {
@@ -70,22 +64,6 @@ function sign(access: SprintCompletionAccess, fence: CompletionFence) {
 
 function token(access: SprintCompletionAccess, fence: CompletionFence) {
   return Buffer.from(JSON.stringify({ ...fence, signature: sign(access, fence) })).toString("base64url");
-}
-
-function originalFence(access: SprintCompletionAccess, value: string, sprintId: string): CompletionFence | null {
-  try {
-    if (value.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
-    const { signature, ...fence } = JSON.parse(Buffer.from(value, "base64url").toString()) as CompletionFence & { signature: string };
-    const now = Date.now();
-    if (fence.sprintId !== sprintId || !date(fence.expectedUpdatedAt) || !date(fence.evaluatedAt) || !date(fence.validUntil)
-      || typeof fence.sourceRevision !== "string" || !fence.sourceRevision || Date.parse(fence.evaluatedAt) > now
-      || !Number.isSafeInteger(fence.deadline) || fence.deadline <= now || Date.parse(fence.validUntil) <= now
-      || typeof signature !== "string" || !/^[a-f0-9]{64}$/.test(signature)
-      || !timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(sign(access, fence), "hex"))) return null;
-    return { ...fence, deadline: Math.min(access.deadline, fence.deadline) };
-  } catch {
-    return null;
-  }
 }
 
 function storedReceipt(value: unknown, sprintId: string): SprintLockReceipt | null {
@@ -118,12 +96,10 @@ export async function observePlanningSprintCompletion(
   }
 }
 
-export async function preparePlanningSprintCompletion(
-  service: SupabaseClient, originalUser: SupabaseClient, access: SprintCompletionAccess, sprintId: string, displayedToken?: string,
-): Promise<SprintCompletionOutcome<PreparedSprintCompletion>> {
+export async function readPlanningSprintCompletion(
+  service: SupabaseClient, originalUser: SupabaseClient, access: SprintCompletionAccess, sprintId: string,
+): Promise<SprintCompletionOutcome<SprintCompletionRead>> {
   if (access.deadline <= Date.now()) return { status: "forbidden" };
-  const displayed = displayedToken === undefined ? undefined : originalFence(access, displayedToken, sprintId);
-  if (displayed === null) return { status: "stale" };
   try {
     const rpc = service.rpc("planning_sprint_completion_snapshot", {
       p_sprint_id: sprintId, p_actor_profile_id: access.profileId, p_actor_user_id: access.userId,
@@ -148,7 +124,6 @@ export async function preparePlanningSprintCompletion(
       || task.sprint_id !== sprintId || !date(task.updated_at))) {
       return { status: "unavailable" };
     }
-    let foundation: RawFoundation | undefined;
     if (!sprint.scoreLocked) {
       if (![row.accepted_adjustments,row.blocker_task_ids,row.profiles,row.commitments,row.meetings,row.attendance,row.strike_states].every(Array.isArray)
         || !row.profiles.some(profile => profile.id === access.profileId)) return { status: "unavailable" };
@@ -160,15 +135,12 @@ export async function preparePlanningSprintCompletion(
         || row.meetings.some(item => item.sprint_id !== sprintId) || row.attendance.some(item => !meetingIds.has(item.meeting_id))) {
         return { status: "unavailable" };
       }
-      foundation = row;
     }
 
     const observed = await observePlanningSprintCompletion(originalUser, access, sprintId);
     if (observed.status !== "ready") return observed.status === "notFound" ? { status: "stale" } : observed;
     const now = Date.now();
     if (observed.read.sourceRevision !== row.source_revision || Date.parse(row.valid_until) <= now) return { status: "stale" };
-    if (displayed && !sprint.scoreLocked && (displayed.sourceRevision !== row.source_revision || displayed.expectedUpdatedAt !== sprint.updatedAt
-      || Math.min(displayed.deadline, Date.parse(displayed.validUntil)) <= now)) return { status: "stale" };
     const blocked = sprint.scoreLocked ? "alreadyLocked" : row.open_objections > 0 ? "objections"
       : !sprint.endDate || !row.review_due_at ? "invalidSchedule"
         : Date.parse(row.review_due_at) > now ? "reviewWindow" : null;
@@ -176,13 +148,13 @@ export async function preparePlanningSprintCompletion(
       sprintId, expectedUpdatedAt: row.sprint.updated_at, sourceRevision: row.source_revision,
       evaluatedAt: row.evaluated_at, validUntil: row.valid_until, deadline: access.deadline,
     };
-    return { status: "ready", read: { foundation, fence: blocked ? undefined : displayed ?? currentFence, read: {
+    return { status: "ready", read: {
       ...observed.read, evaluatedAt: row.evaluated_at, validUntil: row.valid_until,
       basis: { sprint, tasks: row.tasks.map(task => ({ id: task.id, title: task.title, updatedAt: task.updated_at })) },
       tasksComplete: !sprint.scoreLocked, receipt, reviewDueAt: row.review_due_at, openObjections: row.open_objections,
       nextSprintId: row.next_sprint_id,
       decision: blocked ? { status: "blocked", reason: blocked } : { status: "ready", token: token(access, currentFence) },
-    } } };
+    } };
   } catch {
     return { status: "unavailable" };
   }

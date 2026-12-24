@@ -32,10 +32,6 @@ const processor = await importTestModule("src/lib/github-planning-webhook.ts", {
       return { claimed: 1, completed: 1, retryScheduled: 0, failed: 0, results: new Map() };
     },
   },
-  "@/features/planning-items/model/planning-items-review": {
-    createPlanningReviewPlanningItems: () => ({ run: async () => ({ ok: true, status: "committed" }) }),
-    requestPlanningReviewCommand: (itemId, input) => ({ itemId, input }),
-  },
   "@/features/planning-items/model/planning-items-reparent": {
     changePlanningParentCommand: (itemId, parentId, expectedRevision) => ({ kind: "reparent", itemId, parentId, expectedRevision }),
     createPlanningReparentPlanningItems: () => ({
