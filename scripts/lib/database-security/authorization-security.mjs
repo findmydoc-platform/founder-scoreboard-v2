@@ -1,3 +1,4 @@
+import { verifyArchivedPlanning } from "./retired-planning.mjs";
 import {
   mappedOwnerTeamWorkweekFunctions,
   mappedOwnerTeamWorkweekReadPolicies,
@@ -60,12 +61,6 @@ export async function verifyAuthorizationSecurity(client, failures) {
     ["public.platform_release_document_snapshot(text,uuid,text,text)", false, false],
     ["public.planning_release_reference_snapshot(uuid,uuid,text,text,timestamptz,jsonb)", false, true],
     ["public.platform_release_reference_publication_context()", true, true],
-    ["public.planning_sprint_assessment_snapshot(text,text,uuid,uuid,text,timestamptz)", false, true],
-    ["public.planning_sprint_assessment_publication_context(text)", true, true],
-    ["public.planning_sprint_completion_snapshot(text,text,uuid,uuid,timestamptz)", false, true],
-    ["public.planning_sprint_completion_publication_context(text)", true, true],
-    ["public.commit_sprint_completion_basis(text,timestamptz,jsonb,text[],jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,text,text,text,uuid,uuid,timestamptz,timestamptz,text)", false, true],
-    ["workspace_private.advance_external_sprint_completion_revision()", null, true],
     ["workspace_private.release_reference_pr_number(jsonb)", null, false],
     ["workspace_private.advance_release_reference_revision()", null, true],
   ]) {
@@ -81,24 +76,6 @@ export async function verifyAuthorizationSecurity(client, failures) {
       || entry.server_execute !== (userAllowed === false) || entry.definer !== definer || !entry.proconfig?.includes('search_path=""')) {
       failures.push(`Scoped read function violates its fixed execution boundary: ${signature}`);
     }
-  }
-  for (const [signature, server, definer] of [
-    ["public.planning_sprint_task_scope(text,uuid,uuid,text,timestamptz,text,text,jsonb,integer,text,timestamptz)", true, true],
-    ["public.planning_sprint_selected_matches(text,uuid,uuid,text,timestamptz,text,jsonb,text,timestamptz)", true, true],
-    ["public.planning_sprint_assignment_and_selected_matches(text,uuid,uuid,text,timestamptz,text,jsonb,text,timestamptz,timestamptz,timestamptz)", true, true],
-    ["public.planning_deliverable_review_basis(text,text,uuid,uuid,text,timestamptz)", true, true],
-    ["public.decide_planning_review_from_basis(text,timestamptz,text,uuid,uuid,text,timestamptz,text,timestamptz,text,text,text,jsonb,integer,text[],jsonb,text[],jsonb,text,text)", true, true],
-    ["workspace_private.planning_sprint_task_selection(text,uuid,uuid,text,timestamptz,text,text,jsonb,integer,text,timestamptz,boolean)", false, false],
-  ]) {
-    const sprintScope = (await client.query(`select procedure.prosecdef, procedure.proconfig,
-      has_function_privilege('anon',procedure.oid,'EXECUTE') as anon_execute,
-      has_function_privilege('authenticated',procedure.oid,'EXECUTE') as user_execute,
-      has_function_privilege('service_role',procedure.oid,'EXECUTE') as server_execute,
-      not exists(select 1 from aclexplode(coalesce(procedure.proacl,acldefault('f',procedure.proowner)))
-        where grantee=0 and privilege_type='EXECUTE') as public_denied
-      from pg_proc procedure where procedure.oid=to_regprocedure($1)`, [signature])).rows[0];
-    if (!sprintScope || sprintScope.prosecdef !== definer || !sprintScope.proconfig?.includes('search_path=""') || sprintScope.anon_execute
-      || sprintScope.user_execute || sprintScope.server_execute !== server || !sprintScope.public_denied) failures.push(`Sprint selection violates its execution boundary: ${signature}`);
   }
   const releaseRevision = (await client.query(`select relation.relrowsecurity as rls,
     exists(select 1 from pg_roles as role where role.rolname in ('anon','authenticated','service_role')
@@ -158,6 +135,9 @@ export async function verifyAuthorizationSecurity(client, failures) {
     ["public.update_administrator_planning_task_transaction_v2(text,timestamptz,jsonb,boolean,text,boolean,text,text[],jsonb)", true, false],
     ["public.update_team_planning_item_with_projection_transaction(uuid,text,text,text,timestamptz,uuid,text,jsonb,jsonb,jsonb,jsonb,text,text)", false, true],
     ["public.preview_planning_delivery_evidence(text,jsonb)", false, true],
+    ["public.prepare_planning_trash_command(text,text,text)", false, true],
+    ["public.mutate_planning_trash_command_transaction(text,text,text,integer,text,text,text,text)", false, true],
+    ["public.prepare_planning_relationship_command(text,text,bigint,text,text)", false, true],
     ["public.fail_github_issue_sync_transaction_cas(text,timestamptz,text,text)", false, true],
     ["public.finalize_claimed_github_issue_sync_v1(text,timestamptz,text,integer,text,timestamptz,text,jsonb,uuid,uuid,timestamptz,jsonb)", false, true],
   ]) {
@@ -179,6 +159,7 @@ export async function verifyAuthorizationSecurity(client, failures) {
       or (tgrelid = 'public.task_links'::regclass and tgname = 'task_links_lock_evidence_sources'
         and tgfoid = to_regprocedure('workspace_private.lock_evidence_link_tasks()')))`)).rows[0];
   if (kanbanGuards?.active_count !== 2) failures.push("Kanban workflow and evidence locking triggers must be enabled");
+  await verifyArchivedPlanning(client, failures);
   const legacyPlanningWriters = await client.query(`select procedure.oid::regprocedure::text as signature from pg_proc procedure
     join pg_namespace namespace on namespace.oid = procedure.pronamespace
     where namespace.nspname = 'public' and procedure.proname = any($1::text[])
