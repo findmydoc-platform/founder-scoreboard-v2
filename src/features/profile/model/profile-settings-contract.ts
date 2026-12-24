@@ -11,7 +11,7 @@ export type OwnProfileSettingsPatch = {
   profilePatch?: Partial<Pick<Profile, "focus" | "color" | "notificationsEnabled">>;
   profileColorDuplicateMode?: boolean;
   notificationEvents?: Record<string, boolean>;
-  uiPreferences?: Pick<ProfileUiPreference, "defaultWorkspace" | "defaultTaskView" | "planningFilters" | "expandedInitiativeIds">;
+  uiPreferences?: Pick<ProfileUiPreference, "defaultWorkspace" | "planningFilters">;
 };
 export type OwnProfileSettingsConfirmation = { profile: Profile; uiPreference?: ProfileUiPreference; notificationPreferences: NotificationPreference[] };
 export type ProfileSettingsSaveView = {

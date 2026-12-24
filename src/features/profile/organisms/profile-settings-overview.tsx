@@ -110,7 +110,7 @@ function ProfileSettingsForm({
   const assigneeOptions = [{ value: "Alle", label: "Alle Zuständigen" }, ...data.profiles.map((profile) => ({ value: profile.id, label: profile.name }))];
   const statusOptions = [{ value: "Alle", label: "Alle" }, ...DELIVERY_STATUSES.map((status) => ({ value: status, label: status }))];
   const priorityOptions = ["Alle", "P0", "P1", "P2", "P3", "P4"].map((priority) => ({ value: priority, label: priority }));
-  const quickFilterOptions = quickFilters.map((item) => ({ value: item.id, label: item.label }));
+  const quickFilterOptions = [{ value: "mine", label: "Meine Aufgaben" }, ...quickFilters.map((item) => ({ value: item.id, label: item.label }))];
 
   const updateDraft = <Key extends keyof ProfileSettingsDraft>(key: Key, value: ProfileSettingsDraft[Key]) => {
     setMessage("");
@@ -133,16 +133,6 @@ function ProfileSettingsForm({
     }));
   };
 
-  const toggleExpandedInitiative = (initiativeId: string) => {
-    setMessage("");
-    setDraft((current) => ({
-      ...current,
-      expandedInitiativeIds: current.expandedInitiativeIds.includes(initiativeId)
-        ? current.expandedInitiativeIds.filter((item) => item !== initiativeId)
-        : [...current.expandedInitiativeIds, initiativeId],
-    }));
-  };
-
   const save = async (resave = false) => {
     setMessage("");
     const colorPatch = buildProfileColorSavePatch({
@@ -161,9 +151,7 @@ function ProfileSettingsForm({
         notificationEvents: draft.notificationEvents,
         uiPreferences: {
           defaultWorkspace: draft.defaultWorkspace,
-          defaultTaskView: draft.defaultTaskView,
           planningFilters: draft.planningFilters,
-          expandedInitiativeIds: draft.expandedInitiativeIds,
         },
       }, editor, resave);
     } catch (error) {
@@ -223,7 +211,6 @@ function ProfileSettingsForm({
               workspaceOptions={workspaceOptions}
               onAdvancedBoardOpenChange={setAdvancedBoardOpen}
               onDefaultWorkspaceChange={(defaultWorkspace) => updateDraft("defaultWorkspace", defaultWorkspace)}
-              onInitiativeToggle={toggleExpandedInitiative}
               onPlanningFiltersChange={updatePlanningFilters}
             />
           )}

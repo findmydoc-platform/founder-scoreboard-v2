@@ -11,9 +11,7 @@ export type ProfileSettingsDraft = {
   notificationsEnabled: boolean;
   notificationEvents: Record<string, boolean>;
   defaultWorkspace: AppWorkspace;
-  defaultTaskView: "board";
   planningFilters: PlanningFilterPreferences;
-  expandedInitiativeIds: string[];
 };
 
 function eventEnabled(data: PlanningShellState, profileId: string, eventType: string) {
@@ -38,16 +36,13 @@ export function buildInitialDraft({
     notificationsEnabled: currentProfile.notificationsEnabled !== false,
     notificationEvents: Object.fromEntries(googleChatDigestEventTypes.map((eventType) => [eventType, eventEnabled(data, currentProfile.id, eventType)])),
     defaultWorkspace: profileUiPreference?.defaultWorkspace ? rootWorkspaceFromPreference(profileUiPreference.defaultWorkspace) : "planning",
-    defaultTaskView: "board",
     planningFilters: defaultFilters(profileUiPreference?.planningFilters),
-    expandedInitiativeIds: profileUiPreference?.expandedInitiativeIds || [],
   };
 }
 
 export function serializeDraft(draft: ProfileSettingsDraft) {
   return JSON.stringify({
     ...draft,
-    expandedInitiativeIds: [...draft.expandedInitiativeIds].sort(),
     notificationEvents: Object.fromEntries(Object.entries(draft.notificationEvents).sort(([left], [right]) => left.localeCompare(right))),
   });
 }

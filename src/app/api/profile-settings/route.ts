@@ -13,24 +13,10 @@ import { normalizePlanningFilters } from "@/features/planning/model/planning-boa
 
 type UiPreferencesPayload = Partial<{
   defaultWorkspace: string;
-  defaultTaskView: string;
   planningFilters: Partial<PlanningFilterPreferences> & { owner?: unknown; packageId?: unknown };
-  expandedInitiativeIds: string[];
-  expandedPackageIds: string[];
 }>;
 
 type ProfileSettingsPayload = Partial<{
-  profileId: string;
-  role: string;
-  platformRole: string;
-  orgRole: string;
-  githubLogin: string;
-  weeklyCapacity: number;
-  deputyFor: string;
-  deputyActiveFrom: string;
-  deputyActiveUntil: string;
-  googleChatUserId: string;
-  googleChatDmSpace: string;
   focus: string;
   color: string;
   profileColorDuplicateMode: boolean;
@@ -46,18 +32,8 @@ type ProfileSettingsTransactionResult = {
   notification_preferences?: DbNotificationPreference[];
 };
 
-const blockedSelfServiceFields = new Set([
-  "profileId",
-  "role",
-  "platformRole",
-  "orgRole",
-  "githubLogin",
-  "weeklyCapacity",
-  "deputyFor",
-  "deputyActiveFrom",
-  "deputyActiveUntil",
-  "googleChatUserId",
-  "googleChatDmSpace",
+const allowedSelfServiceFields = new Set([
+  "focus", "color", "profileColorDuplicateMode", "notificationsEnabled", "notificationEvents", "uiPreferences", "expected",
 ]);
 const allowedEventTypes = new Set<string>(googleChatDigestEventTypes);
 function cleanBoolean(value: unknown) {
@@ -96,15 +72,6 @@ function cleanFilters(value: unknown): PlanningFilterPreferences {
   });
 }
 
-function cleanInitiativeIds(value: unknown) {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim().slice(0, 120))
-    .filter(Boolean)
-    .slice(0, 200);
-}
-
 function cleanDefaultWorkspace(value: unknown) {
   return rootWorkspaceFromPreference(typeof value === "string" ? value : null);
 }
@@ -112,12 +79,12 @@ function cleanDefaultWorkspace(value: unknown) {
 export async function PATCH(request: NextRequest) {
   const permission = await authorizeCredentialAction({ credential: { kind: "session-request", request }, action: "account.settings.update" });
   if (!permission.ok) return authzError(permission);
-  const payload = await request.json().catch(() => ({})) as ProfileSettingsPayload;
+  const payload = await request.json().catch(() => null) as ProfileSettingsPayload | null;
   const profileId = permission.profile?.id || "";
   if (!profileId) return apiError("Profil konnte nicht bestimmt werden.", 403);
 
-  const blockedField = Object.keys(payload).find((key) => blockedSelfServiceFields.has(key));
-  if (blockedField) return apiError(`Feld ist nicht im Profil-Self-Service erlaubt: ${blockedField}.`, 400);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return apiError("Profileinstellungen sind ungültig.", 400);
+  if (Object.keys(payload).some((key) => !allowedSelfServiceFields.has(key))) return apiError("Feld ist nicht im Profil-Self-Service erlaubt.", 400);
 
   const profileUpdate: Record<string, string | boolean | null> = {};
   if (payload.focus !== undefined) profileUpdate.focus = cleanOptionalText(payload.focus, 240) || null;
@@ -134,8 +101,13 @@ export async function PATCH(request: NextRequest) {
   }
   let uiPreferenceUpdate: Record<string, unknown> | null = null;
   if (payload.uiPreferences !== undefined) {
-    if (!payload.uiPreferences || typeof payload.uiPreferences !== "object") {
+    if (!payload.uiPreferences || typeof payload.uiPreferences !== "object" || Array.isArray(payload.uiPreferences)) {
       return apiError("UI-Einstellungen sind ungültig.", 400);
+    }
+    const previous = payload.expected?.ui;
+    if (previous === undefined) return apiError("Der bisherige Stand der Planungseinstellungen fehlt.", 400);
+    if (previous && previous.expanded_item_ids !== null && (!Array.isArray(previous.expanded_item_ids) || previous.expanded_item_ids.some(id => typeof id !== "string"))) {
+      return apiError("Der bisherige Stand der Planungseinstellungen ist ungültig.", 400);
     }
     const uiPayload = payload.uiPreferences;
     const defaultWorkspace = cleanDefaultWorkspace(uiPayload.defaultWorkspace);
@@ -143,9 +115,7 @@ export async function PATCH(request: NextRequest) {
       default_workspace: defaultWorkspace,
       default_task_view: "board",
       planning_filters: cleanFilters(uiPayload.planningFilters),
-      expanded_item_ids: cleanInitiativeIds(
-        uiPayload.expandedInitiativeIds ?? uiPayload.expandedPackageIds,
-      ),
+      expanded_item_ids: previous?.expanded_item_ids ?? [],
     };
   }
 
@@ -180,7 +150,7 @@ export async function PATCH(request: NextRequest) {
 
   const profile = mapProfile(result.profile);
   const uiPreference = result.ui_preference ? mapProfileUiPreference(result.ui_preference) : undefined;
-  const savedPreferences = (result.notification_preferences || []).map(mapNotificationPreference);
+  const savedPreferences = (result.notification_preferences || []).filter(row => allowedEventTypes.has(row.event_type)).map(mapNotificationPreference);
 
   return NextResponse.json({
     profile,

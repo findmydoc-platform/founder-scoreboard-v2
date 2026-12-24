@@ -10,9 +10,9 @@ import { ProfileSettingsOverview } from "./profile-settings-overview";
 import type { PlanningItemCandidateReceipt } from "@/features/planning-items/model/planning-item-candidates";
 import type { Profile, ProfileUiPreference } from "@/lib/types";
 
-const profile: Profile = { id: "profile-options-owner", name: "Ada", focus: "Saved focus", color: "#64748b", platformRole: "founder", orgRole: "Founder", githubLogin: "", notificationsEnabled: true, weeklyCapacity: 37 };
-const preference: ProfileUiPreference = { profileId: profile.id, defaultWorkspace: "planning", defaultTaskView: "board",
-  planningFilters: { ...defaultFilters(), initiativeId: "saved-filter-outside-page" }, expandedInitiativeIds: ["saved-expanded-outside-page"], createdAt: "before", updatedAt: "before" };
+const profile: Profile = { id: "profile-options-owner", name: "Ada", focus: "Saved focus", color: "#64748b", platformRole: "founder", orgRole: "Founder", githubLogin: "", notificationsEnabled: true };
+const preference: ProfileUiPreference = { profileId: profile.id, defaultWorkspace: "planning",
+  planningFilters: { ...defaultFilters(), initiativeId: "saved-filter-outside-page" }, createdAt: "before", updatedAt: "before" };
 const initial = { ...emptyPlanningShellState, profiles: [profile], profileUiPreferences: [preference] };
 
 function ProfileOptionsFixture({ mode = "held" }: { mode?: "held" | "retry" | "query" | "empty" | "scheduling" }) {
@@ -26,7 +26,7 @@ function ProfileOptionsFixture({ mode = "held" }: { mode?: "held" | "retry" | "q
     const held = new Promise<PlanningItemCandidateReceipt>(resolve => { release = resolve; });
     const page: PlanningItemCandidateReceipt = { candidates: { kind: "initiative", items: Array.from({ length: 20 }, (_, index) => ({
       id: `discovered-initiative-${index}`, title: `Discovered initiative ${index}`, taskType: "initiative" as const, parentTaskId: "", approvalStatus: "approved", updatedAt: "2026-11-19T00:00:00Z",
-    })), total: mode === "retry" ? 22 : 21, coverage: "partial", continuation: "next-profile-options-page", sourceRevision: "profile-options-source", observedAt: new Date(now).toISOString(), validUntil: new Date(deadline).toISOString() },
+    })), total: 21, coverage: "partial", continuation: "next-profile-options-page", sourceRevision: "profile-options-source", observedAt: new Date(now).toISOString(), validUntil: new Date(deadline).toISOString() },
       readAuthority: { userId: session.userId, deadline }, readActor: { profileId: profile.id, platformRole: profile.platformRole } };
     let attempts = 0;
     const owner = createPlanningState({ userId: session.userId, initialSession: session, initialCurrentProfile: profile,
@@ -42,7 +42,6 @@ function ProfileOptionsFixture({ mode = "held" }: { mode?: "held" | "retry" | "q
             if (attempts === 1) throw Object.assign(new Error("Initiative discovery unavailable"), { status: 503 });
             if (query.continuation) return { ...page, candidates: { ...page.candidates, coverage: "complete", continuation: null, items: [
               { id: preference.planningFilters.initiativeId, title: "Saved filter Initiative", taskType: "initiative", parentTaskId: "", approvalStatus: "approved", updatedAt: "2026-11-19T00:00:00Z" },
-              { id: preference.expandedInitiativeIds[0], title: "Saved expanded Initiative", taskType: "initiative", parentTaskId: "", approvalStatus: "approved", updatedAt: "2026-11-19T00:00:00Z" },
             ] } };
             return page;
           }
@@ -67,7 +66,6 @@ function ProfileOptionsFixture({ mode = "held" }: { mode?: "held" | "retry" | "q
     <output aria-label="Initiative discovery reads">{candidateReads}</output>
     <output aria-label="Initiative discovery queries">{JSON.stringify(queries)}</output>
     <output aria-label="Saved Initiative filter">{saved?.planningFilters.initiativeId || "not-saved"}</output>
-    <output aria-label="Saved expanded Initiatives">{saved?.expandedInitiativeIds.join(",") || "not-saved"}</output>
     <button type="button" onClick={bundle.release}>Erste Initiativenseite freigeben</button>
     <ProfileSettingsOverview planningState={bundle.planning} currentProfile={data.profiles[0] || profile} data={data} pending={false} source="supabase" onSaveOwnProfileSettings={saveOwnProfileSettings} />
   </div>;
@@ -86,13 +84,14 @@ export const SavesFocusWithoutLosingOffPageInitiativePreferences: Story = {
     await expect(canvas.getByText("Gespeichert.")).toBeVisible();
     await expect(focus).toHaveValue("Independent focus draft");
     await expect(canvas.getByLabelText("Saved Initiative filter")).toHaveTextContent(/^saved-filter-outside-page$/);
-    await expect(canvas.getByLabelText("Saved expanded Initiatives")).toHaveTextContent(/^saved-expanded-outside-page$/);
     await userEvent.click(within(canvas.getByRole("navigation", { name: "Profilbereiche" })).getByRole("button", { name: /^Planung$/ }));
     await userEvent.click(canvas.getByRole("button", { name: /^Öffnen$/ }));
     await waitFor(() => expect(canvas.getByLabelText("Initiative discovery reads")).toHaveTextContent(/^1$/));
     await expect(canvas.queryByText("Keine Initiativen vorhanden.")).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Erste Initiativenseite freigeben" }));
-    await expect(await canvas.findByRole("button", { name: /^Discovered initiative 0$/ })).toBeVisible();
+    await userEvent.click(canvas.getByRole("combobox", { name: /^Initiative$/ }));
+    await expect(await within(document.body).findByRole("option", { name: /^Discovered initiative 0$/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(within(canvas.getByRole("navigation", { name: "Profilbereiche" })).getByRole("button", { name: /^Profil$/ }));
     const refreshedFocus = canvas.getByRole("textbox");
     await userEvent.clear(refreshedFocus);
@@ -101,13 +100,13 @@ export const SavesFocusWithoutLosingOffPageInitiativePreferences: Story = {
     await expect(canvas.getByText("Gespeichert.")).toBeVisible();
     await expect(refreshedFocus).toHaveValue("Focus after partial options");
     await expect(canvas.getByLabelText("Saved Initiative filter")).toHaveTextContent(/^saved-filter-outside-page$/);
-    await expect(canvas.getByLabelText("Saved expanded Initiatives")).toHaveTextContent(/^saved-expanded-outside-page$/);
   },
 };
 
 async function openOptions(canvas: ReturnType<typeof within>) {
   await userEvent.click(within(canvas.getByRole("navigation", { name: "Profilbereiche" })).getByRole("button", { name: /^Planung$/ }));
   await userEvent.click(canvas.getByRole("button", { name: /^Öffnen$/ }));
+  await userEvent.click(canvas.getByRole("combobox", { name: /^Initiative$/ }));
 }
 async function saveFocusAndCheckRetainedPreferences(canvas: ReturnType<typeof within>) {
   await userEvent.click(within(canvas.getByRole("navigation", { name: "Profilbereiche" })).getByRole("button", { name: /^Profil$/ }));
@@ -117,23 +116,22 @@ async function saveFocusAndCheckRetainedPreferences(canvas: ReturnType<typeof wi
   await userEvent.click(canvas.getByRole("button", { name: /^Speichern$/ }));
   await expect(canvas.getByText("Gespeichert.")).toBeVisible();
   await expect(canvas.getByLabelText("Saved Initiative filter")).toHaveTextContent(/^saved-filter-outside-page$/);
-  await expect(canvas.getByLabelText("Saved expanded Initiatives")).toHaveTextContent(/^saved-expanded-outside-page$/);
 }
-export const RetriesDiscoveryAndFindsSavedIdentitiesOnTheNextPage: Story = {
+export const RetriesDiscoveryAndFindsSavedIdentityOnTheNextPage: Story = {
   args: { mode: "retry" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await openOptions(canvas);
-    await expect(await canvas.findByRole("button", { name: "Initiativen erneut laden" })).toBeVisible();
-    await expect(canvas.queryByText("Keine Initiativen vorhanden.")).not.toBeInTheDocument();
-    await expect(canvas.getByRole("button", { name: "Gespeicherte Initiative (saved-expanded-outside-page)" })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Initiativen erneut laden" }));
-    await expect(await canvas.findByRole("button", { name: /^Discovered initiative 0$/ })).toBeVisible();
-    await userEvent.click(canvas.getByRole("button", { name: "Weitere Initiativen laden" }));
-    await expect(await canvas.findByRole("button", { name: /^Saved expanded Initiative$/ })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: /^Saved filter Initiative$/ })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: /^Discovered initiative 0$/ })).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Weitere Initiativen laden" })).not.toBeInTheDocument();
+    const menu = within(document.body);
+    await expect(await menu.findByRole("button", { name: "Initiativen erneut laden" })).toBeVisible();
+    await expect(menu.queryByText("Keine Initiativen vorhanden.")).not.toBeInTheDocument();
+    await userEvent.click(menu.getByRole("button", { name: "Initiativen erneut laden" }));
+    await expect(await menu.findByRole("option", { name: /^Discovered initiative 0$/ })).toBeInTheDocument();
+    await userEvent.click(menu.getByRole("button", { name: "Weitere Initiativen laden" }));
+    await expect(await menu.findByRole("option", { name: /^Saved filter Initiative$/ })).toBeInTheDocument();
+    await expect(menu.getByRole("option", { name: /^Discovered initiative 0$/ })).toBeInTheDocument();
+    await expect(menu.queryByRole("button", { name: "Weitere Initiativen laden" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     await saveFocusAndCheckRetainedPreferences(canvas);
     await expect(canvas.getByLabelText("Initiative discovery reads")).toHaveTextContent(/^3$/);
   },
@@ -143,42 +141,61 @@ export const OldQueryCannotReplaceTheCurrentOptionsOrDraft: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await openOptions(canvas);
+    const menu = within(document.body);
     await waitFor(() => expect(canvas.getByLabelText("Initiative discovery reads")).toHaveTextContent(/^1$/));
-    const search = canvas.getByRole("textbox", { name: "Initiativen suchen" });
+    const search = menu.getByRole("searchbox", { name: "Initiative suchen" });
     await userEvent.type(search, "Current");
     await userEvent.keyboard("{Enter}");
-    await expect(await canvas.findByRole("button", { name: /^Current query Initiative$/ })).toBeVisible();
+    await expect(await menu.findByRole("option", { name: /^Current query Initiative$/ })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(canvas.getByRole("button", { name: "Erste Initiativenseite freigeben" }));
-    await expect(canvas.getByRole("button", { name: /^Current query Initiative$/ })).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: /^Discovered initiative 0$/ })).not.toBeInTheDocument();
-    await expect(search).toHaveValue("Current");
+    await userEvent.click(canvas.getByRole("combobox", { name: "Initiative" }));
+    await expect(menu.getByRole("option", { name: /^Current query Initiative$/ })).toBeVisible();
+    await expect(menu.queryByRole("option", { name: /^Discovered initiative 0$/ })).not.toBeInTheDocument();
+    await expect(menu.getByRole("searchbox", { name: "Initiative suchen" })).toHaveValue("Current");
+    await userEvent.keyboard("{Escape}");
     await saveFocusAndCheckRetainedPreferences(canvas);
   },
 };
+export const SavesOneSearchedInitiative: Story = {
+  args: { mode: "query" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openOptions(canvas);
+    const menu = within(document.body);
+    await userEvent.type(menu.getByRole("searchbox", { name: "Initiative suchen" }), "Current");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(await menu.findByRole("option", { name: "Current query Initiative" }));
+    await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Current query Initiative");
+    await userEvent.click(canvas.getByRole("button", { name: /^Speichern$/ }));
+    await expect(canvas.getByLabelText("Saved Initiative filter")).toHaveTextContent(/^current-query-initiative$/);
+  },
+};
+
 export const ProvenEmptyOptionsDoNotEraseStoredSelections: Story = {
   args: { mode: "empty" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await openOptions(canvas);
-    await expect(await canvas.findByText("Keine Initiativen vorhanden.")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Gespeicherte Initiative (saved-filter-outside-page)" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Gespeicherte Initiative (saved-expanded-outside-page)" })).toBeVisible();
+    const menu = within(document.body);
+    await expect(await menu.findByText("Keine Initiativen vorhanden.")).toBeVisible();
+    await expect(menu.getByRole("option", { name: "Gespeicherte Initiative (saved-filter-outside-page)" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     await saveFocusAndCheckRetainedPreferences(canvas);
   },
 };
 
-export const ExplicitAllFilterKeepsTheSavedExpandedSelection: Story = {
+export const ClearsOnlyTheInitiativeFilter: Story = {
   args: { mode: "empty" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await openOptions(canvas);
-    await expect(await canvas.findByText("Keine Initiativen vorhanden.")).toBeVisible();
-    await userEvent.click(canvas.getByRole("combobox", { name: /^Initiative$/ }));
-    await userEvent.click(within(document.body).getByRole("option", { name: /^Alle$/ }));
+    const menu = within(document.body);
+    await expect(await menu.findByText("Keine Initiativen vorhanden.")).toBeVisible();
+    await userEvent.click(menu.getByRole("option", { name: /^Alle$/ }));
     await userEvent.click(canvas.getByRole("button", { name: /^Speichern$/ }));
     await expect(canvas.getByText("Gespeichert.")).toBeVisible();
     await expect(canvas.getByLabelText("Saved Initiative filter")).toHaveTextContent(/^Alle$/);
-    await expect(canvas.getByLabelText("Saved expanded Initiatives")).toHaveTextContent(/^saved-expanded-outside-page$/);
   },
 };
 
@@ -196,7 +213,9 @@ export const ReopeningExpiredInitiativeOptionsStartsImmediately: Story = {
       await act(async () => { within(canvas.getByRole("navigation", { name: "Profilbereiche" })).getByRole("button", { name: /^Planung$/ }).click(); });
       await act(async () => { canvas.getByRole("button", { name: /^Öffnen$/ }).click(); });
       schedulingExpect(dispatched()).toEqual([""]);
-      const search = canvas.getByRole("textbox", { name: "Initiativen suchen" }) as HTMLInputElement;
+      await act(async () => { canvas.getByRole("combobox", { name: "Initiative" }).click(); });
+      const menu = within(document.body);
+      const search = menu.getByRole("searchbox", { name: "Initiative suchen" }) as HTMLInputElement;
       await act(async () => { input(search, "Fern"); });
       await act(async () => { await vi.advanceTimersByTimeAsync(249); });
       schedulingExpect(dispatched()).toEqual([""]);
@@ -205,6 +224,7 @@ export const ReopeningExpiredInitiativeOptionsStartsImmediately: Story = {
       await act(async () => { input(search, "Weiter"); });
       await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
       schedulingExpect(dispatched()).toEqual(["", "fern", "weiter"]);
+      await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
       await act(async () => { canvas.getByRole("button", { name: /^Schließen$/ }).click(); });
       await act(async () => { await vi.advanceTimersByTimeAsync(501); });
       await act(async () => { canvas.getByRole("button", { name: /^Öffnen$/ }).click(); });

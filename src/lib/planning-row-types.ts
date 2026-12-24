@@ -10,7 +10,7 @@ export type DbProfile = {
   deputy_active_from: string | null;
   deputy_active_until: string | null;
   focus: string | null;
-  weekly_capacity: number;
+  weekly_capacity?: number;
   profile_color: string | null;
   google_chat_user_id?: string | null;
   google_chat_dm_space?: string | null;

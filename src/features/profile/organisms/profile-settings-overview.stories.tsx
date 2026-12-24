@@ -9,7 +9,7 @@ import type { Profile, ProfileUiPreference } from "@/lib/types";
 import { ProfileSettingsOverview } from "./profile-settings-overview";
 
 const profile = { id: "profile-a", name: "Ada", focus: "Gespeicherter Fokus", color: "#64748b", platformRole: "founder", notificationsEnabled: true } as Profile;
-const preference: ProfileUiPreference = { profileId: profile.id, defaultWorkspace: "planning", defaultTaskView: "board", planningFilters: { ...defaultFilters(), risk: "critical" }, expandedInitiativeIds: [], createdAt: "before", updatedAt: "before" };
+const preference: ProfileUiPreference = { profileId: profile.id, defaultWorkspace: "planning", planningFilters: { ...defaultFilters(), risk: "critical" }, createdAt: "before", updatedAt: "before" };
 const initial = { ...emptyPlanningShellState, profiles: [profile], profileUiPreferences: [preference] };
 function Fixture({ lost = false, foreign = false }: { lost?: boolean; foreign?: boolean }) {
   const [counts] = useState(() => ({ writes: 0, reads: 0 }));

@@ -35,7 +35,7 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
   const dataReads: string[] = [];
   const people = [
     { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", focus: "", weekly_capacity: 40 },
-    { id: "synthetic-founder", name: "Independent member", platform_role: "founder", org_role: "Operations", focus: "Delivery", weekly_capacity: 37 },
+    { id: "synthetic-founder", name: "Independent member", platform_role: "founder", org_role: "Operations", focus: "Delivery" },
   ];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), url = new URL(request.url);
@@ -91,7 +91,7 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
         },
       } });
     const member = owner.planning.team().profiles.find(person => person.id === "synthetic-founder");
-    expect(member).toMatchObject({ weeklyCapacity: 37, persistenceBasis: { weekly_capacity: 37, org_role: "Operations" } });
+    expect(member).toMatchObject({ persistenceBasis: { org_role: "Operations" } });
     if (!member) throw new Error("Complete editable member missing");
     expect(owner.planning.beginTeamProfileEdit(member).view().phase).toBe("editing");
     expect(await owner.planning.loadTeamMetrics()).toBe(true);

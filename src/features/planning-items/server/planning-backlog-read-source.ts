@@ -12,7 +12,7 @@ import { normalizeDeliveryStatus } from "@/lib/status";
 import { compactPlanningCard, planningCardOmittedFields } from "./planning-card-summary";
 
 type Cursor = { offset: number; source: string; observedAt: string; validUntil: string; deadline: number; binding: string };
-const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,weekly_capacity,profile_color";
+const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,profile_color";
 const ids = (value: unknown): value is string[] => Array.isArray(value) && value.every(id => typeof id === "string" && id.length > 0) && new Set(value).size === value.length;
 function boundedHydrationRows(value: unknown, columns: readonly string[], allowed: ReadonlySet<string>) {
   return Array.isArray(value) && value.every(row => row && typeof row === "object" && typeof row.id === "string" && allowed.has(row.id)

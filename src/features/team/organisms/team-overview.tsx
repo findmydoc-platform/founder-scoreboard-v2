@@ -16,7 +16,7 @@ import { PrivateTeamWorkweekCard } from "@/features/team-workweek/molecules/priv
 import { PublishedTeamWorkweeksCard } from "@/features/team-workweek/molecules/published-team-workweeks-card";
 import type { PlanningState } from "@/features/planning/model/planning-state";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
-import type { Profile, Task } from "@/lib/types";
+import type { Profile } from "@/lib/types";
 
 function TeamOverviewContent({
   planningState,
@@ -27,7 +27,6 @@ function TeamOverviewContent({
   onSaveProfileSettings,
 }: {
   planningState: PlanningState;
-  tasks: Task[];
   pending: boolean;
   canManageTeam: boolean;
   apiClient: BrowserApiClient;

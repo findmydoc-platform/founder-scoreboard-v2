@@ -30,7 +30,7 @@ export function supportingWorkspaceModelToPlanningShellState(workspace: Supporti
     const profileModel = model as ProfileWorkspaceModel;
     return {
       ...emptyPlanningShellState,
-      project: profileModel.project,
+      project: { ...emptyPlanningShellState.project, ...profileModel.project },
       profiles: [...profileModel.people],
       tasks: [...profileModel.initiatives],
       notificationPreferences: [...profileModel.notificationPreferences],

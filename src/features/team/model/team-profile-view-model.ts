@@ -5,13 +5,13 @@ import type { PlatformRole, Profile, Task } from "@/lib/types";
 
 export const platformRoleOptions: PlatformRole[] = ["ceo", "founder", "deputy", "viewer"];
 
-export const profileDraftFields: Array<keyof Profile> = [
+export const profileDraftFields = [
   "platformRole",
   "orgRole",
   "deputyFor",
   "deputyActiveFrom",
   "deputyActiveUntil",
-];
+] as const;
 
 export type TeamProfileDraft = Partial<Pick<Profile, (typeof profileDraftFields)[number]>>;
 
