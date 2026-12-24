@@ -59,13 +59,16 @@ async function finalize(
   lockToken: string,
   { result, revision }: ClaimedPlanningGitHubExecution,
 ) {
-  const succeeded = result.status !== "failed";
+  const succeeded = request.source_kind === "github_webhook"
+    ? result.status === "synced"
+    : result.status !== "failed";
+  const message = "error" in result ? result.error : "GitHub hat die Korrektur nicht bestätigt.";
   const { data, error } = await supabase.rpc("finalize_planning_github_projection_request", {
     p_request_id: request.id,
     p_lock_token: lockToken,
     p_succeeded: succeeded,
     p_result: { ...result, ...revision },
-    p_error_message: succeeded ? null : result.error,
+    p_error_message: succeeded ? null : message,
   });
   if (error) throw new Error(`GitHub-Projektionsstatus konnte nicht gespeichert werden: ${error.message}`);
   return data as ProjectionRequest;

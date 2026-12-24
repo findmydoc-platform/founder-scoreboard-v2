@@ -3,16 +3,16 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { expect, test, vi } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
+import { projectObservation, syntheticGitHubProjection } from "./helpers/github-projection";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
 
 const repository = "findmydoc-platform/management";
 const webhookSecret = "synthetic-kanban-webhook-secret";
-const projectId = "PVT_kanban_fixture";
-const statusFieldId = "PVTF_kanban_status";
+const { projectId, statusFieldId } = projectObservation;
 const options = [
   { id: "backlog-id", name: "Backlog", color: "GRAY", description: "" },
-  { id: "progress-id", name: "In Progress", color: "YELLOW", description: "" },
-  { id: "done-id", name: "Done", color: "GREEN", description: "" },
+  { id: "progress", name: "In Progress", color: "YELLOW", description: "" },
+  { id: "done", name: "Done", color: "GREEN", description: "" },
 ];
 
 async function webhookIntake() {
@@ -54,6 +54,117 @@ async function simulateCorrectiveGitHubDispatch({ supabase, operationId }: { sup
   }
 }
 
+async function projectStatusChange(
+  send: Awaited<ReturnType<typeof webhookIntake>>,
+  deliveryId: string,
+  projectItemId: string,
+  contentId: string,
+  issueNumber: number,
+  time: string,
+  from: number,
+  to: number,
+  senderId: number,
+  signedOptions = true,
+) {
+  const payload = {
+    action: "edited", organization: { id: 606, login: "findmydoc-platform" },
+    projects_v2_item: { node_id: projectItemId, project_node_id: projectId, content_node_id: contentId, content_type: "Issue", updated_at: time },
+    changes: { field_value: { field_node_id: statusFieldId, field_type: "single_select", field_name: "Status", project_number: 21,
+      ...(signedOptions ? { from: options[from], to: options[to] } : { from: null, to: options[to] }),
+    } },
+    sender: { id: senderId, login: "mutable-login-is-not-used", type: "User" },
+  };
+  const observation = {
+    repositoryFullName: repository, issueNumber, projectNodeId: projectId, projectItemNodeId: projectItemId,
+    contentNodeId: contentId, projectItemActive: true, projectItemUpdatedAt: time, changedFieldName: "Status",
+    changedFieldValue: options[to].name, changedFieldOptionId: options[to].id, changedFieldOptions: options,
+  };
+  expect((await send("projects_v2_item", deliveryId, payload)).status).toBe(202);
+  return { payload, observation };
+}
+
+test.each(["same Issue", "relinked Issue"])("a rejected Project change retries after a concurrent edit: %s", scenario => withPlanningCredentialDatabase(async fixture => {
+  const taskId = `${fixture.prefix}-concurrent-correction`;
+  const deliveryId = randomUUID();
+  const issueNumber = randomInt(1_000_000_000, 2_000_000_000);
+  const issueUrl = `https://github.com/${repository}/issues/${issueNumber}`;
+  const { projectItemId, contentId } = projectObservation;
+  const time = new Date(Date.now() + 10_000).toISOString();
+  const send = await webhookIntake();
+  const { handle, providerWrites, issueTitles, statusOptions } = syntheticGitHubProjection(taskId, repository, issueNumber, "done");
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => handle(new Request(input, init)));
+  const actor = fixture.actors.founder.profileId;
+  const project = (await fixture.db.query("select github_project_owner,github_project_number from public.projects where id='findmydoc-founder-execution'")).rows[0];
+  const state = async () => (await fixture.db.query(`select journal.status as delivery, job.status as projection,
+    job.result->>'status' as result, job.attempts, task.status, task.placement, task.title
+    from public.github_planning_webhook_deliveries journal
+    join public.planning_github_projection_outbox job on job.source_delivery_id=journal.delivery_id
+    join public.tasks task on task.id=job.task_id where journal.delivery_id=$1`, [deliveryId])).rows;
+  const browser = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
+  let editStatus = 0;
+  const supabase = createClient(fixture.local.API_URL, fixture.local.SERVICE_ROLE_KEY, {
+    // Let the real claim commit, then save an authorized board edit before the worker reads the task.
+    global: { fetch: async (input, init) => {
+      const request = new Request(input, init);
+      const response = await handle(request);
+      if (!editStatus && response.ok && new URL(request.url).pathname.endsWith("/rpc/claim_planning_github_projection_requests")) {
+        const revision = (await fixture.db.query("select to_jsonb(updated_at) as revision from public.tasks where id=$1", [taskId])).rows[0].revision;
+        const edit = await browser.PATCH(fixture.request("founder", `/api/tasks/${taskId}`, "PATCH", {
+          expectedUpdatedAt: revision, title: "Current local title", placement: "board", status: "In Arbeit",
+        }), { params: Promise.resolve({ id: taskId }) });
+        editStatus = edit.status;
+      }
+      return response;
+    } },
+  });
+  const processor = await importTestModule("src/lib/github-planning-webhook.ts", { "server-only": {} });
+  try {
+    await fixture.db.query("update public.projects set github_project_owner='findmydoc-platform',github_project_number=21 where id='findmydoc-founder-execution'");
+    await fixture.db.query(`insert into public.tasks
+      (id, project_id, title, task_type, status, placement, priority, owner, assignee, github_repo, github_issue_number, github_issue_url)
+      values ($1,'findmydoc-founder-execution','Initial title','deliverable','Offen','backlog','P2',$2,$2,$3,$4,$5)`,
+    [taskId, actor, repository, issueNumber, issueUrl]);
+    const { observation } = await projectStatusChange(send, deliveryId, projectItemId, contentId, issueNumber, time, 0, 2, 606060);
+    const processDelivery = () => processor.processGitHubPlanningWebhookDelivery({ deliveryId, supabase, loadProject: async () => observation });
+    const latest = { status: "In Arbeit", placement: "board", title: "Current local title" };
+    const first = await processDelivery();
+    expect(editStatus).toBe(200);
+    expect(await state()).toEqual([{ ...latest, delivery: "retry_scheduled", projection: "retry_scheduled", result: "failed", attempts: 1 }]);
+    expect(first.kind).toBe("retry_scheduled");
+    expect(providerWrites).toEqual([]);
+    const makeReady = () => fixture.db.query("update public.planning_github_projection_outbox set available_at=now() where source_delivery_id=$1", [deliveryId]);
+    if (scenario === "relinked Issue") {
+      const replacement = issueNumber + 1;
+      await fixture.db.query(`update public.tasks set github_issue_number=$1, github_issue_url=$2, updated_at=clock_timestamp()
+        where id=$3`, [replacement, `https://github.com/${repository}/issues/${replacement}`, taskId]);
+      const { dispatchPlanningGitHubProjections } = await importTestModule("src/features/planning-items/model/planning-items-github-projection.ts", { "server-only": {} });
+      for (let attempt = 2; attempt <= 5; attempt++) {
+        await makeReady();
+        const report = await dispatchPlanningGitHubProjections({ supabase, operationId: `github-webhook:${deliveryId}` });
+        expect(report.claimed).toBe(1);
+        expect(report.results.get(taskId).code).toBe("github_sync_stale");
+      }
+      expect(await state()).toEqual([{ ...latest, delivery: "retry_scheduled", projection: "failed", result: "failed", attempts: 5 }]);
+      await makeReady();
+      expect((await dispatchPlanningGitHubProjections({ supabase, operationId: `github-webhook:${deliveryId}` })).claimed).toBe(0);
+      expect(providerWrites).toEqual([]);
+      return;
+    }
+    await makeReady();
+    await fixture.db.query("update public.github_planning_webhook_deliveries set available_at=now() where delivery_id=$1", [deliveryId]);
+    expect(await processDelivery()).toEqual({ kind: "processed", reason: "corrected_in_github" });
+    expect(await state()).toEqual([{ ...latest, delivery: "processed", projection: "completed", result: "synced", attempts: 2 }]);
+    expect(await processDelivery()).toEqual({ kind: "skipped" });
+    expect(providerWrites).toEqual(["issue", "status"]);
+    expect(statusOptions).toEqual(["progress"]);
+    expect(issueTitles).toEqual([expect.stringContaining(latest.title)]);
+  } finally {
+    await fixture.db.query("delete from public.planning_github_projection_outbox where source_delivery_id=$1", [deliveryId]);
+    await fixture.db.query("delete from public.github_planning_webhook_deliveries where delivery_id=$1", [deliveryId]);
+    await fixture.db.query("update public.projects set github_project_owner=$1,github_project_number=$2 where id='findmydoc-founder-execution'", [project.github_project_owner, project.github_project_number]);
+  }
+}), 60_000);
+
 test("signed Project status intent admits only the current Owner and preserves Backlog state on rejected or replayed changes", () => withPlanningCredentialDatabase(async fixture => {
   const supabase = createClient(fixture.local.API_URL, fixture.local.SERVICE_ROLE_KEY);
   const send = await webhookIntake();
@@ -84,20 +195,7 @@ test("signed Project status intent admits only the current Owner and preserves B
     const time = new Date(Date.parse((await task()).updated_at) + 10_000).toISOString();
     const deliveryId = randomUUID();
     deliveryIds.push(deliveryId);
-    const payload = {
-      action: "edited", organization: { id: 606, login: "findmydoc-platform" },
-      projects_v2_item: { node_id: projectItemId, project_node_id: projectId, content_node_id: contentId, content_type: "Issue", updated_at: time },
-      changes: { field_value: { field_node_id: statusFieldId, field_type: "single_select", field_name: "Status", project_number: 21,
-        ...(signedOptions ? { from: options[from], to: options[to] } : { from: null, to: options[to] }),
-      } },
-      sender: { id: senderId, login: "mutable-login-is-not-used", type: "User" },
-    };
-    const observation = {
-      repositoryFullName: repository, issueNumber, projectNodeId: projectId, projectItemNodeId: projectItemId,
-      contentNodeId: contentId, projectItemActive: true, projectItemUpdatedAt: time, changedFieldName: "Status",
-      changedFieldValue: options[to].name, changedFieldOptionId: options[to].id, changedFieldOptions: options,
-    };
-    expect((await send("projects_v2_item", deliveryId, payload)).status).toBe(202);
+    const { payload, observation } = await projectStatusChange(send, deliveryId, projectItemId, contentId, issueNumber, time, from, to, senderId, signedOptions);
     const result = await processor.processGitHubPlanningWebhookDelivery({ deliveryId, supabase, loadProject: async () => observation });
     return { deliveryId, payload, observation, result };
   };

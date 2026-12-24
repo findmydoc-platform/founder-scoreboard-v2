@@ -213,12 +213,13 @@ async function projectionFixture(options = {}) {
     issuePayloads,
     issueReads,
     failurePersistenceCalls: () => failurePersistenceCalls,
-    project: (createIfMissing = false) => taskProjectionModule.projectTaskToGitHub({
+    project: (createIfMissing = false, correctionSourceRevision) => taskProjectionModule.projectTaskToGitHub({
       supabase,
       installationToken: "installation-token",
       taskId: "task-1",
       actorProfileId: "profile-1",
       createIfMissing,
+      correctionSourceRevision,
     }),
     preflight: (createIfMissing = false) => taskProjectionModule.projectTaskToGitHub({
       supabase,
@@ -335,6 +336,14 @@ test("a Deliverable without approval projects its linked issue", async () => {
   assert.equal(result.ok, true);
   assert.equal(fixture.calls.includes("issue"), true);
   assert.equal(fixture.calls.at(-1), "release");
+});
+
+test("a corrective projection claimed before a local edit asks for a retry without mutating either side", async () => {
+  const fixture = await projectionFixture({ tasks: [baseTask(), baseTask({ updatedAt: "2026-12-24T11:00:00.000002Z" })] });
+  const result = await fixture.project(false, "2026-12-24T11:00:00.000001Z");
+  assert.equal(result.code, "github_sync_stale");
+  assert.equal(result.retryable, true);
+  assert.deepEqual(fixture.calls, ["activeInitial", "lock", "activeReload", "release"]);
 });
 
 test("task projection treats a changed resource identity after reload as stale", async () => {

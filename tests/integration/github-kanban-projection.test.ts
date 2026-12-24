@@ -1,32 +1,26 @@
-import { generateKeyPairSync, randomInt, randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { expect, test, vi } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
+import { syntheticGitHubProjection } from "./helpers/github-projection";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
 
 const repository = "findmydoc-platform/management";
-const expiresAt = "2099-01-01T00:00:00Z";
 
 test.each(["async", "wait"] as const)("personal %s projection returns the actual CAS result and replays without another provider mutation", mode => withPlanningCredentialDatabase(async fixture => {
   const taskId = `${fixture.prefix}-project-${mode}`;
   const actor = fixture.actors.founder.profileId;
   const number = randomInt(1_000_000_000, 2_000_000_000);
   const url = `https://github.com/${repository}/issues/${number}`;
-  const issuePath = `/repos/${repository}/issues/${number}`;
-  const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
-  vi.stubEnv("GITHUB_APP_ID", "123");
-  vi.stubEnv("GITHUB_APP_INSTALLATION_ID", "42");
-  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", privateKey.toString());
-  const fixtureFetch = globalThis.fetch;
+  const { providerWrites, handle } = syntheticGitHubProjection(taskId, repository, number);
   const databaseOrigin = new URL(fixture.local.API_URL).origin;
   const after: Array<() => Promise<void>> = [];
-  const providerWrites: string[] = [];
   let lostResponse = false;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const target = new URL(request.url);
     if (target.origin === databaseOrigin && target.pathname.endsWith("/rpc/finalize_claimed_github_issue_sync_v1") && mode === "async" && !lostResponse) {
-      const response = await fixtureFetch(request);
+      const response = await handle(request);
       if (response.ok) {
         lostResponse = true;
         await response.arrayBuffer();
@@ -34,39 +28,7 @@ test.each(["async", "wait"] as const)("personal %s projection returns the actual
       }
       return response;
     }
-    if (target.origin !== "https://api.github.com") return fixtureFetch(request);
-    if (target.pathname === "/app/installations/42/access_tokens" && request.method === "POST") {
-      return Response.json({ token: "synthetic-installation", expires_at: expiresAt });
-    }
-    if (target.pathname === issuePath && request.method === "GET") {
-      return Response.json({ number, html_url: url, title: "Synthetic projected Issue", body: `<!-- founderops-task-id:${taskId} -->`, labels: [], state: "open", assignees: [] });
-    }
-    if (target.pathname === issuePath && request.method === "PATCH") {
-      providerWrites.push("issue");
-      const body = await request.json();
-      expect(body.body).toContain(`<!-- founderops-task-id:${taskId} -->`);
-      return Response.json({ number, html_url: url });
-    }
-    if (target.pathname.startsWith(`${issuePath}/dependencies/`) && request.method === "GET") return Response.json([]);
-    if (target.pathname === "/graphql" && request.method === "POST") {
-      const { query } = await request.json();
-      if (query.includes("UpdateFounderOpsProjectField")) {
-        providerWrites.push("status");
-        return Response.json({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: "PVTI_fixture" } } } });
-      }
-      if (query.includes("FounderOpsProjectMembership") || query.includes("FounderOpsProjectFields") || query.includes("closedByPullRequestsReferences")) {
-        const project = { id: "PVT_fixture", closed: false, fields: { nodes: [
-          { id: "PVTF_status", name: "Status", dataType: "SINGLE_SELECT", options: [{ id: "todo", name: "Todo" }, { id: "progress", name: "In Progress" }] },
-        ] } };
-        const item = { id: "PVTI_fixture", isArchived: false, project: { id: project.id } };
-        return Response.json({ data: {
-          organization: { projectV2: project, issueFields: { nodes: [] } },
-          repository: { issue: { id: "I_fixture", projectItems: { nodes: [item] }, closedByPullRequestsReferences: { nodes: [] } } },
-          node: { ...item, content: { id: "I_fixture", issueFieldValues: { nodes: [] } }, fieldValues: { nodes: [{ field: { id: "PVTF_status", name: "Status" }, optionId: "todo" }] } },
-        } });
-      }
-    }
-    throw new Error("Unscripted synthetic GitHub projection request");
+    return handle(request);
   });
   const next = await import("next/server");
   const mocks = { "server-only": {}, "next/server": { ...next, after: (callback: () => Promise<void>) => after.push(callback) } };
