@@ -447,9 +447,6 @@ function TaskCardRiskBadges({
   const hasOpenWait = hasOpenWaitingRelation(task.id, allTasks, relations);
   const signals = [
     ...(attentionSignals || taskPlanningAttentionSignals(task, { taskBlockers: blockers, taskRelations: relations, tasks: allTasks }))
-      .filter(signal => task.placement !== "board" || (
-        signal.id !== "definition-of-done-missing" && signal.id !== "evidence-missing"
-      ))
       .map((signal) => ({ id: signal.id, label: signal.label, tone: attentionTone(signal) })),
     relationGroups.waitsOn.length ? { id: "waits-on", label: `Wartet auf ${relationGroups.waitsOn.length}`, tone: hasOpenWait ? "amber" : "slate" } : null,
     relationGroups.blocks.length ? { id: "blocks", label: `Blockiert ${relationGroups.blocks.length}`, tone: "blue" } : null,

@@ -8,7 +8,6 @@ export function planningWorkspaceModelToPlanningShellState(model: PlanningWorksp
     project: model.project,
     profiles: [...model.people],
     tasks: [...model.items],
-    sprints: [...model.sprints],
     taskRelations: [...model.relationships],
     taskBlockers: [...(model.blockers || [])],
     profileUiPreferences: [...model.preferences],

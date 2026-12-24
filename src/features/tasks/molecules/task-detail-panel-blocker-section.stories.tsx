@@ -17,7 +17,7 @@ function Fixture({ scenario = "success" }: { scenario?: string }) {
  const [network] = useState(() => {
   let writes = 0, reads = 0, finishReport = () => {}, finishRead = () => {};
   const blocker: TaskBlocker = { id: 7, taskId: task.id, profileId: profile.id, ...submission, status: "open", createdAt: "2026-10-28T00:00:00Z", resolvedAt: "" };
-  const model = { revision: "detail-r2", project: emptyPlanningShellState.project, item: { ...task, status: "Blockiert", updatedAt: "confirmed-r2" }, ancestors: [], children: [], relatedItems: [], people: [profile], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [blocker], relationships: [], activity: [], reviews: [], coverage: { relationships: "complete" } };
+  const model = { revision: "detail-r2", project: emptyPlanningShellState.project, item: { ...task, status: "Blockiert", updatedAt: "confirmed-r2" }, ancestors: [], children: [], relatedItems: [], people: [profile], discussion: { comments: [], externalComments: [] }, blockers: [blocker], relationships: [], activity: [], coverage: { relationships: "complete" } };
   const client: BrowserApiClient = {
    async requestJson<T>(url: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
     if (options?.method) {

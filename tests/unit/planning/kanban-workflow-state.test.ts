@@ -119,8 +119,8 @@ test("completion invalidates an in-flight Timeline and admits the durable eviden
         item, activity, readArea: "timeline" as const, revision: item.updatedAt!,
         sourceRevision: "source-" + item.updatedAt, observedAt: new Date(startedAt).toISOString(),
         validUntil: null, authorityDeadline: deadline, project: emptyPlanningShellState.project,
-        ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] },
-        blockers: [], relationships: [], reviews: [], coverage: { timeline: "complete" as const },
+        ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] },
+        blockers: [], relationships: [], coverage: { timeline: "complete" as const },
       },
     };
   }
@@ -275,7 +275,7 @@ test("a child-evidence read cannot replace target fields or refresh after its so
       validUntil: null, authorityDeadline: deadline,
       item: { ...blocked, title: "Summary must not replace target", detailAvailability: "summary" },
       children: [], ancestors: [], relatedItems: [], discussion: { comments: [], externalComments: [] },
-      blockers: [], relationships: [], activity: [], reviews: [],
+      blockers: [], relationships: [], activity: [],
       childEvidence: { count: 1, groups: [{ source, entries: [{ url, sources: [source] }] }] },
     },
   });

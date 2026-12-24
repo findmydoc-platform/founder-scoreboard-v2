@@ -7,9 +7,8 @@ import { mapPlanningItemRows, mapPlanningProject } from "./planning-workspace-re
 import { compactPlanningCard, planningCardOmittedFields } from "./planning-card-summary";
 import { withWorkspaceProfileAvatars } from "./workspace-profile-avatars";
 import { mapProfile, mapProfileUiPreference } from "@/lib/planning-profile-mappers";
-import { mapSprint } from "@/lib/planning-sprint-mappers";
 import { mapTaskRelation } from "@/lib/planning-row-mappers";
-import type { DbProfile, DbProfileUiPreference, DbSprint, DbTask, DbTaskRelation } from "@/lib/planning-row-types";
+import type { DbProfile, DbProfileUiPreference, DbTask, DbTaskRelation } from "@/lib/planning-row-types";
 import { DELIVERY_STATUSES, normalizeDeliveryStatus } from "@/lib/status";
 import type { Profile, Task, TaskStatus } from "@/lib/types";
 import type { PlanningWorkspaceLoadContext, PlanningWorkspaceLoadResult } from "../model/planning-workspace-model";
@@ -22,7 +21,7 @@ type Selection = {
   status: "ready" | "forbidden" | "staleContinuation";
   source_revision: string; evaluated_at: string; temporal_key: string; valid_until: string | null;
   project: Parameters<typeof mapPlanningProject>[0]; rows: DbTask[]; card_ids: string[]; context_ids: string[];
-  profiles: DbProfile[]; sprints: DbSprint[]; preferences: DbProfileUiPreference[]; relationships: DbTaskRelation[];
+  profiles: DbProfile[]; preferences: DbProfileUiPreference[]; relationships: DbTaskRelation[];
   columns: Record<TaskStatus, { total: number }>;
   metrics: { total: number; open: number; done: number; blocked: number };
   level_totals: { deliverable: number };
@@ -68,7 +67,7 @@ async function loadSelectedSummaries(supabase: SupabaseClient, context: Planning
   const result = await observeRuntimePhase("board.summaries", () => context.signal ? read.abortSignal(context.signal) : read);
   if (result.error || !result.data) return { status: result.status === 401 || result.status === 403 ? "forbidden" as const : "unavailable" as const };
   const summary = result.data as { status: string; source_revision: string; evaluated_at: string; child_progress: Record<string, ChildProgress>;
-    attention_inputs: Record<string, { signal_ids: string[]; evidence_required: boolean; evidence_urls: string[] }> };
+    attention_inputs: Record<string, { signal_ids: string[] }> };
   if (summary.status === "forbidden" || summary.status === "staleContinuation") return { status: summary.status };
   if (summary.status !== "ready" || summary.source_revision !== selected.source_revision
     || Date.parse(summary.evaluated_at) !== Date.parse(selected.evaluated_at)
@@ -82,9 +81,8 @@ async function loadSelectedSummaries(supabase: SupabaseClient, context: Planning
   for (const id of selected.card_ids) {
     const input = summary.attention_inputs?.[id];
     if (!input || !Array.isArray(input.signal_ids) || input.signal_ids.some(value => typeof value !== "string")
-      || new Set(input.signal_ids).size !== input.signal_ids.length || typeof input.evidence_required !== "boolean"
-      || !Array.isArray(input.evidence_urls) || input.evidence_urls.some(value => typeof value !== "string")) return { status: "unavailable" };
-    const signals = planningAttentionSignalsFromIds(input.signal_ids.filter(id => id !== "definition-of-done-missing"));
+      || new Set(input.signal_ids).size !== input.signal_ids.length) return { status: "unavailable" };
+    const signals = planningAttentionSignalsFromIds(input.signal_ids);
     if (!signals) return { status: "unavailable" };
     attention[id] = signals;
   }
@@ -237,9 +235,9 @@ async function loadSelectedPlanningPage(supabase: SupabaseClient, context: Plann
     revision: selected.workspace_revision.latestUpdatedAt, scopeRevision: selected.source_revision, query, queryRevision: revision,
     project: mapPlanningProject(selected.project),
     items: mapSelectedCards(selected.rows, people),
-    people, sprints: selected.sprints.map(mapSprint), preferences: selected.preferences.map(mapProfileUiPreference),
+    people, preferences: selected.preferences.map(mapProfileUiPreference),
     relationships: selected.relationships.map(mapTaskRelation), blockers: [], taskOmittedFields: selectedOmittedFields,
-    coverage: { items: "partial", people: "complete", sprints: "partial", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
+    coverage: { items: "partial", people: "complete", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
   } satisfies import("../model/planning-workspace-model").PlanningWorkspaceModel;
   const columns = Object.fromEntries(DELIVERY_STATUSES.map(status => {
     const total = selected.columns[status]?.total;
@@ -286,7 +284,7 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
     if (plan.status === "forbidden") { cleanup(); return { status: "forbidden" }; }
     if (plan.status !== "ready" || !plan.project?.id || typeof plan.source_revision !== "string" || !Number.isFinite(Date.parse(plan.evaluated_at))
       || typeof plan.temporal_key !== "string" || !(plan.valid_until === null || Number.isFinite(Date.parse(plan.valid_until)))
-      || !Array.isArray(plan.profiles) || !Array.isArray(plan.sprints) || !Array.isArray(plan.preferences)
+      || !Array.isArray(plan.profiles) || !Array.isArray(plan.preferences)
       || !Array.isArray(plan.workstreams) || plan.workstreams.some(value => typeof value !== "string")
       || !Array.isArray(plan.initiative_options) || plan.initiative_options.some(value => !value || typeof value.id !== "string" || typeof value.title !== "string")
       || DELIVERY_STATUSES.some(status => !Number.isSafeInteger(plan.columns?.[status]?.total) || plan.columns[status].total < 0 || !Array.isArray(plan.columns[status].ids)
@@ -320,9 +318,9 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
       availability: plan.columns[status].total === 0 ? "ready" : "not-loaded", completeness: plan.columns[status].total === 0 ? "complete" : "partial", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
     const model = {
       revision: plan.workspace_revision.latestUpdatedAt, scopeRevision: plan.source_revision, query, queryRevision: revision,
-      project: mapPlanningProject(plan.project), items: [], people, sprints: plan.sprints.map(mapSprint), preferences: plan.preferences.map(mapProfileUiPreference),
+      project: mapPlanningProject(plan.project), items: [], people, preferences: plan.preferences.map(mapProfileUiPreference),
       relationships: [], blockers: [], taskOmittedFields: selectedOmittedFields,
-      coverage: { items: "partial", people: "complete", sprints: "partial", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
+      coverage: { items: "partial", people: "complete", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
       board: { query, queryKey: planningBoardQueryKey(query), revision, observedAt: plan.evaluated_at, validUntil: plan.valid_until, delivery: { id, columns: pending },
         summaryRequests: summaryIds.length ? [request] : [],
         cardIds: [], columns, metrics: plan.metrics, levelTotals: { deliverable: plan.level_totals.deliverable },

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, CircleDot, Lock } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useAnchoredPopover } from "@/shared/hooks/use-anchored-popover";
@@ -9,8 +9,6 @@ export type CustomSelectOption = {
   value: string;
   label: string;
   icon?: ReactNode;
-  current?: boolean;
-  locked?: boolean;
 };
 
 type CustomSelectProps = {
@@ -149,8 +147,6 @@ export function CustomSelect({
         <span className="flex min-w-0 items-center gap-2">
           {selectedOption?.icon}
           <span className="truncate">{selectedOption?.label || selectedOptionLabel || stringValue || "Nicht verfügbar"}</span>
-          {selectedOption?.current && <CircleDot size={13} className="shrink-0 text-emerald-500" aria-label="Aktueller Sprint" />}
-          {selectedOption?.locked && <Lock size={13} className="shrink-0 text-slate-400" aria-label="Geschützter Sprint" />}
         </span>
         <ChevronDown size={15} className={`shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -229,8 +225,6 @@ export function CustomSelect({
                 <span className="flex min-w-0 items-center gap-2">
                   {option.icon}
                   <span className="min-w-0 truncate">{option.label}</span>
-                  {option.current && <CircleDot size={13} className="shrink-0 text-emerald-500" aria-label="Aktueller Sprint" />}
-                  {option.locked && <Lock size={13} className="shrink-0 text-slate-400" aria-label="Geschützter Sprint" />}
                 </span>
                 {selected && <Check size={14} className="shrink-0" />}
               </button>

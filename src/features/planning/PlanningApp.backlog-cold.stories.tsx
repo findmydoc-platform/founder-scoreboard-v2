@@ -18,7 +18,7 @@ const coverage = { items: "partial", people: "partial", strategies: "partial", r
 
 function ColdBacklogFlow() {
   const [ready, setReady] = useState(false);
-  const [counts, setCounts] = useState({ selected: 0, controls: 0, sprints: 0, unscoped: 0 });
+  const [counts, setCounts] = useState({ selected: 0, controls: 0, unscoped: 0 });
   const [basis] = useState(() => {
     const deadline = Date.now() + 60_000;
     const session = { userId: itemPageUser.id, user: itemPageUser, revision: "item-page-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
@@ -41,7 +41,7 @@ function ColdBacklogFlow() {
       const scope = JSON.parse(url.searchParams.get("scope") || "{}");
       if (scope.view === "backlog") { setCounts(value => ({ ...value, selected: value.selected + 1 })); return Response.json({ model: basis.model, readActor: basis.seed.read.readActor, readAuthority: basis.seed.read.readAuthority }); }
       if (scope.view !== "backlog-support") { setCounts(value => ({ ...value, unscoped: value.unscoped + 1 })); return Response.json({ error: "No unscoped Backlog" }, { status: 503 }); }
-      setCounts(value => ({ ...value, [scope.area]: value[scope.area as "controls" | "sprints"] + 1 }));
+      setCounts(value => ({ ...value, [scope.area]: value[scope.area as "controls"] + 1 }));
       const receipt = { ...basis.receipt, scopeRevision: scope.area };
       const model = scope.area === "controls" ? { controls: { ...receipt, levelTotals: { epic: 0, initiative: 1, deliverable: 1 }, scopeCounts: { all: 1, proposals: 0, ready: 0, unscheduled: 1 },
         statuses: { epic: ["Offen"], initiative: ["Offen"], deliverable: ["Offen"] }, assignees: [], epics: [], initiatives: [{ value: parent.id, label: parent.title }] } }

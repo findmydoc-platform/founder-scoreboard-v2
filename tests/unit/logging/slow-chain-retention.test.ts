@@ -23,7 +23,7 @@ test("parallel late reads keep separate prepare and release parents with inclusi
   const cleanupGate = new Promise<void>(resolve => { releaseCleanup = resolve; });
   await observeRuntimeRoute("planning.board", new Request("https://example.test/"), async () => {
     for (let index = 0; index < 80; index++) await observeRuntimePhase("supabase.user", async () => {});
-    const sprint = observeRuntimePhase("board.sprints", () => observeRuntimePhase("supabase.db.planning.read", async () => {
+    const links = observeRuntimePhase("board.links", () => observeRuntimePhase("supabase.db.planning.read", async () => {
       await observeProviderHttp("workspace.dispatch.prepare", async () => { await prepareGate; return Response.json({}); });
       await observeProviderHttp("supabase.db.planning.read", async () => Response.json({}));
     }));
@@ -32,7 +32,7 @@ test("parallel late reads keep separate prepare and release parents with inclusi
       await observeProviderHttp("workspace.permit.release", async () => { await cleanupGate; return Response.json({}); });
     }));
     await new Promise<void>(resolve => setImmediate(resolve));
-    clock = 100; releasePrepare(); await sprint;
+    clock = 100; releasePrepare(); await links;
     clock = 250; releaseCleanup(); await project;
     return Response.json({ unchanged: true });
   });
@@ -41,13 +41,13 @@ test("parallel late reads keep separate prepare and release parents with inclusi
   assertClosed(phases);
   const prepare = phases.find(span => span.operation === "workspace.dispatch.prepare")!;
   const cleanup = phases.find(span => span.operation === "workspace.permit.release")!;
-  const sprintSdk = phases.find(span => span.id === prepare.parentId)!;
+  const linkSdk = phases.find(span => span.id === prepare.parentId)!;
   const projectSdk = phases.find(span => span.id === cleanup.parentId)!;
   expect(prepare).toMatchObject({ offsetMs: 0, durationMs: 100 });
   expect(cleanup).toMatchObject({ offsetMs: 0, durationMs: 250 });
-  expect(sprintSdk).toMatchObject({ operation: "supabase.db.planning.read", durationMs: 100 });
+  expect(linkSdk).toMatchObject({ operation: "supabase.db.planning.read", durationMs: 100 });
   expect(projectSdk).toMatchObject({ operation: "supabase.db.read", durationMs: 250 });
-  expect(phases.find(span => span.id === sprintSdk.parentId)).toMatchObject({ operation: "board.sprints", durationMs: 100 });
+  expect(phases.find(span => span.id === linkSdk.parentId)).toMatchObject({ operation: "board.links", durationMs: 100 });
   expect(phases.find(span => span.id === projectSdk.parentId)).toMatchObject({ operation: "board.project", durationMs: 250 });
   expect(record.durationMs).toBe(250);
 });
@@ -80,7 +80,7 @@ test("completed children under an unfinished ancestor stay explicitly incomplete
   let pending!: Promise<void>;
   await observeRuntimeRoute("planning.board", new Request("https://example.test/"), async () => {
     pending = observeRuntimePhase("board.load", async () => {
-      await observeRuntimePhase("board.sprints", async () => {});
+      await observeRuntimePhase("board.links", async () => {});
       childDone(); await gate;
     });
     await childFinished;

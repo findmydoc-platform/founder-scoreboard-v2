@@ -9,7 +9,6 @@ export const COMPLETED_BACKLOG_CONFLICT_MESSAGE = "Öffne diese Aufgabe zuerst w
 export const COMPLETED_ITEM_LOCKED_MESSAGE = "Öffne diese Aufgabe zuerst wieder, bevor du sie bearbeitest.";
 export const DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE = "Das übergeordnete Deliverable ist nicht mehr verfügbar. Bitte Kontext erneut laden.";
 export const PLANNING_APPROVAL_STATUSES = ["draft", "proposed", "approved", "rejected"] as const;
-export const PLANNING_REVIEW_STATUSES = ["not_requested", "requested", "accepted", "partial", "changes_requested"] as const;
 export const PLANNING_RACI_ROLES = ["accountable", "responsible", "consulted", "informed"] as const;
 export const GITHUB_PROJECTION_STATUSES = ["not_synced", "pending", "synced", "failed"] as const;
 
@@ -19,14 +18,12 @@ export type DeliverablePlacement = (typeof DELIVERABLE_PLACEMENTS)[number];
 export type DeliverableStatus = (typeof DELIVERABLE_STATUSES)[number];
 export type SubIssueStatus = (typeof SUB_ISSUE_STATUSES)[number];
 export type PlanningApprovalStatus = (typeof PLANNING_APPROVAL_STATUSES)[number];
-export type PlanningReviewStatus = (typeof PLANNING_REVIEW_STATUSES)[number];
 export type PlanningRaciRole = (typeof PLANNING_RACI_ROLES)[number];
 export type GitHubProjectionStatus = (typeof GITHUB_PROJECTION_STATUSES)[number];
 
 export type PlanningItemId = string;
 export type PlanningRevision = string;
 export type ProfileId = string;
-export type SprintId = string;
 
 export type PlanningItemBase<K extends PlanningItemKind> = Readonly<{
   id: PlanningItemId;
@@ -50,12 +47,6 @@ export type PlanningApproval = Readonly<{
   decidedById: ProfileId | null;
   decidedAt: string | null;
   decisionNote: string | null;
-}>;
-
-export type PlanningReview = Readonly<{
-  status: PlanningReviewStatus;
-  ownerProfileId: ProfileId | null;
-  requestedAt: string | null;
 }>;
 
 export type PlanningStrategy = Readonly<{
@@ -111,10 +102,7 @@ export type Deliverable = PlanningItemBase<"deliverable"> & Readonly<{
   status: DeliverableStatus;
   placement: DeliverablePlacement;
   parent: PlanningParentReference<"initiative"> | null;
-  approval: PlanningApproval;
-  review: PlanningReview;
   githubProjection: GitHubProjection;
-  sprintId: SprintId | null;
   fixedDate: string | null;
   priority: string;
 }>;
@@ -156,14 +144,6 @@ export function supportsPlanningApproval(kind: PlanningItemKind) {
 
 export function supportsPlanningRaci(kind: PlanningItemKind) {
   return kind === "initiative";
-}
-
-export function supportsPlanningReview(kind: PlanningItemKind) {
-  return kind === "deliverable";
-}
-
-export function supportsPlanningSprint(kind: PlanningItemKind) {
-  return kind === "deliverable";
 }
 
 export function supportsGitHubProjection(kind: PlanningItemKind) {

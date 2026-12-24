@@ -6,7 +6,7 @@ import type { AuthenticatedProfile, Task, TaskStatus } from "@/lib/types";
 
 type TaskPermissionProfile = Pick<AuthenticatedProfile, "id" | "platformRole">;
 type TaskPermissionTask = Pick<Task, "assigneeId" | "ownerId" | "taskType">
-  & Partial<Pick<Task, "status" | "placement" | "assignee" | "owner" | "reviewStatus" | "reviewOwnerProfileId" | "scoreFinal">>;
+  & Partial<Pick<Task, "status" | "placement" | "assignee" | "owner">>;
 
 export type TaskDetailPermissions = {
   canChangePlacement: boolean;
@@ -17,9 +17,7 @@ export type TaskDetailPermissions = {
   canEditNotes: boolean;
   canCompleteSubIssue: boolean;
   canManageFinalStatus: boolean;
-  canManageReviewOwner: boolean;
   canManageTaskMeta: boolean;
-  canOpenReview: boolean;
   canPrioritize: boolean;
   canReopenSubIssue: boolean;
   canReportBlocker: boolean;
@@ -68,9 +66,7 @@ export function taskDetailPermissions({
     canEditNotes: !completed && !isSubIssue && canWorkOnTask,
     canCompleteSubIssue: !completed && isSubIssue && canUpdateStatus,
     canManageFinalStatus: isStrategic ? unrestricted || role === "ceo" : isDeliverable && canUpdateStatus,
-    canManageReviewOwner: false,
     canManageTaskMeta: !completed && !lockedByParent && (isLead || isCorrection),
-    canOpenReview: false,
     canPrioritize: !completed && !lockedByParent && !isSubIssue && task.taskType !== "epic" && isLead,
     canReopenSubIssue: isSubIssue && canUpdateStatus,
     canReportBlocker: !completed && canWorkOnTask,

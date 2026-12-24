@@ -145,8 +145,8 @@ function targetReceipt(id: string) {
     observedAt: new Date().toISOString(), validUntil: new Date(deadline).toISOString(), authorityDeadline: deadline,
     readActor: { profileId: actor.id, platformRole: actor.platformRole }, project: emptyPlanningShellState.project,
     item: taskDetailStoryTask({ id, title: "Independent canonical context", parentTaskId: "", updatedAt: "2026-11-01T12:00:00Z" }),
-    people: [actor], sprints: [], ancestors: [], children: [], relatedItems: [], coverage: {},
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] };
+    people: [actor], ancestors: [], children: [], relatedItems: [], coverage: {},
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] };
   return { model, readAuthority: { userId: "candidate-user", deadline } };
 }
 

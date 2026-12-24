@@ -8,7 +8,7 @@ const task = { id: "task-a", title: "Board task", updatedAt: "opaque-before", st
 const comment: TaskComment = { id: 1, taskId: task.id, profileId: "profile-a", comment: "Loaded discussion", githubDeliveryStatus: "not_applicable", githubCommentUrl: "", createdAt: "2026-10-28T00:00:00Z" };
 const initial = { ...emptyPlanningShellState, tasks: [task] };
 function detail(item = task): TaskDetailModel {
-  return { revision: "detail-opaque", project: initial.project, item, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [comment], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] };
+  return { revision: "detail-opaque", project: initial.project, item, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [comment], externalComments: [] }, blockers: [], relationships: [], activity: [] };
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;

@@ -22,8 +22,8 @@ export function itemPageModel(taskType: Task["taskType"] = "deliverable"): Hydra
   return {
     revision: "item-page-r1", project: emptyPlanningShellState.project,
     item: taskDetailStoryTask({ id: "item-page-task", taskType, title: "Reliable planning", assignee: itemPageProfile.id, assigneeId: itemPageProfile.id, owner: itemPageProfile.id, problemStatement: "Keep the planning context.", description: "Strategic context", updatedAt: "2026-11-01T12:00:00Z" }),
-    people: [itemPageProfile], ancestors: [], children: [], relatedItems: [], sprints: [],
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+    people: [itemPageProfile], ancestors: [], children: [], relatedItems: [],
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
   };
 }
 
@@ -52,7 +52,7 @@ export async function mockItemPageBrowser({ administrator = false, headerData = 
         authorityDeadline: deadline, readActor: { profileId: actor.id, platformRole: actor.platformRole }, coverage,
         children: area === "children" ? model.children : [], ...(area === "children" ? { childProgress: taskChildProgress(model.children) } : {}), relatedItems: [], blockers: [], relationships: [],
         discussion: area === "discussion" ? model.discussion : { comments: [], externalComments: [] },
-        activity: area === "timeline" ? model.activity : [], reviews: area === "timeline" ? model.reviews : [],
+        activity: area === "timeline" ? model.activity : [],
       } });
     };
     const response = respond?.(input, init);

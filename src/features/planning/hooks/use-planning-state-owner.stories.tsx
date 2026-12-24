@@ -53,7 +53,7 @@ function PlanningOwnerContent() {
     <button onClick={() => { void owner.planningState.refreshWorkspace("planning"); }}>Refresh Board</button>
     <button onClick={() => { void updateTask(owner.data.tasks[0], { title: "Saved task" }); }}>Save task</button>
     <button onClick={() => network.pending.get("save")?.({ response: new Response(null), body: { task: { id: task.id, title: "Saved task", updatedAt: "r2" } } })}>Confirm save</button>
-    <button onClick={() => network.pending.get("read")?.({ response: new Response(null), body: { model: { revision: "old", project: initial.project, items: initial.tasks, people: [], sprints: [], relationships: [], preferences: [] } } })}>Complete old refresh</button>
+    <button onClick={() => network.pending.get("read")?.({ response: new Response(null), body: { model: { revision: "old", project: initial.project, items: initial.tasks, people: [], relationships: [], preferences: [] } } })}>Complete old refresh</button>
     <button onClick={() => owner.acceptProtectedData({ ...initial, tasks: [{ ...task, title: "Old page task" }], taskComments: [] }, "owner-story")}>Hydrate old page</button>
     <button onClick={owner.clearPlanningState}>End session</button>
   </main>;
@@ -90,7 +90,7 @@ function BoardEditingStory({ loseResponse = false, missingEvidence = false }: { 
   });
   const [owner] = useState(() => createPlanningState({ userId: "board-story", initialData: { ...emptyPlanningShellState, tasks: [server.read(), ...(loseResponse ? [{ ...server.read(), id: "independent", title: "Andere Aufgabe" }] : [])] }, adapter: {
     readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [server.read()] } }),
-    readTaskDetail: async () => ({ model: { revision: "detail", project: initial.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }),
+    readTaskDetail: async () => ({ model: { revision: "detail", project: initial.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }),
     async saveTask(basis, patch) {
       setAttempts(count => count + 1);
       if (basis.id === "independent") return { task: { ...patch, updatedAt: "opaque/independent" } };

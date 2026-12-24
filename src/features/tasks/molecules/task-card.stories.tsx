@@ -13,7 +13,6 @@ const deliverable = taskDetailStoryTask({
   ownerId: "volkan",
   owner: "Volkan",
   acceptanceCriteria: "Milestones are documented.",
-  definitionOfDone: "Documentation is complete.",
 });
 
 const sampleAvatar = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' fill='%23dbeafe'/%3E%3Ccircle cx='48' cy='36' r='18' fill='%233b82f6'/%3E%3Cpath d='M13 96c2-23 15-35 35-35s33 12 35 35' fill='%231d4ed8'/%3E%3C/svg%3E";

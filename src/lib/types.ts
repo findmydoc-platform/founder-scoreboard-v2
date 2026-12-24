@@ -1,11 +1,6 @@
 export type PlatformRole = "ceo" | "founder" | "deputy" | "viewer";
-export type ReviewStatus = "not_requested" | "requested" | "accepted" | "partial" | "changes_requested";
-export type ReviewDecision = Exclude<ReviewStatus, "not_requested" | "requested">;
 export type GitHubIssueSyncStatus = "not_applicable" | "not_synced" | "synced" | "pending" | "failed";
 export type GitHubCommentDeliveryStatus = "not_applicable" | "pending" | "waiting_for_issue" | "waiting_for_author_connection" | "processing" | "retry_scheduled" | "delivered" | "failed";
-export type CommitmentLevel = "Lite" | "Standard" | "Heavy" | "Away";
-export type StrikeEventType = "strike_added" | "strike_reset" | "away_neutral" | "fulfilled_no_change" | "governance_review_required";
-export type ScoreObjectionStatus = "open" | "reviewed" | "dismissed" | "accepted";
 export type ApprovalStatus = "draft" | "proposed" | "approved" | "rejected";
 export type ApprovalDecisionAction = "approve" | "reject" | "return_to_draft";
 export type PlanningItemType = "epic" | "initiative" | "deliverable" | "sub_issue";
@@ -15,7 +10,7 @@ export type TaskRelationType = "blocked_by" | "blocks" | "relates_to";
 export type TrashCause = "withdrawn" | "rejected";
 export type TrashRootType = "initiative" | "deliverable";
 
-export type TaskStatus = "Offen" | "In Arbeit" | "Pausiert" | "Review" | "Nacharbeit" | "Blockiert" | "Erledigt";
+export type TaskStatus = "Offen" | "In Arbeit" | "Pausiert" | "Blockiert" | "Erledigt";
 
 export type PlanningStrategy = {
   goal: string;
@@ -55,7 +50,6 @@ export type Project = {
   id: string;
   name: string;
   range: string;
-  reviewObjectionWindowHours: number;
   githubProjectOwner: string;
   githubProjectNumber: number;
 };
@@ -93,9 +87,6 @@ export type Task = {
   intendedOutcome?: string;
   scopeConstraints?: string;
   acceptanceCriteria?: string;
-  evidenceRequired?: string;
-  dodTemplateVersion?: string;
-  definitionOfDone: string;
   dependsOn: string;
   evidenceLink: string;
   evidenceLinks: string[];
@@ -104,14 +95,6 @@ export type Task = {
   issueUrl: string;
   note: string;
   watched: boolean;
-  hours: number;
-  sprintId: string;
-  reviewStatus: ReviewStatus;
-  reviewOwnerProfileId?: string;
-  reviewRequestedAt?: string;
-  reviewEvidenceExceptionNote?: string;
-  scorePoints: number;
-  scoreFinal: boolean;
   githubRepo: string;
   githubIssueNumber: number | null;
   githubIssueUrl: string;
@@ -132,17 +115,6 @@ export type Task = {
   decidedAt?: string;
   decisionNote?: string;
   parentApprovalStatus: ApprovalStatus | null;
-  scoreRelevant: boolean;
-  originalSprintId?: string;
-  carriedFromTaskId?: string;
-  carriedFromSprintId?: string;
-  carryoverReason?: string;
-  carryoverCount?: number;
-  sprintOutcome?: "completed" | "partial" | "rework" | "communicated_blocker" | "missed_no_review" | "missed_uncommunicated" | "";
-  selfDodChecked?: boolean;
-  selfEvidenceChecked?: boolean;
-  selfDocumentedChecked?: boolean;
-  selfBlockersChecked?: boolean;
   updatedAt?: string;
   createdAt?: string;
   trashedAt?: string;
@@ -158,95 +130,6 @@ export type Task = {
 export type PlanningItem = Task;
 
 export type AuthenticatedProfile = Pick<Profile, "id" | "name" | "platformRole" | "githubLogin">;
-
-export type Sprint = {
-  updatedAt?: string;
-  id: string;
-  name: string;
-  status: "planning" | "active" | "review" | "closed";
-  startDate: string;
-  endDate: string;
-  reviewDueAt: string;
-  scoreLocked: boolean;
-};
-
-export type SprintCommitment = {
-  updatedAt?: string;
-  id: number;
-  sprintId: string;
-  profileId: string;
-  commitmentLevel: CommitmentLevel;
-  weeklyHours: number;
-  note: string;
-};
-
-export type FounderSprintScore = {
-  persistenceBasis?: import("./planning-row-types").DbFounderSprintScore;
-  id: number;
-  sprintId: string;
-  profileId: string;
-  deliveryPoints: number;
-  formPoints: number;
-  weeklyPoints: number;
-  totalPoints: number;
-  fulfilled: boolean;
-  awayNeutral: boolean;
-  finalizedAt: string;
-  finalizedBy: string;
-  reasonSummary: string;
-};
-
-export type FounderStrikeState = {
-  id: number;
-  profileId: string;
-  strikeLevel: number;
-  fulfilledResetStreak: number;
-  lastEvaluatedSprintId: string;
-  updatedAt: string;
-};
-
-export type StrikeEvent = {
-  id: number;
-  profileId: string;
-  sprintId: string;
-  eventType: StrikeEventType;
-  previousStrikeLevel: number;
-  nextStrikeLevel: number;
-  reason: string;
-  createdAt: string;
-  createdBy: string;
-};
-
-export type ScoreObjection = {
-  persistenceBasis?: import("./planning-row-types").DbScoreObjection;
-  id: number;
-  sprintId: string;
-  profileId: string;
-  founderSprintScoreId: number | null;
-  status: ScoreObjectionStatus;
-  comment: string;
-  resolutionComment: string;
-  reviewedBy: string;
-  reviewedAt: string;
-  resolvedDeliveryPoints: number | null;
-  resolvedFormPoints: number | null;
-  resolvedWeeklyPoints: number | null;
-  secondReviewerProfileId: string;
-  secondReviewDecision: string;
-  secondReviewedAt: string;
-  createdAt: string;
-};
-
-export type ScoreObjectionResolutionInput = {
-  action: "assign_second_review" | "resolve" | "second_review";
-  status?: "reviewed" | "dismissed" | "accepted";
-  resolutionComment?: string;
-  deliveryPoints?: number;
-  formPoints?: number;
-  weeklyPoints?: number;
-  secondReviewerProfileId?: string;
-  secondReviewDecision?: string;
-};
 
 export type TaskComment = {
   id: number;
@@ -312,28 +195,6 @@ export type TaskActivity = {
   message: string;
   beforeData?: Record<string, unknown> | null;
   afterData?: TaskActivityPayload | null;
-  createdAt: string;
-};
-
-export type TaskReviewChecklist = {
-  acceptanceCriteriaMet?: boolean;
-  dodMet?: boolean;
-  evidenceProvided?: boolean;
-  communicationClear?: boolean;
-  blockerHandled?: boolean;
-};
-
-export type TaskReview = {
-  id: number;
-  taskId: string;
-  sprintId: string;
-  reviewerProfileId: string;
-  decision: ReviewDecision;
-  points: number;
-  comment: string;
-  checklist: TaskReviewChecklist;
-  githubDeliveryStatus?: GitHubCommentDeliveryStatus;
-  githubCommentUrl?: string;
   createdAt: string;
 };
 
@@ -479,31 +340,6 @@ export type PlanningHeaderData = {
   notifications: HeaderDataSlot<HeaderNotificationsData>;
 };
 
-export type Meeting = {
-  id: number;
-  sprintId: string;
-  title: string;
-  meetingAt: string;
-  durationMinutes?: number;
-  status: "planned" | "done" | "cancelled";
-  agenda: string;
-};
-
-export type MeetingAttendanceStatus = "pending" | "present" | "excused" | "late_excused" | "unexcused" | "no_show";
-
-export type MeetingAttendance = {
-  id: number;
-  meetingId: number;
-  profileId: string;
-  status: MeetingAttendanceStatus;
-  absenceReason: string;
-  reasonAccepted: boolean;
-  writtenUpdate: string;
-  points: number;
-  createdAt: string;
-  updatedAt: string;
-};
-
 export type AuditEntry = {
   id: number;
   entityType: string;
@@ -519,18 +355,11 @@ export type PlanningShellState = {
   project: Project;
   profiles: Profile[];
   tasks: Task[];
-  sprints: Sprint[];
-  sprintCommitments: SprintCommitment[];
-  founderSprintScores: FounderSprintScore[];
-  founderStrikeStates: FounderStrikeState[];
-  strikeEvents: StrikeEvent[];
-  scoreObjections: ScoreObjection[];
   taskComments: TaskComment[];
   taskExternalComments: TaskExternalComment[];
   taskBlockers: TaskBlocker[];
   taskRelations: TaskRelation[];
   taskActivity: TaskActivity[];
-  taskReviews: TaskReview[];
   taskFocusItems: TaskFocusItem[];
   notificationEvents: NotificationEvent[];
   notificationDeliveries: NotificationDelivery[];
@@ -539,7 +368,5 @@ export type PlanningShellState = {
   profileFeatureTourAcknowledgements: ProfileFeatureTourAcknowledgement[];
   fmdTools: FmdTool[];
   events: FounderEvent[];
-  meetings: Meeting[];
-  meetingAttendance: MeetingAttendance[];
   audit: AuditEntry[];
 };

@@ -426,7 +426,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   const deniedTaskReads = new Set<string>();
   const taskDeniedAt = new Map<string, number>();
   const retainedTaskFields = new Map<string, Set<keyof Task>>();
-  const summaryDetailFields: (keyof Task)[] = ["problemStatement", "intendedOutcome", "scopeConstraints", "evidenceRequired", "note"];
+  const summaryDetailFields: (keyof Task)[] = ["problemStatement", "intendedOutcome", "scopeConstraints", "note"];
   const staleSnapshotFields: (keyof Task)[] = [...summaryDetailFields,"dependsOn","strategy","raciAssignments","evidenceLink","evidenceLinks","linkedPullRequests","assignee","owner","createdBy","parentApprovalStatus"];
   function restoreTaskFieldCoverage(tasks: readonly Task[]) {
     for (const task of tasks) {
@@ -551,8 +551,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           detailAreaStatuses.set(read.taskId+":discussion", "stale");
         }
         if (read.area === "timeline") {
-          confirmed = { ...confirmed, taskActivity: confirmed.taskActivity.filter(row => row.taskId !== read.taskId), taskReviews: confirmed.taskReviews.filter(row => row.taskId !== read.taskId) };
-          visible = { ...visible, taskActivity: visible.taskActivity.filter(row => row.taskId !== read.taskId), taskReviews: visible.taskReviews.filter(row => row.taskId !== read.taskId) };
+          confirmed = { ...confirmed, taskActivity: confirmed.taskActivity.filter(row => row.taskId !== read.taskId) };
+          visible = { ...visible, taskActivity: visible.taskActivity.filter(row => row.taskId !== read.taskId) };
           detailAreaStatuses.set(read.taskId+":timeline", "stale");
         }
         for (const id of read.ids) if (![...detailReceipts.values()].some(other => other.ids.includes(id))) deniedTaskReads.add(id);
@@ -714,7 +714,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       taskBlockers: data.taskBlockers.filter(row => permitted(row.taskId)),
       taskRelations: data.taskRelations.filter(row => permitted(row.taskId) && permitted(row.relatedTaskId)),
       taskActivity: data.taskActivity.filter(row => permittedArea(row.taskId, "timeline")),
-      taskReviews: data.taskReviews.filter(row => permittedArea(row.taskId, "timeline")),
     };
   }
   function matchesWorkspacePlacement(workspace: AppWorkspace, task: Task) {
@@ -1280,12 +1279,11 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       blockers: deniedTaskReads.has(taskId) ? [] : visible.taskBlockers.filter(item => item.taskId === taskId),
       relationships: deniedTaskReads.has(taskId) ? [] : visible.taskRelations.filter(item => item.taskId === taskId || item.relatedTaskId === taskId),
       activities: deniedTaskReads.has(taskId) ? [] : visible.taskActivity.filter(item => item.taskId === taskId),
-      reviews: deniedTaskReads.has(taskId) ? [] : visible.taskReviews.filter(item => item.taskId === taskId),
     }); },
     protectedCache(workspace) {
       if (!isActive() || (workspace && (!memberships.has(workspace) || workspaceStatuses.get(workspace) === "forbidden"))) return null;
       const data = protectedPublication(profileSettings.protect(githubSync.protect(relationshipChanges.protect(attachmentUploads.protect(githubImports.protect(blockerReports.protect(confirmed)))))));
-      return { tasks: data.tasks.filter(task => !deniedTaskReads.has(task.id) && (!workspace || memberships.get(workspace)?.has(task.id))), profiles: data.profiles, sprints: data.sprints, notificationPreferences: data.notificationPreferences, profileUiPreferences: data.profileUiPreferences, profileFeatureTourAcknowledgements: data.profileFeatureTourAcknowledgements };
+      return { tasks: data.tasks.filter(task => !deniedTaskReads.has(task.id) && (!workspace || memberships.get(workspace)?.has(task.id))), profiles: data.profiles, notificationPreferences: data.notificationPreferences, profileUiPreferences: data.profileUiPreferences, profileFeatureTourAcknowledgements: data.profileFeatureTourAcknowledgements };
     },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     taskSaves: taskId => {
@@ -1504,7 +1502,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         confirmed = {
           ...next,
           tasks: next.tasks.filter(task => !unresolvedIds.has(task.id)).map(acceptedDetailTask),
-          ...(supersededTimeline ? { taskActivity: confirmed.taskActivity, taskReviews: confirmed.taskReviews } : {}),
+          ...(supersededTimeline ? { taskActivity: confirmed.taskActivity } : {}),
         };
         if (includesDiscussion) {
           if (result.unavailable?.includes("discussion")) commentCreations.failed(taskId, "unavailable");
@@ -2352,11 +2350,10 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     const projectRead = coverage.project ? administration.acceptProjectRead(covered.project, started) : {project:covered.project,stale:false};
     covered.project=projectRead.project;
     if (coverage.taskRelations) lifecycle.acceptRelationshipRead(covered, started, coverage.taskRelations === "complete");
-    for (const field of ["taskActivity","taskReviews"] as const) {
-      const retained = confirmed[field].filter(item=>protectedIds.has(item.taskId));
-      const incoming = covered[field].filter(item=>!protectedIds.has(item.taskId));
-      Object.assign(covered,{[field]:[...incoming,...retained]});
-    }
+
+    const retainedActivity = confirmed.taskActivity.filter(item => protectedIds.has(item.taskId));
+    const incomingActivity = covered.taskActivity.filter(item => !protectedIds.has(item.taskId));
+    covered.taskActivity = [...incomingActivity, ...retainedActivity];
     const profileRead = profileSettings.acceptRead(covered, coverage, started, workspace, result.data, result.profileOmittedFields);
     confirmed = {
       ...profileRead.data,

@@ -37,9 +37,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       assigneeId: task.assignee || "",
       owner: task.owner || "",
       ownerId: task.owner || "",
-      reviewOwnerProfileId: "",
-      reviewStatus: task.review_status || "not_requested",
-      scoreFinal: Boolean(task.score_final),
       status: task.status || "",
       taskType: task.task_type === "sub_issue" ? "sub_issue" : "deliverable",
     },
@@ -72,7 +69,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const { data: transaction, error: transactionError } = await planning.writeBlocker({ reason, impact, needsHelpFrom, notifications, mentions: [...mentionRecipients] }, metadata);
   if (transactionError) {
     if (transactionError.code === "P0002") return apiError("Aufgabe wurde nicht gefunden.", 404);
-    if (transactionError.code === "P0010") return apiError("Dieses Issue ist während oder nach dem Review geschützt.", 409);
+    if (transactionError.code === "P0010") return apiError("Diese Aufgabe ist für Änderungen gesperrt.", 409);
     if (transactionError.code === "42501") return apiError("Founder können Blocker nur für eigene Aufgaben melden.", 403);
     if (transactionError.code === "22023") return apiError("Blocker-Grund ist erforderlich.", 400);
     return apiError("Blocker konnte nicht gespeichert werden.", 500);

@@ -6,7 +6,6 @@ import type { Profile } from "@/lib/types";
 
 const task = taskDetailStoryTask({
   status: "In Arbeit", assigneeId: "assigned", ownerId: "other",
-  reviewStatus: "requested", scoreFinal: true,
   githubIssueUrl: "https://github.com/example/project/issues/42",
 });
 

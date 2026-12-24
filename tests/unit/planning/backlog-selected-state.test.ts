@@ -19,7 +19,7 @@ function response():SelectedRead {
   const deadline=Date.now()+60_000,omitted:(keyof Task)[]=["description","note","strategy","raciAssignments","evidenceLinks"];
   const row={...selected,detailAvailability:"summary" as const};omitted.forEach(field=>{delete row[field];});
   return {data:{...emptyPlanningShellState,tasks:[row,parent]},readAuthority:{userId:"selected-backlog-user",deadline},readActor:{profileId:actor.id,platformRole:actor.platformRole},
-    coverage:{tasks:"partial",profiles:"partial",sprints:"partial",sprintCommitments:"partial"},taskCoverage:"partial",taskOmittedFields:omitted,
+    coverage:{tasks:"partial",profiles:"partial",},taskCoverage:"partial",taskOmittedFields:omitted,
     backlogCoverage:{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial"},
     backlogSelection:{parentProgressById:{[parent.id]:{total:1009,completed:1,unfinished:1008,percentage:0}},query,itemIds:[selected.id],contextIds:[parent.id],rankById:{[selected.id]:1008},total:1,coverage:"complete",continuation:null,
       sourceRevision:"selected-backlog-source",scopeRevision:"selected-backlog-scope",observedAt:new Date().toISOString(),validUntil:new Date(deadline).toISOString()}};
@@ -287,8 +287,8 @@ test.each(["session", "actor", "deadline", "temporal", "query", "read", "generat
       readTaskDetail: async () => ({ readAuthority: fresh.readAuthority, model: {
         revision: selectedVersion, sourceRevision: fresh.backlogSelection.sourceRevision, readArea: "target" as const,
         observedAt: fresh.backlogSelection.observedAt, validUntil: fresh.backlogSelection.validUntil, authorityDeadline: fresh.readAuthority.deadline,
-        readActor: fresh.readActor, project: emptyPlanningShellState.project, item: selected, ancestors: [parent], people: [profile], sprints: [],
-        children: [], relatedItems: [], coverage: {}, discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+        readActor: fresh.readActor, project: emptyPlanningShellState.project, item: selected, ancestors: [parent], people: [profile],
+        children: [], relatedItems: [], coverage: {}, discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
       } }),
     } };
   const owner = createPlanningState(options);
@@ -408,8 +408,8 @@ test.each(["Candidate", "Target"] as const)("a %s read started by the public loa
       readTaskDetail: async () => ({ readAuthority: fresh.readAuthority, model: {
         revision: "2026-11-02T12:00:00Z", sourceRevision: JSON.stringify(["2", "0", null, null]), readArea: "target" as const,
         observedAt: fresh.backlogSelection.observedAt, validUntil: fresh.backlogSelection.validUntil, authorityDeadline: fresh.readAuthority.deadline,
-        readActor: fresh.readActor, project: emptyPlanningShellState.project, item: freshItem, ancestors: [parent], people: [actor], sprints: [],
-        children: [], relatedItems: [], coverage: {}, discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+        readActor: fresh.readActor, project: emptyPlanningShellState.project, item: freshItem, ancestors: [parent], people: [actor],
+        children: [], relatedItems: [], coverage: {}, discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
       } }),
     } };
   const owner = createPlanningState(options);

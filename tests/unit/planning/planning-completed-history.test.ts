@@ -16,7 +16,7 @@ function fixture(history = 45, cap = 7) {
   const data: Record<string, unknown> = {
     projects: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [],
     active_tasks: [{ id: "initiative", task_type: "initiative", title: "Parent", approval_status: "approved" }, { id: "active", title: "Current work", task_type: "deliverable", placement: "board", approval_status: "approved", status: "Offen", parent_task_id: "initiative" }, ...rows],
-    planning_item_strategy: [], planning_item_raci_assignments: [], task_links: [], task_blockers: [], sprints: [], task_relationship_edges: [], profile_ui_preferences: [],
+    planning_item_strategy: [], planning_item_raci_assignments: [], task_links: [], task_blockers: [], task_relationship_edges: [], profile_ui_preferences: [],
   };
   return { data, client: { rpc() { return Promise.resolve({ data: { ...(data.projects as object), scope_revision: "42" }, error: null }); }, from(table: string) {
     let from = 0, to = Infinity;

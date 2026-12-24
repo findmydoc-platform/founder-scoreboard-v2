@@ -11,18 +11,15 @@ import type {
   DbPlanningItemStrategy,
   DbProfile,
   DbProfileUiPreference,
-  DbSprint,
   DbTask,
   DbTaskLink,
   DbTaskRelation,
   DbTaskBlocker,
 } from "@/lib/planning-row-types";
-import { activeTaskRowColumns, taskRowSelect } from "@/lib/planning-row-types";
+import { taskRowColumns, taskRowSelect } from "@/lib/planning-row-types";
 import { mapProfile, mapProfileUiPreference } from "@/lib/planning-profile-mappers";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
-import { mapSprint } from "@/lib/planning-sprint-mappers";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
-import { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS } from "@/lib/sprint-review-window";
 import type { Profile, Project } from "@/lib/types";
 import { withWorkspaceProfileAvatars } from "./workspace-profile-avatars";
 
@@ -33,7 +30,6 @@ type ProjectRow = {
   id: string;
   name: string;
   range_label: string | null;
-  review_objection_window_hours: number | null;
 };
 
 export function mapPlanningProject(row: ProjectRow): Project {
@@ -41,7 +37,6 @@ export function mapPlanningProject(row: ProjectRow): Project {
     id: row.id,
     name: row.name,
     range: row.range_label || "",
-    reviewObjectionWindowHours: Number(row.review_objection_window_hours || DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS),
     githubProjectOwner: "",
     githubProjectNumber: 0,
   };
@@ -62,11 +57,11 @@ export function mapPlanningItemRows(rows: DbTask[], people: Profile[], links: Db
   return items.map((item) => item.parentTaskId ? { ...item, parentApprovalStatus: approvalById.get(item.parentTaskId) || null } : item);
 }
 
-// Description, DoD, AC, dependencies and strategy remain in the summary because
+// Description, AC, dependencies and strategy remain in the summary because
 // Planning uses them for search, structure and attention signals. Problem
 // statement stays in the DB projection for legacy Sub-Issue description fallback.
-const planningSummarySelect = `${activeTaskRowColumns.filter((column) => ![
-  "intended_outcome", "scope_constraints", "evidence_required",
+const planningSummarySelect = `${taskRowColumns.filter((column) => ![
+  "intended_outcome", "scope_constraints",
 ].includes(column)).join(",")}, task_dependencies(note)`;
 
 export function mapPlanningSummaryRows(...args: Parameters<typeof mapPlanningItemRows>) {
@@ -75,7 +70,6 @@ export function mapPlanningSummaryRows(...args: Parameters<typeof mapPlanningIte
     problemStatement: "",
     intendedOutcome: "",
     scopeConstraints: "",
-    evidenceRequired: "",
     note: "",
     detailAvailability: "summary" as const,
   }));
@@ -158,19 +152,18 @@ export async function loadPlanningWorkspaceModel(
     trackRead(observeRuntimePhase("board.strategy", () => completeRead(() => supabase.from("planning_item_strategy").select("task_id,goal,success_criteria,scope_constraints,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("task_id")))),
     trackRead(observeRuntimePhase("board.raci", () => completeRead(() => supabase.from("planning_item_raci_assignments").select("task_id,profile_id,role,sort_order,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("task_id").order("sort_order").order("profile_id").order("role")))),
     trackRead(observeRuntimePhase("board.links", () => completeRead(() => supabase.from("task_links").select("id,task_id,type,label,url,position,metadata,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("position").order("id")))),
-    trackRead(observeRuntimePhase("board.sprints", () => completeRead(() => supabase.from("sprints").select("id,name,status,start_date,end_date,review_due_at,score_locked,updated_at", { count: "exact" }).order("start_date").order("id")))),
     trackRead(observeRuntimePhase("board.relationships", () => completeRead(() => { const query = supabase.from("task_relationship_edges").select("id,task_id,related_task_id,relation_type,note,created_by,created_at,scope:tasks!task_relationship_edges_task_id_fkey!inner(id),related:tasks!task_relationship_edges_related_task_id_fkey!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).eq("related.project_id", planningProjectId).is("related.trashed_at", null).order("created_at", { ascending: false }).order("id"); return context.complete ? query : query.limit(500); }))),
     trackRead(observeRuntimePhase("board.preferences", () => completeRead(() => supabase.from("profile_ui_preferences").select("profile_id,default_workspace,default_task_view,planning_filters,expanded_item_ids,created_at,updated_at", { count: "exact" }).eq("profile_id", context.actorProfileId || "").order("profile_id")))),
     context.complete ? trackRead(completeRead(() => supabase.from("task_blockers").select("id,task_id,profile_id,reason,impact,needs_help_from,status,created_at,resolved_at,scope:tasks!inner(id)", { count: "exact" }).eq("scope.project_id", planningProjectId).is("scope.trashed_at", null).order("id"))) : Promise.resolve({ data: [], error: null, count: 0 }),
   ]);
-  const [profileResult, itemResult, strategyResult, raciResult, linkResult, sprintResult, relationResult, preferenceResult, blockerResult] = await baseReads.catch(async (error: unknown) => {
+  const [profileResult, itemResult, strategyResult, raciResult, linkResult, relationResult, preferenceResult, blockerResult] = await baseReads.catch(async (error: unknown) => {
     // A failed base read owns the result, but started avatar dispatch must finish cleanup.
     if (avatarWork) await avatarWork;
     throw error;
   });
   await avatarStart;
   const avatars = avatarWork ? await avatarWork : { people: [] };
-  if (profileResult.error || itemResult.error || strategyResult.error || raciResult.error || linkResult.error || sprintResult.error || relationResult.error || preferenceResult.error || blockerResult.error) {
+  if (profileResult.error || itemResult.error || strategyResult.error || raciResult.error || linkResult.error || relationResult.error || preferenceResult.error || blockerResult.error) {
     return { status: "unavailable" };
   }
   if ("error" in avatars) throw avatars.error;
@@ -195,7 +188,7 @@ export async function loadPlanningWorkspaceModel(
     const model = {
         revision: items.reduce((latest, item) => item.updatedAt && item.updatedAt > latest ? item.updatedAt : latest, ""),
         scopeRevision: project.scope_revision,
-        coverage: { items: complete(itemResult), people: complete(profileResult), strategies: complete(strategyResult), raci: complete(raciResult), links: complete(linkResult), sprints: complete(sprintResult), relationships: complete(itemResult) === "complete" ? complete(relationResult) : "partial", preferences: complete(preferenceResult), ...(context.complete ? { blockers: complete(blockerResult) } : {}) },
+        coverage: { items: complete(itemResult), people: complete(profileResult), strategies: complete(strategyResult), raci: complete(raciResult), links: complete(linkResult), relationships: complete(itemResult) === "complete" ? complete(relationResult) : "partial", preferences: complete(preferenceResult), ...(context.complete ? { blockers: complete(blockerResult) } : {}) },
         project: mapPlanningProject(project),
         items,
         ...(context.complete ? { blockers: ((blockerResult.data || []) as DbTaskBlocker[]).filter(row => activeIds.has(row.task_id)).map(mapTaskBlocker) } : {}),
@@ -203,7 +196,6 @@ export async function loadPlanningWorkspaceModel(
           .filter((relation) => activeIds.has(relation.task_id) && activeIds.has(relation.related_task_id))
           .map(mapTaskRelation),
         people,
-        sprints: ((sprintResult.data || []) as DbSprint[]).map(mapSprint),
         preferences: ((preferenceResult.data || []) as DbProfileUiPreference[]).map(mapProfileUiPreference),
     };
     return { status: "ready" as const, model };

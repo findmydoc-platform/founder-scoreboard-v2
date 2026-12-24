@@ -1,6 +1,6 @@
-import type { Profile, ProfileUiPreference, Project, Sprint, Task, TaskRelation } from "@/lib/types";
+import type { Profile, ProfileUiPreference, Project, Task, TaskRelation } from "@/lib/types";
 
-export type PlanningWorkspaceReadCoverage = Partial<Record<"items" | "people" | "strategies" | "raci" | "links" | "sprints" | "relationships" | "preferences" | "blockers", "complete" | "partial">>;
+export type PlanningWorkspaceReadCoverage = Partial<Record<"items" | "people" | "strategies" | "raci" | "links" | "relationships" | "preferences" | "blockers", "complete" | "partial">>;
 
 export type PlanningWorkspaceModel = Readonly<{
   revision: string;
@@ -15,7 +15,6 @@ export type PlanningWorkspaceModel = Readonly<{
   relationships: readonly TaskRelation[];
   blockers?: readonly import("@/lib/types").TaskBlocker[];
   people: readonly Profile[];
-  sprints: readonly Sprint[];
   preferences: readonly ProfileUiPreference[];
 }>;
 

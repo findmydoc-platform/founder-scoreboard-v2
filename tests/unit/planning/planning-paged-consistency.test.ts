@@ -15,7 +15,7 @@ function read(input: PlanningBoardQueryInput = {}, items = [card, history], revi
     loaded: items.filter(item => item.status === status).length,
     completeness: status === "Erledigt" ? "partial" : "complete", continuation: status === "Erledigt" ? "next" : null,
   } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
-  return { readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, query, queryRevision: revision, scopeRevision: `scope-${revision}`, data: { ...emptyPlanningShellState, tasks: items }, coverage: { tasks: "partial", profiles: "complete", sprints: "complete", taskRelations: "partial", taskBlockers: "partial" },
+  return { readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, query, queryRevision: revision, scopeRevision: `scope-${revision}`, data: { ...emptyPlanningShellState, tasks: items }, coverage: { tasks: "partial", profiles: "complete", taskRelations: "partial", taskBlockers: "partial" },
     board: { query, queryKey: planningBoardQueryKey(query), column: input.column, revision, observedAt: "2026-11-07T00:00:00Z", cardIds: items.map(item => item.id), columns,
       workstreams: ["Current workstream"], childProgressById: { card: { total: 2, completed: 1, unfinished: 1, percentage: 50 } }, metrics: { total: 26, open: 1, done: 25, blocked: 0 }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 26, latestUpdatedAt: "r1" } },
   };
@@ -89,7 +89,7 @@ test("authority replacement immediately detaches cards, detail and metadata and 
   expect(state.planning.board().scopeRevision).toBeUndefined();
   expect(state.planning.board().tasks).toEqual([]);
   expect(state.planning.taskDetail(card.id).task).toBeNull();
-  detail.resolve({ model: { revision: "r1", project: emptyPlanningShellState.project, item: card, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } });
+  detail.resolve({ model: { revision: "r1", project: emptyPlanningShellState.project, item: card, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } });
   await expect(reading).resolves.toMatchObject({ ok: false });
   expect(state.planning.taskDetail(card.id).task).toBeNull();
 });
@@ -127,7 +127,7 @@ test("a stale continuation retries the affected column from its start and keeps 
 });
 
 test("an authoritative detail change invalidates Board aggregates without treating an unloaded identity as removed", async () => {
-  const { planning } = owner({ readTaskDetail: async () => ({ model: { revision: "r2", project: emptyPlanningShellState.project, item: { ...card, status: "Erledigt", updatedAt: "r2" }, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }) });
+  const { planning } = owner({ readTaskDetail: async () => ({ model: { revision: "r2", project: emptyPlanningShellState.project, item: { ...card, status: "Erledigt", updatedAt: "r2" }, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }) });
   await planning.loadTaskDetail(card.id);
   expect(planning.board().readStatus).toBe("stale");
   expect(planning.board().result?.columns.Erledigt.continuation).toBeNull();
@@ -158,7 +158,7 @@ test("confirmed removal invalidates counts and an older page cannot resurrect it
 test("identical query reads still coalesce when an independent detail request starts", async () => {
   const response = deferred<PlanningWorkspaceRead>();
   let queries = 0;
-  const { planning } = owner({ readWorkspace: () => { queries++; return response.promise; }, readTaskDetail: async () => ({ model: { revision: "r1", project: emptyPlanningShellState.project, item: history, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }) });
+  const { planning } = owner({ readWorkspace: () => { queries++; return response.promise; }, readTaskDetail: async () => ({ model: { revision: "r1", project: emptyPlanningShellState.project, item: history, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }) });
   const query = { filters: { priority: "P0" } };
   const first = planning.ensureBoardQuery(query);
   await planning.loadTaskDetail(history.id);
@@ -200,7 +200,7 @@ test("an older detail context cannot republish a subsequently denied target", as
   const reading = planning.loadTaskDetail(history.id);
   await planning.loadTaskDetail(card.id);
   expect(planning.taskDetail(card.id).task).toBeNull();
-  related.resolve({ model: { revision: "r1", project: emptyPlanningShellState.project, item: history, ancestors: [], children: [], relatedItems: [card], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } });
+  related.resolve({ model: { revision: "r1", project: emptyPlanningShellState.project, item: history, ancestors: [], children: [], relatedItems: [card], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } });
   await reading;
   expect(planning.taskDetail(card.id).task).toBeNull();
   expect(planning.board().result).toBeUndefined();
@@ -211,7 +211,7 @@ test("a Board denial also rejects a detail target that was already loading", asy
   const { planning } = owner({ readWorkspace: async () => { throw Object.assign(new Error("Denied"), { status: 403 }); }, readTaskDetail: () => detail.promise });
   const reading = planning.loadTaskDetail(card.id);
   await planning.refreshWorkspace("planning");
-  detail.resolve({ model: { revision: "r1", project: emptyPlanningShellState.project, item: card, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } });
+  detail.resolve({ model: { revision: "r1", project: emptyPlanningShellState.project, item: card, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } });
   await expect(reading).resolves.toMatchObject({ ok: false });
   expect(planning.taskDetail(card.id)).toMatchObject({ task: null, readStatus: "forbidden" });
   expect(planning.board().result).toBeUndefined();

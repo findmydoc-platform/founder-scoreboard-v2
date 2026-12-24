@@ -23,16 +23,16 @@ test("CEO can record evidence without requiring it to complete a Sub-Issue", () 
   assert.equal(permissions.canReopenSubIssue, true);
   assert.equal(permissions.canCreateSubIssue, false);
   assert.equal(permissions.canEditEvidence, true);
-  assert.equal(permissions.canOpenReview, false);
-  assert.equal(permissions.canManageReviewOwner, false);
+  assert.equal("canOpenReview" in permissions, false);
+  assert.equal("canManageReviewOwner" in permissions, false);
 });
 
 test("Deputy keeps operational rights but not CEO-only controls", () => {
   const permissions = taskDetailPermissions({ task, profile: { id: "deputy", name: "Deputy", platformRole: "deputy" } });
   assert.equal(permissions.canManageTaskMeta, true);
-  assert.equal(permissions.canOpenReview, false);
+  assert.equal("canOpenReview" in permissions, false);
   assert.equal(permissions.canManageFinalStatus, false);
-  assert.equal(permissions.canManageReviewOwner, false);
+  assert.equal("canManageReviewOwner" in permissions, false);
   assert.equal(permissions.canCompleteSubIssue, true);
   assert.equal(permissions.canReopenSubIssue, true);
   assert.equal(permissions.canUpdateWorkingStatus, true);
@@ -86,7 +86,7 @@ test("historical review ownership grants no task permissions", () => {
     task: { ...deliverableTask, status: "Review", reviewStatus: "requested", scoreFinal: false },
     profile: { id: "reviewer-1", name: "Reviewer", platformRole: "founder" },
   });
-  assert.equal(permissions.canOpenReview, false);
+  assert.equal("canOpenReview" in permissions, false);
   assert.equal(permissions.canEditBrief, false);
 });
 
@@ -145,8 +145,8 @@ test("active administrator can correct open work without final, review, or creat
   assert.equal(permissions.canUpdateWorkingStatus, false);
   assert.equal(permissions.canCreateSubIssue, false);
   assert.equal(permissions.canManageFinalStatus, false);
-  assert.equal(permissions.canManageReviewOwner, false);
-  assert.equal(permissions.canOpenReview, false);
+  assert.equal("canManageReviewOwner" in permissions, false);
+  assert.equal("canOpenReview" in permissions, false);
   assert.equal(permissions.canReopenSubIssue, false);
 });
 

@@ -185,7 +185,7 @@ beforeAll(async () => {
       const chosen = matching.filter(task => !body.p_column || task.status === body.p_column).slice(body.p_offset || 0, (body.p_offset || 0) + limit);
       if (body.p_source_revision && body.p_source_revision !== source) { send({ status: "staleContinuation" }); return; }
       send({ status: "ready", source_revision: source, evaluated_at: evaluatedAt, temporal_key: "stable", valid_until: null,
-        project: planningProject, profiles: planningProfilesFixture(), sprints: [], preferences: [],
+        project: planningProject, profiles: planningProfilesFixture(), preferences: [],
         ...(!plan ? { rows: chosen.map(summary), card_ids: chosen.map(task => task.id), context_ids: chosen.map(task => task.id).sort(), relationships: [] } : {}),
         columns: Object.fromEntries(statuses.map(status => [status, { total: matching.filter(task => task.status === status).length,
           ...(plan ? { ids: status === "Pausiert" ? [] : matching.filter(task => task.status === status).slice(0, limit).map(task => task.id) } : {}) }])),

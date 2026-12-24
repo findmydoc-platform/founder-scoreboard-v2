@@ -5,7 +5,7 @@ import type { Task } from "@/lib/types";
 
 const original = { id: "task-a", title: "Before", updatedAt: "opaque/r1", taskType: "deliverable" } as Task;
 const initial = { ...emptyPlanningShellState, tasks: [original] };
-function detail(task: Task) { return { revision: "detail", project: initial.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] }; }
+function detail(task: Task) { return { revision: "detail", project: initial.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] }; }
 
 test("a lost task response retains input after release and matching server fields cannot confirm the operation or replay it", async () => {
   let writes = 0;

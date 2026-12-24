@@ -4,7 +4,7 @@ import { emptyPlanningShellState } from "@/features/planning/model/planning-shel
 import type { TaskDetailModel } from "@/features/tasks/model/task-detail-read-model";
 import type { Task } from "@/lib/types";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
-const tasks = ["a","b","c"].map((id,index) => ({ id, title: `Task ${id}`, taskType: "deliverable", status: "Offen", order: (index+1)*10, updatedAt: `${id}-r1`, sprintId: "" } as Task));
+const tasks = ["a","b","c"].map((id,index) => ({ id, title: `Task ${id}`, taskType: "deliverable", status: "Offen", order: (index+1)*10, updatedAt: `${id}-r1`, placement: "backlog" } as Task));
 function fixture(adapter: Partial<PlanningStateAdapter> = {}) { return createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, ...adapter } }); }
 function deferred<T>() { let resolve!: (value:T) => void; let reject!: (error:Error) => void; const promise = new Promise<T>((yes,no) => { resolve=yes; reject=no; }); return { promise, resolve, reject }; }
 test("move publishes one pending order and accepts actual renumbered fields across common Task identities", async () => {
@@ -71,10 +71,10 @@ test("expiry and later read denial prevent late order publication", async () => 
 
 test("read-only checks coalesce and partial receipts preserve membership fields without replay", async () => {
  const read = deferred<PlanningWorkspaceRead>(); let reads = 0, writes = 0;
- const differentScopes = tasks.map((task,index) => ({ ...task, sprintId: `sprint-${index}`, parentTaskId: `parent-${index}` }));
+ const differentScopes = tasks.map((task,index) => ({ ...task, parentTaskId: `parent-${index}` }));
  const { planning } = createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks: differentScopes }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: () => { reads++; return read.promise; }, moveBacklog: async () => { writes++; return { completeness: "partial", updates: [{ id: "c", sortOrder: 10, updatedAt: "c-confirmed" }] }; } } });
  const editor = planning.beginBacklogOrder(differentScopes); expect((await editor.move("c", "a", "before")).phase).toBe("unconfirmed"); expect(reads).toBe(0);
- expect(planning.taskDetail("c").task).toMatchObject({ sprintId: "sprint-2", parentTaskId: "parent-2", updatedAt: "c-confirmed" }); expect(planning.protectedCache()?.tasks.find(task => task.id === "a")?.updatedAt).toBe("a-r1");
+ expect(planning.taskDetail("c").task).toMatchObject({ parentTaskId: "parent-2", updatedAt: "c-confirmed" }); expect(planning.protectedCache()?.tasks.find(task => task.id === "a")?.updatedAt).toBe("a-r1");
  const first = editor.checkOutcome(), second = editor.checkOutcome(); expect(reads).toBe(1); read.resolve({ data: { ...emptyPlanningShellState, tasks: differentScopes }, coverage: { tasks: "partial" } }); await Promise.all([first,second]); expect(editor.view().phase).toBe("unconfirmed"); expect(writes).toBe(1);
 });
 
@@ -100,6 +100,6 @@ test.each(["saved", "unknown"] as const)("%s rank writes leave loaded Header slo
 test("an older detail response cannot introduce a stale identity covered by a newer rank receipt", async () => {
  const old = deferred<{ model: TaskDetailModel }>(), fresh = deferred<PlanningWorkspaceRead>(); const unknown = { ...tasks[0], id: "unknown", order: 1, updatedAt: "unknown-r1" };
  const { planning } = fixture({ readTaskDetail: () => old.promise, readWorkspace: () => fresh.promise, moveBacklog: async () => ({ completeness: "complete", updates: [{ id: unknown.id, sortOrder: 40, updatedAt: "unknown-r2" }] }) });
- const loading = planning.loadTaskDetail(unknown.id); await planning.beginBacklogOrder(tasks).move("c", "a", "before"); old.resolve({ model: { revision: "old", project: emptyPlanningShellState.project, item: unknown, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }); await loading; expect(planning.taskDetail(unknown.id)).toMatchObject({ task: null, readStatus: "stale" });
+ const loading = planning.loadTaskDetail(unknown.id); await planning.beginBacklogOrder(tasks).move("c", "a", "before"); old.resolve({ model: { revision: "old", project: emptyPlanningShellState.project, item: unknown, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }); await loading; expect(planning.taskDetail(unknown.id)).toMatchObject({ task: null, readStatus: "stale" });
  fresh.resolve({ data: { ...emptyPlanningShellState, tasks: [...tasks, { ...unknown, order: 40, updatedAt: "unknown-r2" }] }, coverage: { tasks: "partial" } }); await Promise.resolve(); await Promise.resolve(); expect(planning.taskDetail(unknown.id).task).toMatchObject({ order: 40, updatedAt: "unknown-r2" });
 });

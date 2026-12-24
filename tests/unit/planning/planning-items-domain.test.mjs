@@ -39,8 +39,8 @@ test("kind-specific capabilities stay separate", () => {
   for (const kind of domain.PLANNING_ITEM_KINDS) {
     assert.equal(domain.supportsPlanningApproval(kind), kind === "initiative");
     assert.equal(domain.supportsPlanningRaci(kind), kind === "initiative");
-    assert.equal(domain.supportsPlanningReview(kind), kind === "deliverable");
-    assert.equal(domain.supportsPlanningSprint(kind), kind === "deliverable");
+    assert.equal("supportsPlanningReview" in domain, false);
+    assert.equal("supportsPlanningSprint" in domain, false);
     assert.equal(domain.supportsGitHubProjection(kind), ["deliverable", "sub_issue"].includes(kind));
   }
 });

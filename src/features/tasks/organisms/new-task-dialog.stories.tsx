@@ -32,7 +32,7 @@ function CreateStory({ saved = false }: { saved?: boolean }) {
           return { response: new Response(null), body: { task: taskDetailStoryTask({ id: "created", title: "Mein neuer Vorschlag", placement: "backlog", evidenceLinks: ["https://example.test/first", "https://example.test/second"], updatedAt: "opaque/created" }) } as T };
         }
         setReads(count => count + 1);
-        return { response: new Response(null), body: { readAuthority, model: { revision: "workspace", project: initial.project, items: [parent], people: [profile], sprints: [], relationships: [], preferences: [] } } as T };
+        return { response: new Response(null), body: { readAuthority, model: { revision: "workspace", project: initial.project, items: [parent], people: [profile], relationships: [], preferences: [] } } as T };
       },
       requestForm: async () => { throw new Error("Unexpected form"); }, requestBlob: async () => { throw new Error("Unexpected blob"); },
     };
@@ -72,8 +72,8 @@ function InitiativeDiscoveryStory({ paging = false, contextRetry = false, search
           return { response: new Response(null), body: { readAuthority: { userId: state.runtime.userId, deadline }, unavailable: [], taskDetail: {
             revision: saved.updatedAt, readArea: "target", sourceRevision: '["candidate-story-source","0",null,null]', observedAt, validUntil: new Date(deadline).toISOString(),
             authorityDeadline: deadline, readActor: { profileId: profile.id, platformRole: profile.platformRole }, item: saved,
-            project: initial.project, people: [profile], sprints: [], ancestors: [], children: [], relatedItems: [], coverage: {},
-            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+            project: initial.project, people: [profile], ancestors: [], children: [], relatedItems: [], coverage: {},
+            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
           } } as T };
         }
         const scope = JSON.parse(url.searchParams.get("scope") || "{}");

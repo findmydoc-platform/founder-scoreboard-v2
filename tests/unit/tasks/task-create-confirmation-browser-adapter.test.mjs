@@ -9,7 +9,7 @@ const proposal = { id: "created", title: "New proposal", approval_status: "propo
 const payload = { creationRequestId: "11111111-1111-4111-8111-111111111111", title: "New proposal", ownerId: "synthetic-profile", githubRepo: "findmydoc-platform/management" };
 const epic = { id: "epic", task_type: "epic" };
 const initiative = { ...proposal, id: "synthetic-profile-new-proposal-111111111111", task_type: "initiative", parent_task_id: epic.id };
-const deliverable = { ...proposal, task_type: "deliverable", parent_task_id: initiative.id, sprint_id: null };
+const deliverable = { ...proposal, task_type: "deliverable", placement: "backlog", parent_task_id: initiative.id };
 
 function setup({ parent = initiative, approvalFails = false, ...options } = {}) {
   return planningRouteProtocol({
@@ -42,7 +42,9 @@ test("ordinary Deliverable creation dispatches only its creation", async () => {
     ...payload, taskType: "deliverable", parentTaskId: initiative.id,
   }));
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ task: { id: deliverable.id, sprintId: "" } });
+  const receipt = await response.json();
+  expect(receipt.task).toMatchObject({ id: deliverable.id, approvalStatus: null, placement: "backlog" });
+  expect(receipt.task).not.toHaveProperty("sprintId");
   expect(writeCalls(protocol)).toEqual(["create_planning_task_transaction"]);
 });
 

@@ -51,7 +51,7 @@ function ready(column: "Offen" | "Blockiert"): Extract<PlanningBoardColumnOutcom
     kind: "column", readId, column, scopeRevision: "selected-source", queryRevision: "selected-query",
     observedAt, validUntil: null, cardIds: [id],
     items: [taskDetailStoryTask({ id, title: `Synthetic receipt ${column}`, status: column, detailAvailability: "summary" })],
-    relationships: [], personalChildren: {}, taskOmittedFields: ["description", "definitionOfDone"],
+    relationships: [], personalChildren: {}, taskOmittedFields: ["description", "acceptanceCriteria"],
     columnState: { total: 1, loaded: 1, availability: "ready", completeness: "complete", continuation: null },
   };
 }
@@ -72,10 +72,9 @@ function fixture(empty = false, protectedBasis = false, summaryOnly = false) {
     project: { ...emptyPlanningShellState.project, id: "ssr-project", name: "Synthetic SSR Planning" },
     items: [], relationships: [],
     people: protectedBasis ? [person, { ...person, id: "protected-directory-marker", name: "Synthetic private directory entry" }] : [person],
-    sprints: protectedBasis ? [{ id: "protected-sprint-marker", name: "Synthetic private Sprint", status: "planning", startDate: "2026-11-16", endDate: "2026-11-22", reviewDueAt: "2026-11-23", scoreLocked: false }] : [],
     preferences: protectedBasis ? [{ profileId: person.id, defaultWorkspace: "planning", planningFilters: { ...query.filters, query: "protected-preference-marker" }, createdAt: observedAt, updatedAt: observedAt }] : [],
-    taskOmittedFields: ["description", "definitionOfDone"],
-    coverage: { items: "partial", people: "complete", sprints: "complete", preferences: "complete", relationships: "partial" },
+    taskOmittedFields: ["description", "acceptanceCriteria"],
+    coverage: { items: "partial", people: "complete", preferences: "complete", relationships: "partial" },
     board: {
       query: selectedQuery, queryKey: planningBoardQueryKey(selectedQuery), revision: "selected-query", observedAt, validUntil: null,
       delivery: { id: readId, columns: empty ? [] : summaryOnly ? [primaryColumn] : ["Offen", "Blockiert"] }, columns, cardIds: [],
@@ -245,7 +244,7 @@ test.each([403, 409] as const)("Planning SSR withholds its private basis when th
   controlled.checkPublication.mockImplementationOnce(async () => { checking.resolve(); return publication.promise; });
   const rendering = PlanningPage({ searchParams: Promise.resolve({ "board.level": "deliverable", "board.parentId": "all", "tasks.query": "receipt" }) });
   await controlled.entered;
-  const privateMarkers = ["protected-directory-marker", "protected-sprint-marker", "protected-preference-marker", "protected-workstream-marker", "protected-option-marker"];
+  const privateMarkers = ["protected-directory-marker", "protected-preference-marker", "protected-workstream-marker", "protected-option-marker"];
   for (const marker of privateMarkers) expect(JSON.stringify(controlled.model)).toContain(marker);
 
   const first = ready("Blockiert");

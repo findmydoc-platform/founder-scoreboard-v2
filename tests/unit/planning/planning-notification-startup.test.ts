@@ -32,7 +32,7 @@ function planningProtocol(notificationsUnavailable = true) {
       if (plan) queryPlanRead();
       return Response.json({
       status: "ready", source_revision: "42", evaluated_at: new Date().toISOString(), temporal_key: "steady", valid_until: null,
-      project: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], sprints: [], preferences: [],
+      project: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], preferences: [],
       ...(!plan ? { rows: [], card_ids: [], context_ids: [], relationships: [] } : {}),
       columns: Object.fromEntries(["Offen", "In Arbeit", "Blockiert", "Erledigt"].map(status => [status, { total: 0, ...(plan ? { ids: [] } : {}) }])),
       metrics: { total: 0, open: 0, done: 0, blocked: 0 }, level_totals: { epic: 0, initiative: 0, deliverable: 0 }, personal_children: {}, workstreams: [], initiative_options: [], workspace_revision: { activeTaskCount: 0, latestUpdatedAt: "" },

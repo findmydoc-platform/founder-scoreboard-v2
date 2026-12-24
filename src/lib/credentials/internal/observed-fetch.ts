@@ -37,7 +37,7 @@ export const observedSupabaseFetch: typeof fetch = (input, init) => {
     else if (pathname.startsWith("/rest/v1/rpc/")) operation = "supabase.db.rpc";
     else if (pathname.startsWith("/rest/v1/")) {
       const read = method === "GET" || method === "HEAD";
-      if (["/rest/v1/tasks", "/rest/v1/task_comments", "/rest/v1/task_dependencies", "/rest/v1/sprints", "/rest/v1/sprint_commitments"].includes(pathname)) operation = read ? "supabase.db.planning.read" : "supabase.db.planning.write";
+      if (["/rest/v1/tasks", "/rest/v1/task_comments", "/rest/v1/task_dependencies"].includes(pathname)) operation = read ? "supabase.db.planning.read" : "supabase.db.planning.write";
       else if (["/rest/v1/profiles", "/rest/v1/github_app_user_tokens", "/rest/v1/google_workspace_connections"].includes(pathname)) operation = read ? "supabase.db.identity.read" : "supabase.db.identity.write";
       else operation = read ? "supabase.db.read" : "supabase.db.write";
     }

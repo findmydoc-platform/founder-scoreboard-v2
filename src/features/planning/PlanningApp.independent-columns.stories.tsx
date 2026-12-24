@@ -29,7 +29,7 @@ function page(input: PlanningBoardQueryInput = {}): PlanningWorkspaceModel {
     const known = status === column || status === "Erledigt" || status === "Pausiert";
     return [status, { total: known ? loaded : null, loaded, availability: known ? "ready" : "not-loaded", completeness: known ? "complete" : "partial", continuation: null } satisfies PlanningBoardColumn];
   })) as Record<TaskStatus, PlanningBoardColumn>;
-  return { revision: "independent-source", scopeRevision: "42", query, project: emptyPlanningShellState.project, items: cards, people: [profile], sprints: [], relationships: [], blockers: [], preferences: [], coverage: { items: "partial", people: "complete", sprints: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
+  return { revision: "independent-source", scopeRevision: "42", query, project: emptyPlanningShellState.project, items: cards, people: [profile], relationships: [], blockers: [], preferences: [], coverage: { items: "partial", people: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
     board: { query, column, queryKey: planningBoardQueryKey(query), revision: "independent-source", observedAt: "2026-11-13T12:00:00Z", cardIds: cards.map(card => card.id), columns, metrics: { total: 3, open: 2, done: 1, blocked: null }, childProgressById: Object.fromEntries(cards.map(card => [card.id, null])), attentionById: Object.fromEntries(cards.map(card => [card.id, null])), viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 3, latestUpdatedAt: "independent-source" } },
   };
 }

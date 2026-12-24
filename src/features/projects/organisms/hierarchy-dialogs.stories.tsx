@@ -52,7 +52,7 @@ function Fixture({ scenario = "epic-success" }: { scenario?: string }) {
         }
         reads++;
         if (scenario === "epic-conflict") serverTask = { ...epic, title: "Server milestone", updatedAt: "server/newer" };
-        return { response: new Response(null), body: { taskDetail: { revision: "read", project: initial.project, item: serverTask, ancestors: serverTask.id === epic.id ? [] : [epic], children: [], relatedItems: [], people: [profile], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [], coverage: { discussion: "complete", relationships: "complete", timeline: "complete" } } } as T };
+        return { response: new Response(null), body: { taskDetail: { revision: "read", project: initial.project, item: serverTask, ancestors: serverTask.id === epic.id ? [] : [epic], children: [], relatedItems: [], people: [profile], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], coverage: { discussion: "complete", relationships: "complete", timeline: "complete" } } } as T };
       },
       requestForm: async () => { throw new Error("Unexpected multipart"); },
       requestBlob: async () => { throw new Error("Unexpected blob"); },

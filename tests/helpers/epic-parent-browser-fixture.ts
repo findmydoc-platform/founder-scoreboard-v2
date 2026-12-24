@@ -45,9 +45,9 @@ export function createEpicParentBrowserFixture({ holdDefault = false, onRead, on
   const readAuthority = { userId, deadline }, readActor = { profileId: epicParentProfile.id, platformRole: epicParentProfile.platformRole };
   const detailModel = (selected: Task) => ({ revision: selected.updatedAt!, sourceRevision: JSON.stringify([sourceRevision, "0", null, null]),
     observedAt, validUntil: new Date(deadline).toISOString(), authorityDeadline: deadline, readActor, readArea: "target" as const, item: selected,
-    project: data.project, people: data.profiles, sprints: [], ancestors: ancestors(selected), children: [], relatedItems: [], coverage: {},
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] });
-  const model = { revision: "epic-parent-source", project: data.project, items: data.tasks, people: data.profiles, sprints: [], relationships: [], preferences: [],
+    project: data.project, people: data.profiles, ancestors: ancestors(selected), children: [], relatedItems: [], coverage: {},
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] });
+  const model = { revision: "epic-parent-source", project: data.project, items: data.tasks, people: data.profiles, relationships: [], preferences: [],
     coverage: { items: "partial" as const, people: "complete" as const, strategies: "partial" as const, raci: "partial" as const, links: "partial" as const } };
   const state = createBrowserPlanningState({ initialData: data, initialHeaderData: emptyPlanningHeaderData, initialCurrentProfile: epicParentProfile, initialUserId: userId,
     initialWorkspace: "planning", initialWorkspaceRead: planningWorkspaceHydration("planning", model, session, { userId, deadline }),

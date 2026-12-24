@@ -14,8 +14,6 @@ const planningSignals = {
   waiting: { id: "waiting", label: "Wartet", kind: "critical" },
   "sync-failed": { id: "sync-failed", label: "Sync fehlgeschlagen", kind: "critical" },
   "acceptance-criteria-missing": { id: "acceptance-criteria-missing", label: "AC fehlt", kind: "quality" },
-  "definition-of-done-missing": { id: "definition-of-done-missing", label: "DoD fehlt", kind: "quality" },
-  "evidence-missing": { id: "evidence-missing", label: "Evidence fehlt", kind: "quality" },
 } satisfies Record<string, TaskAttentionSignal>;
 
 function planningSignal(id: keyof typeof planningSignals): TaskAttentionSignal {

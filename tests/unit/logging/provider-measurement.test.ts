@@ -330,7 +330,7 @@ test("late slow HTTP observations retain their completed ancestor chain in compa
   const { observeRuntimeRoute, observeRuntimePhase, observeProviderHttp } = await importTestModule("src/lib/runtime-logging/index.ts", { "server-only": {} });
   await observeRuntimeRoute("planning.board", new Request("https://example.test/"), async () => {
     for (let index = 0; index < 80; index++) await observeRuntimePhase("supabase.user", async () => { clock++; });
-    await observeRuntimePhase("board.load", () => observeRuntimePhase("board.sprints", () =>
+    await observeRuntimePhase("board.load", () => observeRuntimePhase("board.links", () =>
       observeRuntimePhase("supabase.db.planning.read", async () => {
         await observeProviderHttp("workspace.dispatch.prepare", async () => { clock += 400; return Response.json({}); });
         await observeProviderHttp("supabase.db.planning.read", async () => { clock += 30; return Response.json({}); });
@@ -346,9 +346,9 @@ test("late slow HTTP observations retain their completed ancestor chain in compa
   const prepare = chain.find((phase: { operation: string }) => phase.operation === "workspace.dispatch.prepare");
   const sdk = chain.find((phase: { id: string }) => phase.id === prepare.parentId);
   expect(sdk).toMatchObject({ operation: "supabase.db.planning.read", kind: "operation", offsetMs: 80, durationMs: 450 });
-  const sprint = chain.find((phase: { id: string }) => phase.id === sdk.parentId);
-  expect(sprint).toMatchObject({ operation: "board.sprints", offsetMs: 80, durationMs: 450 });
-  expect(chain.find((phase: { id: string }) => phase.id === sprint.parentId)).toMatchObject({ operation: "board.load", durationMs: 450 });
+  const links = chain.find((phase: { id: string }) => phase.id === sdk.parentId);
+  expect(links).toMatchObject({ operation: "board.links", offsetMs: 80, durationMs: 450 });
+  expect(chain.find((phase: { id: string }) => phase.id === links.parentId)).toMatchObject({ operation: "board.load", durationMs: 450 });
   expect(record.completeness).toMatchObject({ slowChainsComplete: true, slowChainsTruncated: true });
   expect(chain.length).toBeLessThanOrEqual(32);
 });

@@ -76,8 +76,6 @@ export function PlanningTrashTaskDetailPage({
                   <ReadOnlyDetailField label="Intended Outcome">{value(task.intendedOutcome)}</ReadOnlyDetailField>
                   <ReadOnlyDetailField label="Scope Constraints">{value(task.scopeConstraints)}</ReadOnlyDetailField>
                   <ReadOnlyDetailField label="Acceptance Criteria">{value(task.acceptanceCriteria)}</ReadOnlyDetailField>
-                  <ReadOnlyDetailField label="Evidence Required">{value(task.evidenceRequired)}</ReadOnlyDetailField>
-                  <ReadOnlyDetailField label="Definition of Done">{value(task.definitionOfDone)}</ReadOnlyDetailField>
                 </dl>
               )}
             </UiPanel>

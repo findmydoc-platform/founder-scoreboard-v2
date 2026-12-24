@@ -210,7 +210,7 @@ test("leaving the final observer cancels version transport without accepting a l
   const response = deferred<string>();
   let signal: AbortSignal | undefined;
   const session = { userId: "reader", revision: "session", expiresAt: Date.now() / 1000 + 3600, user: { id: "reader" } };
-  const hydration = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: "reader", deadline: session.expiresAt * 1000 });
+  const hydration = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: "reader", deadline: session.expiresAt * 1000 });
   const { planning } = createPlanningState({ userId: "reader", initialData: data, initialSession: session, initialWorkspaceRead: hydration, adapter: {
     saveTask: async () => ({ task }), readWorkspace: async () => { throw new Error("No fallback permitted"); },
     readPlanningSourceVersion: async options => { signal = options?.signal; return response.promise; },

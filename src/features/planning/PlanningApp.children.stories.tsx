@@ -34,8 +34,8 @@ function ChildListFlow({ level = "deliverable", failure = "none", summaryFailure
   const cards = parallelOpen ? children.map(task => ({ ...task, placement: "board" as const, detailAvailability: "summary" as const })) : [parent];
   const query = normalizePlanningBoardQuery({ level: "deliverable" });
   const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, { total: cards.filter(task => status === task.status).length, loaded: cards.filter(task => status === task.status).length, completeness: "complete", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
-  const model = { revision: "child-list-r1", ...(summaryFailure ? { scopeRevision: "child-list-r1" } : {}), project: base.project, items: parallelOpen ? [parent, ...cards] : cards, people: [itemPageProfile], sprints: [], relationships: [], preferences: [], query,
-    coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", sprints: "complete", relationships: "complete", preferences: "complete" } as const,
+  const model = { revision: "child-list-r1", ...(summaryFailure ? { scopeRevision: "child-list-r1" } : {}), project: base.project, items: parallelOpen ? [parent, ...cards] : cards, people: [itemPageProfile], relationships: [], preferences: [], query,
+    coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", relationships: "complete", preferences: "complete" } as const,
     board: { query, queryKey: planningBoardQueryKey(query), revision: "child-list-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: cards.map(task => task.id), columns,
       childProgressById: { [parent.id]: summaryFailure ? null : { total: 2, completed: 1, unfinished: 1, percentage: 50 } },
       ...(summaryFailure ? { attentionById: { [parent.id]: null }, summaryRequests: [{ token: "child-summary-batch", cardIds: [parent.id], status: "unavailable" as const }] } : {}),
@@ -70,8 +70,8 @@ function ChildListFlow({ level = "deliverable", failure = "none", summaryFailure
         setDetailReads(value => value + 1);
         if (++reads === 1 && failure !== "none") return Response.json({ error: failure === "forbidden" ? "Kein Zugriff auf diese Aufgabe." : "Details sind vorübergehend nicht erreichbar." }, { status: failure === "forbidden" ? 403 : 503 });
         const deadline = Date.now() + 60_000, observedAt = new Date().toISOString();
-        const omitted: (keyof Task)[] = ["description", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria", "evidenceRequired", "definitionOfDone", "note",
-          "strategy", "raciAssignments", "evidenceLinks", "linkedPullRequests", "reviewEvidenceExceptionNote", "githubIssueSyncError", "decisionNote", "carryoverReason", "dependsOn", "evidenceLink", "assignee", "owner", "createdBy"];
+        const omitted: (keyof Task)[] = ["description", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria", "note",
+          "strategy", "raciAssignments", "evidenceLinks", "linkedPullRequests", "githubIssueSyncError", "decisionNote", "dependsOn", "evidenceLink", "assignee", "owner", "createdBy"];
         const compact = (task: Task) => {
           const row = { ...task, detailAvailability: "summary" as const };
           omitted.forEach(field => { delete row[field]; });
@@ -84,7 +84,7 @@ function ChildListFlow({ level = "deliverable", failure = "none", summaryFailure
             supportingData: "omitted", taskOmittedFields: omitted, coverage: { children: "complete" },
             item: compact(parent), ancestors: base.ancestors.map(compact), children: children.map(compact), relatedItems: [],
             childProgress: { completed: 1, total: 2, unfinished: 1, percentage: 50 },
-            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
           }, unavailable: [],
         })); });
       }
@@ -118,7 +118,7 @@ function ChildListFlow({ level = "deliverable", failure = "none", summaryFailure
               taskOmittedFields: ["description", "problemStatement", "assignee", "owner", "createdBy"], coverage: { children: "complete" },
               item: compact(children[0]), ancestors: [compact(parent)], children: [compact(child)], relatedItems: [],
               childProgress: { completed: 0, total: 1, unfinished: 1, percentage: 0 },
-              discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+              discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
             }, unavailable: [] })); });
           }
           return Response.json({ error: "Independent scoped demand required" }, { status: 400 });
