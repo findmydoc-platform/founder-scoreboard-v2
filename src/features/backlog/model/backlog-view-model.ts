@@ -310,8 +310,8 @@ function planningSprints(model: BacklogModel) {
 export function buildBacklogViewModel(model: BacklogModel, scope: BacklogScope) {
   const initiativeById = new Map(model.items.filter((item) => item.taskType === "initiative").map((initiative) => [initiative.id, initiative]));
   const orderedTasks = model.items
-    .filter((task) => task.taskType === "deliverable" && !taskIsDone(task))
-    .sort(byBacklogOrder);
+    .filter((task) => task.taskType === "deliverable" && task.placement === "backlog")
+    .sort((left, right) => Number(taskIsDone(left)) - Number(taskIsDone(right)) || byBacklogOrder(left, right));
   const allItems = orderedTasks.map((task, index) => buildBacklogItem(task, initiativeById, index + 1));
   const visibleItems = allItems.filter((item) => filterItem(item, scope));
   const { current, sprints } = planningSprints(model);

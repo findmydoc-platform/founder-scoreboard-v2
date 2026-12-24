@@ -2,8 +2,7 @@ import type { UiTone } from "@/shared/atoms/ui-primitives";
 import type { TaskStatus } from "./types";
 
 export const DELIVERY_STATUSES = ["Offen", "In Arbeit", "Blockiert", "Erledigt"] as const satisfies readonly TaskStatus[];
-// Existing board and Sprint readers still use the legacy column list.
-export const taskStatuses: TaskStatus[] = ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt"];
+export const taskStatuses: TaskStatus[] = [...DELIVERY_STATUSES];
 export const SUB_ISSUE_STATUSES = DELIVERY_STATUSES;
 
 export function normalizeStatus(status: string): TaskStatus {
@@ -18,10 +17,12 @@ export function normalizeStatus(status: string): TaskStatus {
   return "Offen";
 }
 
-export function normalizeSubIssueStatus(status: string): TaskStatus {
+export function normalizeDeliveryStatus(status: string): TaskStatus {
   const normalized = normalizeStatus(status);
   return normalized === "Review" || normalized === "Nacharbeit" || normalized === "Pausiert" ? "In Arbeit" : normalized;
 }
+
+export const normalizeSubIssueStatus = normalizeDeliveryStatus;
 
 export function isDeliveryStatus(status: string): status is (typeof DELIVERY_STATUSES)[number] {
   return DELIVERY_STATUSES.includes(status as (typeof DELIVERY_STATUSES)[number]);

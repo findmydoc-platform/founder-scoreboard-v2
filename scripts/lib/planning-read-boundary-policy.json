@@ -500,7 +500,7 @@
       "from": "src/features/backlog/server/backlog-read-model-supabase.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "1e38b2ab1567fbec7813f56a2fa469142b68245bfdfd7a0ba8370e2041d267f1",
+      "fingerprint": "776140eed29360a7e88849267a676f55e2e6090c24ec4ae5bdc55ae9748a0cac",
       "contract": "BACKLOG",
       "references": 1
     },
@@ -1401,6 +1401,30 @@
       "target": "planning_team_metrics",
       "fingerprint": "e8fde3c544961b75369baaa2efc4a648c226ead82261bba9f96ae8cab889b13f",
       "contract": "TEAM-METRICS"
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "from",
+      "target": "planning_visible_external_comments",
+      "fingerprint": "c1a2881e2a767dea579f8fba72e11527020c56e58232cc221056628bf8312161",
+      "contract": "DETAIL",
+      "references": 2
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "rpc",
+      "target": "planning_task_timeline",
+      "fingerprint": "f626a3a5adbd0f99b20f4e4fbbb87e555824058232dfd1adb89963cb6c4a66e2",
+      "contract": "DETAIL",
+      "references": 1
+    },
+    {
+      "from": "src/lib/credentials/internal/planning-collaboration.ts",
+      "kind": "from",
+      "target": "planning_visible_external_comments",
+      "fingerprint": "55e6ec6e072b648540d2e52a94934d2d15c38cfb5999e17169c7ed62dd23b206",
+      "contract": "GITHUB",
+      "references": 1
     }
   ]
 }

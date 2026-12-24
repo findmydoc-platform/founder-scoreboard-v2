@@ -36,6 +36,7 @@ export async function verifyAuthorizationSecurity(client, failures) {
   if (!publication?.present || publication.anonymous_execute || !publication.user_execute || publication.server_execute
     || !publication.definer || !publication.proconfig?.includes('search_path=""')) failures.push("Planning publication context must remain a fixed user-bound fence with an empty search path");
   for (const [signature, userAllowed, definer] of [
+    ["public.planning_task_timeline(text,integer)", false, false],
     ["public.platform_release_document_snapshot(text,uuid,text,text)", false, false],
     ["public.planning_release_reference_snapshot(uuid,uuid,text,text,timestamptz,jsonb)", false, true],
     ["public.platform_release_reference_publication_context()", true, true],
@@ -193,6 +194,16 @@ export async function verifyAuthorizationSecurity(client, failures) {
   if (!reviewImports?.relrowsecurity || !reviewImports.service_read || reviewImports.service_write
     || reviewImports.client_access || reviewImports.has_policies) {
     failures.push("Review comment import receipts must allow only service-role reads with RLS enabled");
+  }
+  const discussion = (await client.query(`select relation.relkind = 'v' as view,
+    relation.reloptions @> array['security_invoker=true'] as invoker,
+    has_table_privilege('service_role', relation.oid, 'SELECT') as service_read,
+    has_table_privilege('service_role', relation.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') as service_write,
+    exists(select 1 from (values ('anon'), ('authenticated')) as client_role(name)
+      where has_table_privilege(client_role.name, relation.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')) as client_access
+    from pg_class relation where relation.oid = to_regclass('public.planning_visible_external_comments')`)).rows[0];
+  if (!discussion?.view || !discussion.invoker || !discussion.service_read || discussion.service_write || discussion.client_access) {
+    failures.push("Planning discussion view must allow only service-role reads with invoker security");
   }
   const observationConfirmation = "public.apply_google_team_workweek_observations(uuid,integer,jsonb,timestamptz)";
   const confirmationPrivileges = await client.query(
