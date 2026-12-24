@@ -7,11 +7,9 @@ export const taskMentionFieldTargetIds = Object.freeze({
   scope: "task-field-scope",
   acceptance: "task-review-acceptance",
   "evidence-required": "task-review-evidence",
-  "definition-of-done": "task-field-definition-of-done",
   "strategy-goal": "task-field-strategy-goal",
   "strategy-success": "task-field-strategy-success",
   "strategy-scope": "task-field-strategy-scope",
-  "review-evidence-exception": "task-review-evidence-exception",
 });
 
 export function localTaskCommentTarget(commentId: string | number): TaskCommentTarget {

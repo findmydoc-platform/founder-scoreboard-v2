@@ -127,6 +127,7 @@ export function createTaskLifecycle(adapter: LifecycleAdapter) {
     },
     async removeTask(task: Task, action: "withdraw" | "reject" | "delete_epic", reason: string): Promise<PlanningTaskRemovalResult> {
       if (!adapter.isActive()) return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt.", status: 409 };
+      if (action === "withdraw" && task.taskType !== "initiative") return { ok: false, kind: "rejected", status: 409, error: "Nur Initiativen können zurückgezogen werden." };
       if (!adapter.removeTask) return { ok: false, kind: "rejected", error: "Entfernen ist nicht verfügbar." };
       if (isRemoved(task)) return { ok: false, kind: "rejected", code: "task_removed", error: "Diese Aufgabe wurde bereits entfernt." };
       if ([...removing.values()].includes(task.id)) return { ok: false, kind: "unconfirmed", error: "Diese Änderung ist noch nicht bestätigt." };

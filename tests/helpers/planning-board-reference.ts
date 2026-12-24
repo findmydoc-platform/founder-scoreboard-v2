@@ -68,7 +68,7 @@ export function projectPlanningBoard(model: PlanningWorkspaceModel, context: Pla
     blockers: model.blockers?.filter(blocker => contextIds.has(blocker.taskId)),
     board: { query, column, queryKey, revision, observedAt: new Date().toISOString(), cardIds: [...cardIds], childProgressById, columns,
       workstreams: [...new Set(model.items.map(item => item.workstream).filter(Boolean))].sort((left, right) => left.localeCompare(right, "de")),
-      attentionById: Object.fromEntries(cards.map(card => [card.id, taskPlanningAttentionSignals(card, data).filter(signal => !["definition-of-done-missing", "evidence-missing"].includes(signal.id))])),
+      attentionById: Object.fromEntries(cards.map(card => [card.id, taskPlanningAttentionSignals(card, data)])),
       levelTotals: { deliverable: model.items.filter(task => task.taskType === "deliverable" && task.placement === "board").length },
       metrics: { total: matches.length, open: matches.length - completed.length, done: completed.length, blocked: matches.filter(task => normalizeDeliveryStatus(task.status) === "Blockiert" || task.dependsOn || hasOpenWaitingRelation(task.id, data.tasks, data.taskRelations)).length },
       viewerOpenSubIssueIdsByDeliverableId: Object.fromEntries(Object.entries(filtered.viewerOpenSubIssueIdsByDeliverableId).filter(([id]) => cardIds.has(id))),

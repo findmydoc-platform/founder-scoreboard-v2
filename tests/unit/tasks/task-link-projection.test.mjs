@@ -158,6 +158,9 @@ test("a Deliverable retains placement and evidence without inheriting planning o
     placement: "backlog",
     status: "Blockiert",
     approval_status: "rejected",
+    approval_revision: 23,
+    proposed_by: "historical-owner",
+    decision_note: "historical decision",
     estimate_hours: 5,
     sprint_id: "old",
     definition_of_done: "Legacy",
@@ -169,6 +172,9 @@ test("a Deliverable retains placement and evidence without inheriting planning o
   assert.equal(task.placement, "backlog");
   assert.equal(task.status, "Blockiert");
   assert.equal(task.approvalStatus, null);
+  assert.equal("approvalRevision" in task, false);
+  assert.equal("proposedById" in task, false);
+  assert.equal("decisionNote" in task, false);
   assert.deepEqual(task.evidenceLinks, ["https://example.test/receipt"]);
   for (const key of ["selfEvidenceChecked"]) {
     assert.equal(key in task, false, key);

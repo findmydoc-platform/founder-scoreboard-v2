@@ -82,7 +82,6 @@ const meta = {
     onCreateSubIssue: fn(),
     onOpenTask: fn(),
     onSyncGitHub: fn(),
-    onWithdraw: fn(),
     onAddRelation: fn(async () => ({ ok: true as const })),
     onRemoveRelation: fn(),
     onDecideApproval: fn(),

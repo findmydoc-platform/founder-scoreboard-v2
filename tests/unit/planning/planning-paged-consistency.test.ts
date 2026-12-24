@@ -145,9 +145,9 @@ test("a status move leaves a filtered Board membership while retaining its canon
 
 test("confirmed removal invalidates counts and an older page cannot resurrect its card or detail", async () => {
   const page = deferred<PlanningWorkspaceRead>();
-  const { planning } = owner({ readWorkspace: () => page.promise, removeTask: async () => ({ affectedTaskIds: [card.id] }) });
+  const { planning } = owner({ readWorkspace: () => page.promise, removeTask: async () => ({ affectedTaskIds: ["initiative", card.id] }) });
   const reading = planning.loadBoardColumn("Erledigt");
-  await expect(planning.withdrawTask(card, "Confirmed removal")).resolves.toMatchObject({ ok: true });
+  await expect(planning.withdrawTask({ ...card, id: "initiative", taskType: "initiative", approvalStatus: "proposed" }, "Confirmed removal")).resolves.toMatchObject({ ok: true });
   page.resolve(read({ column: "Erledigt", continuation: "next" }));
   await expect(reading).resolves.toBe(false);
   expect(planning.board().tasks.map(item => item.id)).toEqual([history.id]);

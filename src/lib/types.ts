@@ -108,7 +108,7 @@ export type Task = {
   strategy?: PlanningStrategy;
   raciAssignments?: PlanningItemRaciAssignment[];
   approvalStatus: ApprovalStatus | null;
-  approvalRevision: number;
+  approvalRevision?: number;
   proposedById?: string;
   proposedAt?: string;
   decidedById?: string;

@@ -87,8 +87,15 @@ it("creation keeps the bound actor, approval is Initiative-only, and trash retai
 
   const withdrawableId = `${f.prefix}-withdrawable`;
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,parent_task_id,approval_status,proposed_by,approval_revision)
-    values($1,'findmydoc-founder-execution','Historical withdrawal candidate','deliverable','Offen','P2',$2,'proposed',$3,1)`, [withdrawableId, f.initiativeId, f.actors.founder.profileId]);
+    values($1,'findmydoc-founder-execution','Historical withdrawal candidate','initiative','Offen','P2',$2,'proposed',$3,1)`, [withdrawableId, epicId, f.actors.founder.profileId]);
   const withdraw = await importTestModule("src/app/api/tasks/[id]/withdraw/route.ts", { "server-only": {} });
+  for (const actor of ["founder", "ceo"] as const) {
+    const retired = await withdraw.POST(f.request(actor, '/api/tasks/' + id + '/withdraw', "POST", {
+      expectedRevision: 1, reason: "A historical proposal must remain active.",
+    }), context(id));
+    expect(retired.status).toBe(409);
+  }
+  expect((await f.db.query("select trashed_at from public.tasks where id=$1", [id])).rows[0].trashed_at).toBeNull();
   const approved = (await f.db.query("select approval_revision from public.tasks where id=$1", [withdrawableId])).rows[0].approval_revision;
   expect((await withdraw.POST(f.request("other", `/api/tasks/${withdrawableId}/withdraw`, "POST", { expectedRevision: approved, reason: "Foreign owner must not withdraw this proposal." }), context(withdrawableId))).status).toBe(403);
   expect((await withdraw.POST(f.request("founder", `/api/tasks/${withdrawableId}/withdraw`, "POST", { expectedRevision: approved, reason: "Withdraw the isolated test proposal." }), context(withdrawableId))).status).toBe(200);

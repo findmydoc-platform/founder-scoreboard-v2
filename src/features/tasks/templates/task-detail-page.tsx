@@ -224,9 +224,7 @@ export function TaskDetailPage({
           onOpenTask={controller.openTaskPanel}
           onOpenHierarchyTask={(parentTaskId) => router.push(`/tasks/${encodeURIComponent(parentTaskId)}`)}
           onSyncGitHub={(options) => controller.syncTaskToGitHub(task, options)}
-          onWithdraw={(reason) => {
-            if (controller.withdrawTask(task, reason)) router.replace("/planning");
-          }}
+
           onAddRelation={(payload, basis) => controller.addTaskRelation(basis || task, payload)}
           onRemoveRelation={(relation) => controller.removeTaskRelation(task, relation)}
           onDecideApproval={(action, note, basis) => controller.decideTaskApproval(basis || task, action, note)}

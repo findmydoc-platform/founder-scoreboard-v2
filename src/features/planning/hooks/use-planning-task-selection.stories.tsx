@@ -87,7 +87,7 @@ export const DeniedUnloadedItemShowsNoProtectedDetails: Story = { args: { forbid
 } };
 
 
-const historyTasks = ["A", "B", "C"].map(letter => taskDetailStoryTask({ id: `history-${letter}`, title: `Navigation ${letter}`, approvalStatus: "proposed", updatedAt: `history-${letter}-r1` }));
+const historyTasks = ["A", "B", "C"].map(letter => taskDetailStoryTask({ id: `history-${letter}`, taskType: "initiative", title: `Navigation ${letter}`, approvalStatus: "proposed", updatedAt: `history-${letter}-r1` }));
 const historyData = { ...emptyPlanningShellState, tasks: historyTasks };
 function StartAndPushNavigationFlow() {
   const [owner] = useState(() => createPlanningState({ userId: "history-user", initialData: historyData, adapter: {

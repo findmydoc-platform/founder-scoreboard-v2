@@ -169,7 +169,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     async runTrash(kind: "initiative" | "deliverable", invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
       const expected = action === "planning.trash.withdraw" ? "withdraw" : action === "planning.trash.restore" ? "restore" : null;
-      if (!expected || kind !== observedKind || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== expected
+      if (!expected || (expected === "withdraw" && kind !== "initiative") || kind !== observedKind || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== expected
         || !("itemId" in call.command.action) || call.command.action.itemId !== targetId || !targetId || await current()) return rejected();
       const result = await createPlanningTrashPlanningItems(service, kind).run({ ...call, actor: actor.actor, mode: "commit" });
       if (result.ok && result.status === "committed") {

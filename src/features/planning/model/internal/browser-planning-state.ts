@@ -1,3 +1,4 @@
+import type { Task } from "@/lib/types";
 "use client";
 
 import { backlogSelectionRead } from "../planning-backlog-hydration";
@@ -50,6 +51,13 @@ export type PlanningPageState = {
   initialDecisionLogResult?: import("@/lib/notion-decision-log").NotionDecisionLogResult;
   initialAdministratorAccess?: import("@/features/administrator-access/model/administrator-access").AdministratorAccessSnapshot;
 };
+
+function requireInitiativeRevision(task: Task) {
+  if (task.taskType !== "initiative" || task.approvalRevision === undefined || !Number.isSafeInteger(task.approvalRevision) || task.approvalRevision < 1) {
+    throw Object.assign(new Error("Lade den aktuellen Freigabestand der Initiative neu."), { status: 409 });
+  }
+  return task.approvalRevision;
+}
 
 export function createBrowserPlanningState(options: PlanningPageState, isCurrent: () => boolean = () => true) {
   const sessionSeed = options.initialWorkspaceRead?.session || options.initialTaskDetailRead?.session || options.initialNotificationEntry?.session || options.initialReleaseReferenceEntry?.session;
@@ -209,7 +217,7 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         return { filename: body.filename, contentType: body.contentType, size: body.size, markdown: body.markdown, path: body.path, url: body.url, htmlUrl: body.htmlUrl || "", activity: body.activity || null, effects: body.effects === "confirmed" ? "confirmed" : "unconfirmed", warning: body.warning };
       },
       async decideInitiativeApproval(task,action,note) {
-        const {response,body}=await taskApi.decideInitiativeApprovalRequest(ownedApiClient,task.id,action,task.approvalRevision,note);
+        const {response,body}=await taskApi.decideInitiativeApprovalRequest(ownedApiClient,task.id,action,requireInitiativeRevision(task),note);
         if(!response.ok)throw Object.assign(new Error(body?.error||"Freigabeentscheidung konnte nicht gespeichert werden."),{status:response.status,code:body?.code,kind:body?.conflictReason==="revision"?"versionConflict":undefined});
         if(!body?.task)throw new Error("Die Freigabeentscheidung ist noch nicht bestätigt.");return {task:body.task};
       },
@@ -400,11 +408,11 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
           return { affectedTaskIds: [body.task.id] };
         }
         if (action === "withdraw") {
-          const { response, body } = await taskApi.withdrawTaskRequest(ownedApiClient, task.id, task.approvalRevision, reason);
-          if (!response.ok) throw Object.assign(new Error(body?.error || "Deliverable konnte nicht zurückgezogen werden."), { status: response.status, code: body?.code });
+          const { response, body } = await taskApi.withdrawTaskRequest(ownedApiClient, task.id, requireInitiativeRevision(task), reason);
+          if (!response.ok) throw Object.assign(new Error(body?.error || "Initiative konnte nicht zurückgezogen werden."), { status: response.status, code: body?.code });
           return { affectedTaskIds: body?.affectedTaskIds };
         }
-        const { response, body } = await taskApi.decideInitiativeApprovalRequest(ownedApiClient, task.id, "reject", task.approvalRevision, reason);
+        const { response, body } = await taskApi.decideInitiativeApprovalRequest(ownedApiClient, task.id, "reject", requireInitiativeRevision(task), reason);
         if (!response.ok) throw Object.assign(new Error(body?.error || "Freigabeentscheidung konnte nicht gespeichert werden."), { status: response.status, code: body?.code });
         if (!body?.task?.updatedAt || body.task.approvalStatus !== "rejected") throw new Error("Die Ablehnung ist noch nicht bestätigt.");
         return {};

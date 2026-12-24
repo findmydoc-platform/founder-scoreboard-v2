@@ -130,7 +130,7 @@ function projectedResult(
       trash_revision: revision,
       trash_root_type: restoring ? null : rootType,
       trash_root_id: restoring ? null : action.itemId,
-      ...(restoring ? { approval_status: "proposed" } : {}),
+      ...(restoring ? { approval_status: rootType === "initiative" ? "proposed" : null } : {}),
     } : null,
     eventIds: [],
   };
@@ -142,6 +142,7 @@ function decideTrash(action: TrashAction, rootType: TrashRootType, state: Planni
   if (task.task_type !== rootType) return { ok: false as const, error: invalid(rootType === "deliverable" ? "subIssueRootUnsupported" : "rootKindMismatch") };
 
   if (action.kind === "withdraw") {
+    if (rootType !== "initiative") return { ok: false as const, error: stateConflict("notWithdrawable") };
     const reason = validatePlanningTrashReason(action.reason);
     if (!reason.ok) return { ok: false as const, error: invalid(reason.reason === "too_long" ? "reasonTooLong" : "reasonRequired") };
     if (!validatePlanningTrashRevision(action.expectedApprovalRevision)) return { ok: false as const, error: invalid("approvalRevisionRequired") };

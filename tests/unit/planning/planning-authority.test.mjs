@@ -248,8 +248,8 @@ test("approval uses the observed item kind and the existing operational decision
 });
 
 test("trash withdrawal keeps proposer ownership and binds the following lifecycle to its commit", async () => {
-  const task = { id: "withdraw-target", task_type: "deliverable", approval_status: "proposed", approval_revision: 1, proposed_by: "synthetic-profile", trash_revision: 0 };
-  const transaction = { rootType: "deliverable", rootId: task.id, affectedTaskIds: [task.id], trashRevision: 1, item: task, eventIds: [] };
+  const task = { id: "withdraw-target", task_type: "initiative", approval_status: "proposed", approval_revision: 1, proposed_by: "synthetic-profile", trash_revision: 0 };
+  const transaction = { rootType: "initiative", rootId: task.id, affectedTaskIds: [task.id], trashRevision: 1, item: task, eventIds: [] };
   const protocol = administratorProtocol({ responses: {
     prepare_planning_trash_command: { task, actorRole: "founder", affectedTaskIds: [task.id] },
     mutate_planning_trash_command_transaction: transaction,
@@ -258,7 +258,7 @@ test("trash withdrawal keeps proposer ownership and binds the following lifecycl
   const authFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/tasks") return Response.json({ task_type: "deliverable" });
+    if (url.pathname === "/rest/v1/tasks") return Response.json({ task_type: "initiative" });
     if (url.pathname === "/rest/v1/planning_github_lifecycle_outbox") return Response.json([]);
     return authFetch(request);
   });
@@ -268,13 +268,13 @@ test("trash withdrawal keeps proposer ownership and binds the following lifecycl
   expect(permission.ok).toBe(true);
   await permission.planning.readItemKind();
   const call = { command: { kind: "actOnItem", action: { kind: "withdraw", itemId: task.id, expectedApprovalRevision: 1, reason: "Revise proposal" } } };
-  const result = await permission.planning.runTrash("deliverable", call);
+  const result = await permission.planning.runTrash("initiative", call);
   expect(result).toMatchObject({ ok: true, status: "committed" });
   result.changes.find(change => change.field === "planningTrash").after.rootId = "foreign-root";
   await permission.planning.trashLifecycle();
   expect(protocol.calls.find(call => call.name === "claim_planning_github_lifecycle_jobs_for_root").body.p_root_id).toBe(task.id);
   protocol.state.responses.prepare_planning_trash_command = { task: { ...task, proposed_by: "foreign-proposer" }, actorRole: "founder", affectedTaskIds: [task.id] };
-  expect(await permission.planning.runTrash("deliverable", call)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(await permission.planning.runTrash("initiative", call)).toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(await authorizeCredentialAction({ ...input, action: "planning.trash.restore" })).toMatchObject({ ok: false, status: 403 });
 });
 

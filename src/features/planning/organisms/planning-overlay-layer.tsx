@@ -110,7 +110,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
     taskDialogDefaults,
     updateTask,
     uploadTaskAttachment,
-    withdrawTask,
     currentProfile,
     source,
     taskPanelPreviousTask,
@@ -193,7 +192,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
             status: "Offen",
           })}
           onSyncGitHub={(options) => syncTaskToGitHub(selectedTask, options)}
-          onWithdraw={(reason) => withdrawTask(selectedTask, reason)}
           onAddRelation={(payload, basis) => addTaskRelation(basis || selectedTask, payload)}
           onRemoveRelation={(relation) => removeTaskRelation(selectedTask, relation)}
           onDecideApproval={(action, note, basis) => decideTaskApproval(basis || selectedTask, action, note)}

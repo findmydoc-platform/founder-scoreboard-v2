@@ -20,7 +20,7 @@ export function mapChildListItem(row: Partial<DbTask>, people: Profile[]) {
 export async function loadPlanningDirectChildren(supabase: SupabaseClient, parent: DbTask, people: Profile[]) {
   const rows = parent.task_type === "sub_issue" ? [] : await loadAllSupabaseRows<DbTask>((from, to) => supabase.from(ACTIVE_TASKS_TABLE)
     .select(childListRowSelect, { count: "exact" }).eq("parent_task_id", parent.id).order("sort_order").order("id").range(from, to).returns<DbTask[]>(), taskDetailReadLimits.children, true);
-  const children = rows.map(row => ({ ...mapChildListItem(row, people), parentApprovalStatus: parent.approval_status }));
+  const children = rows.map(row => ({ ...mapChildListItem(row, people), parentApprovalStatus: parent.task_type === "initiative" ? parent.approval_status : null }));
   // This summary is certified only after complete counted enumeration. A visible
   // subset or interrupted enumeration cannot establish a progress foundation.
   return { children, childProgress: taskChildProgress(children) };

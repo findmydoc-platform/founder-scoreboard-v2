@@ -9,7 +9,6 @@ import {
   canDecideInitiativeApproval,
   canReturnInitiativeForRevision,
 } from "@/features/planning/model/approval-domain";
-import { canWithdrawPlanningRoot } from "@/features/planning/model/planning-trash-contract";
 import type { TaskActionResult, TaskUpdateResult } from "@/features/tasks/hooks/task-mutation-command-types";
 import { useTaskDetailController } from "@/features/tasks/hooks/use-task-detail-controller";
 import { TaskDetailHeaderActions } from "@/features/tasks/molecules/task-detail-header-actions";
@@ -95,7 +94,6 @@ type TaskDetailSurfaceProps = {
   onOpenTask: (taskId: string) => void;
   onOpenHierarchyTask?: (taskId: string) => void;
   onSyncGitHub: (options?: { createIfMissing?: boolean }) => void;
-  onWithdraw: (reason: string) => void;
   onAddRelation: (payload: { relationType: TaskRelationType; relatedTaskId: string; note: string }, basis?: Task) => Promise<TaskActionResult>;
   onRemoveRelation: (relation: TaskRelation) => void;
   onDecideApproval: (action: ApprovalDecisionAction, note?: string, basis?: Task) => void;
@@ -216,7 +214,6 @@ function HydratedTaskDetailSurface({
   onOpenTask,
   onOpenHierarchyTask = onOpenTask,
   onSyncGitHub,
-  onWithdraw,
   onAddRelation,
   onRemoveRelation,
   onDecideApproval,
@@ -261,11 +258,7 @@ function HydratedTaskDetailSurface({
   const initiativeApproval = { approvalStatus: task.approvalStatus || "draft" } as const;
   const canDecideApproval = task.taskType === "initiative" && canDecideInitiativeApproval(initiativeApproval, currentProfile);
   const canReturnToDraft = task.taskType === "initiative" && canReturnInitiativeForRevision(initiativeApproval, currentProfile);
-  const canWithdrawTask = task.taskType === "deliverable" && canWithdrawPlanningRoot({
-    rootType: "deliverable",
-    approvalStatus: task.approvalStatus,
-    proposedById: task.proposedById,
-  }, currentProfile, false);
+
   const statusOptions = taskStatusOptionsForPermissions(task.status, {
     canCompleteSubIssue: controller.permissions.canCompleteSubIssue,
     canManageFinalStatus: controller.permissions.canManageFinalStatus,
@@ -603,13 +596,11 @@ function HydratedTaskDetailSurface({
         <TaskDetailHeaderActions
           task={task}
           canEditOverview={canEditOverview && !controller.overviewEditing}
-          canWithdrawTask={canWithdrawTask}
           canSyncGitHub={controller.permissions.canUpdateStatus}
           githubInstallationAvailable={githubInstallationAvailable}
           pending={pending}
           onEditOverview={startOverviewEditing}
           onSyncGitHub={onSyncGitHub}
-          onWithdraw={onWithdraw}
         />
       )}
       onEditingStart={beginInlineEditing}

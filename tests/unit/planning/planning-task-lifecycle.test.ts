@@ -37,8 +37,8 @@ test("new Deliverables enter only Backlog after confirmation while older Board r
 
 
 test("withdrawal removes exactly its confirmed scope and late reads, related data and earlier write confirmations cannot restore it", async () => {
-  const root = { ...original, id: "root", approvalStatus: "proposed" as const };
-  const child = { ...original, id: "child", taskType: "sub_issue" as const, parentTaskId: root.id };
+  const root = { ...original, taskType: "initiative" as const, id: "root", approvalStatus: "proposed" as const };
+  const child = { ...original, id: "child", taskType: "deliverable" as const, parentTaskId: root.id };
   const hiddenChild = { ...child, id: "previously-unloaded-child" };
   const data = { ...initial, tasks: [original, root, child], taskComments: [{ id: 1, taskId: child.id, comment: "Removed discussion" }] as typeof initial.taskComments };
   const read = deferred<{ data: typeof data }>();
@@ -81,7 +81,7 @@ test("unknown creation and removal keep their submissions and checks never repea
   const creation = planning.taskLifecycle().find(operation => operation.kind === "create")!;
   await expect(planning.checkTaskLifecycle(creation.id)).resolves.toMatchObject({ outcome: "unconfirmed" });
   await expect(planning.createTask(draft)).resolves.toMatchObject({ ok: false });
-  await expect(planning.withdrawTask(original, "Retained reason")).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
+  await expect(planning.withdrawTask({ ...original, taskType: "initiative" }, "Retained reason")).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
   const removal = planning.taskLifecycle().find(operation => operation.kind === "withdraw")!;
   await expect(planning.checkTaskLifecycle(removal.id)).resolves.toMatchObject({ outcome: "unconfirmed" });
   expect(planning.taskLifecycle()).toMatchObject([
@@ -93,7 +93,7 @@ test("unknown creation and removal keep their submissions and checks never repea
 
 
 test("an unknown root removal pauses dependent task writes and child creation while independent records remain editable", async () => {
-  const root = { ...original, id: "root", approvalStatus: "proposed" as const };
+  const root = { ...original, taskType: "initiative" as const, id: "root", approvalStatus: "proposed" as const };
   let creates = 0;
   const writes: string[] = [];
   const { planning } = createPlanningState({ userId: "user", initialData: { ...initial, tasks: [original, root] }, adapter: {
@@ -105,7 +105,7 @@ test("an unknown root removal pauses dependent task writes and child creation wh
   await planning.withdrawTask(root, "Uncertain root removal");
   const editor = planning.beginTaskEdit(root);
   await expect(editor.save({ title: "Dependent input" })).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
-  await expect(planning.createTask({ ...draft, taskType: "sub_issue", parentTaskId: root.id })).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
+  await expect(planning.createTask({ ...draft, taskType: "deliverable", parentTaskId: root.id })).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
   expect(planning.taskLifecycle().find(operation => operation.kind === "create")).toMatchObject({ phase: "blocked", submitted: { parentTaskId: root.id } });
   expect(editor.view().submitted).toEqual({ title: "Dependent input" });
   await expect(planning.beginTaskEdit(original).save({ title: "Independent change" })).resolves.toMatchObject({ ok: true });
@@ -131,7 +131,7 @@ test("a confirmed creation survives a later approval failure and the original re
 
 test.each(["create", "withdraw", "reject"] as const)("a known unauthorized %s rejection restores only its own display effect and preserves an independent confirmation", async action => {
   const rejected = deferred<never>();
-  const removedRoot = { ...original, id: "other-root" };
+  const removedRoot = { ...original, taskType: "initiative" as const, id: "other-root" };
   const { planning } = createPlanningState({ userId: "user", initialData: action === "create" ? initial : { ...initial, tasks: [original, removedRoot] }, adapter: {
     readWorkspace: async () => ({ data: initial }), createTask: () => rejected.promise, removeTask: () => rejected.promise,
     saveTask: async (_, patch) => ({ task: { ...patch, updatedAt: "opaque/independent" } }),
@@ -146,15 +146,15 @@ test.each(["create", "withdraw", "reject"] as const)("a known unauthorized %s re
 });
 
 test("a creation confirmation for an already removed parent cannot restore a child or its related effects", async () => {
-  const root = { ...original, id: "root" };
+  const root = { ...original, taskType: "initiative" as const, id: "root" };
   const response = deferred<{ task: Task; relatedTask: Partial<Task> & { id: string } }>();
   const { planning } = createPlanningState({ userId: "user", initialData: { ...initial, tasks: [original, root] }, adapter: {
     readWorkspace: async () => ({ data: initial }), saveTask: async () => ({ task: original }), createTask: () => response.promise,
     removeTask: async () => ({ affectedTaskIds: [root.id] }),
   } });
-  const create = planning.createTask({ ...draft, taskType: "sub_issue", parentTaskId: root.id });
+  const create = planning.createTask({ ...draft, taskType: "deliverable", parentTaskId: root.id });
   await planning.withdrawTask(root, "Removed while create response was delayed");
-  response.resolve({ task: taskDetailStoryTask({ id: "late-child", taskType: "sub_issue", parentTaskId: root.id, updatedAt: "opaque/late" }), relatedTask: { id: original.id, status: "Blockiert", updatedAt: "opaque/related-late" } });
+  response.resolve({ task: taskDetailStoryTask({ id: "late-child", taskType: "deliverable", parentTaskId: root.id, updatedAt: "opaque/late" }), relatedTask: { id: original.id, status: "Blockiert", updatedAt: "opaque/related-late" } });
   await expect(create).resolves.toMatchObject({ ok: false, kind: "rejected" });
   expect(planning.board().tasks.map(task => task.id)).toEqual([original.id]);
   expect(planning.taskDetail(original.id).task?.status).toBe("Offen");
@@ -168,7 +168,7 @@ test.each(["create", "withdraw"] as const)("late %s confirmation cannot repopula
     createTask: () => response.promise, removeTask: () => response.promise,
     subscribeSession: listener => { changed = listener; return () => {}; },
   } });
-  const operation = action === "create" ? planning.createTask(draft) : planning.withdrawTask(original, "Removed");
+  const operation = action === "create" ? planning.createTask(draft) : planning.withdrawTask({ ...original, taskType: "initiative" }, "Removed");
   changed("other-user");
   response.resolve({ task: taskDetailStoryTask({ id: "late", updatedAt: "opaque/late" }), affectedTaskIds: [original.id] });
   await expect(operation).resolves.toMatchObject({ ok: false, kind: "sessionSuperseded" });
@@ -212,8 +212,8 @@ test("a created relationship survives an older complete detail response while a 
 
 
 test.each(["withdraw", "reject"] as const)("an unknown ancestor removal pauses a dependent %s without dispatch and retains its submitted reason", async action => {
-  const root = { ...original, id: "root" };
-  const child = { ...original, id: "child", taskType: "sub_issue" as const, parentTaskId: root.id };
+  const root = { ...original, taskType: "initiative" as const, id: "root" };
+  const child = { ...original, id: "child", taskType: "initiative" as const, parentTaskId: root.id };
   const removals: string[] = [];
   const { planning } = createPlanningState({ userId: "user", initialData: { ...initial, tasks: [original, root, child] }, adapter: {
     readWorkspace: async () => ({ data: initial }), saveTask: async () => ({ task: original }),
@@ -224,4 +224,16 @@ test.each(["withdraw", "reject"] as const)("an unknown ancestor removal pauses a
   expect(removals).toEqual([root.id]);
   expect(planning.taskLifecycle().find(operation => operation.taskId === child.id)).toMatchObject({ phase: "blocked", submitted: { reason: "Retained child reason" } });
   expect(planning.board().tasks.map(task => task.id)).toEqual([original.id]);
+});
+
+test("an obsolete Deliverable withdrawal never hides tasks or dispatches a removal", async () => {
+  let writes = 0;
+  const { planning } = createPlanningState({ userId: "user", initialData: initial, adapter: {
+    readWorkspace: async () => ({ data: initial }), saveTask: async () => ({ task: original }),
+    removeTask: async () => { writes++; return { affectedTaskIds: [original.id] }; },
+  } });
+  await expect(planning.withdrawTask({ ...original, approvalStatus: "proposed" }, "Obsolete"))
+    .resolves.toMatchObject({ ok: false, kind: "rejected", status: 409 });
+  expect(writes).toBe(0);
+  expect(planning.board().tasks).toEqual([original]);
 });

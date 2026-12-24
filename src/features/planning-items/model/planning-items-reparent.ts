@@ -101,7 +101,7 @@ function parentState(value: unknown): ParentState | null {
   if (!row || !row.id) return null;
   return {
     id: String(row.id), kind: String(row.task_type || ""), projectId: String(row.project_id || ""), revision: String(row.updated_at || ""),
-    approvalStatus: String(row.approval_status || ""), trashed: Boolean(row.trashed_at),
+    approvalStatus: row.task_type === "initiative" ? String(row.approval_status || "") : "", trashed: Boolean(row.trashed_at),
     completed: row.status === "Erledigt",
   };
 }
@@ -162,7 +162,7 @@ function decide(actionInput: ReparentAction, state: PlanningReparentState, profi
   const projected: Task = {
     ...item.task,
     parentTaskId: parentId,
-    ...(item.kind !== "initiative" ? { parentApprovalStatus: (state.parent?.approvalStatus || null) as Task["parentApprovalStatus"] } : {}),
+    ...(item.kind === "deliverable" ? { parentApprovalStatus: (state.parent?.approvalStatus || null) as Task["parentApprovalStatus"] } : {}),
     ...(!noop && item.kind === "initiative" && item.task.approvalStatus === "approved" ? {
       approvalStatus: "proposed",
       approvalRevision: (item.task.approvalRevision || 1) + 1,
@@ -260,13 +260,15 @@ async function commitReparent(
     ...request.plan.projected,
     parentTaskId: mapped.parentTaskId,
     updatedAt: mapped.updatedAt,
-    approvalStatus: mapped.approvalStatus,
-    approvalRevision: mapped.approvalRevision,
-    proposedById: mapped.proposedById,
-    proposedAt: mapped.proposedAt,
-    decidedById: mapped.decidedById,
-    decidedAt: mapped.decidedAt,
-    decisionNote: mapped.decisionNote,
+    ...(request.plan.itemKind === "initiative" ? {
+      approvalStatus: mapped.approvalStatus,
+      approvalRevision: mapped.approvalRevision,
+      proposedById: mapped.proposedById,
+      proposedAt: mapped.proposedAt,
+      decidedById: mapped.decidedById,
+      decidedAt: mapped.decidedAt,
+      decisionNote: mapped.decisionNote,
+    } : {}),
     githubIssueSyncStatus: mapped.githubIssueSyncStatus,
     githubIssueSyncError: mapped.githubIssueSyncError,
   };

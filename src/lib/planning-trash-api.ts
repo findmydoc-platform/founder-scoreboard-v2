@@ -52,6 +52,8 @@ export async function handlePlanningTrashWithdraw(
   const rootType = item.task_type;
   if (expectedRootType && expectedRootType !== rootType) return apiError(`${label(expectedRootType)} wurde nicht gefunden.`, 404);
 
+  if (rootType !== "initiative") return apiError("Nur Initiativen können zurückgezogen werden.", 409);
+
   const result = await context.planning.runTrash(rootType, {
     command: withdrawPlanningItemCommand(rootId, {
       expectedApprovalRevision: Number(context.payload.expectedRevision),
