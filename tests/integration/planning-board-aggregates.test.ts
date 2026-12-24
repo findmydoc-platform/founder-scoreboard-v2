@@ -148,10 +148,10 @@ test("filtered summaries preserve complete attention in both waiting directions 
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, local, request }) => {
     const outgoing = `${prefix}-signals-outgoing`, incoming = `${prefix}-signals-incoming`, endpoint = `${prefix}-supporting-endpoint`, sprint = `${prefix}-signal-sprint`;
     await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic signal Sprint','2030-01-01','2030-01-14')", [sprint]);
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,acceptance_criteria,definition_of_done,sprint_id,github_issue_sync_status)
-      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P0',$3,$3,$4,'failed')`, [outgoing, initiativeId, "\u00a0 \t", sprint]);
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,acceptance_criteria,definition_of_done,sprint_id)
-      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Blockiert','P1','Synthetic AC','Synthetic DoD',$3)`, [incoming, initiativeId, sprint]);
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,acceptance_criteria,definition_of_done,sprint_id,score_relevant,github_issue_sync_status)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P0',$3,$3,$4,true,'failed')`, [outgoing, initiativeId, "\u00a0 \t", sprint]);
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,acceptance_criteria,definition_of_done,sprint_id,score_relevant)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Blockiert','P1','Synthetic AC','Synthetic DoD',$3,true)`, [incoming, initiativeId, sprint]);
     await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
       values($1,'findmydoc-founder-execution','Synthetic supporting endpoint','deliverable','board',$2,'approved','Offen','P4',$3)`, [endpoint, initiativeId, actors.other.profileId]);
     await db.query("insert into public.task_relationship_edges(task_id,related_task_id,relation_type) values($1,$2,'blocked_by'),($2,$3,'blocks')", [outgoing, endpoint, incoming]);

@@ -21,8 +21,8 @@ test("complete summary predicates preserve negative relationship blocker depende
     const id = (suffix: string) => `${key}-${suffix}`;
     try {
       await db.query("insert into public.sprints(id,project_id,name) values($1,'findmydoc-founder-execution','Synthetic evidence Sprint')", [sprint]);
-      for (const [index, example] of cases.entries()) await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,evidence_link,issue_url,sort_order)
-        values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved',$3,'P2',$4,'Synthetic AC','Synthetic DoD',$5,$6,$7,$8)`,
+      for (const [index, example] of cases.entries()) await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,score_relevant,evidence_link,issue_url,sort_order)
+        values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved',$3,'P2',$4,'Synthetic AC','Synthetic DoD',$5,$5::text is not null,$6,$7,$8)`,
       [id(example.id), initiativeId, example.id.endsWith("blocker") ? "Blockiert" : "Offen", actors.founder.profileId,
         example.id.startsWith("evidence-") || example.id.startsWith("issue-") ? sprint : null,
         example.id === "evidence-raw-whitespace" ? " \t" : example.id === "evidence-raw-invalid" ? "not a URL" : null,

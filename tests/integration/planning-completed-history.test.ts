@@ -92,7 +92,8 @@ it.each([
     const first = (await firstResponse.json()).model as PlanningWorkspaceModel;
     expect(first.board?.columns[status]).toMatchObject({ total: 1027, loaded: 20, completeness: "partial" });
     expect(first.items.filter(item => item.taskType === level)).toHaveLength(20);
-    expect(first.taskOmittedFields).toEqual(expect.arrayContaining(["description", "acceptanceCriteria", "definitionOfDone"]));
+    expect(first.taskOmittedFields).toEqual(expect.arrayContaining(["description", "problemStatement", "acceptanceCriteria"]));
+    expect(first.taskOmittedFields).not.toContain("definitionOfDone");
     expect(first.items.every(item => !("description" in item) && !("acceptanceCriteria" in item) && !("definitionOfDone" in item))).toBe(true);
     if (level === "deliverable" && status === "Erledigt") {
       const defaultResponse = await GET(request());
@@ -133,7 +134,8 @@ it.each([
       if (completed?.props.outcome.kind !== "column") throw new Error("The completed SSR column must reach its public receipt");
       expect(completed.props.outcome.items).toHaveLength(first.items.length);
       expect(completed.props.outcome.items.filter(item => item.taskType === "deliverable")).toHaveLength(20);
-      expect(completed.props.outcome.taskOmittedFields).toEqual(expect.arrayContaining(["description", "acceptanceCriteria", "definitionOfDone"]));
+      expect(completed.props.outcome.taskOmittedFields).toEqual(expect.arrayContaining(["description", "problemStatement", "acceptanceCriteria"]));
+      expect(completed.props.outcome.taskOmittedFields).not.toContain("definitionOfDone");
       expect(completed.props.outcome.items.every(item => !("description" in item) && !("acceptanceCriteria" in item) && !("definitionOfDone" in item))).toBe(true);
       const invalid = await PlanningPage({ searchParams: Promise.resolve({ "tasks.query": "Synthetic history", "tasks.status": status, "tasks.review": "bogus", "tasks.sort": "bogus", "tasks.targetFrom": "2026-02-30", "tasks.targetTo": "tomorrow" }) });
       expect(invalid.props.initialWorkspaceRead?.query?.filters).toMatchObject({ targetFrom: "", targetTo: "" });
@@ -146,7 +148,7 @@ it.each([
     const tampered = JSON.parse(Buffer.from(continuation, "base64url").toString("utf8"));
     tampered.offset = 100;
     expect((await GET(request({ ...page, continuation: Buffer.from(JSON.stringify(tampered)).toString("base64url") }))).status).toBe(409);
-    expect((await GET(request({ ...page, column: status === "Offen" ? "Review" : "Offen", continuation }))).status).toBe(409);
+    expect((await GET(request({ ...page, column: status === "Offen" ? "Erledigt" : "Offen", continuation }))).status).toBe(409);
     expect((await GET(request({ ...page, level: "epic", continuation }))).status).toBe(400);
     const nextResponse = await GET(request({ ...page, continuation }));
     expect(nextResponse.status).toBe(200);

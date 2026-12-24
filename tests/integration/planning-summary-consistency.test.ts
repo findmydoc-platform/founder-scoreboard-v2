@@ -8,8 +8,8 @@ test("signed summaries reject same-count and supporting-source changes without c
     const endpoint = `${prefix}-endpoint`, replacement = `${prefix}-replacement`, sprint = `${prefix}-summary-sprint`;
     await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic source Sprint','2030-01-01','2030-01-14')", [sprint]);
     for (const [id, title] of [[parent, parent], [endpoint, "Synthetic supporting endpoint"], [replacement, "Synthetic replacement endpoint"]]) {
-      await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,evidence_link)
-        values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'approved',$4,'P2',$5,'Synthetic AC','Synthetic DoD',$6,'https://example.test/evidence')`,
+      await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,score_relevant,evidence_link)
+        values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'approved',$4,'P2',$5,'Synthetic AC','Synthetic DoD',$6,$6::text is not null,'https://example.test/evidence')`,
       [id, title, initiativeId, id === parent ? "Blockiert" : "Offen", actors.other.profileId, id === parent ? sprint : null]);
     }
     for (const [id, status, owner] of [[child, "Offen", actors.founder.profileId], [done, "Erledigt", actors.other.profileId]]) await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,owner)
