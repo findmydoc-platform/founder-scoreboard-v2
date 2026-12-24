@@ -15,9 +15,6 @@ async function loadModel() {
   return importTestModule("src/features/planning-items/model/planning-items-trash.ts", {
     "server-only": {},
     "@/features/planning/model/planning-trash-contract": trashContract,
-    "@/features/reviews/model/task-review-state": {
-      isReviewStateLocked: (status, final) => status === "requested" && !final || status === "accepted" && Boolean(final),
-    },
     "@/lib/planning-github-lifecycle-trigger": {},
     "./planning-items-runner": runner,
     "./planning-items-store-supabase": supabaseStore,
@@ -123,7 +120,7 @@ test("whole Initiative and Deliverable trees restore through the same durable ha
   }
 });
 
-test("trash actions fail closed before writing across root, role, revision, review, and parent boundaries", async () => {
+test("trash actions fail closed before writing across root, role, revision, and parent boundaries", async () => {
   const model = await loadModel();
   const withdraw = model.withdrawPlanningItemCommand("deliverable-one", { expectedApprovalRevision: 2, reason: "Reason" });
   const restore = model.restorePlanningItemCommand("deliverable-one", 5);
@@ -133,7 +130,6 @@ test("trash actions fail closed before writing across root, role, revision, revi
     [fixture({ task: { approval_status: "approved" } }), "deliverable", withdraw, actors.ceo, "conflict"],
     [fixture({ task: { approval_revision: 3 } }), "deliverable", withdraw, actors.ceo, "conflict"],
     [fixture({ actorRole: "founder" }), "deliverable", withdraw, actors.other, "forbidden"],
-    [fixture({ task: { review_status: "requested" } }), "deliverable", withdraw, actors.ceo, "conflict"],
     [fixture({ actorRole: "founder", task: { trashed_at: "now", trash_root_type: "deliverable", trash_root_id: "deliverable-one", trash_revision: 5 } }), "deliverable", restore, actors.founder, "forbidden"],
     [fixture({ task: { trashed_at: "now", trash_root_type: "deliverable", trash_root_id: "deliverable-one", trash_revision: 4 } }), "deliverable", restore, actors.ceo, "conflict"],
     [fixture({ task: { trashed_at: "now", trash_root_type: "deliverable", trash_root_id: "deliverable-one", trash_revision: 5 }, parent: { id: "initiative-parent", trashed_at: "now" } }), "deliverable", restore, actors.ceo, "conflict"],
@@ -157,4 +153,33 @@ test("provider failures never produce a partial PlanningItems receipt", async ()
   assert.equal(result.error.code, "conflict");
   assert.equal(result.error.reason, "revision");
   assert.equal(Object.hasOwn(result, "changes"), false);
+});
+
+test("historical Review fields do not prevent an authorized trash command", async () => {
+  const model = await loadModel();
+  const command = model.withdrawPlanningItemCommand("deliverable-one", { expectedApprovalRevision: 2, reason: "Reason" });
+  for (const task of [
+    { review_status: "requested", score_final: false },
+    { review_status: "accepted", score_final: true },
+  ]) {
+    const current = fixture({ task });
+    const result = await model.createPlanningTrashPlanningItems(current.client, "deliverable").run({ actor: actors.ceo, mode: "commit", command });
+    assert.equal(result.ok, true);
+    assert.equal(current.calls.filter(([name]) => name === "mutate_planning_trash_command_transaction").length, 1);
+  }
+});
+
+test("a legacy trash provider denial still fails closed with current trash wording", async () => {
+  const model = await loadModel();
+  const current = fixture({ commitError: { code: "P0009", message: "final review" } });
+  const result = await model.createPlanningTrashPlanningItems(current.client, "deliverable").run({
+    actor: actors.ceo,
+    mode: "commit",
+    command: model.withdrawPlanningItemCommand("deliverable-one", { expectedApprovalRevision: 2, reason: "Reason" }),
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(model.planningTrashError(result.error, "deliverable", "withdraw"), {
+    status: 409,
+    message: "Deliverable kann in diesem Zustand nicht zurückgezogen werden.",
+  });
 });
