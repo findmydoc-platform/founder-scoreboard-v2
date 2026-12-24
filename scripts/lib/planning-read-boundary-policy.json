@@ -131,8 +131,8 @@
     "GITHUB": {
       "consumer": "GITHUB / DISCUSSION",
       "owner": "GitHub integration owner",
-      "reason": "Preserve target projection, managed identity, relationship reconciliation and exact outgoing issue binding.",
-      "evidence": "tests/integration/github-user-credential.test.ts; tests/integration/github-webhook-credential.test.ts; docs/planning-item-read-contracts.md",
+      "reason": "Retain the complete target brief and manual evidence links, exact outbound Issue identity, managed relationships, and the task-scoped Review import map.",
+      "evidence": "tests/integration/github-user-credential.test.ts; tests/integration/github-webhook-credential.test.ts; tests/integration/github-kanban-webhook.test.ts; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove corresponding reads on accepted #664 and #665; recheck discussion binding under #649."
     },
     "OPERATION": {
@@ -946,7 +946,7 @@
       "from": "src/lib/github-planning-webhook.ts",
       "kind": "from",
       "target": "tasks",
-      "fingerprint": "0fdd583944fb0a04b5ba2696bd0acf772e8b20644d7fa43aed208bfc4143acf5",
+      "fingerprint": "ca7e36d4e7cf4d61119ba30f385a6cec1bd4b6dd123c524fa7d4277ede9b4b6f",
       "contract": "GITHUB",
       "references": 1
     },
@@ -967,10 +967,10 @@
       "references": 1
     },
     {
-      "from": "src/lib/github-review-delivery.ts",
+      "from": "src/lib/github-retired-review-comments.ts",
       "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "7461b493990fd1abe0b1d3a42af46d4cf7cf6c1883a3450b12201ee4af25ac6c",
+      "target": "task_review_comment_imports",
+      "fingerprint": "a1cb4df05c6ad2d75c51f50b95da37bdb45c7585d59a28e4f6208689fd055b77",
       "contract": "GITHUB",
       "references": 1
     },
@@ -978,7 +978,7 @@
       "from": "src/lib/github-sub-issue-parent.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "180e3de34eec40f56402f331d6e67133792c83843efc94b85f5151e489ee3204",
+      "fingerprint": "1798a5662a0c4df20d8f91f035c267a45b43ec2a60105b1f13f3c6deb04f489a",
       "contract": "GITHUB",
       "references": 1
     },
@@ -1106,7 +1106,7 @@
       "from": "src/lib/credentials/internal/github-user.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "736082dacce85d4b430b52aee9012c3f3db505d618b1a2a8bacb22df3632bbf7",
+      "fingerprint": "e384f4c6c533bd1f38983494fcecbd43cfc00f2edd05c853cd95a287545bf264",
       "contract": "GITHUB",
       "references": 1
     },
@@ -1241,8 +1241,8 @@
     {
       "from": "src/lib/github-sync/task-projection.ts",
       "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "8640556ca84882aaf66070778d0afc13af7ceef944aea1ba9ac9fdfcd1ff5331",
+      "target": "task_links",
+      "fingerprint": "f702542d8c63c394440702a8b39e66532662aa1672b4742ec16e3739410d4dd5",
       "contract": "GITHUB",
       "references": 1
     },
