@@ -92,7 +92,7 @@ test("the scoped Notification reference reader is allowed while a neighboring fu
   });
 });
 
-for (const operation of ["planning_deliverable_query_plan", "planning_deliverable_column", "planning_deliverable_query_basis", "planning_deliverable_summaries", "planning_table_risks", "planning_board_publication_context", "planning_detail_source", "planning_detail_publication_context"])
+for (const operation of ["planning_deliverable_query_plan", "planning_deliverable_column", "planning_deliverable_query_basis", "planning_deliverable_summaries", "planning_table_risks", "planning_board_publication_context", "planning_detail_source", "planning_detail_publication_context", "preview_planning_delivery_evidence"])
   test(`only the exact accounted ${operation} expression is allowed`, () => {
     const source = `client.rpc('${operation}', { p_actor_profile_id: actor });`;
     fixture({ "src/adapter.ts": source }, root => {

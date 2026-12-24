@@ -314,11 +314,7 @@ export async function buildPlanningItemCreatePreview(
     const githubRepo = githubRepository.ok ? githubRepository.repository : defaultGitHubRepository;
     const githubSyncCommand = raw.githubSync as PlanningItemGitHubSyncCommand | undefined;
     const githubSync = githubSyncCommand && !isStrategicPlanningItemType(itemType)
-      ? previewPlanningItemGitHubSync({
-        itemType,
-        approvalStatus: itemType === "deliverable" ? "proposed" : null,
-        parentApprovalStatus: itemType === "sub_issue" ? parent?.approval_status : undefined,
-      })
+      ? previewPlanningItemGitHubSync({ itemType })
       : undefined;
 
     const preview: PlanningItemCreatePreviewItem = {

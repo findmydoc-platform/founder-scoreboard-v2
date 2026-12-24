@@ -580,7 +580,7 @@
       "from": "src/features/planning-items/model/planning-item-update.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "82ab3a164f15dfcc17613b18f39c07f35c3b6177fda136aabcd32911b15afacc",
+      "fingerprint": "e1e02fad25ae6cd59805e3761c3016475e7397fd72d6a555faab8da815770344",
       "contract": "OPERATION",
       "references": 1
     },
@@ -604,16 +604,21 @@
       "from": "src/features/planning-items/model/planning-item-update.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "0d3ab8ec99dfe240e9fd128cedb9d6820a330a62eb2977b3d29e2aa3e01df1b9",
+      "fingerprint": "ca00404cbc927af9315eeb40c395c29c0ba35982a1cce5697daab3eebbc2e6cb",
       "contract": "OPERATION",
       "references": 1
     },
     {
       "from": "src/features/planning-items/model/planning-item-update.ts",
-      "kind": "from",
-      "target": "planning_item_raci_assignments",
-      "fingerprint": "31eee76330da4907039dff083a18c876e1dea950bdd81ef22f4810fba31ed177",
+      "kind": "rpc",
+      "target": "preview_planning_delivery_evidence",
+      "fingerprint": "5b5ef151bb80b75a643d333d91e13ed1103de08bf5cf417c29644c887e40594b",
       "contract": "OPERATION",
+      "consumer": "Personal Planning Item update and GitHub revision preview",
+      "owner": "Planning Items feature maintainers",
+      "reason": "Read manual links and completion eligibility for one admitted delivery item through the service-only evidence resolver used by the mutation.",
+      "evidence": "tests/integration/personal-planning-completion-evidence.test.ts; tests/unit/planning/planning-items-status-preview.test.mjs",
+      "expiresWhen": "Recheck when update preparation and commit share an admitted transaction read.",
       "references": 1
     },
     {

@@ -1,61 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import * as repositories from "../../../src/lib/github-repositories";
-import { importTestModule } from "../../helpers/vitest-module.mjs";
-
-const contract = await importTestModule("src/features/planning-items/model/planning-items-contract.ts");
-const deliverableSchedule = await importTestModule("src/features/planning-items/model/deliverable-schedule.ts");
-const status = await importTestModule("src/lib/status.ts");
-const isOperationalLeadRole = (role) => role === "ceo" || role === "deputy";
-const reviewState = {
-  isReviewStateLocked: (reviewStatus, scoreFinal) => (reviewStatus === "requested" && !scoreFinal) || (reviewStatus === "accepted" && scoreFinal),
-  reviewStateLockMessage: (_reviewStatus, scoreFinal) => scoreFinal ? "Final review locked" : "Active review locked",
-  isTaskReviewFinal: (task) => task.reviewStatus === "accepted" && task.scoreFinal,
-  isTaskReviewLocked: (task) => (task.reviewStatus === "requested" && !task.scoreFinal) || (task.reviewStatus === "accepted" && task.scoreFinal),
-};
-const permissions = await importTestModule(
-  "src/features/tasks/model/task-detail-permissions.ts",
-  {
-    "@/lib/platform": { isOperationalLeadRole },
-    "@/features/tasks/model/planning-item-capabilities": {
-      strategicPlanningStatuses: ["Offen", "In Arbeit", "Pausiert", "Blockiert", "Erledigt"],
-    },
-    "@/features/reviews/model/task-review-state": reviewState,
-    "@/lib/status": status,
-  },
-);
-const routeHelpers = await importTestModule(
-  "src/features/tasks/model/task-route-update-helpers.ts",
-  {
-    "@/features/tasks/model/task-mutation-contract": {
-      taskAssignedToProfile: (task, profile) => Boolean(profile && [task.assignee, task.owner].includes(profile.id)),
-    },
-    "@/lib/status": status,
-  },
-);
-const normalization = await importTestModule(
-  "src/features/planning-items/model/planning-item-normalization.ts",
-  {
-    "@/lib/api-input": { cleanText: (value, maxLength) => String(value || "").trim().slice(0, maxLength) },
-    "@/lib/slug": { normalizeLookup: (value) => value, slugify: (value) => value },
-    "@/features/planning-items/model/planning-items-contract": contract,
-  },
-);
-const updates = await importTestModule(
-  "src/features/planning-items/model/planning-item-update.ts",
-  {
-    "@/lib/planning-read-model": { ACTIVE_PACKAGES_TABLE: "active_packages", ACTIVE_TASKS_TABLE: "active_tasks" },
-    "@/lib/github-repositories": repositories,
-    "@/features/tasks/model/task-detail-permissions": permissions,
-    "@/features/reviews/model/task-review-state": reviewState,
-    "@/features/tasks/model/task-route-update-helpers": routeHelpers,
-    "@/lib/platform": { isOperationalLeadRole },
-    "@/lib/status": status,
-    "@/features/planning-items/model/planning-items-contract": contract,
-    "@/features/planning-items/model/planning-item-normalization": normalization,
-    "@/features/planning-items/model/deliverable-schedule": deliverableSchedule,
-  },
-);
+import * as updates from "../../../src/features/planning-items/model/planning-item-update";
 
 const updatedAt = "2026-07-22T09:30:00.000Z";
 
@@ -93,14 +38,6 @@ function supabaseFor(target, overrides = {}) {
     { id: "other", platform_role: "founder" },
     { id: "reviewer", platform_role: "founder" },
   ];
-  const initiatives = overrides.initiatives || [{
-    id: "initiative-1",
-    project_id: "findmydoc-founder-execution",
-    milestone_id: "milestone-1",
-    approval_status: "approved",
-    owner_id: "owner",
-    accountable_profile_id: "reviewer",
-  }];
   const parents = overrides.parents || [{
     id: "initiative-1",
     project_id: "findmydoc-founder-execution",
@@ -113,10 +50,7 @@ function supabaseFor(target, overrides = {}) {
   }];
   const rows = {
     profiles,
-    milestones: [{ id: "milestone-1" }],
-    active_packages: initiatives,
     active_tasks: parents,
-    sprints: overrides.sprints || [],
     planning_item_raci_assignments: overrides.raciAssignments || [],
     task_links: overrides.taskLinks === undefined
       ? [{ id: 1, task_id: target.id, type: "evidence", url: "https://example.com/evidence" }]
@@ -125,11 +59,16 @@ function supabaseFor(target, overrides = {}) {
 
   return {
     async rpc(name, parameters) {
-      if (name === "update_team_planning_item_with_review_evidence_transaction_v1" && overrides.commit) {
+      if (name === "update_team_planning_item_with_projection_transaction" && overrides.commit) {
         return overrides.commit(parameters);
       }
-      assert.equal(name, "has_valid_planning_review_evidence");
-      return { data: overrides.hasValidReviewEvidence ?? Boolean(target.evidence_link || rows.task_links.length), error: null };
+      assert.equal(name, "preview_planning_delivery_evidence");
+      assert.equal(parameters.p_task_id, target.id);
+      const patch = parameters.p_patch;
+      if (overrides.previewEvidence) return { data: overrides.previewEvidence(patch), error: null };
+      const current = rows.task_links.filter((link) => link.type === "evidence").map((link) => link.url);
+      const effective = patch.evidence_links || current;
+      return { data: { current, effective, hasEvidence: effective.length > 0 }, error: null };
     },
     from(table) {
       return {
@@ -145,8 +84,8 @@ function supabaseFor(target, overrides = {}) {
               if (table === "active_tasks" && columns.includes("problem_statement")) {
                 return { data: target, error: null };
               }
-              if (table === "milestones" || table === "active_packages") return { data: null, error: null };
-              return { data: null, error: null };
+              const data = (rows[table] || []).find((row) => filters.every(([column, value]) => row[column] === value));
+              return { data: data || null, error: null };
             },
             then(resolve, reject) {
               let data = (rows[table] || []).filter((row) => filters.every(([column, value]) => Array.isArray(value) ? value.includes(row[column]) : row[column] === value));
@@ -205,14 +144,16 @@ test.each(["epic", "initiative", "deliverable", "sub_issue"])("prepared %s revis
 
 test.each([
   ["P0004", { code: "forbidden", reason: "planningTokenInactive" }],
-  ["P0017", { code: "conflict", reason: "state", details: { planningReviewReason: "evidenceRequired" } }],
+  ["P0017", { code: "conflict", reason: "state", details: { deliveryCode: "COMPLETION_EVIDENCE_REQUIRED" } }],
+  ["P0019", { code: "conflict", reason: "state", details: { deliveryCode: "COMPLETED_BACKLOG_CONFLICT" } }],
 ])("prepared revision preserves late persistence failure %s", async (code, expectedError) => {
   const actor = { profileId: "ceo", platformRole: "ceo", credential: { kind: "planningToken", tokenId: "token-one", scopes: ["write:planning-items:update"] } };
   const prepared = await updates.prepareTeamPlanningItemRevision({
     actor: { id: actor.profileId, platformRole: actor.platformRole }, tokenId: "token-one", itemId: "task-1",
-    parsed: updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, status: "Review", evidenceExceptionNote: "Accepted without a link." }),
+    parsed: updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, status: "Erledigt" }),
     supabase: supabaseFor(taskRow(), { commit: async (parameters) => {
-      assert.equal(parameters.p_evidence_exception_note, "Accepted without a link.");
+      assert.deepEqual(parameters.p_patch, { status: "Erledigt" });
+      assert.equal(Object.hasOwn(parameters, "p_evidence_exception_note"), false);
       return { data: null, error: { code } };
     } }),
   });
@@ -296,152 +237,93 @@ test("Planning Item previews compare equivalent timestamp representations semant
   assert.equal(result.ok, true);
 });
 
-test("Planning Items Review preview exposes the complete server-owned transition", async () => {
-  const result = await preview({ id: "ceo", name: "CEO", platformRole: "ceo" }, taskRow(), "Review");
-
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.preview.errors, []);
-  assert.deepEqual(result.preview.changedFields, ["status"]);
-  assert.equal(result.preview.resultingItem.reviewStatus, "requested");
-  assert.equal(result.preview.resultingItem.scorePoints, 0);
-  assert.equal(result.preview.resultingItem.scoreFinal, false);
-  assert.equal(result.preview.resultingItem.reviewOwnerProfileId, "reviewer");
-  assert.equal(Number.isNaN(Date.parse(result.preview.resultingItem.reviewRequestedAt)), false);
-  assert.equal(result.preview.dbPatch.status, "Review");
-  assert.equal(result.preview.dbPatch.review_status, undefined);
-  assert.equal(result.preview.dbPatch.github_issue_sync_status, undefined);
-  assert.equal(result.preview.systemEffects.some((effect) => effect.field === "notification"), true);
-  assert.equal(result.preview.systemEffects.some((effect) => effect.field === "activity"), true);
-  assert.equal(result.preview.systemEffects.some((effect) => effect.field === "audit"), true);
-  assert.equal(result.preview.systemEffects.some((effect) => effect.field === "githubIssueSyncStatus"), true);
-});
-
-test("Planning Items Review preview requires evidence or an explicit exception note", async () => {
-  const actor = { id: "ceo", name: "CEO", platformRole: "ceo" };
-  const withoutEvidence = await preview(actor, taskRow(), "Review", { taskLinks: [] });
-  assert.equal(withoutEvidence.ok, true);
-  assert.equal(withoutEvidence.preview.errors.some((error) => error.includes("Evidence-Link")), true);
-
-  const parsed = updates.parsePlanningItemPatchPayload({
-    expectedUpdatedAt: updatedAt,
-    status: "Review",
-    evidenceExceptionNote: "Ergebnis wurde im Founder-Meeting abgenommen.",
-  });
+test("the responsible Founder can move an orphaned Deliverable to the board without changing its work status", async () => {
+  const target = taskRow({ parent_task_id: null, placement: "backlog", status: "Blockiert" });
+  const parsed = updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, placement: "board" });
   assert.equal(parsed.ok, true);
-  const withException = await updates.buildPlanningItemUpdatePreview({
-    actor,
-    itemId: "task-1",
-    parsed,
-    supabase: supabaseFor(taskRow(), { taskLinks: [] }),
+  const result = await updates.buildPlanningItemUpdatePreview({
+    actor: { id: "owner", platformRole: "founder" }, itemId: target.id, parsed, supabase: supabaseFor(target),
   });
-  assert.equal(withException.ok, true);
-  assert.deepEqual(withException.preview.errors, []);
-  assert.equal(withException.preview.resultingItem.evidenceExceptionNote, "Ergebnis wurde im Founder-Meeting abgenommen.");
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.preview.errors, []);
+  assert.equal(result.preview.resultingItem.placement, "board");
+  assert.equal(result.preview.resultingItem.status, "Blockiert");
+  assert.deepEqual(result.preview.dbPatch, { placement: "board" });
 });
 
-test("Planning Items Review preview accepts legacy evidence and a valid link in the same patch", async () => {
-  const actor = { id: "ceo", name: "CEO", platformRole: "ceo" };
-  const legacy = await preview(
-    actor,
-    taskRow({ evidence_link: "https://example.com/legacy-evidence" }),
-    "Review",
-    { taskLinks: [] },
-  );
-  assert.equal(legacy.ok, true);
-  assert.deepEqual(legacy.preview.errors, []);
-
-  const parsed = updates.parsePlanningItemPatchPayload({
-    expectedUpdatedAt: updatedAt,
-    status: "Review",
-    evidenceLink: "https://example.com/current-evidence",
-  });
+test("closing previews the ordered replacement evidence links and keeps the current placement", async () => {
+  const target = taskRow({ placement: "backlog", evidence_link: "https://example.com/previous" });
+  const links = ["https://example.com/new", "https://example.com/second"];
+  const parsed = updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, status: "Erledigt", evidenceLinks: links });
   assert.equal(parsed.ok, true);
-  const samePatch = await updates.buildPlanningItemUpdatePreview({
-    actor,
-    itemId: "task-1",
-    parsed,
-    supabase: supabaseFor(taskRow(), { taskLinks: [] }),
+  const result = await updates.buildPlanningItemUpdatePreview({
+    actor: { id: "owner", platformRole: "founder" }, itemId: target.id, parsed,
+    supabase: supabaseFor(target, { previewEvidence: (patch) => ({
+      current: ["https://example.com/previous"], effective: patch.evidence_links,
+      hasEvidence: patch.evidence_links?.[0] === "https://example.com/new",
+    }) }),
   });
-  assert.equal(samePatch.ok, true);
-  assert.deepEqual(samePatch.preview.errors, []);
-  assert.equal(samePatch.preview.resultingItem.evidenceLink, "https://example.com/current-evidence");
-});
-
-test("Planning Items Review preview accepts inherited evidence without adding a parent link or exception", async () => {
-  const result = await preview(
-    { id: "ceo", name: "CEO", platformRole: "ceo" },
-    taskRow(),
-    "Review",
-    { taskLinks: [], hasValidReviewEvidence: true },
-  );
   assert.equal(result.ok, true);
   assert.deepEqual(result.preview.errors, []);
-  assert.equal(result.preview.resultingItem.evidenceLink, "");
-  assert.equal(result.preview.resultingItem.evidenceExceptionNote, "");
-  assert.equal(Object.hasOwn(result.preview.dbPatch, "evidence_link"), false);
+  assert.deepEqual(result.preview.currentItem.evidenceLinks, ["https://example.com/previous"]);
+  assert.deepEqual(result.preview.resultingItem.evidenceLinks, links);
+  assert.equal(result.preview.resultingItem.placement, "backlog");
+  assert.deepEqual(result.preview.dbPatch, { status: "Erledigt", evidence_links: links });
 });
 
-test("identical status remains a successful no-op even while review is active", async () => {
-  const target = taskRow({ status: "Review", review_status: "requested", review_requested_at: updatedAt });
-  const result = await preview({ id: "ceo", name: "CEO", platformRole: "ceo" }, target, "Review");
-
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.preview.errors, []);
-  assert.deepEqual(result.preview.changedFields, []);
-  assert.deepEqual(result.preview.dbPatch, {});
-  assert.equal(result.preview.warnings.length, 1);
+test("closing without evidence is a state conflict, even if an old Review exception exists", async () => {
+  const result = await preview({ id: "owner", platformRole: "founder" }, taskRow({
+    review_evidence_exception_note: "Historical exception",
+    github_issue_url: "https://github.com/example/project/issues/42",
+  }), "Erledigt", { taskLinks: [] });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(result.code, "COMPLETION_EVIDENCE_REQUIRED");
+  assert.match(result.error, /Nachweis-Link/);
 });
 
-test("role matrix matches UI status permissions", async () => {
-  const deputyFinal = await preview({ id: "deputy", name: "Deputy", platformRole: "deputy" }, taskRow(), "Erledigt");
-  assert.equal(deputyFinal.ok, true);
-  assert.equal(deputyFinal.preview.errors.some((error) => error.includes("Final erledigt")), true);
-
-  const unrelatedDeliverable = await preview({ id: "other", name: "Other", platformRole: "founder" }, taskRow(), "Blockiert");
-  assert.equal(unrelatedDeliverable.ok, true);
-  assert.equal(unrelatedDeliverable.preview.errors.some((error) => error.includes("eigenen Aufgaben")), true);
-
-  const rework = await preview(
-    { id: "owner", name: "Owner", platformRole: "founder" },
-    taskRow({ status: "Nacharbeit" }),
-    "Offen",
-  );
-  assert.equal(rework.ok, true);
-  assert.equal(rework.preview.errors.some((error) => error.includes("Nacharbeit")), true);
+test("a historical completion needs no new proof but backlog placement is blocked until reopening", async () => {
+  const actor = { id: "owner", platformRole: "founder" };
+  const target = taskRow({ status: "Erledigt", placement: "board" });
+  const existing = await preview(actor, target, "Erledigt", { taskLinks: [] });
+  assert.equal(existing.ok, true);
+  assert.deepEqual(existing.preview.changedFields, []);
+  assert.deepEqual(existing.preview.dbPatch, { status: "Erledigt" });
+  const parsed = updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, placement: "backlog", status: "Offen" });
+  const blocked = await updates.buildPlanningItemUpdatePreview({ actor, itemId: target.id, parsed, supabase: supabaseFor(target) });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.code, "COMPLETED_BACKLOG_CONFLICT");
 });
 
-test("every contributor may complete or reopen a Sub-Issue under an approved parent", async () => {
-  const parent = taskRow({ id: "parent-1", task_type: "deliverable", owner: "owner", assignee: "owner" });
-  const subIssue = taskRow({
-    task_type: "sub_issue",
-    owner: "owner",
-    assignee: "owner",
-    parent_task_id: "parent-1",
-    approval_status: null,
-    status: "Offen",
-  });
-  const actor = { id: "other", name: "Other", platformRole: "founder" };
-  const completed = await preview(actor, subIssue, "Erledigt", { parents: [parent] });
-  assert.equal(completed.ok, true);
-  assert.deepEqual(completed.preview.errors, []);
-
-  const reopened = await preview(actor, { ...subIssue, status: "Erledigt" }, "Offen", { parents: [parent] });
-  assert.equal(reopened.ok, true);
-  assert.deepEqual(reopened.preview.errors, []);
-  assert.equal(reopened.preview.resultingItem.scoreFinal, false);
+test.each([
+  ["deputy", "deputy", "owner", "owner", true],
+  ["founder", "owner", "owner", "other", false],
+  ["founder", "owner", "owner", " ", true],
+  ["founder", "other", "owner", "other", true],
+  ["viewer", "owner", "owner", "owner", false],
+])("status access uses current profile role and effective ownership %j", async (platformRole, id, owner, assignee, allowed) => {
+  const result = await preview({ id, platformRole }, taskRow({ owner, assignee }), "In Arbeit");
+  assert.equal(result.ok, allowed);
+  if (!allowed) assert.equal(result.status, 403);
 });
 
-test("Sub-Issue status changes fail when the parent is not approved", async () => {
+test("a Founder needs current Sub-Issue ownership to close it without evidence", async () => {
   const parent = taskRow({ id: "parent-1", approval_status: "proposed" });
-  const subIssue = taskRow({ task_type: "sub_issue", parent_task_id: "parent-1", approval_status: null, status: "Offen" });
-  const result = await preview(
-    { id: "owner", name: "Owner", platformRole: "founder" },
-    subIssue,
-    "In Arbeit",
-    { parents: [parent] },
-  );
-  assert.equal(result.ok, true);
-  assert.equal(result.preview.errors.some((error) => error.includes("nicht freigegebenen Deliverable")), true);
+  const child = taskRow({ task_type: "sub_issue", parent_task_id: parent.id, approval_status: null, status: "Offen" });
+  const options = { parents: [parent], taskLinks: [] };
+  const forbidden = await preview({ id: "other", platformRole: "founder" }, child, "Erledigt", options);
+  assert.equal(forbidden.status, 403);
+  const allowed = await preview({ id: "owner", platformRole: "founder" }, child, "Erledigt", options);
+  assert.equal(allowed.ok, true);
+  assert.deepEqual(allowed.preview.errors, []);
+  assert.equal(allowed.preview.resultingItem.status, "Erledigt");
+  assert.equal(Object.hasOwn(allowed.preview.resultingItem, "placement"), false);
+});
+
+test.each(["evidenceExceptionNote", "sprintId", "hours", "evidenceRequired", "definitionOfDone", "reviewOwnerProfileId"])("legacy field %s rejects a mixed patch", (field) => {
+  const parsed = updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, placement: "board", [field]: "" }, { allowWebhookProjectionFields: true });
+  assert.equal(parsed.ok, false);
+  assert.match(parsed.error, new RegExp(field));
 });
 
 test("Sub-Issue work brief fields are returned, previewed, and persisted without review effects", async () => {
@@ -456,8 +338,6 @@ test("Sub-Issue work brief fields are returned, previewed, and persisted without
     intended_outcome: "Existing outcome",
     scope_constraints: "Existing scope",
     acceptance_criteria: "Existing acceptance",
-    evidence_required: "Existing evidence context",
-    definition_of_done: "Existing quality standard",
   });
   const parsed = updates.parsePlanningItemPatchPayload({
     expectedUpdatedAt: updatedAt,
@@ -466,8 +346,6 @@ test("Sub-Issue work brief fields are returned, previewed, and persisted without
     intendedOutcome: "Updated outcome",
     scopeConstraints: "Updated scope",
     acceptanceCriteria: "Updated acceptance",
-    evidenceRequired: "Updated evidence context",
-    definitionOfDone: "Updated quality standard",
   });
   assert.equal(parsed.ok, true);
 
@@ -486,22 +364,15 @@ test("Sub-Issue work brief fields are returned, previewed, and persisted without
     "intendedOutcome",
     "scopeConstraints",
     "acceptanceCriteria",
-    "evidenceRequired",
-    "definitionOfDone",
   ]);
   assert.equal(result.preview.currentItem.problemStatement, "Existing problem");
-  assert.equal(result.preview.resultingItem.definitionOfDone, "Updated quality standard");
   assert.deepEqual(result.preview.dbPatch, {
     description: "Updated context",
     problem_statement: "Updated problem",
     intended_outcome: "Updated outcome",
     scope_constraints: "Updated scope",
     acceptance_criteria: "Updated acceptance",
-    evidence_required: "Updated evidence context",
-    definition_of_done: "Updated quality standard",
   });
-  assert.equal(result.preview.resultingItem.reviewStatus, "not_requested");
-  assert.equal(result.preview.resultingItem.scorePoints, 0);
 });
 
 test("Sub-Issue status preview rejects review states and rewrites legacy review state only on explicit change", async () => {
@@ -524,7 +395,7 @@ test("Sub-Issue status preview rejects review states and rewrites legacy review 
       { parents: [parent] },
     );
     assert.equal(invalid.ok, true);
-    assert.equal(invalid.preview.errors.some((error) => error.includes("Offen, In Arbeit, Blockiert oder Erledigt")), true);
+    assert.equal(invalid.preview.errors.some((error) => error.includes("Offen, In Arbeit, Blockiert, Erledigt")), true);
   }
 
   const normalized = await preview(
@@ -537,29 +408,6 @@ test("Sub-Issue status preview rejects review states and rewrites legacy review 
   assert.deepEqual(normalized.preview.errors, []);
   assert.deepEqual(normalized.preview.changedFields, ["status"]);
   assert.equal(normalized.preview.dbPatch.status, "In Arbeit");
-  assert.equal(normalized.preview.resultingItem.reviewStatus, "not_requested");
-  assert.equal(normalized.preview.resultingItem.scorePoints, 0);
-  assert.equal(normalized.preview.resultingItem.scoreFinal, false);
-});
-
-test("Review preview rejects missing owners and locked Sprints", async () => {
-  const noOwner = await preview(
-    { id: "ceo", name: "CEO", platformRole: "ceo" },
-    taskRow({ review_owner_profile_id: null, package_id: null, parent_task_id: null }),
-    "Review",
-    { initiatives: [] },
-  );
-  assert.equal(noOwner.ok, true);
-  assert.equal(noOwner.preview.errors.some((error) => error.includes("Review-Verantwortung")), true);
-
-  const lockedSprint = await preview(
-    { id: "ceo", name: "CEO", platformRole: "ceo" },
-    taskRow({ sprint_id: "sprint-1" }),
-    "Review",
-    { sprints: [{ id: "sprint-1", score_locked: true }] },
-  );
-  assert.equal(lockedSprint.ok, true);
-  assert.equal(lockedSprint.preview.errors.some((error) => error.includes("gelockt")), true);
 });
 
 test("Update preview validates the full merged brief and retains a long patch", async () => {
@@ -596,7 +444,7 @@ test("update preview derives full linked brief from resulting item without addin
   assert.deepEqual(result.preview.linkedBrief, {
     description: "Änderung [other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)",
     problemStatement: "Änderung [other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)",
-    intendedOutcome: "Neues Ziel", scopeConstraints: "", acceptanceCriteria: "", evidenceRequired: "", definitionOfDone: "",
+    intendedOutcome: "Neues Ziel", scopeConstraints: "", acceptanceCriteria: "",
   });
   assert.equal(result.preview.resultingItem.description, text);
   assert.deepEqual(result.preview.changedFields, ["intendedOutcome"]);
@@ -622,7 +470,11 @@ test("update preview resolves approved repository references in the complete res
 
 test("repository-only update relinks the complete brief without adding brief changes", async () => {
   const text = "Änderung #123 und other-org/outside-repo#123";
-  const target = taskRow({ task_type: "sub_issue", status: "Offen", github_repo: "findmydoc-platform/management", github_issue_sync_status: "not_synced", description: text, problem_statement: text, intended_outcome: "Prüfe #124", scope_constraints: "#125", acceptance_criteria: "- [ ] #126", evidence_required: "#127", definition_of_done: "#128" });
+  const target = taskRow({
+    task_type: "sub_issue", description: text, problem_statement: text,
+    intended_outcome: "Prüfe #124", scope_constraints: "#125", acceptance_criteria: "- [ ] #126",
+    github_repo: "findmydoc-platform/management", github_issue_sync_status: "not_synced",
+  });
   const options = { parents: [taskRow({ id: "initiative-1" })] };
   const build = (patch) => updates.buildPlanningItemUpdatePreview({ actor: { id: "ceo", platformRole: "ceo" }, itemId: target.id, parsed: updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, ...patch }), supabase: supabaseFor(target, options) });
   const before = await build({ githubRepo: "findmydoc-platform/management" });
@@ -636,8 +488,6 @@ test("repository-only update relinks the complete brief without adding brief cha
     intendedOutcome: "Prüfe [#124](https://github.com/findmydoc-platform/website/issues/124)",
     scopeConstraints: "[#125](https://github.com/findmydoc-platform/website/issues/125)",
     acceptanceCriteria: "- [ ] [#126](https://github.com/findmydoc-platform/website/issues/126)",
-    evidenceRequired: "[#127](https://github.com/findmydoc-platform/website/issues/127)",
-    definitionOfDone: "[#128](https://github.com/findmydoc-platform/website/issues/128)",
   });
   assert.equal(result.preview.resultingItem.description, text);
   assert.equal(result.preview.resultingItem.problemStatement, text);

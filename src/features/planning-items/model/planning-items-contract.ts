@@ -1,3 +1,4 @@
+import { DELIVERABLE_PLACEMENTS, DELIVERABLE_STATUSES, STRATEGIC_PLANNING_STATUSES, SUB_ISSUE_STATUSES } from "./planning-item-domain";
 import type { ContentLengthError } from "@/lib/github-issue-content";
 import { PLANNING_LONG_TEXT_LIMIT } from "./planning-content-limits";
 export const TEAM_PLANNING_ITEMS_MAX_BATCH_SIZE = 30;
@@ -8,9 +9,9 @@ export const FOUNDEROPS_PLANNING_PROJECT_ID = "findmydoc-founder-execution";
 
 export const TEAM_PLANNING_ITEM_TYPES = ["epic", "initiative", "deliverable", "sub_issue"] as const;
 export const TEAM_PLANNING_ITEM_GENERIC_TASK_TYPES = ["deliverable", "sub_issue"] as const;
-export const TEAM_PLANNING_STRATEGIC_STATUSES = ["Offen", "In Arbeit", "Pausiert", "Blockiert", "Erledigt"] as const;
-export const TEAM_PLANNING_TASK_STATUSES = ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt"] as const;
-export const TEAM_PLANNING_SUB_ISSUE_STATUSES = ["Offen", "In Arbeit", "Blockiert", "Erledigt"] as const;
+export const TEAM_PLANNING_STRATEGIC_STATUSES = STRATEGIC_PLANNING_STATUSES;
+export const TEAM_PLANNING_TASK_STATUSES = DELIVERABLE_STATUSES;
+export const TEAM_PLANNING_SUB_ISSUE_STATUSES = SUB_ISSUE_STATUSES;
 export const TEAM_PLANNING_ITEM_SCOPES = [
   "read:planning-context",
   "write:planning-items:create",
@@ -47,13 +48,15 @@ export const PLANNING_ITEM_FIELD_RULES = {
   consultedProfileIds: { kind: "string-array", maxLength: 120 },
   informedProfileIds: { kind: "string-array", maxLength: 120 },
   priority: { kind: "enum", values: ["P0", "P1", "P2", "P3", "P4"] },
-  status: { kind: "enum", values: [...TEAM_PLANNING_STRATEGIC_STATUSES, ...TEAM_PLANNING_TASK_STATUSES] },
+  status: { kind: "enum", values: TEAM_PLANNING_STRATEGIC_STATUSES },
+  placement: { kind: "enum", values: DELIVERABLE_PLACEMENTS },
   targetDate: { kind: "date" },
   workstream: { kind: "string", maxLength: 120 },
   fixedDate: { kind: "date" },
   hours: { kind: "number", minimum: 0, maximum: 200 },
   githubRepo: { kind: "string", maxLength: 120 },
-  evidenceLink: { kind: "string", maxLength: 4_000 },
+  evidenceLink: { kind: "string", maxLength: 2_048 },
+  evidenceLinks: { kind: "string-array", maxLength: 2_048 },
   evidenceExceptionNote: { kind: "string", maxLength: 2_000 },
 } as const;
 
@@ -83,16 +86,34 @@ export const TEAM_PLANNING_ITEM_CREATE_FIELDS = [
 ] as const;
 
 export const TEAM_PLANNING_ITEM_PATCH_FIELDS = [
-  ...TEAM_PLANNING_ITEM_CREATE_FIELDS.filter((field) => field !== "itemType"),
+  "title",
+  "description",
+  "problemStatement",
+  "intendedOutcome",
+  "scopeConstraints",
+  "acceptanceCriteria",
+  "parentTaskId",
+  "ownerId",
+  "accountableProfileId",
+  "responsibleProfileIds",
+  "consultedProfileIds",
+  "informedProfileIds",
+  "priority",
+  "workstream",
+  "fixedDate",
+  "githubRepo",
+  "targetDate",
+  "status",
+  "placement",
   "evidenceLink",
-  "evidenceExceptionNote",
+  "evidenceLinks",
 ] as const;
 
 export type TeamPlanningItemScope = (typeof TEAM_PLANNING_ITEM_SCOPES)[number];
 export type TeamPlanningItemType = (typeof TEAM_PLANNING_ITEM_TYPES)[number];
 export type TeamPlanningItemGenericTaskType = (typeof TEAM_PLANNING_ITEM_GENERIC_TASK_TYPES)[number];
 export type PlanningItemFieldKey = keyof typeof PLANNING_ITEM_FIELD_RULES;
-export type TeamPlanningItemPatchField = Exclude<(typeof TEAM_PLANNING_ITEM_CREATE_FIELDS)[number], "itemType"> | "evidenceLink" | "evidenceExceptionNote";
+export type TeamPlanningItemPatchField = (typeof TEAM_PLANNING_ITEM_PATCH_FIELDS)[number];
 export type TeamPlanningItemGitHubSyncMode =
   (typeof TEAM_PLANNING_ITEM_GITHUB_SYNC_MODES)[number];
 
