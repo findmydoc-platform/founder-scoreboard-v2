@@ -151,7 +151,8 @@ export const PhoneKeepsScrollingInsideTheBoard: Story = {
     await expect(board).toHaveFocus();
     await expect(board.scrollLeft).toBeGreaterThan(0);
     const done = within(board).getByRole("region", { name: /^Erledigt,/ });
-    await waitFor(() => expect(done.getBoundingClientRect().right).toBeLessThanOrEqual(board.getBoundingClientRect().right));
+    // The column uses fractional viewport units while Chromium snaps its scroll offset to pixels.
+    await waitFor(() => expect(Math.round(done.getBoundingClientRect().right)).toBeLessThanOrEqual(Math.round(board.getBoundingClientRect().right)));
     // A reserved scrollbar gutter can make scrollWidth - clientWidth exceed the reachable offset.
     const end = board.scrollLeft;
     board.scrollBy({ left: board.clientWidth, behavior: "instant" });
@@ -225,15 +226,21 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   const inProgress = within(board).getByRole("region", { name: /In Arbeit,/ });
   await expect(within(inProgress).getByRole("button", { name: "In Arbeit aktualisieren" })).toBeVisible();
   const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
+  // The last blocked card moves away on either the column retry or the later board refresh.
+  const blocked = within(board).getByRole("region", { name: /^Blockiert,/ });
+  const finishCollapse = () => Promise.all(blocked.getAnimations().map(animation => animation.finished));
+  await finishCollapse();
   search.focus();
-  board.scrollLeft = 80;
-  const scroll = board.scrollLeft;
+  const scroll = 80;
+  board.scrollLeft = scroll;
+  await expect(board.scrollLeft).toBe(scroll);
   quietRefreshClock.advance(499);
   await expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^0$/);
   quietRefreshClock.advance(1);
   await waitFor(() => expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^1$/));
   await waitFor(() => expect(within(inProgress).queryByRole("button", { name: "In Arbeit aktualisieren" })).not.toBeInTheDocument());
   await expect(within(target).getByRole("link", { name: active.title })).toBeVisible();
+  await finishCollapse();
   await expect(search).toHaveFocus();
   await expect(board.scrollLeft).toBe(scroll);
   quietRefreshClock.advance(10_000);
@@ -243,12 +250,17 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   await expect(canvas.getByLabelText("Board views")).toHaveTextContent(/^board$/);
   await expect(canvas.getByLabelText("Complete reads")).toHaveTextContent(/^0$/);
 }
+// Keep the search visible and allow horizontal scrolling after the last blocked card moves away.
+const scrollableRefreshBoard: Story["decorators"] = [Story => <div style={{ maxWidth: 1100 }}><Story /></div>];
+
 export const FailedPartialRefreshRetriesFromStart: Story = {
+  decorators: scrollableRefreshBoard,
   args: { failRefresh: true },
   beforeEach: controlQuietRefreshClock,
   play: async ({ canvasElement }) => retryStaleColumn(canvasElement, "Offen"),
 };
 export const FailedCompleteRefreshRetriesFromStart: Story = {
+  decorators: scrollableRefreshBoard,
   args: { failRefresh: true },
   beforeEach: controlQuietRefreshClock,
   play: async ({ canvasElement }) => retryStaleColumn(canvasElement, "Blockiert"),
