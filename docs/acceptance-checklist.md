@@ -45,7 +45,7 @@ Use the [Planning Item UI contract](planning-item-ui.md) for exact counts, error
 - Verify a Founder can move their own Deliverables under the assignment rule and cannot move another person's. Verify CEO and Deputy can move permitted cards and manage priority and rank.
 - Check that an unapproved or absent Initiative does not prevent an otherwise eligible Deliverable from moving to the Board. Check Initiative approval separately.
 - With more than 20 completed cards, verify the initial page, total, further loading and search for an off-page card. Verify no age based removal.
-- Withdraw an eligible Deliverable with a reason, verify its children leave active planning, then inspect permitted restoration and rejection rollback. Direct Deliverable deletion is not an available replacement.
+- Withdraw an eligible Initiative with a reason and current approval revision. Verify the resulting planning state, permitted restoration and rejection rollback. Reject withdrawal of a Deliverable, including one with historical proposal data. Verify eligible trashed Deliverables can still be restored.
 - Delete only an empty Epic with authorized operational-lead access and a current revision. Reject non-empty, stale and unauthorized deletion.
 - Check historical Initiative URLs and retired Execution, Sprint and Review redirects. Legacy Focus storage must not restore visible Execution UI.
 

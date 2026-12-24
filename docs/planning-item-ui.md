@@ -68,7 +68,7 @@ Overview edit captures server-backed baseline values and submits only permitted 
 
 An editor retains its revision basis. A concurrent update shows the conflict with the baseline, submitted and current server values available through the existing editor workflow. Refreshing the conflict is a read; it does not silently overwrite the draft. Explicit resave is available only when the editor reports that it is allowed. Unconfirmed saves must be checked rather than blindly resent.
 
-Status, owner, priority, fixed date, placement and hierarchy use independent direct operations. Their state is not part of Overview Save/Cancel. Cancel resets the Overview draft only and cannot undo a confirmed direct change. Initiative approval, relationships, blockers, comments, attachments, GitHub actions and withdrawal are independent operations too.
+Status, owner, priority, fixed date, placement and hierarchy use independent direct operations. Their state is not part of Overview Save/Cancel. Cancel resets the Overview draft only and cannot undo a confirmed direct change. Initiative approval, relationships, blockers, comments, attachments, GitHub actions and eligible Initiative withdrawal are independent operations too.
 
 Failures stay with the affected operation: validation at its field, conflict/save failure in the editor, relationship failure in Relationships, comment/upload/import failure in Activity, and approval failure in its workflow. Keep entered notes, selected targets and existing content after rejection. An unknown result is not proof of failure or permission to repeat an external effect. Confirmed updates provide visible success feedback without a routine global toast.
 
@@ -96,7 +96,7 @@ Consume `taskDetailPermissions`, `taskRelationshipAccess` and approval policies.
 - Approval is not work status. Only Initiatives use approval revisions and decisions. Deliverables and Sub-Issues retain their applicable parent-context restrictions.
 - GitHub Issue actions retain type eligibility, explicit creation intent and pending/error state. Comment import is separate from projection. Missing author credentials cannot turn successful installation-token projection into failure.
 - Import may populate Evidence only under the existing Evidence-edit permission and empty-evidence rule; an allowed comment read does not grant a field mutation.
-- Deliverable withdrawal uses its eligibility, reason, expected approval revision and reversible trash workflow. A rejected withdrawal retains its reason and rolls back optimistic removal.
+- Eligible Initiatives can be withdrawn with a reason and the expected approval revision. A rejected withdrawal retains its reason and rolls back optimistic removal. Deliverables cannot be withdrawn. Restoration remains available for eligible Initiatives and Deliverables under the existing permissions and trash revision checks.
 
 Relationship selection currently excludes the current item and Sub-Issues; Epic and Initiative records are not excluded merely because they are strategic. Stored relationships can still render other supported endpoints. Server validation remains authoritative for self-links, duplicates, ownership, revisions and protected endpoints/parents. Existing add/remove operations do not imply an edit, bulk-link or graph editor.
 

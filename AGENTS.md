@@ -24,8 +24,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - GitHub Issues are a one-way backup from the app to `findmydoc-platform/management`; do not make GitHub the source of truth without a new approved plan.
 - Server-side GitHub sync uses GitHub App installation tokens. User-authored GitHub comments and attachments use encrypted server-side GitHub App user tokens with refresh rotation.
 - Google Chat bot branding is `FounderOps`. Keep `https://founder-ops.findmydoc.eu/api/google-chat/events` aligned with `docs/google-chat-rollout.md`.
-- Planning hierarchy is `Epic -> Initiative -> Deliverable -> Sub-Issue`. Initiatives and Deliverables can be unparented. Only Initiatives require approval. Keep docs, Supabase, UI, GitHub projection, and tests aligned.
-- Preserve historical milestone links and canonical Initiative parent assignments.
+- The canonical planning hierarchy is `Epic -> Initiative -> Deliverable -> Sub-Issue`. Initiatives and Deliverables can be unparented. Only Initiatives require approval. Preserve historical milestone assignments through the canonical Epic mapping. Keep docs, Supabase, UI, GitHub projection, and tests aligned.
+- Keep milestone storage, initiative assignment, GitHub mapping, and UI CRUD aligned when changing milestone behavior.
 - New deliverables follow `docs/task-template-v2.md`; keep Problem Statement, Intended Outcome, Scope Constraints, Acceptance Criteria, and Evidence links distinct.
 - Execution is retired as visible UI. Keep legacy Focus data compatible, and represent attention as compact Planning signals.
 - German visible or persisted text must use real UTF-8 umlauts.
