@@ -34,7 +34,7 @@ The journals never retain Issue title, body, labels, milestone, comment body, au
 | GitHub surface | Accepted inbound intent | FounderOps behavior |
 | --- | --- | --- |
 | Issue title | Exact `[Deliverable]` or `[Sub-Issue]` managed title | Update through the normal item command when authorized; otherwise restore the FounderOps title. |
-| Issue body | Exact FounderOps sections plus the matching `founderops-task-id` marker | Update represented brief fields inside the managed region. Preserve surrounding text and headings within a field. FounderOps projects the Evidence list. |
+| Issue body | Exact FounderOps sections plus the matching `founderops-task-id` marker | Update represented brief fields inside the managed region. Preserve surrounding text and headings within a field. FounderOps projects the Evidence list. Retired Definition of Done and Evidence Required headings in legacy bodies do not become active fields. |
 | Assignee | Assign one GitHub user with a stable FounderOps mapping | Update owner when authorized. Unassigning or assigning an unmapped user is restored because FounderOps requires a desired owner. |
 | Issue state | `closed` or `reopened` | Map to `Erledigt` or the explicit `Erledigt -> Offen` reopen command when the person is authorized. |
 | Priority labels | Add `p0-urgent`, `p1-high`, `p2-medium`, or `p3-low` | Update Deliverable priority. Removing a managed priority label is restored from FounderOps. |

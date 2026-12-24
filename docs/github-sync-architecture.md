@@ -29,7 +29,7 @@ Route --> Task["Task projection"]
 | `src/features/planning-items/model/planning-items-github-projection.ts` | `dispatchPlanningGitHubProjections` | Durable claim, lease recovery, terminal result persistence, and receipt refresh |
 | `src/lib/github-sync/issue-projection.ts` | `projectTaskGitHubIssue` | Issue document, labels, state, ownership marker, assignee, recovery, and creation |
 | `src/lib/github-sync/dependency-projection.ts` | `projectTaskGitHubDependencies` | Local relationship resolution and complete native dependency reconciliation |
-| `src/lib/github-sync/project-projection.ts` | `projectTaskToFounderOpsGitHubProject` | Project settings, membership, Kanban placement, and native field reconciliation |
+| `src/lib/github-sync/project-projection.ts` | `projectTaskToFounderOpsGitHubProject` | Project settings, membership, Backlog or Kanban placement, and native field reconciliation |
 | `src/lib/github-graphql.ts` | `githubGraphql` | GraphQL transport envelope, errors, missing data, and read/mutation classification |
 | `src/lib/github-comment-delivery.ts` | `deliverPendingGitHubComments` | Independent author-attributed comment outbox delivery |
 
@@ -139,4 +139,4 @@ Before adding a step:
 8. Update this document and `CONTEXT.md` only if the domain language changes.
 9. Keep the route free of projection details and keep all clients on the shared response classifier.
 
-The replacement for historical Review deliveries is a local discussion comment. Webhook and manual imports suppress exact matches against the retained service-only import map before queuing mentions. This also covers a confirmed GitHub delivery with no local comment text.
+New discussion uses local comments. Webhook and manual imports suppress exact matches against the retained service-only import map before queuing mentions. This also covers a confirmed GitHub delivery with no local comment text.

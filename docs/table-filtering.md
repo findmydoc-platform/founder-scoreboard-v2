@@ -22,7 +22,7 @@ Every operational table uses `DataTableFrame` and declares exactly one filter mo
 
 Use `DataColumnHeader` for sortable and filterable headers. Sorting and filtering are separate labelled buttons. Use `ColumnFilterPopover` for a column filter and the existing custom controls inside it. Native selects and native date inputs are not permitted.
 
-`src/shared` contains presentation, generic URL state, and generic filter or sort primitives only. Task, Sprint, Review, Founder, Milestone, and other domain types remain in their owning feature.
+`src/shared` contains presentation, generic URL state, and generic filter or sort primitives only. Task, Founder, Epic, and other domain types remain in their owning feature.
 
 ## URL state
 
@@ -37,7 +37,7 @@ Operational table state uses `useTableUrlState(namespace, schema)`.
 - Browser Back and Forward synchronize the visible table.
 - Open panels, popovers, scroll positions, and row selections are not URL state.
 
-Current namespaces are `tasks`, `reviews`, `backlog`, `sprintTasks`, `score`, `weekly`, and `deliverables`.
+Namespaces belong to their owning views. Retired Sprint and Review parameters do not select a view.
 
 Initialization order is URL values, explicitly saved profile defaults, then feature defaults. Profile synchronization hydrates only. Active filters are never saved automatically; the existing explicit save action owns that mutation.
 

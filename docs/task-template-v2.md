@@ -4,7 +4,7 @@ Deliverables can stand alone or belong to an Initiative. An Initiative can belon
 
 ## Deliverable
 
-Use the five brief fields to describe a concrete outcome. Add known manual evidence as links. Closing the Deliverable requires a current valid link or linked pull request on the Deliverable or an active direct Sub-Issue.
+Use the brief fields to describe a concrete outcome. Add known manual evidence as links. Closing the Deliverable requires a current valid link or linked pull request on the Deliverable or an active direct Sub-Issue.
 
 ### Problem Statement
 
@@ -22,13 +22,17 @@ State what the work includes and where its boundaries are. Record contractual, l
 
 List observable conditions for the completed work. Use criteria the Owner can influence and someone can verify independently.
 
+### Evidence
+
+Add current manual evidence links separately from the brief. Linked pull requests on the Deliverable or its active direct Sub-Issues also qualify for completion. An Issue link alone does not qualify. FounderOps records the selected evidence and its source when closing.
+
 ### Additional context
 
 Use the free-text description for relevant agreements, background, or links. Keep existing sources when revising the brief.
 
 ## Sub-Issue
 
-Give the work step a concrete title and select its Deliverable. Use any of the five brief fields when they help the person doing the work. The original task links and pull requests stay with the Sub-Issue. It can be completed without evidence.
+Give the work step a concrete title and select its Deliverable. Use the brief fields when they help the person doing the work. The original task links and pull requests stay with the Sub-Issue. It can be completed without evidence.
 
 ## Initiative
 
