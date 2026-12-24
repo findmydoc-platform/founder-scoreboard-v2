@@ -12,6 +12,16 @@ test("approval domain keeps client affordances and optimistic state aligned", as
     approvalRevision: 3,
     decisionNote: "Nicht jetzt",
   });
+  const data = { tasks: [
+    { ...initiative, id: "initiative-1", taskType: "initiative" },
+    { id: "child-1", taskType: "deliverable", parentTaskId: "initiative-1", parentApprovalStatus: "proposed" },
+    { id: "child-2", taskType: "deliverable", parentTaskId: "initiative-2", parentApprovalStatus: "draft" },
+  ] };
+  const updated = approval.applyPlanningItemApprovalPatch(data, { id: "initiative-1", approvalStatus: "approved", approvalRevision: 3 });
+  assert.equal(updated.tasks[0].approvalRevision, 3);
+  assert.equal(updated.tasks[1].parentApprovalStatus, "approved");
+  assert.equal(updated.tasks[2].parentApprovalStatus, "draft");
+  assert.equal(data.tasks[1].parentApprovalStatus, "proposed");
 });
 
 test("github issue references preserve repository matching before reuse", async () => {

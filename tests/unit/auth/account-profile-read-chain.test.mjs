@@ -1,3 +1,4 @@
+import { visibleNotificationFilter } from "../../../src/lib/notification-catalog";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { administratorProtocol } from "../../helpers/administrator-protocol.mjs";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
@@ -115,10 +116,17 @@ it.each(["founder", "deputy"])("preserves the %s recipient versus operational-le
   expect((await permission.account.loadProfile()).status).toBe("ready");
   const notifications = reads.filter(read => read.table === "notification_events");
   expect(notifications.length).toBeGreaterThan(0);
+  let previewChecked = false;
   for (const read of notifications) {
-    if (role === "deputy") expect(read.query.get("or")).toBe('(recipient_profile_id.eq."synthetic-profile",recipient_profile_id.is.null)');
+    const filters = read.query.getAll("or");
+    if (read.query.has("seen_at")) {
+      previewChecked = true;
+      expect(filters.shift()).toBe(`(${visibleNotificationFilter})`);
+    }
+    if (role === "deputy") expect(filters).toEqual(['(recipient_profile_id.eq."synthetic-profile",recipient_profile_id.is.null)']);
     else expect(read.query.get("recipient_profile_id")).toBe("eq.synthetic-profile");
   }
+  expect(previewChecked).toBe(true);
 });
 
 it("preserves real profile API success, unavailable-query and unmapped-session responses", async () => {

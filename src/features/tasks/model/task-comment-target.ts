@@ -1,4 +1,4 @@
-export type TaskCommentTarget = `local:${string}` | `github:${string}` | `review:${string}` | `activity:${string}` | `field:${string}` | `blocker:${string}` | `relation:${string}`;
+export type TaskCommentTarget = `local:${string}` | `github:${string}` | `activity:${string}` | `field:${string}` | `blocker:${string}` | `relation:${string}`;
 
 export const taskMentionFieldTargetIds = Object.freeze({
   description: "task-field-description",
@@ -22,12 +22,8 @@ export function githubTaskCommentTarget(externalId: string | number): TaskCommen
   return `github:${externalId}`;
 }
 
-export function taskReviewTarget(reviewId: string | number): TaskCommentTarget {
-  return `review:${reviewId}`;
-}
-
 export function parseTaskCommentTarget(value: unknown): TaskCommentTarget | "" {
-  return typeof value === "string" && /^(?:local|github|review|activity|field|blocker|relation):[\w.-]+$/u.test(value)
+  return typeof value === "string" && /^(?:local|github|activity|field|blocker|relation):[\w.-]+$/u.test(value)
     ? value as TaskCommentTarget
     : "";
 }

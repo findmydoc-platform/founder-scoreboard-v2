@@ -23,17 +23,6 @@ export function isActiveDeputy(profile?: Pick<Profile, "platformRole" | "deputyF
   return true;
 }
 
-export function reviewLabel(status: Task["reviewStatus"]) {
-  const labels: Record<Task["reviewStatus"], string> = {
-    not_requested: "Nicht angefragt",
-    requested: "Review angefragt",
-    accepted: "Akzeptiert",
-    partial: "Kleine Nacharbeit",
-    changes_requested: "Grundlegend überarbeiten",
-  };
-  return labels[status];
-}
-
 export function syncLabel(status: Task["githubIssueSyncStatus"]) {
   const labels: Record<Task["githubIssueSyncStatus"], string> = {
     not_applicable: "Nicht anwendbar",

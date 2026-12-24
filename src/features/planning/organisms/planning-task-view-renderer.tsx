@@ -160,7 +160,7 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
         Der aktuelle Stand konnte nicht geladen werden. Deine geladenen Karten bleiben sichtbar.
         <UiButton type="button" onClick={() => void controller.planningState.refreshWorkspace("planning")}>Planung erneut laden</UiButton>
       </UiNotice> : null}
-      {data.tasks.map(task => <TaskSaveNotice key={task.id} taskTitle={controller.planningState.taskDetail(task.id).task ? task.title : "Aufgabe"} saves={controller.planningState.taskSaves(task.id)} labels={{ profiles: data.profiles, tasks: data.tasks, sprints: data.sprints }} onCheck={() => controller.planningState.checkTaskSave(task.id)} />)}
+      {data.tasks.map(task => <TaskSaveNotice key={task.id} taskTitle={controller.planningState.taskDetail(task.id).task ? task.title : "Aufgabe"} saves={controller.planningState.taskSaves(task.id)} labels={{ profiles: data.profiles, tasks: data.tasks }} onCheck={() => controller.planningState.checkTaskSave(task.id)} />)}
       {boardTaskEditConflict ? <UiNotice tone="info" role="alert" className="mb-4">
         <p>Die Aufgabe wurde inzwischen geändert. Deine Eingaben bleiben erhalten.</p>
         <p className="mt-2">Aktuell gespeichert: {boardTaskEditConflict.serverTask?.title || "Noch nicht verfügbar"}</p>

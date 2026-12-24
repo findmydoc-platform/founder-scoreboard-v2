@@ -6,27 +6,25 @@ import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-
 import { teamMemberStats } from "@/features/team/model/team-profile-view-model";
 
 test("Team aggregates retain complete association, open and high-priority counts beyond the provider page", () => withPlanningCredentialDatabase(async f => {
-  const target = f.actors.other.profileId, foreign = f.actors.founder.profileId, sprint = `${f.prefix}-historical-sprint`;
+  const target = f.actors.other.profileId, foreign = f.actors.founder.profileId;
   // Equal display names cannot override distinct assignee/owner identities.
   await f.db.query("update public.profiles set name='Shared metric display name' where id=any($1)", [[target, foreign]]);
   const id = (index: number) => `${f.prefix}-metric-${String(index).padStart(4, "0")}`;
-  await f.db.query(`insert into public.sprints(id,project_id,name,status,start_date,end_date)
-    values($1,'findmydoc-founder-execution','Historical metric scope','planning','2020-01-06','2020-01-10')`, [sprint]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,estimate_hours,sprint_id)
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
     select $1||'-metric-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Associated metric work '||n,'deliverable',$2,
-      'Offen','P2','approved',$3,$3,2,case when n=1008 then $4 else null end
-    from generate_series(1,1008) n`, [f.prefix, f.initiativeId, target, sprint]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,estimate_hours,sprint_id)
-    values($1||'-metric-proposal','findmydoc-founder-execution','Associated proposal','deliverable',$2,'Offen','P0','proposed',$3,$3,3,null),
-      ($1||'-metric-done','findmydoc-founder-execution','Completed associated work','deliverable',$2,'Erledigt','P1','approved',$3,$3,5,null),
-      ($1||'-metric-child','findmydoc-founder-execution','Associated Sub-Issue','sub_issue',$5,'Offen','P1',null,$3,$3,7,null),
-      ($1||'-metric-owner','findmydoc-founder-execution','Owner fallback','deliverable',$2,'Offen','P0','approved',$3,null,11,null),
-      ($1||'-metric-foreign','findmydoc-founder-execution','Foreign assignee takes precedence','deliverable',$2,'Offen','P0','approved',$3,$4,13,null),
-      ($1||'-metric-old-done','findmydoc-founder-execution','Completed historical Sprint work','deliverable',$2,'Erledigt','P0','approved',$3,$3,17,$6)`,
-  [f.prefix, f.initiativeId, target, foreign, id(1), sprint]);
+      'Offen','P2','not_required',$3,$3,case when n=1008 then 'board' else 'backlog' end
+    from generate_series(1,1008) n`, [f.prefix, f.initiativeId, target]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
+    values($1||'-metric-priority','findmydoc-founder-execution','Associated priority','deliverable',$2,'Offen','P0','not_required',$3,$3,'board'),
+      ($1||'-metric-done','findmydoc-founder-execution','Completed associated work','deliverable',$2,'Erledigt','P1','not_required',$3,$3,'board'),
+      ($1||'-metric-child','findmydoc-founder-execution','Associated Sub-Issue','sub_issue',$5,'Offen','P1',null,$3,$3,null),
+      ($1||'-metric-owner','findmydoc-founder-execution','Owner fallback','deliverable',$2,'Offen','P0','not_required',$3,null,'backlog'),
+      ($1||'-metric-foreign','findmydoc-founder-execution','Foreign assignee takes precedence','deliverable',$2,'Offen','P0','not_required',$3,$4,'board'),
+      ($1||'-metric-old-done','findmydoc-founder-execution','Completed backlog work','deliverable',$2,'Erledigt','P0','not_required',$3,$3,'backlog')`,
+  [f.prefix, f.initiativeId, target, foreign, id(1)]);
 
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,estimate_hours)
-    values($1,'findmydoc-founder-execution','No association','deliverable',$2,'Offen','P0','approved',null,null,19)`, [f.prefix+'-metric-unassigned',f.initiativeId]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
+    values($1,'findmydoc-founder-execution','No association','deliverable',$2,'Offen','P0','not_required',null,null,'backlog')`, [f.prefix+'-metric-unassigned',f.initiativeId]);
 
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
@@ -42,9 +40,8 @@ test("Team aggregates retain complete association, open and high-priority counts
   expect(data.tasks.find(task => task.id === `${f.prefix}-metric-unassigned`)).toMatchObject({ assigneeId: "", assignee: "", ownerId: "", owner: "" });
   const expected = { openTasks: 1011, highPriorityTasks: 3 };
   expect(teamMemberStats(data.tasks, profile)).toEqual(expected);
-  expect(data.tasks.find(task => task.id === id(1008))?.sprintId).toBe(sprint);
-  expect(data.sprints.find(value => value.id === sprint)?.endDate).toBe("2020-01-10");
-  expect(data.tasks.find(task => task.id === `${f.prefix}-metric-proposal`)?.approvalStatus).toBe("proposed");
+  expect(data.tasks.find(task => task.id === id(1008))?.placement).toBe("board");
+  expect(data.tasks.find(task => task.id === `${f.prefix}-metric-priority`)?.priority).toBe("P0");
   expect(data.tasks.find(task => task.id === `${f.prefix}-metric-child`)?.taskType).toBe("sub_issue");
   expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === foreign)!)).toEqual({ openTasks: 2, highPriorityTasks: 1 });
   expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === f.actors.ceo.profileId)!)).toEqual({ openTasks: 1, highPriorityTasks: 0 });

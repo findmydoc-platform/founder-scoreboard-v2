@@ -6,9 +6,9 @@ import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-
 import { teamMemberStats } from "@/features/team/model/team-profile-view-model";
 
 test("Team metrics retain complete DTO and authority with one fresh profile guard at the aggregate dispatch", () => withPlanningCredentialDatabase(async f => {
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,estimate_hours)
-    values($1||'-cost-open','findmydoc-founder-execution','Open metric cost fixture','deliverable',$2,'Offen','P0','approved',$3,$3,3),
-      ($1||'-cost-done','findmydoc-founder-execution','Completed metric cost fixture','deliverable',$2,'Erledigt','P1','approved',$3,$3,5)`,
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
+    values($1||'-cost-open','findmydoc-founder-execution','Open metric cost fixture','deliverable',$2,'Offen','P0','not_required',$3,$3,'board'),
+      ($1||'-cost-done','findmydoc-founder-execution','Completed metric cost fixture','deliverable',$2,'Erledigt','P1','not_required',$3,$3,'backlog')`,
   [f.prefix, f.initiativeId, f.actors.founder.profileId]);
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });

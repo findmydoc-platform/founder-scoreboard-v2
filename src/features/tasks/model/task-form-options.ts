@@ -1,6 +1,6 @@
 import { initiativeOptionLabel, taskAssigneeLabel, taskAssigneeOptions } from "@/lib/display";
 import { taskStatuses } from "@/lib/status";
-import type { Profile, Sprint, Task, TaskRelationType, TaskStatus, TaskType } from "@/lib/types";
+import type { Profile, Task, TaskRelationType, TaskStatus, TaskType } from "@/lib/types";
 import type { CustomSelectOption } from "@/shared/atoms/custom-select";
 
 export const priorityOptions: CustomSelectOption[] = ["P0", "P1", "P2", "P3", "P4"].map((priority) => ({
@@ -25,10 +25,6 @@ export const taskRelationTypeOptions: Array<CustomSelectOption & { value: TaskRe
   { value: "blocks", label: "Blockiert" },
   { value: "relates_to", label: "Verknüpft mit" },
 ];
-
-export function sprintOptions(sprints: Sprint[]): CustomSelectOption[] {
-  return sprints.map((sprint) => ({ value: sprint.id, label: sprint.name }));
-}
 
 export function initiativeOptions(initiatives: Task[]): CustomSelectOption[] {
   return initiatives.map((initiative) => ({ value: initiative.id, label: initiativeOptionLabel(initiative) }));

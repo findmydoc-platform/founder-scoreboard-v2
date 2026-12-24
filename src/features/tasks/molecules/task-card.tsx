@@ -98,14 +98,7 @@ function childStatusPresentation(status: TaskStatus) {
       labelClassName: "text-blue-700",
     };
   }
-  if (status === "Review") {
-    return {
-      Icon: CircleDot,
-      iconClassName: "text-violet-600",
-      labelClassName: "text-violet-700",
-    };
-  }
-  if (status === "Nacharbeit" || status === "Pausiert") {
+  if (status === "Pausiert") {
     return {
       Icon: CircleDot,
       iconClassName: "text-amber-600",
@@ -387,8 +380,6 @@ function TaskCardStatusMenu({
 
   const triggerTone = (() => {
     if (currentStatus === "In Arbeit") return "!border-blue-200 !bg-blue-50 !text-blue-700 hover:!bg-blue-100";
-    if (currentStatus === "Review") return "!border-violet-200 !bg-violet-50 !text-violet-700 hover:!bg-violet-100";
-    if (currentStatus === "Nacharbeit" || currentStatus === "Pausiert") return "!border-amber-200 !bg-amber-50 !text-amber-700 hover:!bg-amber-100";
     if (currentStatus === "Blockiert") return "!border-rose-200 !bg-rose-50 !text-rose-700 hover:!bg-rose-100";
     if (currentStatus === "Erledigt") return "!border-emerald-200 !bg-emerald-50 !text-emerald-700 hover:!bg-emerald-100";
     return "!border-slate-200 !bg-slate-50 !text-slate-700 hover:!bg-slate-100";
@@ -434,7 +425,6 @@ type CardRiskSignal = {
 
 function attentionTone(signal: TaskAttentionSignal): CardRiskSignal["tone"] {
   if (signal.kind === "critical") return "red";
-  if (signal.kind === "review") return "blue";
   return "amber";
 }
 
@@ -458,7 +448,7 @@ function TaskCardRiskBadges({
   const signals = [
     ...(attentionSignals || taskPlanningAttentionSignals(task, { taskBlockers: blockers, taskRelations: relations, tasks: allTasks }))
       .filter(signal => task.placement !== "board" || (
-        signal.kind !== "review" && signal.id !== "definition-of-done-missing" && signal.id !== "evidence-missing"
+        signal.id !== "definition-of-done-missing" && signal.id !== "evidence-missing"
       ))
       .map((signal) => ({ id: signal.id, label: signal.label, tone: attentionTone(signal) })),
     relationGroups.waitsOn.length ? { id: "waits-on", label: `Wartet auf ${relationGroups.waitsOn.length}`, tone: hasOpenWait ? "amber" : "slate" } : null,
