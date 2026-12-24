@@ -11,13 +11,6 @@ const slugMock = {
   slugify: (value) => String(value || "").trim().toLowerCase().replace(/\s+/g, "-"),
 };
 
-const statusMock = {
-  isSubIssueStatus: (status) => ["Offen", "In Arbeit", "Blockiert", "Erledigt"].includes(status),
-  isTaskStatusChange: (current, next) => current !== next,
-  normalizeStatus: (status) => status,
-  taskStatuses: ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt"],
-};
-
 test("Browser sends explicit placement and the full evidence list without retired fields", async () => {
   const { taskUpdateRequestPayload } = await importTestModule("src/features/tasks/model/task-mutation-contract.ts", {
     "@/features/planning/model/planning-app-model": planningAppModelMock,
@@ -97,10 +90,7 @@ test("task brief fields stay together in the shared update payload", async () =>
 });
 
 test("Sub-Issue context changes preserve stored work brief fields", async () => {
-  const { applyTaskBriefUpdateFields, validateTaskTypeUpdateFields } = await importTestModule("src/features/tasks/model/task-route-update-helpers.ts", {
-    "@/features/tasks/model/task-mutation-contract": { taskAssignedToProfile: () => true },
-    "@/lib/status": statusMock,
-  });
+  const { applyTaskBriefUpdateFields, validateTaskTypeUpdateFields } = await importTestModule("src/features/tasks/model/task-route-update-helpers.ts");
 
   const update = { problem_statement: "Stored problem", intended_outcome: "Stored outcome" };
   applyTaskBriefUpdateFields(update, { description: "Updated context" });
@@ -131,10 +121,7 @@ test("Sub-Issue parent updates keep CAS, activity, and sync state together", asy
     "@/features/planning/model/planning-app-model": planningAppModelMock,
     "@/lib/slug": slugMock,
   });
-  const { markTaskGitHubSyncDirty } = await importTestModule("src/features/tasks/model/task-route-update-helpers.ts", {
-    "@/features/tasks/model/task-mutation-contract": { taskAssignedToProfile: () => true },
-    "@/lib/status": statusMock,
-  });
+  const { markTaskGitHubSyncDirty } = await importTestModule("src/features/tasks/model/task-route-update-helpers.ts");
 
   const payload = taskUpdateRequestPayload(
     {

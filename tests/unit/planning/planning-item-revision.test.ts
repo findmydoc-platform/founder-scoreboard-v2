@@ -23,11 +23,15 @@ function database(taskOverrides: Record<string, unknown> = {}) {
     score_final: false, placement: "backlog",
     updated_at: revision, ...taskOverrides,
   };
-  const rpc = vi.fn<(...args: unknown[]) => Promise<{ data: unknown; error: null | { code: string; message: string } }>>(async () => { throw new Error("Unexpected transaction"); });
+  type RpcResult = { data: unknown; error: null | { code: string; message: string } };
+  const rpc = vi.fn<(...args: unknown[]) => Promise<RpcResult>>(async () => { throw new Error("Unexpected transaction"); });
+  const previewEvidence = vi.fn<(...args: unknown[]) => Promise<RpcResult>>(async () => ({
+    data: { current: [], effective: [], hasEvidence: false }, error: null,
+  }));
   const rows: Record<string, Record<string, unknown>[]> = { tasks: [task], active_tasks: [task], profiles: [], sprints: [] };
   const client = {
-    rpc: (name: string, ...args: unknown[]) => name === "has_valid_planning_review_evidence"
-      ? Promise.resolve({ data: false, error: null })
+    rpc: (name: string, ...args: unknown[]) => name === "preview_planning_delivery_evidence"
+      ? previewEvidence(...args)
       : rpc(name, ...args),
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
@@ -46,7 +50,7 @@ function database(taskOverrides: Record<string, unknown> = {}) {
       return query;
     },
   };
-  return { client: client as unknown as SupabaseClient, task, rows, rpc };
+  return { client: client as unknown as SupabaseClient, task, rows, rpc, previewEvidence };
 }
 
 test("Browser sends unchanged status to the transaction for revision and owner checks", async () => {
@@ -197,28 +201,41 @@ test.each([
   expect(await browser(db, { title: "Changed title" })).toMatchObject({ ok: false, error: { kind, message, ...(code === "P0001" ? { conflictReason: "revision" } : {}) } });
 });
 
-test("GitHub commits normalized evidence and status activities without notifications", async () => {
+test("GitHub commits explicit placement, status and one compatibility link together", async () => {
   const db = database();
+  const evidenceLink = "https://example.com/evidence";
+  const current = ["https://example.com/existing", "https://example.com/retained"];
+  db.previewEvidence.mockResolvedValueOnce({ data: { current, effective: [evidenceLink, ...current], hasEvidence: true }, error: null });
   db.rpc.mockResolvedValue({ data: null, error: null });
-  expect(await github(db, { evidenceLink: "https://example.com/evidence", status: "Blockiert" })).toEqual({ ok: true, status: "committed" });
+  expect(await github(db, { evidenceLink, status: "Blockiert", placement: "board" })).toEqual({ ok: true, status: "committed" });
   expect(db.rpc).toHaveBeenCalledTimes(1);
-  expect(db.rpc.mock.calls[0][1]).toMatchObject({ p_task_patch: expect.not.objectContaining({ evidence_links: expect.anything() }) });
   expect(db.rpc).toHaveBeenCalledWith("update_browser_planning_task_transaction_v2", expect.objectContaining({
     p_expected_updated_at: revision, p_actor_profile_id: "owner",
-    p_task_patch: expect.objectContaining({ evidence_link: "https://example.com/evidence", status: "Blockiert", github_issue_sync_status: "not_synced", github_issue_sync_error: null }),
+    p_task_patch: { evidence_link: evidenceLink, status: "Blockiert", placement: "board", github_issue_sync_status: "not_synced", github_issue_sync_error: null },
     p_note_present: false, p_dependency_present: false, p_notifications: [],
     p_activity_messages: ["Status geändert: In Arbeit → Blockiert"],
   }));
 });
 
 test.each([
-  ["stale revision", { updated_at: "2026-09-24T11:00:00.000Z" }, { title: "Changed title" }],
-  ["unowned brief", { owner: "other", assignee: "other" }, { title: "Changed title" }],
-  ["unsupported field", {}, { unknownField: true }],
-])("GitHub rejects %s without writing", async (_, overrides, patch) => {
+  ["stale revision", { updated_at: "2026-09-24T11:00:00.000Z" }, { title: "Changed title" }, { code: "conflict", reason: "revision" }],
+  ["unowned brief", { owner: "other", assignee: "other" }, { title: "Changed title" }, { code: "forbidden", reason: "reviseNotAllowed" }],
+  ["unsupported field", {}, { unknownField: true }, { code: "rejected" }],
+  ["completion without a link", {}, { status: "Erledigt" }, { code: "conflict", reason: "state", details: { deliveryCode: "COMPLETION_EVIDENCE_REQUIRED" } }],
+  ["parking completed work", { status: "Erledigt" }, { placement: "backlog" }, { code: "conflict", reason: "state", details: { deliveryCode: "COMPLETED_BACKLOG_CONFLICT" } }],
+] as const)("GitHub rejects %s without writing", async (_, overrides, patch, error) => {
   const db = database(overrides);
-  expect(await github(db, patch)).toEqual({ ok: false, error: { code: "rejected" } });
+  expect(await github(db, patch)).toEqual({ ok: false, error });
   expect(db.rpc).not.toHaveBeenCalled();
+});
+
+test("GitHub ignores an empty scalar link when changing placement", async () => {
+  const db = database();
+  db.rpc.mockResolvedValue({ data: null, error: null });
+  expect(await github(db, { evidenceLink: " ", placement: "board" })).toEqual({ ok: true, status: "committed" });
+  expect(db.rpc).toHaveBeenCalledWith("update_browser_planning_task_transaction_v2", expect.objectContaining({
+    p_task_patch: { placement: "board", github_issue_sync_status: "not_synced", github_issue_sync_error: null },
+  }));
 });
 
 test("Source-specific transaction result requirements remain unchanged", async () => {

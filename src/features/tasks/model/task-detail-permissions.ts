@@ -1,3 +1,4 @@
+import { effectivePlanningOwnerId } from "@/features/planning-items/model/planning-item-domain";
 import { isOperationalLeadRole } from "@/lib/platform";
 import { strategicPlanningStatuses } from "@/features/tasks/model/planning-item-capabilities";
 import { DELIVERY_STATUSES, normalizeStatus, normalizeSubIssueStatus } from "@/lib/status";
@@ -29,7 +30,7 @@ export type TaskDetailPermissions = {
 };
 
 export function taskOwnedByProfile(task: Pick<Task, "assigneeId" | "ownerId">, profile?: Pick<TaskPermissionProfile, "id"> | null) {
-  const effectiveOwner = task.assigneeId?.trim() || task.ownerId?.trim();
+  const effectiveOwner = effectivePlanningOwnerId(task.assigneeId, task.ownerId);
   return Boolean(profile?.id && profile.id === effectiveOwner);
 }
 
