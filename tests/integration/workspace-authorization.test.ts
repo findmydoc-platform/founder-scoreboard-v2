@@ -94,7 +94,7 @@ it("keeps linking open until activation and then denies direct database access",
   await withIsolatedLocalDatabase(async client => {
     await client.query("insert into auth.users(id) values ($1)", [uid]);
     await client.query("insert into public.profiles(id,auth_user_id,name,platform_role) values ('workspace-founder',$1,'Workspace Founder','founder')", [uid]);
-    await client.query("update workspace_private.configuration set mode='linking'");
+    await client.query("update workspace_private.configuration set mode='linking', linking_enforced=false");
     await client.query("select set_config('request.method','GET',true),set_config('request.path','/profiles',true)");
     await asAuthenticated(client, uid, () => client.query("select public.workspace_check_request()"));
     await client.query("update workspace_private.configuration set linking_enforced=true");

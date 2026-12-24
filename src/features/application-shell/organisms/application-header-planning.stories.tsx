@@ -54,7 +54,7 @@ export const PhonePlanningKeepsGlobalActions: Story = {
   parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole("heading", { name: "Planung", level: 1 })).toBeVisible();
+    await expect(await canvas.findByRole("heading", { name: "Kanban", level: 1 })).toBeVisible();
     await expect(canvas.getByText("findmydoc · November 2026")).toBeVisible();
     const more = canvas.getByRole("button", { name: "Mehr" });
     await expect(canvas.getByRole("button", { name: "Account-Menü öffnen" })).toBeVisible();
@@ -78,4 +78,4 @@ export const PhonePlanningKeepsGlobalActions: Story = {
   },
 };
 
-export const ResponsivePlanning: Story = { play: async ({ canvasElement }) => { await expectApplicationHeader(canvasElement, "Planung"); } };
+export const ResponsivePlanning: Story = { play: async ({ canvasElement }) => { await expectApplicationHeader(canvasElement, "Kanban"); } };
