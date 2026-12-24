@@ -13,15 +13,32 @@ import type { PlanningItemGitHubSyncCommand } from "./planning-items-contract";
 type ReparentKind = "initiative" | "deliverable" | "sub_issue";
 type ReparentRoute = "initiative" | "task";
 type ReparentAction = Extract<PlanningAction, { kind: "changeParent" }>;
-type ParentState = Readonly<{ id: string; kind: string; revision: string; approvalStatus: string; trashed: boolean; completed: boolean; reviewLocked: boolean; reviewFinal: boolean }>;
-type ItemState = Readonly<{ row: DbTask; task: Task; kind: string; revision: string; parentId: string; trashed: boolean; completed: boolean; reviewLocked: boolean; reviewFinal: boolean }>;
+type ParentState = Readonly<{
+  id: string;
+  kind: string;
+  projectId: string;
+  revision: string;
+  approvalStatus: string;
+  trashed: boolean;
+  completed: boolean;
+}>;
+type ItemState = Readonly<{
+  row: DbTask;
+  task: Task;
+  kind: string;
+  projectId: string;
+  revision: string;
+  parentId: string;
+  trashed: boolean;
+  completed: boolean;
+}>;
 
 export type PlanningReparentState = Readonly<{
   item: ItemState | null;
   parent: ParentState | null;
   oldParent: ParentState | null;
   requestedParentId: string;
-  actor: Readonly<{ id: string; name: string; role: string }> | null;
+  actor: Readonly<{ id: string; role: string }> | null;
   expectedKind: ReparentKind | "any";
 }>;
 
@@ -31,7 +48,6 @@ export type PlanningReparentCommitPlan = Readonly<{
   expectedRevision: string;
   parentId: string;
   expectedParentRevision: string;
-  parentApprovalStatus: string | null;
   before: Task;
   projected: Task;
   noop: boolean;
@@ -45,7 +61,14 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 function records(value: unknown) { return Array.isArray(value) ? value.flatMap((row) => record(row) ? [row as Record<string, unknown>] : []) : []; }
 function validTimestamp(value: unknown): value is string { return typeof value === "string" && Boolean(value) && !Number.isNaN(Date.parse(value)); }
-function sameRevision(left: string, right: string) { return Date.parse(left) === Date.parse(right); }
+function subMillisecondFraction(timestamp: string): string {
+  const match = /:\d{2}\.\d{3}(\d+)/.exec(timestamp);
+  return (match?.[1] || "").replace(/0+$/, "");
+}
+
+function sameRevision(left: string, right: string): boolean {
+  return Date.parse(left) === Date.parse(right) && subMillisecondFraction(left) === subMillisecondFraction(right);
+}
 function invalid(reason: string): PlanningError { return { code: "invalidCommand", issues: [{ path: "command.action", reason }] }; }
 function conflict(reason: string): PlanningError { return { code: "conflict", reason: "state", details: { planningReparentReason: reason } }; }
 function action(command: ActOnItem): ReparentAction | null { return command.action.kind === "changeParent" ? command.action : null; }
@@ -84,11 +107,9 @@ function parentState(value: unknown): ParentState | null {
   const row = record(value);
   if (!row || !row.id) return null;
   return {
-    id: String(row.id), kind: String(row.task_type || ""), revision: String(row.updated_at || ""),
+    id: String(row.id), kind: String(row.task_type || ""), projectId: String(row.project_id || ""), revision: String(row.updated_at || ""),
     approvalStatus: String(row.approval_status || ""), trashed: Boolean(row.trashed_at),
     completed: row.status === "Erledigt",
-    reviewLocked: row.review_status === "requested" || Boolean(row.score_final),
-    reviewFinal: row.review_status === "accepted" && Boolean(row.score_final),
   };
 }
 
@@ -104,22 +125,17 @@ function preparationState(value: unknown, expectedKind: ReparentKind | "any"): P
   const actor = record(source.actor);
   return {
     item: row && task ? {
-      row: row as unknown as DbTask, task, kind: String(row.task_type || ""), revision: String(row.updated_at || ""),
+      row: row as unknown as DbTask, task, kind: String(row.task_type || ""), projectId: String(row.project_id || ""),
+      revision: String(row.updated_at || ""),
       parentId: String(row.parent_task_id || ""), trashed: Boolean(row.trashed_at),
       completed: row.status === "Erledigt",
-      reviewLocked: row.review_status === "requested" || Boolean(row.score_final),
-      reviewFinal: row.review_status === "accepted" && Boolean(row.score_final),
     } : null,
     parent: parentState(source.parent),
     oldParent: parentState(source.oldParent),
     requestedParentId: String(source.requestedParentId || ""),
-    actor: actor ? { id: String(actor.id || ""), name: String(actor.name || ""), role: String(actor.role || "") } : null,
+    actor: actor ? { id: String(actor.id || ""), role: String(actor.role || "") } : null,
     expectedKind,
   };
-}
-
-function owns(item: ItemState, actor: NonNullable<PlanningReparentState["actor"]>) {
-  return [actor.id, actor.name].includes(String(item.row.owner || "")) || [actor.id, actor.name].includes(String(item.row.assignee || ""));
 }
 
 function effects(kind: ReparentKind, noop: boolean) {
@@ -130,33 +146,37 @@ function effects(kind: ReparentKind, noop: boolean) {
   ];
 }
 
-function decide(actionInput: ReparentAction, state: PlanningReparentState) {
+function decide(actionInput: ReparentAction, state: PlanningReparentState, profileId: string) {
   const item = state.item;
-  if (!item) return { ok: false as const, error: conflict("itemMissing") };
+  if (!item || (state.expectedKind !== "any" && item.kind !== state.expectedKind)) return { ok: false as const, error: conflict("itemMissing") };
   if (item.kind !== "initiative" && item.kind !== "deliverable" && item.kind !== "sub_issue") return { ok: false as const, error: invalid("reparentUnsupported") };
   if (item.trashed) return { ok: false as const, error: conflict("trashed") };
   if (actionInput.expectedRevision && !sameRevision(actionInput.expectedRevision, item.revision)) return { ok: false as const, error: { code: "conflict", reason: "revision" } as PlanningError };
-  if (!state.actor) return { ok: false as const, error: { code: "forbidden", reason: "reparentRequiresContributor" } as PlanningError };
+  if (!state.actor || state.actor.id !== profileId) return { ok: false as const, error: { code: "forbidden", reason: "reparentRequiresContributor" } as PlanningError };
   const operational = state.actor.role === "ceo" || state.actor.role === "deputy";
   if ((item.kind === "initiative" || item.kind === "deliverable") && !operational) return { ok: false as const, error: { code: "forbidden", reason: "reparentRequiresOperationalLead" } as PlanningError };
-  if (item.kind === "sub_issue" && !operational && !owns(item, state.actor)) return { ok: false as const, error: { code: "forbidden", reason: "subIssueReparentRequiresOwnership" } as PlanningError };
-  if (item.completed || state.oldParent?.completed) return { ok: false as const, error: conflict("completed") };
-  if (item.kind === "deliverable" && item.reviewLocked) return { ok: false as const, error: conflict(item.reviewFinal ? "reviewFinal" : "reviewLocked") };
-  if (state.oldParent?.reviewLocked) return { ok: false as const, error: conflict(state.oldParent.reviewFinal ? "parentReviewFinal" : "parentReviewLocked") };
+  const ownerId = item.row.assignee?.trim() || item.row.owner?.trim();
+  if (item.kind === "sub_issue" && !operational && (state.actor.role !== "founder" || ownerId !== profileId)) return { ok: false as const, error: { code: "forbidden", reason: "subIssueReparentRequiresOwnership" } as PlanningError };
+  if (item.completed || state.oldParent?.completed || state.parent?.completed) return { ok: false as const, error: conflict("completed") };
   const parentId = state.requestedParentId;
   if (item.kind === "sub_issue" && !parentId) return { ok: false as const, error: invalid("parentRequired") };
   if (parentId && !state.parent) return { ok: false as const, error: conflict(item.kind === "initiative" ? "parentMissingEpic" : item.kind === "deliverable" ? "parentMissingInitiative" : "parentMissingDeliverable") };
-  if (state.parent?.trashed) return { ok: false as const, error: conflict(item.kind === "initiative" ? "parentMissingEpic" : item.kind === "deliverable" ? "parentMissingInitiative" : "parentMissingDeliverable") };
+  if (state.parent && (state.parent.trashed || state.parent.projectId !== item.projectId)) return { ok: false as const, error: conflict(item.kind === "initiative" ? "parentMissingEpic" : item.kind === "deliverable" ? "parentMissingInitiative" : "parentMissingDeliverable") };
   const required = item.kind === "initiative" ? "epic" : item.kind === "deliverable" ? "initiative" : "deliverable";
   if (state.parent && state.parent.kind !== required) return { ok: false as const, error: invalid(item.kind === "initiative" ? "wrongParentTypeInitiative" : item.kind === "deliverable" ? "wrongParentTypeDeliverable" : "wrongParentTypeSubIssue") };
-  if (item.kind === "deliverable" && state.parent?.approvalStatus === "rejected") return { ok: false as const, error: conflict("parentRejected") };
-  if (item.kind === "sub_issue" && state.parent?.approvalStatus !== "approved") return { ok: false as const, error: conflict("parentNotApproved") };
   const noop = parentId === item.parentId;
+  if (!noop && item.kind === "deliverable" && state.parent?.approvalStatus === "rejected") return { ok: false as const, error: conflict("parentRejected") };
   const projected: Task = {
     ...item.task,
     parentTaskId: parentId,
-    ...(item.kind === "deliverable" ? { parentApprovalStatus: (state.parent?.approvalStatus || null) as Task["parentApprovalStatus"] } : {}),
-    ...(item.kind === "sub_issue" ? { parentApprovalStatus: (state.parent?.approvalStatus || null) as Task["parentApprovalStatus"] } : {}),
+    ...(item.kind !== "initiative" ? { parentApprovalStatus: (state.parent?.approvalStatus || null) as Task["parentApprovalStatus"] } : {}),
+    ...(!noop && item.kind === "initiative" && item.task.approvalStatus === "approved" ? {
+      approvalStatus: "proposed",
+      approvalRevision: (item.task.approvalRevision || 1) + 1,
+      decidedById: "",
+      decidedAt: "",
+      decisionNote: "",
+    } : {}),
   };
   return {
     ok: true as const,
@@ -164,18 +184,18 @@ function decide(actionInput: ReparentAction, state: PlanningReparentState) {
     after: projected,
     plan: {
       itemId: item.task.id, itemKind: item.kind, expectedRevision: item.revision, parentId,
-      expectedParentRevision: state.parent?.revision || "", parentApprovalStatus: state.parent?.approvalStatus || null,
+      expectedParentRevision: state.parent?.revision || "",
       before: item.task, projected, noop,
     } satisfies PlanningReparentCommitPlan,
   };
 }
 
 export const planningReparentDecisionCore: PlanningDecisionCore<PlanningReparentState, PlanningReparentCommitPlan> = {
-  decide({ command, state }) {
+  decide({ actor, command, state }) {
     if (command.kind !== "actOnItem") return { ok: false, error: invalid("reparentActionRequired") };
     const selected = action(command);
     if (!selected) return { ok: false, error: invalid("reparentActionRequired") };
-    const decision = decide(selected, state);
+    const decision = decide(selected, state, actor.profileId);
     if (!decision.ok) return { ok: false, error: decision.error };
     return { ok: true, items: [], changes: [{ field: "reparentedItem", before: decision.before, after: decision.after }], effects: effects(decision.plan.itemKind, decision.plan.noop), warnings: [], commitPlan: decision.plan };
   },
@@ -199,10 +219,9 @@ function providerError(code: string, message: string, plan: PlanningReparentComm
   if (code === "P0013") return { ok: false, error: { code: "conflict", reason: "idempotency" } };
   if (code === "P0004") return { ok: false, error: { code: "forbidden", reason: "planningTokenInactive" } };
   if (code === "P0005") return { ok: false, error: { code: "forbidden", reason: "reparentTokenMissingScope" } };
-  if (code === "P0006") return { ok: false, error: { code: "forbidden", reason: "reparentAuthorizationChanged" } };
-  if (code === "P0009") return { ok: false, error: conflict(message.includes("current parent") ? (message.includes("final") ? "parentReviewFinal" : "parentReviewLocked") : (message.includes("final") ? "reviewFinal" : "reviewLocked")) };
+  if (code === "P0006" || code === "42501") return { ok: false, error: { code: "forbidden", reason: "reparentAuthorizationChanged" } };
   if (code === "P0016") return { ok: false, error: conflict("completed") };
-  if (code === "23514") return { ok: false, error: conflict("parentInvalid") };
+  if (code === "23514") return { ok: false, error: conflict(message === "deliverable parent initiative is rejected" ? "parentRejected" : "parentInvalid") };
   if (code === "22023") return { ok: false, error: invalid("reparentInvalid") };
   return null;
 }
@@ -246,9 +265,15 @@ async function commitReparent(
   const mapped = mapTaskRow(raw as unknown as DbTask, new Map());
   const committed: Task = {
     ...request.plan.projected,
+    parentTaskId: mapped.parentTaskId,
     updatedAt: mapped.updatedAt,
     approvalStatus: mapped.approvalStatus,
     approvalRevision: mapped.approvalRevision,
+    proposedById: mapped.proposedById,
+    proposedAt: mapped.proposedAt,
+    decidedById: mapped.decidedById,
+    decidedAt: mapped.decidedAt,
+    decisionNote: mapped.decisionNote,
     githubIssueSyncStatus: mapped.githubIssueSyncStatus,
     githubIssueSyncError: mapped.githubIssueSyncError,
   };
@@ -296,10 +321,7 @@ export function planningReparentError(error: PlanningError, route: ReparentRoute
     if (reason === "parentMissingInitiative") return { message: "Initiative wurde nicht gefunden.", status: 404 };
     if (reason === "parentMissingDeliverable") return { message: "Übergeordnetes Planungselement wurde nicht gefunden.", status: 404 };
     if (reason === "parentRevision") return { message: "Übergeordnetes Planungselement wurde zwischenzeitlich geändert. Bitte neu laden.", status: 409 };
-    if (reason === "parentNotApproved") return { message: "sub-issue parent must be approved", status: 400 };
     if (reason === "parentRejected") return { message: "Deliverables können nicht in einer abgelehnten Initiative liegen.", status: 400 };
-    if (reason === "reviewFinal" || reason === "parentReviewFinal") return { message: "Dieses Issue ist nach dem finalen Review geschützt. Öffne das Review erneut, bevor du den Inhalt änderst.", status: 409 };
-    if (reason === "reviewLocked" || reason === "parentReviewLocked") return { message: "Dieses Issue ist während des aktiven Reviews geschützt. Schließe das Review ab oder ziehe es mit Begründung zurück.", status: 409 };
     if (reason === "completed") return { message: "Dieses Issue ist nach dem Schließen geschützt. Öffne es wieder, bevor du den Inhalt änderst.", status: 409 };
     if (reason === "trashed") return { message: "Planungselement befindet sich im Papierkorb und kann nicht geändert werden.", status: 409 };
     return { message: "Übergeordnete Planungsebene ist ungültig.", status: 400 };

@@ -203,21 +203,22 @@ test("dependency commit calls the atomic receipt RPC directly and maps provider 
   assert.equal(calls[0][0], "mutate_team_planning_dependency_transaction");
   assert.equal(calls[0][1].p_relation_id, 41);
 
-  const conflict = await loadModule({ rpc: async () => ({ data: null, error: { code: "P0003", message: "conflict" } }) });
-  const rejected = await conflict.dependencyModule.commitTeamPlanningDependency({
-    actor,
-    itemId: "blocked",
-    expectedUpdatedAt,
-    dependency: { operation: "remove", relationshipId: 41 },
-    supabase: conflict.supabase,
-    tokenId: "token",
-    requestHash: "b".repeat(64),
-    idempotencyKey: "key",
-    requestMetadata: {},
-  });
-  assert.deepEqual(rejected, {
-    ok: false,
-    status: 409,
-    error: "Idempotency-Key wurde mit anderen Daten wiederverwendet.",
-  });
+  for (const [code, message] of [
+    ["P0003", "Idempotency-Key wurde mit anderen Daten wiederverwendet."],
+    ["P0016", "Eine betroffene Aufgabe oder übergeordnete Aufgabe ist erledigt. Öffne sie wieder, bevor du die Abhängigkeit änderst."],
+  ]) {
+    const conflict = await loadModule({ rpc: async () => ({ data: null, error: { code, message: "conflict" } }) });
+    const rejected = await conflict.dependencyModule.commitTeamPlanningDependency({
+      actor,
+      itemId: "blocked",
+      expectedUpdatedAt,
+      dependency: { operation: "remove", relationshipId: 41 },
+      supabase: conflict.supabase,
+      tokenId: "token",
+      requestHash: "b".repeat(64),
+      idempotencyKey: "key",
+      requestMetadata: {},
+    });
+    assert.deepEqual(rejected, { ok: false, status: 409, error: message });
+  }
 });

@@ -601,7 +601,7 @@
       "from": "src/features/planning-items/model/planning-items-approval.ts",
       "kind": "rpc",
       "target": "prepare_planning_approval_command",
-      "fingerprint": "4c316b66daf2cb45262fdb3fed88368e928f8d9e5cbf31152e6a76fc9c73b458",
+      "fingerprint": "405b188285feecf3408fd3b61056cba73e48bfe1dd9140488022c878f1255133",
       "contract": "OPERATION",
       "references": 1
     },
@@ -609,7 +609,7 @@
       "from": "src/features/planning-items/model/planning-items-backlog-move.ts",
       "kind": "from",
       "target": "tasks",
-      "fingerprint": "cb5fe0c943b2989879a96fad3192bb6baaa2909294247951c3a08c0e2fb33e91",
+      "fingerprint": "bb843c9b4f8d004af4ea94a5d0469d3712b2dcc097c0e919da909bc15e0f4cd7",
       "contract": "OPERATION",
       "references": 1
     },
@@ -617,7 +617,7 @@
       "from": "src/features/planning-items/model/planning-items-backlog-move.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "e6a2e2079b42d2da604f98f681fb15c3ff641fa1ba2dfd3a620da7735e775950",
+      "fingerprint": "af1f38b784571c34917761861e8a0c4e1137840dabdadb7d2579c27c9008f4af",
       "contract": "OPERATION",
       "references": 1
     },

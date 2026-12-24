@@ -61,22 +61,18 @@ it("personal approval honors current authority, revisions and safe retries", asy
       expect((await fixture.db.query("select count(*)::int as count from public.audit_log where entity_id=$1 and actor_profile_id=$2 and action='planning_item.approval_approve'", [id, fixture.actors.ceo.profileId])).rows[0].count).toBe(1);
       const deliverable = await create("approval-deliverable", "deliverable", fixture.initiativeId);
       const deliverableKey = randomUUID();
-      const decision = await call(deputy.token, deliverable, undefined, deliverableKey);
-      expect(decision.status).toBe(200);
-      expect(await decision.json()).toMatchObject({ ok: true, itemType: "deliverable", item: { id: deliverable, approvalStatus: "approved" } });
-      await fixture.db.query("insert into public.planning_github_lifecycle_outbox(root_type,root_id,root_trash_revision,task_id,action,source_type,source_revision,status,status_reason) values('deliverable',$1,1,$1,'reopen','approval',1,'failed','missing_close_target')", [deliverable]);
-      const lifecycleReplay = await call(deputy.token, deliverable, undefined, deliverableKey);
-      expect(await lifecycleReplay.json()).toMatchObject({ ok: true, replayed: true, lifecycle: { completed: false } });
-      expect((await fixture.db.query("select count(*)::int as count from public.task_activity where task_id=$1", [deliverable])).rows[0].count).toBe(1);
+      expect((await call(deputy.token, deliverable, undefined, deliverableKey)).status).toBe(404);
+      expect((await call(deputy.token, deliverable, undefined, deliverableKey)).status).toBe(404);
+      expect((await fixture.db.query("select count(*)::int as count from public.task_activity where task_id=$1", [deliverable])).rows[0].count).toBe(0);
       const deputyInitiative = await create("deputy-initiative", "initiative", epic);
       expect((await call(deputy.token, deputyInitiative)).status).toBe(200);
       const ceoDeliverable = await create("ceo-deliverable", "deliverable", fixture.initiativeId);
-      expect((await call(ceo.token, ceoDeliverable)).status).toBe(200);
+      expect((await call(ceo.token, ceoDeliverable)).status).toBe(404);
       const missingParent = await create("missing-parent", "initiative", null);
       expect((await call(ceo.token, missingParent)).status).toBe(409);
       const proposedParent = await create("proposed-parent", "initiative", epic);
       const unapprovedParent = await create("unapproved-parent", "deliverable", proposedParent);
-      expect((await call(ceo.token, unapprovedParent)).status).toBe(409);
+      expect((await call(ceo.token, unapprovedParent)).status).toBe(404);
       const race = await create("concurrent-approval", "initiative", epic);
       const concurrent = await Promise.all([call(ceo.token, race), call(ceo.token, race)]);
       expect(concurrent.map(response => response.status).sort()).toEqual([200, 409]);
@@ -84,7 +80,7 @@ it("personal approval honors current authority, revisions and safe retries", asy
       await fixture.db.query("update public.profiles set platform_role='founder' where id=$1", [fixture.actors.ceo.profileId]);
       expect((await call(ceo.token, id, undefined, key)).status).toBe(403);
       await fixture.db.query("update public.team_task_intake_tokens set revoked_at=now() where id=$1", [deputy.tokenRecord.id]);
-      expect((await call(deputy.token, deliverable)).status).toBe(401);
+      expect((await call(deputy.token, deputyInitiative)).status).toBe(401);
     } finally {
       await fixture.db.query("delete from public.team_task_intake_tokens where profile_id=any($1)", [ids]);
     }

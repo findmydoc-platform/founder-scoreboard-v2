@@ -29,6 +29,7 @@ type BacklogItemState = Readonly<{
   kind: string;
   projectId: string;
   status: string;
+  placement: string;
   sortOrder: number;
   revision: string;
   trashed: boolean;
@@ -55,10 +56,10 @@ export type BacklogMoveUpdate = Readonly<{
 
 type QueryResult = Readonly<{ data: unknown; error: unknown }>;
 
-type OrderedQuery = {
+type OrderedQuery = PromiseLike<QueryResult> & {
   eq(column: string, value: string): OrderedQuery;
   neq(column: string, value: string): OrderedQuery;
-  order(column: string, options?: { ascending?: boolean }): PromiseLike<QueryResult>;
+  order(column: string, options?: { ascending?: boolean }): OrderedQuery;
 };
 
 type PlanningSupabase = Readonly<{
@@ -70,6 +71,8 @@ type PlanningSupabase = Readonly<{
   };
   rpc(name: string, params: Readonly<Record<string, unknown>>): Promise<QueryResult>;
 }>;
+
+const BACKLOG_RANK_COLUMNS = "id,project_id,task_type,status,placement,sort_order,updated_at,trashed_at";
 
 function validTimestamp(value: unknown): value is string {
   return typeof value === "string" && Boolean(value) && !Number.isNaN(Date.parse(value));
@@ -158,6 +161,8 @@ export const backlogMoveDecisionCore: PlanningDecisionCore<BacklogMoveState, Bac
       source.projectId !== targetItem.projectId
       || source.kind !== "deliverable"
       || targetItem.kind !== "deliverable"
+      || source.placement !== "backlog"
+      || targetItem.placement !== "backlog"
       || source.trashed
       || targetItem.trashed
       || source.status === "Erledigt"
@@ -196,6 +201,7 @@ function rowState(value: unknown): BacklogItemState | null {
     kind: String(row.task_type || ""),
     projectId: String(row.project_id || ""),
     status: String(row.status || ""),
+    placement: String(row.placement || ""),
     sortOrder: Number(row.sort_order || 0),
     revision,
     trashed: Boolean(row.trashed_at),
@@ -213,7 +219,7 @@ async function prepareBacklogMove(
   const destination = action ? target(action) : null;
   if (!action || !destination) return { data: { kind: "error", error: invalid("invalidRelativePlacement") }, error: null };
   const requested = await supabase.from("tasks")
-    .select("id,project_id,task_type,status,sort_order,updated_at,trashed_at")
+    .select(BACKLOG_RANK_COLUMNS)
     .in("id", [action.itemId, destination.reference.itemId]);
   if (requested.error) return { data: null, error: requested.error };
   const requestedItems = (Array.isArray(requested.data) ? requested.data : [])
@@ -224,11 +230,13 @@ async function prepareBacklogMove(
     return { data: { kind: "state", state: { requestedItems, activeBacklog: [] } }, error: null };
   }
   const active = await supabase.from(ACTIVE_TASKS_TABLE)
-    .select("id,project_id,task_type,status,sort_order,updated_at,trashed_at")
+    .select(BACKLOG_RANK_COLUMNS)
     .eq("project_id", sourceProjectId)
     .eq("task_type", "deliverable")
+    .eq("placement", "backlog")
     .neq("status", "Erledigt")
-    .order("sort_order", { ascending: true });
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
   if (active.error) return { data: null, error: active.error };
   return {
     data: {

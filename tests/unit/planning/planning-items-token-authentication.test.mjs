@@ -196,6 +196,22 @@ test("HTTP approval rejects revisions outside the PostgreSQL integer range befor
   expect(mutationRequests).toBe(0);
 });
 
+test("HTTP Initiative approval rejects a legacy Deliverable receipt", async () => {
+  await fixture({ onData: request => {
+    if (new URL(request.url).pathname !== "/rest/v1/rpc/approve_team_planning_item_transaction") {
+      throw new Error("Approval must not trigger the Deliverable lifecycle");
+    }
+    return Response.json({ task: { id: "bound-item", task_type: "deliverable", approval_status: "approved" }, replayed: true });
+  } });
+  const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/approval/route.ts", { "server-only": {} });
+  const response = await POST(new NextRequest("https://app.example.test/api/team/planning-items/v2/items/bound-item/approval", {
+    method: "POST", headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ expectedApprovalRevision: 1 }),
+  }), { params: Promise.resolve({ id: "bound-item" }) });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ ok: false });
+});
+
 test("scope metadata cannot be mutated to grant a GitHub-sync capability", async () => {
   const token = await fixture({ receipt: { scopes: ["write:planning-items:create"] } });
   const result = await token.authorize(undefined, "planningItems.create", "preview");
