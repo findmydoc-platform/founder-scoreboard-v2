@@ -80,6 +80,7 @@ type UpdatePreviewFailure = {
   status: 403 | 404 | 409;
   error: string;
   code?: DeliveryConflict;
+  conflictReason?: "revision";
 };
 
 function deliveryConflict(code: DeliveryConflict): UpdatePreviewFailure {
@@ -518,7 +519,7 @@ export async function buildPlanningItemUpdatePreview({
   const revision = String(target.row.updated_at || "");
   const subMilliseconds = (value: string) => value.match(/:\d{2}\.(\d{4,})/u)?.[1].slice(3, 6).padEnd(3, "0") || "000";
   if (Date.parse(revision) !== Date.parse(parsed.expectedUpdatedAt) || subMilliseconds(revision) !== subMilliseconds(parsed.expectedUpdatedAt)) {
-    return { ok: false, status: 409, error: "Planungselement wurde zwischenzeitlich geändert. Bitte Kontext erneut laden." };
+    return { ok: false, status: 409, conflictReason: "revision", error: "Planungselement wurde zwischenzeitlich geändert. Bitte Kontext erneut laden." };
   }
 
   const permissionErrors = validatePermission(actor, target.itemType, target.row, parsed.presentFields);

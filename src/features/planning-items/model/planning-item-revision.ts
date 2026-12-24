@@ -14,7 +14,7 @@ import {
 import { taskDetailPermissions } from "@/features/tasks/model/task-detail-permissions";
 import { actorContextFromSessionAuth } from "./planning-actor-context-server";
 import {
-  buildPlanningItemUpdatePreview, parsePlanningItemPatchPayload, type PlanningItemUpdatePreview,
+  buildPlanningItemUpdatePreview, parsePlanningItemPatchPayload, teamRevisionConflict, type PlanningItemUpdatePreview,
 } from "./planning-item-update";
 import type { PlanningError } from "./planning-items";
 import { hasOperationalCorrection, type ActorContext } from "./actor-context";
@@ -29,10 +29,6 @@ import { allowedPlanningItemStatuses } from "@/features/tasks/model/planning-ite
 import { mapTaskRow, type TaskRowForMapping } from "@/lib/planning-task-mappers";
 import { normalizeFixedDate } from "./deliverable-schedule";
 
-const COMPLETION_EVIDENCE_REQUIRED_MESSAGE = "Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt.";
-const COMPLETED_BACKLOG_CONFLICT_MESSAGE = "Öffne diese Aufgabe zuerst wieder, bevor du sie ins Backlog verschiebst.";
-const COMPLETED_ITEM_LOCKED_MESSAGE = "Öffne diese Aufgabe zuerst wieder, bevor du sie bearbeitest.";
-
 type BrowserRevisionInput = Readonly<{
   itemId: string;
   payload: Readonly<TaskUpdatePayload>;
@@ -43,7 +39,7 @@ type BrowserRevisionFailure = Readonly<{
   kind: "invalidCommand" | "forbidden" | "notFound" | "conflict" | "dependencyUnavailable";
   message: string;
   conflictReason?: "revision";
-  code?: Extract<AuthzResult, { ok: false }>["code"] | "COMPLETION_EVIDENCE_REQUIRED" | "COMPLETED_BACKLOG_CONFLICT" | "COMPLETED_ITEM_LOCKED";
+  code?: Extract<AuthzResult, { ok: false }>["code"] | NonNullable<ReturnType<typeof teamRevisionConflict>>["code"];
   lengthErrors?: Awaited<ReturnType<typeof validateStoredPlanningContent>>;
 }>;
 
@@ -100,9 +96,9 @@ function reviseError(error: unknown): PlanningError {
   const message = error && typeof error === "object" && "message" in error ? String(error.message || "") : "";
   if (code === "P0001") return { code: "conflict", reason: "revision" };
   if (code === "P0003") return { code: "conflict", reason: "state", details: { reviseState: "trashed" } };
-  if (code === "P0016") return { code: "conflict", reason: "state", details: { reviseState: "completedLocked" } };
-  if (code === "P0017") return { code: "conflict", reason: "state", details: { reviseState: "completionEvidenceRequired" } };
-  if (code === "P0019") return { code: "conflict", reason: "state", details: { reviseState: "completedBacklogConflict" } };
+  if (code === "P0016") return { code: "conflict", reason: "state", details: { deliveryCode: "COMPLETED_ITEM_LOCKED" } };
+  if (code === "P0017") return { code: "conflict", reason: "state", details: { deliveryCode: "COMPLETION_EVIDENCE_REQUIRED" } };
+  if (code === "P0019") return { code: "conflict", reason: "state", details: { deliveryCode: "COMPLETED_BACKLOG_CONFLICT" } };
   if (code === "P0002") return { code: "notFound", entity: { kind: "deliverable", id: "" } };
   if (code === "P0006" || code === "P0007") return { code: "forbidden", reason: "reviseNotAllowed" };
   if (code === "42501" && message.includes("active administrator access required")) {
@@ -502,16 +498,9 @@ async function commitBrowserRevision(
       if (reviseResult.error.reason === "revision") {
         return browserFailure("Aufgabe wurde zwischenzeitlich geändert. Bitte neu laden.", 409, { conflictReason: "revision" });
       }
-      switch (reviseResult.error.details?.reviseState) {
-        case "completionEvidenceRequired":
-          return browserFailure(COMPLETION_EVIDENCE_REQUIRED_MESSAGE, 409, { code: "COMPLETION_EVIDENCE_REQUIRED" });
-        case "completedBacklogConflict":
-          return browserFailure(COMPLETED_BACKLOG_CONFLICT_MESSAGE, 409, { code: "COMPLETED_BACKLOG_CONFLICT" });
-        case "completedLocked":
-          return browserFailure(COMPLETED_ITEM_LOCKED_MESSAGE, 409, { code: "COMPLETED_ITEM_LOCKED" });
-        default:
-          return browserFailure("Diese Aufgabe befindet sich im Papierkorb.", 409);
-      }
+      const completionConflict = teamRevisionConflict(reviseResult.error);
+      if (completionConflict) return browserFailure(completionConflict.error, completionConflict.status, { code: completionConflict.code });
+      return browserFailure("Diese Aufgabe befindet sich im Papierkorb.", 409);
     }
     if (reviseResult.error.code === "notFound") return browserFailure("Aufgabe wurde nicht gefunden.", 404);
     if (reviseResult.error.code === "invalidCommand") return browserFailure("Aufgabenänderung ist ungültig.", 400);
@@ -567,7 +556,7 @@ type GitHubRevisionResult =
 function githubRevisionPatch(
   preview: PlanningItemUpdatePreview,
 ) {
-  const patch = { ...preview.dbPatch } as Record<string, unknown>;
+  const patch = { ...preview.dbPatch };
   if (preview.changedFields.length) {
     patch.github_issue_sync_status = "not_synced";
     patch.github_issue_sync_error = null;
@@ -595,7 +584,15 @@ async function commitGitHubRevision(
     parsed,
     supabase,
   });
-  if (!prepared.ok || prepared.preview.errors.length) return { ok: false, error: { code: "rejected" } };
+  if (!prepared.ok) {
+    if (prepared.status === 403) return { ok: false, error: { code: "forbidden", reason: "reviseNotAllowed" } };
+    if (prepared.status === 404) return { ok: false, error: { code: "notFound", entity: { kind: "deliverable", id: task.id } } };
+    return { ok: false, error: {
+      code: "conflict", reason: prepared.conflictReason ?? "state",
+      ...(prepared.code ? { details: { deliveryCode: prepared.code } } : {}),
+    } };
+  }
+  if (prepared.preview.errors.length) return { ok: false, error: { code: "rejected" } };
   const hasWorkflowIntent = Object.hasOwn(githubPatch, "placement") || Object.hasOwn(githubPatch, "status");
   if (!prepared.preview.changedFields.length && !hasWorkflowIntent) return { ok: true, status: "unchanged" };
   const context: ActorContext = {
@@ -609,17 +606,12 @@ async function commitGitHubRevision(
       : null;
     return effect.field === "activity" && typeof after?.message === "string" ? [after.message] : [];
   });
-  const taskPatch = githubRevisionPatch(prepared.preview);
-  if (hasWorkflowIntent) {
-    if (Object.hasOwn(githubPatch, "placement")) taskPatch.placement = prepared.preview.normalizedPatch.placement;
-    if (Object.hasOwn(githubPatch, "status")) taskPatch.status = prepared.preview.normalizedPatch.status;
-  }
   const result = await commitRevision(supabase, context, {
     kind: "delivery",
     params: {
       taskId: task.id,
       expectedUpdatedAt: task.updatedAt,
-      taskPatch,
+      taskPatch: githubRevisionPatch(prepared.preview),
       notePresent: false,
       note: null,
       dependencyPresent: false,

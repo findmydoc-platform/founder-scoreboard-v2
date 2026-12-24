@@ -74,11 +74,6 @@ export function profileId(value?: string) {
   return slugify(value || "");
 }
 
-export function taskAssignedToProfile(task: { assignee?: string | null; owner?: string | null }, profile?: { id?: string } | null) {
-  const effectiveOwner = task.assignee?.trim() || task.owner?.trim();
-  return Boolean(profile?.id && profile.id === effectiveOwner);
-}
-
 export function buildClientTaskUpdatePatch(patch: Partial<Task>, profiles: Profile[]): Partial<Task> {
   if (patch.assignee === undefined && patch.assigneeId === undefined && patch.owner === undefined && patch.ownerId === undefined) return patch;
   return { ...patch, ...taskAssigneePatch(patch.assigneeId || patch.assignee || patch.ownerId || patch.owner || "", profiles) };
