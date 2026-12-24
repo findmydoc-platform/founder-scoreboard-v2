@@ -33,8 +33,11 @@ describe("Planning content contract", () => {
     expect(validatePlanningContent(item)).toEqual([]);
     expect(validatePlanningContent({ ...item, description: `${item.description}x` })).toEqual([expect.objectContaining({ field: "description", actual: 65_537 })]);
   });
-  test("validates hidden fallback text even when the renderer does not project it", () => {
-    expect(validatePlanningContent({ ...task, taskType: "deliverable", description: "x".repeat(65_537), problemStatement: "Visible" })).toEqual([expect.objectContaining({ field: "description" })]);
+  test("validates free context independently and includes it in the issue body", () => {
+    expect(validatePlanningContent({ ...task, taskType: "deliverable", description: "x".repeat(65_537), problemStatement: "Visible" })).toEqual([
+      expect.objectContaining({ field: "description", actual: 65_537 }),
+      expect.objectContaining({ field: "githubBody", maximum: 65_536 }),
+    ]);
   });
   test("counts list markup, source and expanded mentions before accepting a body", () => {
     const item = { ...task, description: "@all", acceptanceCriteria: "first\nsecond" };
