@@ -177,6 +177,13 @@
       "evidence": "tests/integration/task-detail-children.test.ts; tests/integration/task-detail-authority.test.ts; tests/unit/planning/planning-detail-areas.test.ts; tests/unit/planning/planning-child-consistency.test.ts; src/features/planning/PlanningApp.children.stories.tsx; src/features/tasks/templates/task-detail-page.independent.stories.tsx",
       "expiresWhen": "Revalidate whenever child membership, progress, compact field coverage or authority changes."
     },
+    "CHILD_EVIDENCE": {
+      "consumer": "Deliverable detail evidence from direct Sub-Issues",
+      "owner": "Tasks feature owner",
+      "reason": "The demand-driven detail read enumerates active same-project direct Sub-Issues, then reads only manual and provider PR links for those IDs in counted batches. It publishes only a child-evidence summary with the original children source and actor certificate. Board child lists remain compact.",
+      "evidence": "tests/integration/task-detail-child-evidence.test.ts; tests/unit/tasks/task-detail-read-model.test.mjs; src/features/tasks/templates/task-detail-page.independent.stories.tsx",
+      "expiresWhen": "Revalidate when evidence link scope, child membership, source coverage or publication authority changes."
+    },
     "CANDIDATES": {
       "consumer": "Initiative and Epic parent candidate discovery",
       "owner": "Planning and Tasks feature owners",
@@ -858,6 +865,22 @@
       "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
       "kind": "from",
       "target": "active_tasks",
+      "fingerprint": "df16fb551f195698dcbfb0d598d5c2a4b655e37796ebd1b7d062f0c713b63e22",
+      "contract": "CHILD_EVIDENCE",
+      "references": 1
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "from",
+      "target": "task_links",
+      "fingerprint": "e4092bafbc79517473f616d29dec74799f8e54fdcc5e97fcd00d3275298519bd",
+      "contract": "CHILD_EVIDENCE",
+      "references": 1
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "from",
+      "target": "active_tasks",
       "fingerprint": "41caf66a3c4c9594149c1f93475d17526af04bb59e73fb912abe89fdcdaa264e",
       "contract": "CHILDREN",
       "references": 1
@@ -1283,7 +1306,7 @@
       "from": "src/lib/credentials/internal/planning.ts",
       "kind": "rpc",
       "target": "planning_detail_source",
-      "fingerprint": "00fdac9f9a78ac37830e098ed8f951fab73349662e5e7bb442d0adc0b8b75f0d",
+      "fingerprint": "79c6318b026c96adddd1fa8cff7a3f7839fc04bd12e5ce3da1466c5185a1ed58",
       "contract": "DETAIL",
       "references": 1
     },

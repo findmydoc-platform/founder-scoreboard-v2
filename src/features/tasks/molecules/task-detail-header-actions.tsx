@@ -1,11 +1,10 @@
 "use client";
 
-import { ExternalLink, GitBranch, Pencil, RefreshCw, Trash2, UserCheck } from "lucide-react";
+import { ExternalLink, GitBranch, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { PlanningTrashActionDialog } from "@/features/planning/molecules/planning-trash-action-dialog";
-import { isTaskPlanningActive } from "@/features/planning/model/approval-domain";
 import { isExpiredGitHubSyncPending } from "@/features/tasks/model/github-sync-queue";
-import { canReviewPlanningItem, canSyncPlanningItemToGitHub } from "@/features/tasks/model/planning-item-capabilities";
+import { canSyncPlanningItemToGitHub } from "@/features/tasks/model/planning-item-capabilities";
 import { TaskSharePopover } from "@/features/tasks/molecules/task-share-popover";
 import { splitGitHubRepository } from "@/lib/github-repositories";
 import { hasGitHubIssue } from "@/lib/platform";
@@ -16,12 +15,11 @@ import { CustomActionMenu, type CustomActionMenuGroup } from "@/shared/molecules
 type Props = {
   task: Task;
   canEditOverview: boolean;
-  canManageReviewOwner: boolean;
+  canSyncGitHub: boolean;
   canWithdrawTask: boolean;
   githubInstallationAvailable: boolean;
   pending: boolean;
   onEditOverview: () => void;
-  onShowReviewSetup: () => void;
   onSyncGitHub: (options?: { createIfMissing?: boolean }) => void;
   onWithdraw: (reason: string) => void;
 };
@@ -37,18 +35,16 @@ function githubIssueLabel(task: Task) {
 export function TaskDetailHeaderActions({
   task,
   canEditOverview,
-  canManageReviewOwner,
+  canSyncGitHub,
   canWithdrawTask,
   githubInstallationAvailable,
   pending,
   onEditOverview,
-  onShowReviewSetup,
   onSyncGitHub,
   onWithdraw,
 }: Props) {
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const supportsGitHub = canSyncPlanningItemToGitHub(task);
-  const supportsReview = canReviewPlanningItem(task);
   const linkedIssue = supportsGitHub && hasGitHubIssue(task);
   const issueUrl = task.githubIssueUrl || task.issueUrl;
   const githubRepository = linkedIssue ? splitGitHubRepository(task.githubRepo) : null;
@@ -57,25 +53,16 @@ export function TaskDetailHeaderActions({
   const issueReference = `${githubRepository?.repository || task.githubRepo} ${issueLabel}`;
   const externalSyncPending = task.githubIssueSyncStatus === "pending" && !isExpiredGitHubSyncPending(task);
   const externalSyncProblem = task.githubIssueSyncStatus === "failed" || Boolean(task.githubIssueSyncError);
-  const effectivelyApproved = isTaskPlanningActive(task);
   const syncDisabledReason = pending
     ? "Änderung wird gespeichert."
-    : !effectivelyApproved
-      ? "GitHub ist erst nach der Freigabe verfügbar."
-      : externalSyncPending
-        ? "GitHub-Synchronisierung läuft bereits."
-        : !githubInstallationAvailable
-          ? "Keine GitHub-Installation verfügbar."
-          : undefined;
+    : externalSyncPending
+      ? "GitHub-Synchronisierung läuft bereits."
+      : !githubInstallationAvailable
+        ? "Keine GitHub-Installation verfügbar."
+        : undefined;
 
   const workflowItems = [
-    ...(supportsReview && canManageReviewOwner ? [{
-          id: "review-owner",
-          label: "Review-Verantwortung festlegen",
-          icon: <UserCheck size={16} />,
-          onSelect: onShowReviewSetup,
-        }] : []),
-    ...(supportsGitHub ? [{
+    ...(supportsGitHub && canSyncGitHub ? [{
           id: "github-sync",
           label: externalSyncPending
             ? "Synchronisierung läuft …"

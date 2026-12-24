@@ -1,8 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { taskDetailReadLimits, type TaskDetailReadArea } from "@/features/tasks/model/task-detail-read-model";
+import { taskDetailReadLimits, type TaskDetailCertificateArea } from "@/features/tasks/model/task-detail-read-model";
 
-export async function readPlanningDetailSource(supabase: SupabaseClient, itemId: string, area: TaskDetailReadArea) {
+export async function readPlanningDetailSource(supabase: SupabaseClient, itemId: string, area: TaskDetailCertificateArea) {
   const result = await supabase.rpc("planning_detail_source", { p_item_id: itemId, p_area: area });
   const value = result.data;
   if (result.error || !value || typeof value.source_revision !== "string"

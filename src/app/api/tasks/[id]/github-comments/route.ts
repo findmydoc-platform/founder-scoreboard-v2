@@ -101,7 +101,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     profile: permission.profile,
     unrestricted: !permission.profile,
   });
-  if (importedEvidenceLink && evidencePermissions.canEditEvidence && (!currentEvidence || currentEvidence === String(task.issue_url || "").trim())) {
+  if (task.task_type === "deliverable" && importedEvidenceLink && evidencePermissions.canEditEvidence && (!currentEvidence || currentEvidence === String(task.issue_url || "").trim())) {
     const { error: evidenceError } = await planning.updateImportedEvidence(importedEvidenceLink);
     if (evidenceError) return evidenceError.code === "import_evidence_stale"
       ? NextResponse.json({ error: evidenceError.message, code: "github_import_evidence_stale" }, { status: 409 })

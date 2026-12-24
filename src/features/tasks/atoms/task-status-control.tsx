@@ -53,7 +53,7 @@ export function TaskStatusControl({
   const reasonId = `task-status-locked-reason-${generatedId}`;
   const normalized = normalizeStatus(status);
   const doneLocked = normalized === "Erledigt" && !canChange;
-  const reason = lockedReason || (doneLocked ? "Nur CEO kann wieder öffnen." : "Status ist geschützt.");
+  const reason = lockedReason || "Status ist geschützt.";
 
   if (canChange) {
     return (

@@ -260,3 +260,54 @@ test("moving a Backlog card to Board invalidates the previously selected page an
   expect(planning.protectedCache("backlog")?.tasks.map(task => task.id)).toEqual([next.id]);
   expect(planning.taskDetail(parked.id).task).toMatchObject({ placement: "board", status: "Blockiert", updatedAt: "r2" });
 });
+
+test("a child-evidence read cannot replace target fields or refresh after its source becomes stale", async () => {
+  const startedAt = Date.parse("2026-12-24T05:30:00Z");
+  const deadline = startedAt + 60_000;
+  type DetailRead = Awaited<ReturnType<NonNullable<PlanningStateAdapter["readTaskDetail"]>>>;
+  const old = deferred<DetailRead>();
+  const source = { id: "proof-sub-issue", title: "Proof source" };
+  const makeEvidence = (url: string): DetailRead => ({
+    readAuthority: { userId: "founder", deadline },
+    model: {
+      readArea: "child-evidence", supportingData: "omitted", revision: "r1",
+      sourceRevision: "source-1", observedAt: new Date(startedAt).toISOString(),
+      validUntil: null, authorityDeadline: deadline,
+      item: { ...blocked, title: "Summary must not replace target", detailAvailability: "summary" },
+      children: [], ancestors: [], relatedItems: [], discussion: { comments: [], externalComments: [] },
+      blockers: [], relationships: [], activity: [], reviews: [],
+      childEvidence: { count: 1, groups: [{ source, entries: [{ url, sources: [source] }] }] },
+    },
+  });
+  let calls = 0;
+  let now = startedAt;
+  const { planning } = createPlanningState({
+    userId: "founder",
+    initialData: { ...emptyPlanningShellState, tasks: [blocked] },
+    adapter: {
+      now: () => now,
+      readWorkspace: unexpectedWorkspaceRead,
+      saveTask: async (basis, patch) => ({ task: { ...basis, ...patch, updatedAt: "r2" } }),
+      readTaskDetail: async (_, options) => {
+        expect(options?.area).toBe("child-evidence");
+        return ++calls === 1 ? old.promise : makeEvidence("https://proof.example/current");
+      },
+    },
+  });
+
+  const previous = planning.loadTaskDetail(blocked.id, { area: "child-evidence" });
+  await expect(planning.beginTaskEdit(blocked).save({ title: "Updated target" })).resolves.toMatchObject({ ok: true });
+  old.resolve(makeEvidence("https://proof.example/stale"));
+  await expect(previous).resolves.toEqual({ ok: false });
+  expect(planning.taskDetail(blocked.id).childEvidence).toEqual({ status: "stale" });
+
+  await expect(planning.loadTaskDetail(blocked.id, { area: "child-evidence" })).resolves.toEqual({ ok: true });
+  expect(planning.taskDetail(blocked.id)).toMatchObject({
+    task: { title: "Updated target", updatedAt: "r2" },
+    children: [],
+    childEvidence: { status: "current", summary: { groups: [{ entries: [{ url: "https://proof.example/current" }] }] } },
+  });
+  now = deadline;
+  expect(planning.taskDetail(blocked.id).childEvidence).toEqual({ status: "stale" });
+  expect(planning.taskDetail(blocked.id).task?.title).toBe("Updated target");
+});

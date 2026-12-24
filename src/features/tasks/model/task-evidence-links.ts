@@ -1,3 +1,5 @@
+import type { Task } from "@/lib/types";
+
 export const MAX_EVIDENCE_LINKS = 20;
 
 export type EvidenceLinkProvider = "github" | "notion" | "web";
@@ -81,8 +83,20 @@ export function storedTaskEvidenceIsValid(
     || links.some(storedTaskEvidenceLinkIsValid);
 }
 
+export function taskManualEvidenceLinks(task: Pick<Task, "evidenceLinks" | "evidenceLink">) {
+  const links = [...(task.evidenceLinks || []), task.evidenceLink || ""];
+  const distinct = new Map<string, string>();
+  for (const link of links) {
+    const value = link.trim();
+    if (!value) continue;
+    const key = (parseEvidenceUrl(value)?.href || value).toLowerCase();
+    if (!distinct.has(key)) distinct.set(key, value);
+  }
+  return [...distinct.values()];
+}
+
 export function evidenceLinkFields(values: string[]) {
-  const fields = values.slice(0, MAX_EVIDENCE_LINKS);
+  const fields = [...values];
   while (fields.length > 1 && !fields.at(-1)?.trim() && !fields.at(-2)?.trim()) {
     fields.pop();
   }

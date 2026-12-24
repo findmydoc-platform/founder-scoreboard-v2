@@ -9,7 +9,7 @@ import { UiButton, UiNotice } from "@/shared/atoms/ui-primitives";
 
 const inputLabels: Partial<Record<keyof Task, string>> = {
   githubRepo: "Repository",
-  title: "Titel", description: "Kontext", status: "Status", priority: "Priorität",
+  title: "Titel", description: "Kontext", status: "Status", placement: "Platzierung", priority: "Priorität",
   problemStatement: "Problem", intendedOutcome: "Zielbild", scopeConstraints: "Umfang & Grenzen",
   acceptanceCriteria: "Abnahmekriterien", evidenceRequired: "Erforderlicher Nachweis", definitionOfDone: "Qualitätsstandard",
   note: "Interne Notiz", fixedDate: "Fixtermin", targetDate: "Zieldatum", dependsOn: "Abhängigkeit",
@@ -36,6 +36,7 @@ export function taskSubmittedValues(patch: Readonly<Partial<Task>> & { approveNo
     if (key === "parentTaskId" || key === "dependsOn") return taskTitle(value as string);
     if (key === "sprintId") return value ? labels?.sprints?.find(sprint => sprint.id === value)?.name || "Sprint nicht verfügbar" : "Ohne Sprint";
     if (key === "reviewStatus" && value) return reviewLabel(value as Task["reviewStatus"]);
+    if (key === "placement") return value === "backlog" ? "Backlog" : "Kanban";
     if (key === "status" && value) return normalizeStatus(value as string);
     return value;
   };

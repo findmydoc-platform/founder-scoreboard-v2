@@ -4,22 +4,10 @@ import { usePlanningBusinessState } from "@/features/planning/hooks/use-planning
 import type { PlanningState, PlanningTaskEditor, PlanningTaskSaveView, PlanningTaskSaveCheck } from "@/features/planning/model/planning-state";
 import type { TaskUpdateOptions } from "@/features/tasks/hooks/task-mutation-command-types";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import { ReviewEvidenceGateDialog } from "@/features/reviews/molecules/review-evidence-gate-dialog";
-import { TaskReviewSummary } from "@/features/reviews/molecules/task-review-summary";
-import { TaskReviewRail } from "@/features/reviews/organisms/task-review-rail";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import {
-  taskReviewEvidenceStatus,
-  type ReviewEvidenceSubmission,
-} from "@/features/reviews/model/review-evidence";
-import { isTaskReviewActive, isTaskReviewLocked, reviewLockMessage } from "@/features/reviews/model/task-review-state";
-import {
-  canApproveDeliverableApproval,
   canDecideInitiativeApproval,
-  canRejectDeliverableApproval,
   canReturnInitiativeForRevision,
-  canReturnDeliverableForRevision,
-  isTaskPlanningActive,
 } from "@/features/planning/model/approval-domain";
 import { canWithdrawPlanningRoot } from "@/features/planning/model/planning-trash-contract";
 import type { TaskActionResult, TaskUpdateResult } from "@/features/tasks/hooks/task-mutation-command-types";
@@ -39,8 +27,8 @@ import {
   uniqueRelationshipCount,
   visibleTaskActivityCount,
 } from "@/features/tasks/model/task-detail-presentation";
-import { canReviewPlanningItem, canSyncPlanningItemToGitHub } from "@/features/tasks/model/planning-item-capabilities";
-import { taskOwnedByProfile, taskStatusOptionsForPermissions } from "@/features/tasks/model/task-detail-permissions";
+import { canSyncPlanningItemToGitHub } from "@/features/tasks/model/planning-item-capabilities";
+import { taskStatusOptionsForPermissions } from "@/features/tasks/model/task-detail-permissions";
 import { buildTaskRelationshipRows, relationTargetOptionsForTask } from "@/features/tasks/model/task-detail-state";
 import { taskDetailAvailableTabs } from "@/features/tasks/model/task-detail-tabs-model";
 import { taskRelationshipAccess } from "@/features/tasks/model/task-relationship-permissions";
@@ -49,9 +37,9 @@ import { TaskCommentThread } from "@/features/tasks/organisms/task-comment-threa
 import { TaskSaveNotice } from "@/features/tasks/molecules/task-save-notice";
 import { TaskOverviewPanel } from "@/features/tasks/organisms/task-overview-panel";
 import { TaskRelationshipsSection } from "@/features/tasks/organisms/task-relationships-section";
-import { normalizeStatus } from "@/lib/status";
-import type { ApprovalDecisionAction, AuthenticatedProfile, Profile, ReviewDecision, Sprint, Task, TaskActivity, TaskBlocker, TaskComment, TaskExternalComment, TaskRelation, TaskRelationType, TaskReview, TaskReviewChecklist } from "@/lib/types";
-import { classNames, UiButton, UiNotice } from "@/shared/atoms/ui-primitives";
+import { normalizeDeliveryStatus, normalizeStatus } from "@/lib/status";
+import type { ApprovalDecisionAction, AuthenticatedProfile, Profile, Task, TaskActivity, TaskBlocker, TaskComment, TaskExternalComment, TaskRelation, TaskRelationType } from "@/lib/types";
+import { UiButton, UiNotice } from "@/shared/atoms/ui-primitives";
 
 type TaskDetailSurfaceProps = {
   detailReadMode?: "scoped" | "complete";
@@ -63,11 +51,9 @@ type TaskDetailSurfaceProps = {
   comments: TaskComment[];
   externalComments: TaskExternalComment[];
   activities: TaskActivity[];
-  reviews: TaskReview[];
   blockers: TaskBlocker[];
   subIssues: Task[];
   teamProfiles: Profile[];
-  sprints: Sprint[];
   allTasks: Task[];
   relations: TaskRelation[];
   currentProfile?: Pick<AuthenticatedProfile, "id" | "name" | "platformRole"> | null;
@@ -109,9 +95,6 @@ type TaskDetailSurfaceProps = {
   onOpenTask: (taskId: string) => void;
   onOpenHierarchyTask?: (taskId: string) => void;
   onSyncGitHub: (options?: { createIfMissing?: boolean }) => void;
-  onReview: (task: Task, decision: ReviewDecision, score: number, checklist: TaskReviewChecklist, comment: string) => Promise<boolean> | boolean | void;
-  onReopenReview: (task: Task, evidence?: ReviewEvidenceSubmission) => Promise<boolean> | boolean | void;
-  onWithdrawReview: (task: Task, reason: string) => Promise<boolean> | boolean | void;
   onWithdraw: (reason: string) => void;
   onAddRelation: (payload: { relationType: TaskRelationType; relatedTaskId: string; note: string }, basis?: Task) => Promise<TaskActionResult>;
   onRemoveRelation: (relation: TaskRelation) => void;
@@ -190,11 +173,9 @@ function HydratedTaskDetailSurface({
   comments,
   externalComments,
   activities,
-  reviews,
   blockers,
   subIssues,
   teamProfiles,
-  sprints,
   allTasks,
   relations,
   currentProfile = null,
@@ -235,9 +216,6 @@ function HydratedTaskDetailSurface({
   onOpenTask,
   onOpenHierarchyTask = onOpenTask,
   onSyncGitHub,
-  onReview,
-  onReopenReview,
-  onWithdrawReview,
   onWithdraw,
   onAddRelation,
   onRemoveRelation,
@@ -247,50 +225,28 @@ function HydratedTaskDetailSurface({
   const pending = requestPending || confirmationPending;
   useEffect(() => {
     if (!detailOwner || !scopedDetail || activeTab !== "activity") return;
+    if (detailOwner.taskDetail(task.id).areaReadStatus?.discussion === "current") return;
     const controller = new AbortController();
-    for (const area of ["discussion", "timeline"] as const) {
-      if (detailOwner.taskDetail(task.id).areaReadStatus?.[area] !== "current") void detailOwner.loadTaskDetail(task.id, { area, signal: controller.signal });
-    }
+    void detailOwner.loadTaskDetail(task.id, { area: "discussion", signal: controller.signal });
     return () => controller.abort();
   }, [detailOwner, scopedDetail, task.id, activeTab]);
-  const [reviewSetupOpen, setReviewSetupOpen] = useState(false);
-  const [reviewEvidenceTask,setReviewEvidenceTask]=useState<Task|null>(null);
-  const [reviewEvidenceGateIntent, setReviewEvidenceGateIntent] = useState<"request" | "reopen" | null>(null);
-  const [evidenceRetry, setEvidenceRetry] = useState<{ taskId: string; scope: object; intent: "request" | "reopen" } | null>(null);
-  const evidenceView = useMemo(() => ({ taskId: task.id, version: task.updatedAt, availability: task.detailAvailability,
-    actorId: currentProfile?.id, actorRole: currentProfile?.platformRole, hasOwner: Boolean(detailOwner) }),
-  [task.id, task.updatedAt, task.detailAvailability, currentProfile?.id, currentProfile?.platformRole, detailOwner]);
-  const activeEvidenceView = useRef<object | null>(null);
-  const evidenceAttempt = useRef(0);
   useEffect(() => {
-    activeEvidenceView.current = evidenceView;
-    return () => { if (activeEvidenceView.current === evidenceView) activeEvidenceView.current = null; evidenceAttempt.current++; };
-  }, [evidenceView]);
-  const [reviewDraftDirty, setReviewDraftDirty] = useState(false);
+    if (!detailOwner || !scopedDetail || activeTab !== "activity") return;
+    if (detailOwner.taskDetail(task.id).areaReadStatus?.timeline === "current") return;
+    const controller = new AbortController();
+    void detailOwner.loadTaskDetail(task.id, { area: "timeline", signal: controller.signal });
+    return () => controller.abort();
+  }, [detailOwner, scopedDetail, task.id, task.updatedAt, activeTab]);
+  const parentTask = allTasks.find(item => item.id === task.parentTaskId);
   const controller = useTaskDetailController({
     task,
+    parentStatus: parentTask?.status,
     currentProfile,
     unrestricted: false,
     operationalCorrection,
     onUpdate,
     onBeginEdit,
   });
-  const reviewActive = task.taskType === "deliverable" && isTaskReviewActive(task);
-  const canDemandReviewBasis = reviewActive && controller.permissions.canOpenReview;
-  const reviewBasis = canDemandReviewBasis ? detailOwner?.taskReviewBasis(task.id) : undefined;
-  const reviewBasisDemand = Boolean(reviewBasis) && task.detailAvailability !== "stale";
-  const reviewDemand = useRef<AbortController | null>(null);
-  useEffect(() => {
-    if (!detailOwner || !reviewBasisDemand) return;
-    const demand = new AbortController();
-    reviewDemand.current = demand;
-    void detailOwner.loadTaskReviewBasis(task.id, { signal: demand.signal });
-    return () => {
-      if (reviewDemand.current === demand) reviewDemand.current = null;
-      demand.abort();
-    };
-  }, [detailOwner, task.id, task.updatedAt, reviewBasisDemand]);
-  const reviewLocked = task.taskType === "deliverable" && isTaskReviewLocked(task);
   const directChildren = directChildType
     ? subIssues.filter((item) => item.parentTaskId === task.id && item.taskType === directChildType)
     : [];
@@ -298,53 +254,51 @@ function HydratedTaskDetailSurface({
     ? controller.permissions.canCreateSubIssue
     : Boolean(directChildType && controller.permissions.canManageTaskMeta);
   const currentInitiative = initiative;
-  const parentTask = allTasks.find((item) => item.id === task.parentTaskId);
   const relationshipGroups = buildTaskRelationshipRows(task, allTasks, relations);
-  const baseRelationshipAccess = taskRelationshipAccess({ task, initiative: currentInitiative, profile: currentProfile, unrestricted: false, operationalCorrection });
-  const relationshipAccess = reviewLocked ? {
-    ...baseRelationshipAccess,
-    allowedRelationTypes: [],
-    canRemoveRelation: () => false,
-  } : baseRelationshipAccess;
+  const relationshipAccess = taskRelationshipAccess({ task, initiative: currentInitiative, profile: currentProfile, unrestricted: false, operationalCorrection });
   const relationTargetOptions = relationTargetOptionsForTask(task, allTasks);
   const profileName = (profileId: string) => teamProfiles.find((profile) => profile.id === profileId)?.name || profileId || "Unbekannt";
-  const canApprove = task.taskType === "initiative"
-    ? canDecideInitiativeApproval({ approvalStatus: task.approvalStatus || "draft" }, currentProfile)
-    : canApproveDeliverableApproval(task, currentInitiative, currentProfile);
-  const canReject = task.taskType === "initiative"
-    ? canDecideInitiativeApproval({ approvalStatus: task.approvalStatus || "draft" }, currentProfile)
-    : canRejectDeliverableApproval(task, currentInitiative, currentProfile);
-  const canReturnToDraft = task.taskType === "initiative"
-    ? canReturnInitiativeForRevision({ approvalStatus: task.approvalStatus || "draft" }, currentProfile)
-    : canReturnDeliverableForRevision(task, currentInitiative, currentProfile);
-  const canWithdrawTask = !reviewLocked && task.taskType === "deliverable" && canWithdrawPlanningRoot({
+  const initiativeApproval = { approvalStatus: task.approvalStatus || "draft" } as const;
+  const canDecideApproval = task.taskType === "initiative" && canDecideInitiativeApproval(initiativeApproval, currentProfile);
+  const canReturnToDraft = task.taskType === "initiative" && canReturnInitiativeForRevision(initiativeApproval, currentProfile);
+  const canWithdrawTask = task.taskType === "deliverable" && canWithdrawPlanningRoot({
     rootType: "deliverable",
     approvalStatus: task.approvalStatus,
     proposedById: task.proposedById,
   }, currentProfile, false);
-  const canWithdrawReview = reviewActive && (currentProfile?.platformRole === "ceo"
-    || currentProfile?.platformRole === "deputy"
-    || taskOwnedByProfile(task, currentProfile));
   const statusOptions = taskStatusOptionsForPermissions(task.status, {
     canCompleteSubIssue: controller.permissions.canCompleteSubIssue,
     canManageFinalStatus: controller.permissions.canManageFinalStatus,
     canReopenSubIssue: controller.permissions.canReopenSubIssue,
     canUpdateWorkingStatus: controller.permissions.canUpdateWorkingStatus,
   }, task.taskType);
-  const effectivelyApproved = task.taskType === "epic" || task.taskType === "initiative" || isTaskPlanningActive(task);
-  const canSelectNextStatus = statusOptions.some((status) => status !== normalizeStatus(task.status));
-  const statusLockedReason = reviewLocked
-    ? reviewLockMessage(task)
-    : !effectivelyApproved
-    ? task.taskType === "sub_issue" ? "Parent-Deliverable ist noch nicht freigegeben." : "Deliverable ist noch nicht freigegeben."
-    : !controller.permissions.canUpdateStatus ? "Deine Rolle darf diesen Status nicht ändern."
-      : !canSelectNextStatus ? "Für deine Rolle ist kein weiterer Status verfügbar." : undefined;
+  const isDelivery = task.taskType === "deliverable" || task.taskType === "sub_issue";
+  const currentStatus = isDelivery ? normalizeDeliveryStatus(task.status) : normalizeStatus(task.status);
+  const canSelectNextStatus = statusOptions.some(status => status !== currentStatus);
+  const statusLockedReason = task.taskType === "sub_issue" && normalizeStatus(parentTask?.status || "") === "Erledigt"
+    ? "Das übergeordnete Deliverable ist erledigt."
+    : !controller.permissions.canUpdateStatus
+      ? "Du bist für diese Aufgabe nicht zuständig oder hast keine Bearbeitungsrechte."
+      : "Für deine Rolle ist kein weiterer Status verfügbar.";
   const areaStatuses = detailOwner?.taskDetail(task.id).areaReadStatus;
   const scopedView = detailOwner?.taskDetail(task.id);
   const relationshipsUnknown = scopedDetail && areaStatuses?.relationships !== "current";
   const relationshipsLoading = scopedDetail && areaStatuses?.relationships === "loading";
   const childrenKnown = !scopedDetail || scopedView?.childrenCoverage === "complete" || scopedView?.childrenCoverage === "complete-empty";
   const childrenLoading = scopedDetail && scopedView?.childrenReadStatus === "loading";
+  const childEvidence = scopedDetail ? scopedView?.childEvidence : undefined;
+  const [childEvidenceDemand, setChildEvidenceDemand] = useState<{ taskId: string; attempt: number } | null>(null);
+  const childEvidenceAttempt = childEvidenceDemand?.taskId === task.id ? childEvidenceDemand.attempt : 0;
+  useEffect(() => {
+    if (!detailOwner || activeTab !== "overview" || childEvidenceAttempt === 0) return;
+    if (detailOwner.taskDetail(task.id).childEvidence?.status === "current") return;
+    const controller = new AbortController();
+    void detailOwner.loadTaskDetail(task.id, { area: "child-evidence", signal: controller.signal });
+    return () => controller.abort();
+  }, [activeTab, childEvidenceAttempt, detailOwner, task.id, task.updatedAt]);
+  const loadChildEvidence = scopedDetail && task.taskType === "deliverable" && scopedView?.childrenCoverage !== "complete-empty"
+    ? () => setChildEvidenceDemand({ taskId: task.id, attempt: childEvidenceAttempt + 1 })
+    : undefined;
   const loadRetainedDetail = () => { void detailOwner?.loadTaskDetail(task.id); };
   const retryArea = async (area: "discussion" | "timeline", button: HTMLButtonElement) => {
     const focused = document.activeElement === button;
@@ -365,7 +319,7 @@ function HydratedTaskDetailSurface({
   const detailDataUnavailable = Boolean(detailDataError);
   const canEditOverview = Object.values(controller.overviewPermissions).some(Boolean);
   const relationshipCount = uniqueRelationshipCount(relationshipGroups);
-  const activityCount = visibleTaskActivityCount({ comments, externalComments, activities }) + reviews.length;
+  const activityCount = visibleTaskActivityCount({ comments, externalComments, activities });
   const availableTabs = taskDetailAvailableTabs({
     activityCount: requestedCommentTarget ? Math.max(activityCount, 1) : activityCount,
     activityKnown,
@@ -375,7 +329,7 @@ function HydratedTaskDetailSurface({
     relationshipsKnown: detailDataKnown && !relationshipsUnknown,
   });
 
-  const detailDirty = controller.overviewDirty || reviewDraftDirty;
+  const detailDirty = controller.overviewDirty;
 
   useEffect(() => {
     onOverviewDirtyChange?.(detailDirty);
@@ -443,20 +397,6 @@ function HydratedTaskDetailSurface({
     if (!requestedCommentTarget) return;
     openRequestedComment();
   }, [requestedCommentTarget]);
-  const jumpToReviewSection = (targetId: string) => {
-    const revealTarget = () => {
-      const target = document.getElementById(targetId);
-      if (!target) return;
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-      target.focus({ preventScroll: true });
-    };
-    if (activeTab === "overview") {
-      revealTarget();
-      return;
-    }
-    setActiveTab("overview");
-    window.requestAnimationFrame(() => window.requestAnimationFrame(revealTarget));
-  };
   const startOverviewEditing = () => {
     setActiveTab("overview");
     controller.startOverviewEditing();
@@ -487,89 +427,26 @@ function HydratedTaskDetailSurface({
     return editor ? onUpdate(patch, { editor }) : onUpdate(patch);
   };
   const inlineConflict = inlineEditor?.taskId === task.id && inlineEditor.editor.view().phase === "conflict" ? inlineEditor.editor.view() : null;
-  const beginEvidenceAttempt = () => {
-    setEvidenceRetry(null);
-    return { scope: evidenceView, attempt: ++evidenceAttempt.current };
-  };
-  const rememberRejectedEvidence = (intent: "request" | "reopen", binding: ReturnType<typeof beginEvidenceAttempt>) => {
-    if (activeEvidenceView.current === binding.scope && evidenceAttempt.current === binding.attempt) setEvidenceRetry({ taskId: task.id, scope: binding.scope, intent });
-  };
-  const guardedUpdate = (patch: Partial<Task>) => {
-    const requestsReview = patch.status === "Review" || patch.reviewStatus === "requested";
-    const includesEvidence = Boolean(patch.evidenceLinks?.length || patch.reviewEvidenceExceptionNote?.trim());
-    const evidenceStatus = taskReviewEvidenceStatus(task, directChildren, { membershipComplete: childrenKnown });
-    const binding = requestsReview ? beginEvidenceAttempt() : undefined;
-    if (task.taskType === "deliverable" && requestsReview && evidenceStatus === "absent" && !includesEvidence) {
-      beginInlineEditing();
-      setReviewEvidenceTask(task);
-      setReviewEvidenceGateIntent("request");
-      return;
+  const [workflowFailure, setWorkflowFailure] = useState<{ taskId: string; error: string } | null>(null);
+  const updateWorkflow = async (patch: Partial<Task>) => {
+    setWorkflowFailure(null);
+    const result = await updateInline(patch);
+    if (result?.ok === false && result.kind !== "sessionSuperseded") {
+      setWorkflowFailure({ taskId: task.id, error: result.error });
     }
-    const result = updateInline(patch);
-    if (binding && evidenceStatus === "unknown" && result) return result.then(outcome => {
-      if (outcome.ok === false) rememberRejectedEvidence("request", binding);
-      return outcome;
-    });
-    return result;
   };
-  const reopenReview = () => {
-    const binding = beginEvidenceAttempt();
-    const evidenceStatus = taskReviewEvidenceStatus(task, directChildren, { membershipComplete: childrenKnown });
-    if (evidenceStatus === "absent") {
-      setReviewEvidenceTask(task);
-      setReviewEvidenceGateIntent("reopen");
-      return;
-    }
-    const result = onReopenReview(task);
-    if (evidenceStatus === "unknown") {
-      if (result === false) rememberRejectedEvidence("reopen", binding);
-      else if (result && typeof result === "object") return result.then(accepted => {
-        if (accepted === false) rememberRejectedEvidence("reopen", binding);
-        return accepted;
-      });
-    }
-    return result;
-  };
-  const canCaptureRejectedEvidence = evidenceRetry?.taskId === task.id && evidenceRetry.scope === evidenceView
-    && (evidenceRetry.intent === "reopen" ? controller.permissions.canOpenReview : controller.permissions.canUpdateStatus && effectivelyApproved && canSelectNextStatus);
-  const captureRejectedEvidence = () => {
-    if (!evidenceRetry || !canCaptureRejectedEvidence || pending) return;
-    beginEvidenceAttempt();
-    setReviewEvidenceTask(task);
-    setReviewEvidenceGateIntent(evidenceRetry.intent);
-  };
-  const submitReviewEvidence = async (submission: ReviewEvidenceSubmission) => {
-    if (reviewEvidenceGateIntent === "reopen") {
-      const result = await onReopenReview(reviewEvidenceTask||task, submission);
-      return result !== false;
-    }
-    const result = await updateInline({
-      status: "Review",
-      reviewStatus: "requested",
-      scoreFinal: false,
-      ...(submission.evidenceLink ? {
-        evidenceLinks: [...task.evidenceLinks, submission.evidenceLink],
-        reviewEvidenceExceptionNote: "",
-      } : {
-        reviewEvidenceExceptionNote: submission.evidenceExceptionNote || "",
-      }),
-    });
-    return result?.ok !== false;
-  };
+  const errorMessage = error || (workflowFailure?.taskId === task.id ? workflowFailure.error : "");
 
   const panels = {
     overview: (
       <>
-        {reviewActive ? (
-          <UiNotice tone="info" className="mb-1 border-blue-200 bg-blue-50/70">
-            Der fachliche Inhalt ist während der Prüfung geschützt. Kommentare und Anhänge bleiben verfügbar.
-          </UiNotice>
-        ) : null}
         <TaskOverviewPanel
           task={task}
           subIssues={directChildren}
           subIssueMembershipComplete={childrenKnown}
-          verifiedReviewEvidence={reviewBasis?.evidence}
+          childEvidence={childEvidence?.summary}
+          childEvidenceStatus={childEvidence?.status}
+          onLoadChildEvidence={loadChildEvidence}
           onOpenTask={openTask}
           profiles={teamProfiles}
           baseline={controller.overviewBaselineDraft}
@@ -579,7 +456,6 @@ function HydratedTaskDetailSurface({
           dirty={controller.overviewDirty}
           saving={controller.overviewSaving}
           error={controller.overviewError}
-          flat={reviewActive}
           onCancel={cancelOverview}
           confirmationPending={confirmationPending}
           conflict={controller.overviewConflict}
@@ -590,17 +466,6 @@ function HydratedTaskDetailSurface({
           onChange={(patch) => controller.setOverviewDraft((current) => ({ ...current, ...patch }))}
           riskContent={!controller.overviewEditing ? (
             <>
-              {reviewActive && !relationshipsUnknown ? (
-                <TaskDetailDependencyBand
-                  anchorId="task-review-dependencies"
-                  waitsOn={relationshipGroups.waitsOn}
-                  blocks={relationshipGroups.blocks}
-                  loading={detailDataLoading}
-                  error={detailDataError}
-                  onOpenTask={openTask}
-                  variant="review"
-                />
-              ) : null}
               {detailDataLoading || detailDataUnavailable || blockers.length > 0 || blockerReports.length > 0 || controller.permissions.canReportBlocker ? (
                 <TaskDetailPanelBlockerSection
                   canReport={controller.permissions.canReportBlocker}
@@ -688,11 +553,10 @@ function HydratedTaskDetailSurface({
         onRetryCommentCreation={onRetryCommentCreation}
         externalComments={externalComments}
         activities={activities}
-        reviews={reviews}
         notice={commentImportNotice}
         profiles={teamProfiles}
         tasks={allTasks}
-        sprints={sprints}
+        onOpenTask={openTask}
         currentProfileId={currentProfile?.id || ""}
         requestedCommentTarget={requestedCommentTarget}
         loading={detailDataLoading || activityPending}
@@ -721,7 +585,15 @@ function HydratedTaskDetailSurface({
       subIssuesKnown={!scopedDetail || Boolean(scopedView?.childProgress)}
       childProgress={scopedDetail ? scopedView?.childProgress || null : undefined}
       statusOptions={statusOptions}
-      canChangeStatus={controller.permissions.canUpdateStatus && effectivelyApproved && canSelectNextStatus}
+      canChangeStatus={controller.permissions.canUpdateStatus && canSelectNextStatus}
+      canChangePlacement={controller.permissions.canChangePlacement}
+      workflowEditing={controller.overviewEditing}
+      onStatusChange={status => {
+        void updateWorkflow(task.taskType === "deliverable" && task.placement === "backlog" && status === "Erledigt"
+          ? { status, placement: "board" }
+          : { status });
+      }}
+      onPlacementChange={placement => { void updateWorkflow({ placement }); }}
       statusLockedReason={statusLockedReason}
       canManageTaskMeta={controller.permissions.canManageTaskMeta}
       pending={pending}
@@ -731,63 +603,32 @@ function HydratedTaskDetailSurface({
         <TaskDetailHeaderActions
           task={task}
           canEditOverview={canEditOverview && !controller.overviewEditing}
-        canManageReviewOwner={canReviewPlanningItem(task) && !reviewActive && controller.permissions.canManageReviewOwner}
           canWithdrawTask={canWithdrawTask}
+          canSyncGitHub={controller.permissions.canUpdateStatus}
           githubInstallationAvailable={githubInstallationAvailable}
           pending={pending}
           onEditOverview={startOverviewEditing}
-          onShowReviewSetup={() => setReviewSetupOpen(true)}
           onSyncGitHub={onSyncGitHub}
           onWithdraw={onWithdraw}
         />
       )}
       onEditingStart={beginInlineEditing}
-      onUpdate={guardedUpdate}
+      onUpdate={updateInline}
     />
   );
 
-  const reviewRail = reviewActive ? (
-    <TaskReviewRail
-      key={`${task.id}:${task.reviewRequestedAt || "unknown"}:${currentProfile?.id || "anonymous"}`}
-      task={task}
-      currentProfileId={currentProfile?.id || ""}
-      profiles={teamProfiles}
-      canReview={controller.permissions.canOpenReview}
-      decisionBasis={reviewBasis}
-      onRetryDecisionBasis={detailOwner && reviewBasis ? async () => {
-        const signal = reviewDemand.current?.signal;
-        if (!signal) return false;
-        if (reviewBasis.targetChanged) {
-          const target = await detailOwner.loadTaskDetail(task.id, { area: "target", signal });
-          if (!target.ok || signal.aborted) return false;
-        }
-        const loaded = await detailOwner.loadTaskReviewBasis(task.id, { refresh: true, signal });
-        return loaded && !detailOwner.taskReviewBasis(task.id)?.blockedReason;
-      } : undefined}
-      canWithdraw={canWithdrawReview}
-      canManageReviewOwner={controller.permissions.canManageReviewOwner}
-      pending={pending}
-      onDirtyChange={setReviewDraftDirty}
-      onReview={onReview}
-      onWithdraw={onWithdrawReview}
-      onEditingStart={beginInlineEditing}
-      onReviewOwnerChange={(reviewOwnerProfileId) => updateInline({ reviewOwnerProfileId })}
-      onJumpToSection={jumpToReviewSection}
-    />
-  ) : null;
-
   const issueContent = (
     <>
+      {errorMessage ? <UiNotice tone="danger" role="alert" className="mt-4">{errorMessage}</UiNotice> : null}
       <TaskDetailPlanningSection
         task={task}
         teamProfiles={teamProfiles}
         allTasks={allTasks}
-        sprints={sprints}
         canManageTaskMeta={controller.permissions.canManageTaskMeta}
         canReparentSubIssue={controller.permissions.canReparentSubIssue}
         pending={pending}
         onEditingStart={beginInlineEditing}
-        onUpdate={guardedUpdate}
+        onUpdate={updateInline}
       />
 
       {directChildType ? (
@@ -807,7 +648,7 @@ function HydratedTaskDetailSurface({
         </div>
       ) : null}
 
-      {!reviewActive && !relationshipsUnknown ? (
+      {!relationshipsUnknown ? (
         <TaskDetailDependencyBand
           waitsOn={relationshipGroups.waitsOn}
           blocks={relationshipGroups.blocks}
@@ -817,78 +658,41 @@ function HydratedTaskDetailSurface({
         />
       ) : null}
 
-      {task.taskType === "initiative" || task.taskType === "deliverable" ? (
+      {task.taskType === "initiative" ? (
         <TaskDetailWorkflowStrips
           task={task}
-          teamProfiles={teamProfiles}
-          canApprove={canApprove}
-          canReject={canReject}
+          canApprove={canDecideApproval}
+          canReject={canDecideApproval}
           canReturnToDraft={canReturnToDraft}
-          canManageReviewOwner={task.taskType === "deliverable" && controller.permissions.canManageReviewOwner}
-          forceReviewSetup={reviewSetupOpen}
           pending={pending}
-          onEditingStart={beginInlineEditing}
-        onUpdate={guardedUpdate}
           onDecideApproval={onDecideApproval}
         />
       ) : null}
 
-      {!reviewActive && task.taskType === "deliverable" ? (
-        <TaskReviewSummary
-          task={task}
-          reviews={reviews}
-          profiles={teamProfiles}
-          canReopen={controller.permissions.canOpenReview}
-          pending={pending}
-          onReopen={reopenReview}
-        />
-      ) : null}
-
-      <TaskSaveNotice taskTitle={taskSaves[0]?.checkStatus === "forbidden" ? "Aufgabe" : task.title} saves={taskSaves} labels={{profiles:teamProfiles,tasks:allTasks,sprints}} onCheck={onCheckTaskSave} />
+      <TaskSaveNotice taskTitle={taskSaves[0]?.checkStatus === "forbidden" ? "Aufgabe" : task.title} saves={taskSaves} labels={{ profiles: teamProfiles, tasks: allTasks }} onCheck={onCheckTaskSave} />
       {inlineConflict ? <UiNotice tone="info" role="alert" className="mt-4">
         <p>Die Aufgabe wurde zwischenzeitlich geändert. Deine abgesendete Änderung bleibt erhalten.</p>
         <p className="mt-2">Aktueller Stand: {inlineConflict.serverTask?.title || "Noch nicht verfügbar"} · {inlineConflict.serverTask?.status}</p>
         <UiButton type="button" size="lg" disabled={!inlineConflict.canResave} onClick={() => { if (inlineConflict.submitted && inlineEditor) void onUpdate(inlineConflict.submitted, { editor: inlineEditor.editor, resave: true }); }}>Änderung erneut speichern</UiButton>
         {!inlineConflict.canResave ? <UiButton type="button" size="lg" onClick={() => { void inlineEditor?.editor.refreshConflict(); }}>Aktuellen Stand erneut laden</UiButton> : null}
       </UiNotice> : null}
-      {error ? <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-        {error}
-        {canCaptureRejectedEvidence ? <UiButton type="button" size="lg" className="mt-3" disabled={pending} onClick={captureRejectedEvidence}>Nachweis ergänzen</UiButton> : null}
-      </div> : null}
-
       <TaskDetailTabs
         value={activeTab}
         onValueChange={changeTab}
         availableTabs={availableTabs}
-        className={reviewActive ? "mt-2" : "mt-5"}
+        className="mt-5"
         tabListClassName="sticky top-0 z-10 bg-white/95 backdrop-blur"
         counts={{
           relationships: detailDataKnown && relationshipCount > 0 ? relationshipCount : "",
           activity: detailDataKnown && activityCount > 0 ? activityCount : "",
         }}
         panels={panels}
-        panelAside={reviewRail}
-        panelClassName={reviewActive ? "xl:pr-8" : undefined}
-        panelLayoutClassName={reviewActive ? classNames(
-          "grid grid-cols-1",
-          surface === "modal"
-            ? "xl:grid-cols-[minmax(0,1fr)_460px]"
-            : "xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]",
-        ) : undefined}
       />
-      {reviewEvidenceGateIntent ? (
-        <ReviewEvidenceGateDialog
-          pending={pending}
-          profiles={teamProfiles}
-          onClose={() => setReviewEvidenceGateIntent(null)}
-          onConfirm={submitReviewEvidence}
-        />
-      ) : null}
     </>
   );
 
   if (taskSaves.some(save => save.phase === "unconfirmed") && taskSaves.every(save => save.submitted === null)) {
-    return <TaskSaveNotice taskTitle="Aufgabe" saves={taskSaves} labels={{profiles:teamProfiles,tasks:allTasks,sprints}} onCheck={onCheckTaskSave} />;
+    return <TaskSaveNotice taskTitle="Aufgabe" saves={taskSaves} labels={{ profiles: teamProfiles, tasks: allTasks }} onCheck={onCheckTaskSave} />;
   }
 
   if (surface === "modal") {

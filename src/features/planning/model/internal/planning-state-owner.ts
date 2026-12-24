@@ -669,19 +669,32 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     taskId: string; area: import("@/features/tasks/model/task-detail-read-model").TaskDetailReadArea;
     ids: string[]; contextIds: string[]; omittedFields: readonly (keyof Task)[]; started: number;
     deadline: number; validUntil: string | null; sourceRevision: string;
+    childEvidence?: TaskDetailModel["childEvidence"];
   };
   const detailReceipts = new Map<string, DetailReceipt>();
   function rememberDetailReceipt(taskId: string, area: import("@/features/tasks/model/task-detail-read-model").TaskDetailReadArea, model: TaskDetailModel, authority: import("../planning-server-header-read").PlanningReadAuthority, started = 0,
     binding: DetailReadBinding = { generation: sessionGeneration, sourceEpoch: planningSourceEpoch, sessionRevision, userId: authority.userId, actor: model.readActor }) {
     const children = new Set(model.children.map(row => row.id));
+    const isEvidence = area === "child-evidence";
     const contextIds = [model.item.id, ...model.ancestors.map(row => row.id)].filter(id => !children.has(id));
     detailReceipts.set(taskId+":"+area, { ...binding,
       actor: binding.actor && model.readActor && binding.actor.profileId === model.readActor.profileId && binding.actor.platformRole === model.readActor.platformRole ? { ...model.readActor } : undefined,
       taskId, area, started, contextIds, omittedFields: [...model.taskOmittedFields || []],
-      ids: [model.item.id, ...model.ancestors.map(row => row.id), ...(area === "children" ? model.children.map(row => row.id) : [])],
+      ids: isEvidence ? [] : [model.item.id, ...model.ancestors.map(row => row.id), ...(area === "children" ? model.children.map(row => row.id) : [])],
+      childEvidence: isEvidence ? model.childEvidence : undefined,
       deadline: Math.min(authority.deadline, model.authorityDeadline!), validUntil: model.validUntil!, sourceRevision: model.sourceRevision! });
   }
   const detailAreaStatuses = new Map<string, PlanningReadStatus>();
+  function childEvidenceView(taskId: string): NonNullable<ReturnType<PlanningState["taskDetail"]>["childEvidence"]> {
+    const key = taskId + ":child-evidence";
+    if (deniedTaskReads.has(taskId)) return { status: "forbidden" };
+    const status = detailAreaStatuses.get(key) || "not-loaded";
+    if (status !== "current") return { status };
+    const receipt = detailReceipts.get(key);
+    return receipt?.sourceEpoch === planningSourceEpoch && receipt.childEvidence
+      ? { status, summary: receipt.childEvidence }
+      : { status: "stale" };
+  }
   const detailReads = new Map<string, ReturnType<PlanningState["loadTaskDetail"]>>();
   const detailDemands = new Map<string, { controller: AbortController; consumers: Set<symbol>; settled: boolean; previous: PlanningReadStatus }>();
   function retainDetailRead(key: string, taskId: string, area: import("@/features/tasks/model/task-detail-read-model").TaskDetailReadArea, promise: ReturnType<PlanningState["loadTaskDetail"]>, signal?: AbortSignal) {
@@ -1639,6 +1652,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       children: deniedTaskReads.has(taskId) || childList?.readStatus === "forbidden" ? [] : visible.tasks.filter(task => task.parentTaskId === taskId && (childList?.ids.has(task.id) || (childList && (taskConfirmedAt.get(task.id) || 0) > childList.started))),
       childrenReadStatus: childList?.readStatus || "not-loaded",
       childrenCoverage: !childList ? "not-loaded" : childList.readStatus === "unavailable" ? "failed" : childList.readStatus === "current" ? childList.coverage === "complete" ? childList.ids.size ? "complete" : "complete-empty" : "partial" : childList.readStatus,
+      childEvidence: childEvidenceView(taskId),
       childProgress: !deniedTaskReads.has(taskId) && childList?.readStatus === "current" ? childList.progress || null : null,
       scopedRead: scopedDetailIds.has(taskId),
       areaReadStatus: { discussion: detailAreaStatuses.get(taskId+":discussion") || "not-loaded", timeline: detailAreaStatuses.get(taskId+":timeline") || "not-loaded", relationships: detailAreaStatuses.get(taskId+":relationships") || "not-loaded" },
@@ -1717,6 +1731,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       const key = area ? taskId+":"+area : taskId;
       const acceptedChildren = childLists.get(taskId);
       if (area === "children" && !options?.refresh && acceptedChildren?.readStatus === "current" && acceptedChildren.coverage === "complete" && detailReceipts.has(key)) return Promise.resolve({ ok: true });
+      if (area === "child-evidence" && !options?.refresh && childEvidenceView(taskId).status === "current") return Promise.resolve({ ok: true });
       const includesDiscussion = !area || area === "discussion";
       const includesTimeline = !area || area === "timeline";
       const includesRelationships = !area;
@@ -1746,6 +1761,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
             throw Object.assign(new Error("Die ursprüngliche Detailberechtigung ist nicht mehr gültig."), { status: 403 });
           }
           if (result.model.item.id !== taskId) throw new Error("Die Detailantwort gehört zu einer anderen Aufgabe.");
+          if (area === "child-evidence" && !result.model.childEvidence) throw new Error("Die Nachweise konnten nicht vollständig geladen werden.");
         } catch (error) {
           if (demand?.controller.signal.aborted || !isActive() || generation !== sessionGeneration) return { ok: false };
           const failedStatus = readErrorStatus(error);
@@ -1775,6 +1791,18 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           return { ok: false };
         }
         if ((taskDeniedAt.get(taskId) || 0) > started) return { ok: false };
+        if (area === "child-evidence") {
+          if (demand) demand.settled = true;
+          if (sourceEpoch !== planningSourceEpoch) {
+            detailAreaStatuses.set(key, "stale");
+            publish();
+            return { ok: false };
+          }
+          rememberDetailReceipt(taskId, area, result.model, result.readAuthority!, started, binding);
+          detailAreaStatuses.set(key, "current");
+          publish();
+          return { ok: true };
+        }
         if (area) { scopedDetailIds.add(taskId); rememberDetailReceipt(taskId, area, result.model, result.readAuthority!, started, binding); }
         const returnedTasks = [result.model.item, ...result.model.ancestors, ...result.model.children, ...result.model.relatedItems];
         // A changed known record disproves retained aggregate freshness. New detail coverage alone does not.
