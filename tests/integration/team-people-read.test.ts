@@ -28,12 +28,11 @@ test("Team people and the CEO editing basis remain available when Planning Item 
   expect(body.model.people.map((profile: Profile) => profile.id).sort()).toEqual([
     "ceo", "deputy", "founder", "other", "viewer", "administrator",
   ].map(actor => `${f.prefix}-${actor}`).sort());
-  expect(body.model.readCoverage.people).toBe("complete");
   expect(body.model.people.find((profile: Profile) => profile.id === f.actors.other.profileId)).toMatchObject({
     id: f.actors.other.profileId, name: "Independent Team member", platformRole: "founder", orgRole: "Operations",
     persistenceBasis: { platform_role: "founder", org_role: "Operations" },
   });
   expect(body.model).not.toHaveProperty("items");
-  expect(body.model.readCoverage.items).toBe("partial");
+  expect(body.model.readCoverage).toEqual({ people: "complete" });
   expect(planningReads).toEqual([]);
 }), 120_000);

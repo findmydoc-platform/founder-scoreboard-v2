@@ -1,4 +1,5 @@
 import "server-only";
+import { maintenanceResponse, writesAllowed } from "./production-maintenance";
 import { NextResponse } from "next/server";
 import { browserSessionTransport, allowedSessionMutation } from "./browser-session-transport";
 import { cookieSession, maintainSessionProxy } from "./cookie-client";
@@ -12,7 +13,10 @@ import { GET as loginMode } from "./lifecycle-login-mode";
 import type { SessionLifecycleInput, SessionCookieResponseInput, SessionHttpAction } from "../session-types";
 
 export async function executeSessionLifecycle(input: SessionLifecycleInput | SessionCookieResponseInput): Promise<Response> {
-  if (input.credential.kind === "http-request" && input.action === "session.proxy") return maintainSessionProxy(input.credential.request);
+  if (!await writesAllowed()) return maintenanceResponse();
+  if (input.credential.kind === "http-request" && input.action === "session.proxy") {
+    return maintainSessionProxy(input.credential.request);
+  }
   if (input.credential.kind === "http-request" && ["session.current", "session.recover", "session.logout", "session.clear"].includes(input.action)) return browserSessionTransport(input.credential.request, input.action as SessionHttpAction);
   if (input.credential.kind === "http-request" && ["session.link", "session.logout-local", "session.login-start"].includes(input.action) && !allowedSessionMutation(input.credential.request)) return new Response(null, { status: 403 });
   if (input.action === "session.login-mode") return loginMode();

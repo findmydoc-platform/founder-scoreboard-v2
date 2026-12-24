@@ -1,5 +1,6 @@
 import { observedSupabaseFetch } from "./observed-fetch";
 import "server-only";
+import { writesAllowed } from "./production-maintenance";
 import { projectionAccounting } from "./projection-accounting";
 import { reassertDeliveryAdmission, runWithDeliveryAdmission } from "./delivery-admission-scope";
 import { timingSafeEqual } from "node:crypto";
@@ -63,6 +64,7 @@ export async function authorizeCronWebhook(input: CronWebhookInput): Promise<Cro
     if (configuration().secret !== config.secret) throw new Error("Cron admission is no longer valid.");
   };
   if (!config.url || !config.key) return { ok: false, status: 501, error: "Supabase env is not configured." };
+  if (!await writesAllowed()) return { ok: false, status: 503, error: "FounderOps wird gewartet." };
   const accounting = projectionAccounting();
   const confirmedCommentClaims = new Map<string, number>();
   const confirmedPlanningClaims = new Map<string, number>();
@@ -89,16 +91,17 @@ export async function authorizeCronWebhook(input: CronWebhookInput): Promise<Cro
           }
         }
         if (claimBound && !claimBound.has(identity)) return Response.json({ message: "Cron claim ownership is not valid." }, { status: 401 });
+        let recheck = assertDatabaseBinding;
         if (!claimBound && !accounting.accepts(path || "", body)) {
           try {
             const assertAdmission = await reassertDeliveryAdmission();
-            assertCurrent();
-            assertAdmission();
+            recheck = () => { assertCurrent(); assertAdmission(); };
+            recheck();
           } catch { return Response.json({ message: "Cron admission is no longer valid." }, { status: 401 }); }
         }
         try { assertDatabaseBinding(); } catch { return Response.json({ message: "Cron storage binding is no longer valid." }, { status: 401 }); }
         const claimStartedAt = Date.now();
-        const response = await observedSupabaseFetch(input, init);
+        const response = await observedSupabaseFetch(input, init, recheck);
         if (response.ok && (path === "claim_github_issue_comment_webhook_delivery" || path === "claim_github_planning_webhook_delivery")) {
           const value = await response.clone().json();
           const claimed = Array.isArray(value) ? value[0] : value;

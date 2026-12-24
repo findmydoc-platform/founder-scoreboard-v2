@@ -94,7 +94,12 @@ jobs:
         run: pnpm dlx vercel@"${VERCEL_CLI_VERSION}" build --prod --token="$VERCEL_TOKEN"
 
       - name: Apply Supabase Migrations to Production
+        id: schema
         env:
+          PRODUCTION_RECOVERY_MANIFEST: ${{ secrets.PRODUCTION_RECOVERY_MANIFEST }}
+          PRODUCTION_RECOVERY_SIGNATURE: ${{ secrets.PRODUCTION_RECOVERY_SIGNATURE }}
+          PRODUCTION_RECOVERY_PUBLIC_KEY: ${{ secrets.PRODUCTION_RECOVERY_PUBLIC_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SCHEMA_DEPLOY_TARGET: production
           APPROVED_PRODUCTION_MIGRATION_PLAN: ${{ secrets.APPROVED_PRODUCTION_MIGRATION_PLAN }}
           SUPABASE_DB_HOST: ${{ secrets.SUPABASE_DB_HOST }}
@@ -117,6 +122,20 @@ jobs:
           REQUIRED_AUTH_LINKED_PROFILE_IDS: sebastian,volkan,anil,ozen,youssef
         run: pnpm run verify:auth
 
+      - name: Confirm Production Release Before Upload
+        env: &release_guard
+          APPROVED_PRODUCTION_MIGRATION_PLAN: ${{ secrets.APPROVED_PRODUCTION_MIGRATION_PLAN }}
+          SCHEMA_DEPLOY_TARGET: production
+          PRODUCTION_RECOVERY_MANIFEST: ${{ secrets.PRODUCTION_RECOVERY_MANIFEST }}
+          PRODUCTION_RECOVERY_SIGNATURE: ${{ secrets.PRODUCTION_RECOVERY_SIGNATURE }}
+          PRODUCTION_RECOVERY_PUBLIC_KEY: ${{ secrets.PRODUCTION_RECOVERY_PUBLIC_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_DB_HOST: ${{ secrets.SUPABASE_DB_HOST }}
+          SUPABASE_DB_USER: ${{ secrets.SUPABASE_DB_USER }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          EXPECTED_RELEASE_MODE: ${{ steps.schema.outputs.mode }}
+        run: node scripts/deploy-production-migrations.mjs publish
+
       - name: Deploy Prebuilt Output to Vercel Production
         id: vercel_production
         env:
@@ -137,28 +156,33 @@ jobs:
           APP_URL: ${{ secrets.APP_URL }}
         run: bash ./.github/scripts/deploy/verify-production-application.sh
 
+      - name: Confirm Automatic Comment Delivery Is Open
+        id: delivery_guard
+        if: success() && steps.schema.outputs.mode == 'serving' && steps.verify_production_app.outcome == 'success'
+        env: *release_guard
+        run: node scripts/deploy-production-migrations.mjs reconcile
+
       - name: Reconcile Existing GitHub Comments
-        if: steps.verify_production_app.outcome == 'success'
+        if: success() && steps.schema.outputs.mode == 'serving' && steps.delivery_guard.outcome == 'success'
         env:
           APP_URL: ${{ secrets.APP_URL }}
           FOUNDEROPS_DELIVERY_SECRET: ${{ secrets.FOUNDEROPS_DELIVERY_SECRET }}
         run: |
-          preview=$(curl --fail --show-error --silent \
+          curl --output /dev/null --fail --show-error --silent \
             --retry 3 --retry-all-errors --retry-delay 5 \
             --header "x-founderops-delivery-secret: ${FOUNDEROPS_DELIVERY_SECRET}" \
-            "${APP_URL%/}/api/github-comments/reconcile")
-          printf 'Read-only comment reconciliation: %s\n' "$preview"
-          delivery=$(curl --fail --show-error --silent \
+            "${APP_URL%/}/api/github-comments/reconcile"
+          curl --output /dev/null --fail --show-error --silent \
             --retry 3 --retry-all-errors --retry-delay 5 \
             --request POST \
             --header "x-founderops-delivery-secret: ${FOUNDEROPS_DELIVERY_SECRET}" \
-            "${APP_URL%/}/api/github-comments/reconcile")
-          printf 'Comment delivery result: %s\n' "$delivery"
+            "${APP_URL%/}/api/github-comments/reconcile"
 
       - name: Generate deployment summary
         if: always()
         env:
-          DEPLOYMENT_OUTCOME: ${{ steps.vercel_production.outcome }}
+          DEPLOYMENT_OUTCOME: ${{ job.status }}
+          RELEASE_MODE: ${{ steps.schema.outputs.mode }}
           DEPLOYMENT_URL: ${{ steps.vercel_production.outputs.deploymentUrl }}
         run: |
           {
@@ -166,6 +190,9 @@ jobs:
             if [[ "$DEPLOYMENT_OUTCOME" == "success" ]]; then
               echo "- **Status**: Success"
               echo "- **URL**: ${DEPLOYMENT_URL}"
+              if [[ "$RELEASE_MODE" == "maintenance" ]]; then
+                echo "- **Maintenance active**. Automatic comment delivery is paused. Operator verification and reopening are required."
+              fi
             else
               echo "- **Status**: Failed"
             fi

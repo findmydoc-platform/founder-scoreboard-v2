@@ -23,6 +23,7 @@ export default defineConfig({
           environment: "node",
           include: ["tests/unit/**/*.test.{mjs,ts,tsx}"],
           name: "unit",
+          setupFiles: ["tests/setup/unit-maintenance.ts"],
           sequence: {
             groupOrder: 0,
           },

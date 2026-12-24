@@ -490,6 +490,26 @@ export async function verifyAuthorizationSecurity(client, failures) {
     where gate.oid=to_regclass('workspace_private.production_maintenance')
       and check_gate.oid=to_regprocedure('public.production_maintenance_active()')`)).rows[0];
   if (!gate?.private || !gate.server_only) failures.push("Production maintenance must remain private with a read-only service check");
+  for (const [signature, definer] of [
+    ["workspace_private.notification_channel(text,text)", false],
+    ["workspace_private.notification_source(text,text,text,text,text,timestamptz)", false],
+    ["workspace_private.initiative_notification_current(text,text,text,text,text,integer,text,text)", false],
+    ["workspace_private.guard_current_notification()", true],
+    ["workspace_private.resolve_initiative_proposal()", true],
+  ]) {
+    const boundary = (await client.query(`select prosecdef,proconfig,
+      exists(select 1 from pg_roles r where r.rolname in ('anon','authenticated','service_role')
+        and has_function_privilege(r.oid,p.oid,'EXECUTE')) as exposed
+      from pg_proc p where p.oid=to_regprocedure($1)`, [signature])).rows[0];
+    if (!boundary || boundary.exposed || boundary.prosecdef !== definer || !boundary.proconfig?.includes('search_path=""'))
+      failures.push(`Notification lifecycle helper must stay private: ${signature}`);
+  }
+  const decision = (await client.query(`select has_function_privilege('authenticated',oid,'EXECUTE') as browser,
+    has_function_privilege('anon',oid,'EXECUTE') as anonymous,
+    has_function_privilege('service_role',oid,'EXECUTE') as server
+    from pg_proc where oid=to_regprocedure('public.decide_planning_item_approval_transaction(text,integer,text,text,text)')`)).rows[0];
+  if (!decision?.server || decision.browser || decision.anonymous)
+    failures.push("Initiative decisions must remain service-only");
   const profileWritePrivileges = await client.query(
     `with client_role(role_name) as (
        values ('anon'::name), ('authenticated'::name)

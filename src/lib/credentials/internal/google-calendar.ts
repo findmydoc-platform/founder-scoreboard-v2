@@ -82,7 +82,7 @@ export async function authorizeGoogleCalendar(input: GoogleCalendarInput) {
     await owner();
     const access = await calendarAccess(profileId,connectionId,configuration);
     headers.set("authorization",`Bearer ${access.token}`);
-    const assertCurrent = await authorizeDispatch(connectionId,access,configuration);
+    let assertCurrent = await authorizeDispatch(connectionId,access,configuration);
     assertCurrent();
     if (binding) {
       const eventId = method === "POST" ? JSON.parse(String(options.body || "null"))?.id : decodeURIComponent(url.pathname.split("/").at(-1)!);
@@ -93,12 +93,12 @@ export async function authorizeGoogleCalendar(input: GoogleCalendarInput) {
         p_target_id: binding.targetId, p_event_id: eventId, p_method: method, p_replay: Boolean(binding.replay),
       });
       if (prepared.error || prepared.data !== true) throw denied();
-      const assertAfterJournal = await authorizeDispatch(connectionId,access,configuration);
-      assertAfterJournal();
+      assertCurrent = await authorizeDispatch(connectionId,access,configuration);
+      assertCurrent();
     }
     // Every resource attempt re-enters this transport. Credential renewal never replays a mutation.
     const allowedStatuses = ["GET", "DELETE"].includes(method) && /^\/calendar\/v3\/calendars\/primary\/events\/[^/]+$/.test(url.pathname) ? absenceStatuses : undefined;
-    return observedProviderFetch(method === "GET" ? "google.calendar.read" : "google.calendar.mutation", url,{...options,method,headers,cache:"no-store",redirect:"manual"}, allowedStatuses);
+    return observedProviderFetch(method === "GET" ? "google.calendar.read" : "google.calendar.mutation", url,{...options,method,headers,cache:"no-store",redirect:"manual"}, allowedStatuses, assertCurrent);
   }
   const calendar: GoogleCalendarCapability = Object.freeze({
     request: (url, init) => dispatch(url, init),

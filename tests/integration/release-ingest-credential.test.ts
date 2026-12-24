@@ -26,6 +26,7 @@ it.each([undefined, "Klarere Terminsuche"])("actual release ingest retains title
       SUPABASE_SERVICE_ROLE_KEY: local.SERVICE_ROLE_KEY, SUPABASE_SECRET_KEY: local.SERVICE_ROLE_KEY, FOUNDEROPS_PLATFORM_RELEASE_TOKEN: "synthetic-ingest", VERCEL_ENV: "preview" })) vi.stubEnv(name, value as string);
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      if (request.url === `${local.API_URL}/rest/v1/rpc/production_maintenance_active` && request.method === "POST") return originalFetch(request);
       if (request.url !== `${local.API_URL}/rest/v1/rpc/ingest_platform_release_v1` || request.method !== "POST") throw Error("Unscripted protocol");
       rpcCalls++; return originalFetch(request);
     });

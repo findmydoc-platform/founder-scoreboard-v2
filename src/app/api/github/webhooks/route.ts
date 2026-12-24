@@ -10,6 +10,6 @@ export async function POST(request: NextRequest) {
     return new Response(null, { status: 204 });
   if (result.kind === "rejected")
     return NextResponse.json({ ok: false, code: result.code, error: result.message }, { status: result.status });
-  after(async () => { await result.dispatch().catch(() => undefined); });
+  if (result.kind === "accepted") after(async () => { await result.dispatch().catch(() => undefined); });
   return result.duplicate ? NextResponse.json({ ok: true, accepted: true, duplicate: true }) : NextResponse.json({ ok: true, accepted: true }, { status: 202 });
 }
