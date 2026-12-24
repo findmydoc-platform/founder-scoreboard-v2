@@ -59,86 +59,25 @@ test("a read grant cannot change its bound operation after authorization", async
   expect(await permission.planning.loadBoard()).toEqual({ status: "forbidden" });
 });
 
-test.each(["planning.review.request", "planning.task.update"])("%s requests review only for the bound item and existing ownership", async (action) => {
-  const task = { id: "task-one", task_type: "deliverable", title: "Review task", updated_at: "2026-10-17T08:00:00Z", status: "In Arbeit", approval_status: "approved", assignee: "synthetic-profile", owner: "synthetic-profile", review_status: "not_requested", review_owner_profile_id: "reviewer", score_final: false };
-  const protocol = administratorProtocol({ snapshot: { eligible: false, active: false }, responses: {
-    prepare_planning_review_command: { task, actorName: "Synthetic Founder", defaultReviewer: { id: "reviewer", contributor: true } },
-    has_valid_planning_review_evidence: true,
-    mutate_planning_review_command_transaction_v3: { task: { ...task, status: "Review", review_status: "requested" }, activities: [] },
-  } });
+test.each([
+  "planning.review.request", "planning.review.decide", "planning.review.withdraw", "planning.review.reopen",
+  "planning.sprint.commitment.write", "planning.sprint.update", "planning.sprint.plan", "planning.sprint.lock",
+  "planning.sprint.review-window", "planning.sprint.objection.create", "planning.sprint.objection.process",
+  "planning.sprint.assign", "planning.attendance.write", "planning.change", "constructor",
+])("credential admission rejects retired or unknown action %s before dispatch", async action => {
+  const protocol = administratorProtocol({ role: "ceo" });
   const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const permission = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action, targetId: "task-one" });
-  expect(permission.ok).toBe(true);
-  const call = { command: { kind: "actOnItem", action: { kind: "requestReview", itemId: "task-one", expectedRevision: task.updated_at } } };
-  expect(await permission.planning.runReview(call)).toMatchObject({ ok: true, status: "committed" });
-  expect(protocol.calls.find(call => call.name === "mutate_planning_review_command_transaction_v3").body.p_actor_profile_id).toBe("synthetic-profile");
-  const decide = { command: { kind: "actOnItem", action: { kind: "decideReview", itemId: "task-one" } } };
-  expect(await permission.planning.runReview(decide)).toMatchObject({ ok: false, error: { code: "forbidden" } });
-  expect(await permission.planning.runReview({ command: { ...call.command, action: { ...call.command.action, itemId: "foreign" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
-  protocol.state.responses.prepare_planning_review_command = { task: { ...task, assignee: "foreign-owner", owner: "foreign-owner" }, actorName: "Synthetic Founder", defaultReviewer: { id: "reviewer", contributor: true } };
-  expect(await permission.planning.runReview(call)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  const result = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action, targetId: "bound-item" });
+  expect(result).toMatchObject({ ok: false, status: 403 });
+  expect(protocol.calls).toEqual([]);
 });
 
-test.each([
-  ["decide", "decideReview", { status: "Review", review_status: "requested" }, { decision: "accepted", note: "Reviewed evidence", checklist: { acceptanceCriteriaMet: true, evidenceProvided: true, communicationClear: true, blockerHandled: true } }],
-  ["withdraw", "withdrawReview", { status: "Review", review_status: "requested" }, { reason: "Evidence needs revision" }],
-  ["reopen", "reopenReview", { status: "Erledigt", review_status: "accepted", score_final: true }, {}],
-])("the %s review capability retains its specific workflow and rejects a viewer", async (operation, kind, state, fields) => {
-  const task = { id: "review-task", task_type: "deliverable", title: "Review task", updated_at: "2026-10-17T08:00:00Z", approval_status: "approved", assignee: "synthetic-profile", owner: "synthetic-profile", review_owner_profile_id: "synthetic-profile", score_final: false, ...state };
-  const transaction = { task, activities: [], review: operation === "decide" ? {
-    id: 1, task_id: task.id, sprint_id: "", reviewer_profile_id: "synthetic-profile", decision: "accepted",
-    points: 12, comment: "Reviewed evidence", checklist: fields.checklist, created_at: "2026-10-17T08:01:00Z",
-  } : null };
-  const protocol = administratorProtocol({ responses: {
-    prepare_planning_review_command: { task, actorName: "Synthetic Founder", reviewer: { id: "synthetic-profile", contributor: true }, defaultReviewer: { id: "synthetic-profile", contributor: true } },
-    has_valid_planning_review_evidence: true,
-    mutate_planning_review_command_transaction_v3: transaction,
-    decide_planning_review_from_basis: transaction,
-    planning_board_publication_context: { profile_id: "synthetic-profile", platform_role: "founder", source_revision: "42" },
-    planning_deliverable_review_basis: () => {
-      const prepared = protocol.state.responses.prepare_planning_review_command;
-      return Response.json({ status: "ready", taskUpdatedAt: prepared.task.updated_at, sourceRevision: "42",
-        evaluatedAt: new Date(Date.now()-100).toISOString(), validUntil: new Date(Date.now()+30_000).toISOString(),
-        hasEvidence: true, hasException: false, exceptionNote: null,
-        evidenceLinks: [{ taskId: task.id, title: task.title, url: "https://example.test/proof", kind: "evidence" }],
-        sprintId: null, sprintLocked: Boolean(prepared.sprintLocked), blockedReason: prepared.sprintLocked ? "sprintLocked" : null });
-    },
-  } });
+test("a task correction grant carries no retired review mutation", async () => {
+  const protocol = administratorProtocol({ role: "ceo" });
   const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: `planning.review.${operation}`, targetId: task.id };
-  const permission = await authorizeCredentialAction(input);
+  const permission = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action: "planning.task.update", targetId: "bound-item" });
   expect(permission.ok).toBe(true);
-  expect(await permission.planning.runReview({ command: { kind: "actOnItem", action: { kind, itemId: task.id, expectedRevision: task.updated_at, ...fields } } })).toMatchObject({ ok: true, status: "committed" });
-  const writeRpc = operation === "decide" ? "decide_planning_review_from_basis" : "mutate_planning_review_command_transaction_v3";
-  const write = protocol.calls.find(call => call.name === writeRpc);
-  expect(write.body.p_task_id).toBe(task.id);
-  if (operation === "decide") expect(write.body).toMatchObject({ p_source_revision: "42", p_actor_profile_id: "synthetic-profile" });
-  else expect(write.body.p_action).toBe(operation);
-  const authFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/")) return Response.json([], { headers: { "content-range": "*/0" } });
-    return authFetch(request);
-  });
-  const routePath = operation === "decide" ? "src/app/api/tasks/[id]/review/route.ts" : `src/app/api/tasks/[id]/review/${operation}/route.ts`;
-  const { POST } = await importTestModule(routePath, { "server-only": {} });
-  const payload = operation === "decide" ? { decision: "accepted", expectedUpdatedAt:task.updated_at, comment: "Reviewed evidence", checklist: fields.checklist }
-    : { expectedUpdatedAt: task.updated_at, ...(operation === "withdraw" ? { reason: fields.reason } : {}) };
-  const response = await POST(protocol.request("/api/tasks/review-task/review", "POST", payload), { params: Promise.resolve({ id: task.id }) });
-  expect(response.status).toBe(200);
-  const receipt=await response.json();
-  expect(receipt).toMatchObject({ ok: true, task: { id: task.id },activities:[] });
-  if(operation==="decide") {
-    expect(receipt.review).toMatchObject({id:1,taskId:task.id,reviewerProfileId:"synthetic-profile",createdAt:"2026-10-17T08:01:00Z"});
-    expect(protocol.calls.filter(call=>call.name===writeRpc).at(-1).body.p_expected_updated_at).toBe(task.updated_at);
-    protocol.state.responses.prepare_planning_review_command.task={...task,updated_at:"2026-10-17T09:00:00Z"};
-    const conflict=await POST(protocol.request("/api/tasks/review-task/review","POST",payload),{params:Promise.resolve({id:task.id})});expect(conflict.status).toBe(409);expect(await conflict.json()).toMatchObject({conflictReason:"revision"});
-    protocol.state.responses.prepare_planning_review_command.task=task;
-    protocol.state.responses.prepare_planning_review_command.sprintLocked=true;
-    const protectedResult=await POST(protocol.request("/api/tasks/review-task/review","POST",payload),{params:Promise.resolve({id:task.id})});expect(protectedResult.status).toBe(409);expect(await protectedResult.json()).not.toHaveProperty("conflictReason");
-  }
-  protocol.state.role = "viewer";
-  expect(await authorizeCredentialAction(input)).toMatchObject({ ok: false, status: 403 });
+  expect(permission.planning).not.toHaveProperty("runReview");
 });
 
 test.each([
@@ -225,177 +164,16 @@ test("a founder creates a proposal as the bound actor and cannot approve it thro
   expect(permission.ok).toBe(true);
   const writer = { kind: "delivery", params: { taskInsert: { id: "new-proposal", title: "Synthetic proposal", task_type: "deliverable", created_by: "forged-profile" }, relationType: null, relatedTaskId: null, relationNote: null, activityMessage: "Deliverable vorgeschlagen", relationActivityMessage: null, notifications: [], approveNow: false } };
   expect(await permission.planning.runCreate(writer, { command: planningItemCreateCommand([{ itemType: "deliverable", title: "Synthetic proposal", ownerId: "synthetic-profile" }], "synthetic-profile") })).toMatchObject({ ok: true, status: "committed" });
-  expect(await permission.planning.runCreateApproval("deliverable", { command: { kind: "actOnItem", action: { kind: "decideApproval", itemId: "new-proposal", decision: "approve" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(await permission.planning.runCreateApproval({ command: { kind: "actOnItem", action: { kind: "decideApproval", itemId: "new-proposal", decision: "approve" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
   const { POST } = await importTestModule("src/app/api/tasks/route.ts", { "server-only": {} });
   const response = await POST(protocol.request("/api/tasks", "POST", { title: "Synthetic proposal" }));
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({ error: "Erstellungsanfrage ist ungültig. Bitte Dialog neu öffnen." });
 });
 
-test("commitment data stays with the owner unless the actor is an operational lead", async () => {
-  const protocol = administratorProtocol();
-  const authFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/sprint_commitments") return Response.json({ id: 1, ...(await request.json()) });
-    if (url.pathname === "/rest/v1/audit_log") return new Response(null, { status: 201 });
-    return authFetch(request);
-  });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.commitment.write", targetId: "sprint-one" };
-  const permission = await authorizeCredentialAction(input);
-  expect(permission.ok).toBe(true);
-  const values = { profileId: "synthetic-profile", commitmentLevel: "Standard", weeklyHours: 12, expectedUpdatedAt: null, note: "Owner plan" };
-  expect(await permission.planning.writeCommitment(values)).toMatchObject({ data: { sprint_id: "sprint-one", profile_id: "synthetic-profile", weekly_hours: 12 }, error: null });
-  expect(await permission.planning.writeCommitment({ ...values, profileId: "foreign" })).toMatchObject({ data: null, error: { code: "42501" } });
-  protocol.state.role = "deputy";
-  const deputy = await authorizeCredentialAction(input);
-  expect((await deputy.planning.writeCommitment({ ...values, profileId: "foreign" })).data.profile_id).toBe("foreign");
-});
-
-test("a deputy updates only the bound sprint schedule through the real route", async () => {
-  const sprint = { id: "sprint-owned", project_id: "findmydoc-founder-execution", name: "Sprint 1", status: "planning", start_date: "2026-10-01", end_date: "2026-10-14", review_due_at: "2026-10-16T00:00:00Z", score_locked: false, updated_at: "2026-10-01T00:00:00Z" };
-  const protocol = administratorProtocol({ role: "deputy", responses: {
-    update_sprint_schedule_transaction: body => {
-      expect(body.p_sprint_id).toBe("sprint-owned");
-      expect(body.p_actor_profile_id).toBe("synthetic-profile");
-      return Response.json({ ...sprint, ...body.p_sprint_patch });
-    },
-  } });
-  const authFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/sprints") return Response.json(sprint);
-    if (url.pathname === "/rest/v1/active_tasks") return new Response(null, { headers: { "content-range": "*/0" } });
-    return authFetch(request);
-  });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.update", targetId: sprint.id };
-  const permission = await authorizeCredentialAction(input);
-  expect(permission.ok).toBe(true);
-  expect(await permission.planning.commitSprintSchedule({ expectedUpdatedAt: sprint.updated_at, patch: { name: "Renamed sprint" } }, {})).toMatchObject({ data: { id: sprint.id, name: "Renamed sprint" }, error: null });
-  const { PATCH } = await importTestModule("src/app/api/sprints/[id]/route.ts", { "server-only": {} });
-  const response = await PATCH(protocol.request("/api/sprints/sprint-owned", "PATCH", { name: "Renamed sprint", expectedUpdatedAt: sprint.updated_at }), { params: Promise.resolve({ id: sprint.id }) });
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ ok: true, sprint: { id: sprint.id, name: "Renamed sprint" } });
-  protocol.state.role = "viewer";
-  expect(await authorizeCredentialAction(input)).toMatchObject({ ok: false, status: 403 });
-});
-
-test("sprint planning keeps its operational-lead grant and binds the project and actor", async () => {
-  const protocol = administratorProtocol({ role: "deputy", responses: {
-    create_sprint_plan_with_review_window_transaction: body => {
-      expect(body.p_project_id).toBe("findmydoc-founder-execution");
-      expect(body.p_actor_profile_id).toBe("synthetic-profile");
-      return Response.json([{ id: "planned-sprint", name: "Sprint 1" }]);
-    },
-  } });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.plan" };
-  const permission = await authorizeCredentialAction(input);
-  expect(permission.ok).toBe(true);
-  expect(await permission.planning.commitSprintPlan({ sprints: [], meetings: [], auditData: {} }, {})).toMatchObject({ data: [{ id: "planned-sprint" }], error: null });
-  protocol.state.role = "founder";
-  expect(await authorizeCredentialAction(input)).toMatchObject({ ok: false, status: 403 });
-});
-
-test("only the CEO locks a sprint and the real route retains a stored replay", async () => {
-  const stored = { sprint: { id: "locked-sprint", status: "closed", scoreLocked: true }, carryover: { created: 0 } };
-  const protocol = administratorProtocol({ role: "ceo" });
-  const authFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/sprints") return Response.json({ id: "locked-sprint", project_id: "findmydoc-founder-execution", score_locked: true, lock_result: stored });
-    return authFetch(request);
-  });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.lock", targetId: "locked-sprint" };
-  const permission = await authorizeCredentialAction(input);
-  expect(permission.ok).toBe(true);
-  const values = { expectedUpdatedAt: "2026-10-17T08:00:00Z", expectedTasks:[], taskUpdates: [], acceptedBlockerTaskIds: [], carryoverInserts: [], notifications: [], scoreRows: [], strikeStateRows: [], strikeEvents: [], resultData: stored };
-  expect(await permission.planning.commitSprintLock(values, {})).toMatchObject({ data: null, error: { code: "42501" } });
-  const { POST } = await importTestModule("src/app/api/sprints/[id]/lock/route.ts", { "server-only": {} });
-  const response = await POST(protocol.request("/api/sprints/locked-sprint/lock", "POST", {}), { params: Promise.resolve({ id: "locked-sprint" }) });
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ ok: true, replayed: true, sprint: stored.sprint });
-  protocol.state.role = "deputy";
-  expect(await authorizeCredentialAction(input)).toMatchObject({ ok: false, status: 403 });
-});
-
-test("the review window remains CEO-only even with an active administrator", async () => {
-  const protocol = administratorProtocol({ role: "founder", responses: {
-    update_founderops_review_window_transaction: body => {
-      expect(body.p_project_id).toBe("findmydoc-founder-execution");
-      expect(body.p_actor_profile_id).toBe("synthetic-profile");
-      return Response.json({ project: { id: body.p_project_id, reviewObjectionWindowHours: 72 }, sprints: [] });
-    },
-  } });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.review-window" };
-  expect(await authorizeCredentialAction(input)).toMatchObject({ ok: false, status: 403 });
-  protocol.state.role = "ceo";
-  const permission = await authorizeCredentialAction(input);
-  expect(permission.ok).toBe(true);
-  expect(await permission.planning.setReviewWindow({ expectedHours: 48, hours: 72 }, {})).toMatchObject({ data: { project: { reviewObjectionWindowHours: 72 } }, error: null });
-  const { PATCH } = await importTestModule("src/app/api/sprints/review-window/route.ts", { "server-only": {} });
-  const response = await PATCH(protocol.request("/api/sprints/review-window", "PATCH", { expectedReviewObjectionWindowHours: 48, reviewObjectionWindowHours: 72 }));
-  expect(response.status).toBe(200);
-});
-
-test("score objections bind their owner and reserve resolution for the CEO", async () => {
-  const protocol = administratorProtocol({ responses: {
-    create_score_objection_transaction: body => {
-      expect(body.p_sprint_id).toBe("score-sprint");
-      expect(body.p_profile_id).toBe("synthetic-profile");
-      return Response.json({ id: 10, profile_id: body.p_profile_id, sprint_id: body.p_sprint_id });
-    },
-    process_score_objection_with_basis_transaction: body => {
-      expect(body.p_actor_profile_id).toBe("synthetic-profile");
-      return Response.json({ objection: { id: body.p_objection_id, sprint_id: body.p_sprint_id } });
-    },
-  } });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.objection.create", targetId: "score-sprint" };
-  const owner = await authorizeCredentialAction(input);
-  expect(owner.ok).toBe(true);
-  expect(await owner.planning.createScoreObjection("Evidence for my score", {})).toMatchObject({ data: { profile_id: "synthetic-profile", sprint_id: "score-sprint" } });
-  const processInput = { ...input, action: "planning.sprint.objection.process" };
-  const reviewer = await authorizeCredentialAction(processInput);
-  expect(reviewer.ok).toBe(true);
-  const values = { action: "resolve", objectionId: 10, status: "accepted", resolutionComment: "Verified" };
-  expect(await reviewer.planning.processScoreObjection(values, {})).toMatchObject({ data: null, error: { code: "42501" } });
-  expect(await reviewer.planning.processScoreObjection({ action: "second_review", objectionId: 10, secondReviewDecision: "Independent evidence checked" }, {})).toMatchObject({ data: { objection: { id: 10 } } });
-  protocol.state.role = "ceo";
-  const ceo = await authorizeCredentialAction(processInput);
-  expect(await ceo.planning.processScoreObjection(values, {})).toMatchObject({ data: { objection: { id: 10 } } });
-});
-
-test("bulk sprint assignment binds the selected tasks and cannot transfer to another sprint", async () => {
-  const task = { id: "assigned-task", task_type: "deliverable", updated_at: "2026-10-17T08:00:00Z", approval_status: "approved", status: "Offen", owner: "synthetic-profile", parent_task_id: "approved-initiative" };
-  const protocol = administratorProtocol({ role: "deputy", responses: { assign_backlog_tasks_to_sprint_transaction: [{ id: task.id, sprintId: "target-sprint", scoreRelevant: true, updatedAt: "2026-10-17T08:01:00Z" }] } });
-  const authFetch = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/tasks") return Response.json(url.searchParams.get("id")?.includes("approved-initiative") ? [{ id: "approved-initiative", task_type: "initiative", updated_at: task.updated_at, approval_status: "approved" }] : [task]);
-    if (url.pathname === "/rest/v1/sprints") return Response.json([{ id: "target-sprint", score_locked: false }]);
-    return authFetch(request);
-  });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const input = { credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.assign", targetId: "target-sprint", targetIds: [task.id] };
-  const permission = await authorizeCredentialAction(input);
-  expect(permission.ok).toBe(true);
-  const action = { kind: "assignSprint", sprintId: "target-sprint", items: [{ itemId: task.id, expectedRevision: task.updated_at }] };
-  expect(await permission.planning.runSprintAssignment({ command: { kind: "actOnItem", action } })).toMatchObject({ ok: true, status: "committed" });
-  input.targetIds.push("foreign-task");
-  expect(await permission.planning.runSprintAssignment({ command: { kind: "actOnItem", action: { ...action, items: [{ itemId: "foreign-task", expectedRevision: task.updated_at }] } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
-  expect(await permission.planning.runSprintAssignment({ command: { kind: "actOnItem", action: { ...action, sprintId: "foreign-sprint" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
-  protocol.state.role = "founder";
-  expect(await authorizeCredentialAction(input)).toMatchObject({ ok: false, status: 403 });
-});
-
 test("backlog ordering keeps its operational decision and its selected neighbor", async () => {
   const revision = "2026-10-17T08:00:00Z";
-  const source = { id: "move-source", project_id: "findmydoc-founder-execution", task_type: "deliverable", status: "Offen", sort_order: 20, updated_at: revision };
+  const source = { id: "move-source", placement: "backlog", project_id: "findmydoc-founder-execution", task_type: "deliverable", status: "Offen", sort_order: 20, updated_at: revision };
   const target = { ...source, id: "move-target", sort_order: 10 };
   const protocol = administratorProtocol({ role: "deputy", responses: { move_backlog_task_transaction: [{ id: source.id, sortOrder: 10, updatedAt: revision }, { id: target.id, sortOrder: 20, updatedAt: revision }] } });
   const authFetch = globalThis.fetch;
@@ -417,6 +195,24 @@ test("backlog ordering keeps its operational decision and its selected neighbor"
   expect(await founder.planning.runBacklogMove(call)).toMatchObject({ ok: false, error: { code: "forbidden" } });
 });
 
+test("a mapped CEO cannot use the approval route for a Deliverable", async () => {
+  const task = { id: "approval-target", task_type: "deliverable", title: "Deliverable", approval_status: "proposed", approval_revision: 1 };
+  const protocol = administratorProtocol({ role: "ceo", responses: {
+    prepare_planning_approval_command: { task, actorRole: "ceo", profiles: [] },
+    mutate_planning_approval_command_transaction: { task: { ...task, approval_status: "rejected", approval_revision: 2 } },
+  } });
+  const authFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname === "/rest/v1/tasks") return Response.json({ task_type: "deliverable" });
+    return authFetch(request);
+  });
+  const { POST } = await importTestModule("src/app/api/tasks/[id]/approval/route.ts", { "server-only": {} });
+  const response = await POST(protocol.request("/api/tasks/approval-target/approval", "POST", { expectedRevision: 1, action: "reject", note: "Needs revision" }), { params: Promise.resolve({ id: task.id }) });
+  expect(response.status).toBe(404);
+  expect(protocol.calls.some(call => call.name === "mutate_planning_approval_command_transaction")).toBe(false);
+});
+
 test("approval uses the observed item kind and the existing operational decision", async () => {
   const task = { id: "approval-target", task_type: "initiative", title: "Proposal", approval_status: "proposed", approval_revision: 1, updated_at: "2026-10-17T08:00:00Z" };
   const protocol = administratorProtocol({ role: "deputy", responses: {
@@ -435,8 +231,7 @@ test("approval uses the observed item kind and the existing operational decision
   expect(permission.ok).toBe(true);
   expect(await permission.planning.readItemKind()).toMatchObject({ data: { task_type: "initiative" }, error: null });
   const call = { command: { kind: "actOnItem", action: { kind: "decideApproval", itemId: task.id, expectedApprovalRevision: 1, decision: "rejected", note: "Needs revision" } } };
-  expect(await permission.planning.runApproval("deliverable", call)).toMatchObject({ ok: false, error: { code: "forbidden" } });
-  expect(await permission.planning.runApproval("initiative", call)).toMatchObject({ ok: true, status: "committed" });
+  expect(await permission.planning.runApproval(call)).toMatchObject({ ok: true, status: "committed" });
   const { POST } = await importTestModule("src/app/api/tasks/[id]/approval/route.ts", { "server-only": {} });
   const response = await POST(protocol.request("/api/tasks/approval-target/approval", "POST", { expectedRevision: 1, action: "reject", note: "Needs revision" }), { params: Promise.resolve({ id: task.id }) });
   expect(response.status).toBe(200);
@@ -500,36 +295,6 @@ test("legacy Focus capabilities bind task ownership, entry and operation", async
   expect(await permission.planning.writeFocus({ ...values, profileId: "synthetic-profile" })).toMatchObject({ error: { code: "42501" } });
   protocol.state.role = "viewer";
   expect(await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action: "planning.focus.write", targetId: "focus-task" })).toMatchObject({ ok: false, status: 403 });
-});
-
-
-test("Weekly self reports bind owner and meeting while lead reviews preserve scoring", async () => {
-  const protocol = administratorProtocol({ role: "founder" });
-  const authFetch = globalThis.fetch;
-  const writes = [];
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/meetings") return Response.json({ id: 7, title: "Weekly" });
-    if (url.pathname === "/rest/v1/meeting_attendance") { const body = await request.json(); writes.push(body); return Response.json({ id: 1, ...body }); }
-    if (url.pathname === "/rest/v1/profiles") return Response.json([{ id: "lead" }]);
-    if (["/rest/v1/notification_events", "/rest/v1/audit_log"].includes(url.pathname)) return new Response(null, { status: 201 });
-    return authFetch(request);
-  });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const grant = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action: "planning.attendance.write", targetId: "7" });
-  expect(grant.ok).toBe(true);
-  const values = { expectedUpdatedAt: null, profileId: "synthetic-profile", status: "excused", absenceReason: "Customer appointment", reasonAccepted: false, writtenUpdate: "Evidence", points: 0 };
-  expect(await grant.planning.writeAttendance({ ...values, profileId: "foreign" })).toMatchObject({ error: { code: "42501" } });
-  expect(await grant.planning.writeAttendance({ ...values, points: 2 })).toMatchObject({ error: { code: "42501" } });
-  expect(await grant.planning.writeAttendance(values)).toMatchObject({ error: null, data: { meeting_id: 7, profile_id: "synthetic-profile", points: 0 } });
-  expect(await grant.planning.notifyAttendance([{ actor_profile_id: "synthetic-profile", entity_type: "meeting", entity_id: "7", type: "meeting.attendance_updated", recipient_profile_id: "foreign" }])).toMatchObject({ error: { code: "42501" } });
-  const { POST } = await importTestModule("src/app/api/meetings/[id]/attendance/route.ts", { "server-only": {} });
-  expect((await POST(protocol.request("/api/meetings/7/attendance", "POST", { status: "present" }), { params: Promise.resolve({ id: "7" }) })).status).toBe(403);
-  protocol.state.role = "deputy";
-  const response = await POST(protocol.request("/api/meetings/7/attendance", "POST", { expectedUpdatedAt: null, profileId: "foreign", status: "present" }), { params: Promise.resolve({ id: "7" }) });
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ attendance: { meetingId: 7, profileId: "foreign", points: 2 } });
-  expect(writes).toHaveLength(2);
 });
 
 
@@ -647,88 +412,9 @@ test("server rendered planning uses the same real cookie-bound read policy", asy
   const rendered = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.board.read" });
   expect(rendered.ok).toBe(true);
   expect(await rendered.planning.loadBoard()).toMatchObject({ status: "ready", model: { items: [] } });
-  expect(await rendered.planning.runReview({ command: { kind: "actOnItem", action: { kind: "requestReview", itemId: "foreign" } } })).toMatchObject({ ok: false });
   expect(await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.task.create" })).toMatchObject({ ok: false, status: 403 });
   protocol.state.profile = false;
   expect(await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.board.read" })).toMatchObject({ ok: false, status: 403 });
-});
-
-
-test("review invocation cannot switch action or task while current authority is awaited", async () => {
-  const task = { id: "immutable-task", task_type: "deliverable", title: "Review", updated_at: "2026-10-17T08:00:00Z", status: "In Arbeit", approval_status: "approved", assignee: "synthetic-profile", owner: "synthetic-profile", review_status: "not_requested", review_owner_profile_id: "reviewer", score_final: false };
-  const protocol = administratorProtocol({ responses: {
-    prepare_planning_review_command: { task, actorName: "Founder", defaultReviewer: { id: "reviewer", contributor: true } }, has_valid_planning_review_evidence: true,
-    mutate_planning_review_command_transaction_v3: { task, activities: [] },
-  } });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const grant = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action: "planning.review.request", targetId: task.id });
-  expect(grant.ok).toBe(true);
-  const authFetch = globalThis.fetch;
-  let release, entered;
-  const waiting = new Promise(resolve => { entered = resolve; });
-  const gate = new Promise(resolve => { release = resolve; });
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init);
-    if (new URL(request.url).pathname.endsWith("/current_authenticated_profile")) { entered(); await gate; }
-    return authFetch(request);
-  });
-  const call = { command: { kind: "actOnItem", action: { kind: "requestReview", itemId: task.id, expectedRevision: task.updated_at } } };
-  const pending = grant.planning.runReview(call);
-  await waiting;
-  call.command.action = { kind: "reopenReview", itemId: "foreign" };
-  release();
-  expect(await pending).toMatchObject({ ok: true, status: "committed" });
-  expect(protocol.calls.find(call => call.name === "mutate_planning_review_command_transaction_v3").body).toMatchObject({ p_task_id: task.id, p_action: "request" });
-});
-
-test("commitment owner is captured before an awaited current binding check", async () => {
-  const protocol = administratorProtocol({ role: "founder" });
-  const authFetch = globalThis.fetch;
-  const writes = [];
-  let gateCurrent = false, release, entered;
-  const waiting = new Promise(resolve => { entered = resolve; });
-  const gate = new Promise(resolve => { release = resolve; });
-  vi.stubGlobal("fetch", async (input, init) => {
-    const request = new Request(input, init), url = new URL(request.url);
-    if (gateCurrent && url.pathname.endsWith("/current_authenticated_profile")) { entered(); await gate; }
-    if (url.pathname === "/rest/v1/sprint_commitments") { const body = await request.json(); writes.push(body); return Response.json({ id: 2, ...body }); }
-    return authFetch(request);
-  });
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  const grant = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action: "planning.sprint.commitment.write", targetId: "sprint-one" });
-  expect(grant.ok).toBe(true);
-  const values = { profileId: "synthetic-profile", commitmentLevel: "full", weeklyHours: 24, expectedUpdatedAt: null, note: "Evidence" };
-  gateCurrent = true;
-  const pending = grant.planning.writeCommitment(values);
-  await waiting;
-  values.profileId = "foreign";
-  release();
-  expect(await pending).toMatchObject({ error: null });
-  expect(writes[0]).toMatchObject({ profile_id: "synthetic-profile", sprint_id: "sprint-one" });
-});
-
-
-test("a slow prepare cannot extend the original session deadline before service commit", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  try {
-    const task = { id: "deadline-task", task_type: "deliverable", title: "Review", updated_at: "2026-10-17T08:00:00Z", status: "In Arbeit", approval_status: "approved", assignee: "synthetic-profile", owner: "synthetic-profile", review_status: "not_requested", review_owner_profile_id: "reviewer", score_final: false };
-    let release, entered;
-    const waiting = new Promise(resolve => { entered = resolve; });
-    const gate = new Promise(resolve => { release = resolve; });
-    const protocol = administratorProtocol({ responses: {
-      prepare_planning_review_command: async () => { entered(); await gate; return Response.json({ task, actorName: "Founder", defaultReviewer: { id: "reviewer", contributor: true } }); },
-      has_valid_planning_review_evidence: true, mutate_planning_review_command_transaction_v3: { task, activities: [] },
-    } });
-    const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-    const grant = await authorizeCredentialAction({ credential: { kind: "session-request", request: protocol.request() }, action: "planning.review.request", targetId: task.id });
-    expect(grant.ok).toBe(true);
-    const pending = grant.planning.runReview({ command: { kind: "actOnItem", action: { kind: "requestReview", itemId: task.id, expectedRevision: task.updated_at } } });
-    await waiting;
-    vi.setSystemTime(Date.now() + 3_600_001);
-    release();
-    expect(await pending).toMatchObject({ ok: false });
-    expect(protocol.calls.some(call => call.name === "mutate_planning_review_command_transaction_v3")).toBe(false);
-  } finally { vi.useRealTimers(); }
 });
 
 

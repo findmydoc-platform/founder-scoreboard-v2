@@ -8,10 +8,8 @@ import type {
   PlanningItemKind,
   PlanningRaciAssignment,
   PlanningRevision,
-  PlanningReviewStatus,
   PlanningStrategy,
   ProfileId,
-  SprintId,
   StrategicPlanningStatus,
   SubIssueStatus,
 } from "./planning-item-domain";
@@ -135,24 +133,12 @@ type VersionedItemReference = Readonly<{
   expectedRevision: PlanningRevision;
 }>;
 
-export type PlanningReviewChecklist = Readonly<{
-  acceptanceCriteriaMet: boolean;
-  evidenceProvided: boolean;
-  communicationClear: boolean;
-  blockerHandled: boolean;
-}>;
-
 export const PLANNING_ACTION_KINDS = [
   "changeParent",
   "decideApproval",
   "withdraw",
   "restore",
   "deleteEmptyEpic",
-  "requestReview",
-  "decideReview",
-  "withdrawReview",
-  "reopenReview",
-  "assignSprint",
   "moveBacklog",
   "addRelationship",
   "removeRelationship",
@@ -187,41 +173,6 @@ export type PlanningAction =
   | (VersionedItemReference & Readonly<{
     kind: "deleteEmptyEpic";
   }>)
-  | Readonly<{
-    kind: "requestReview";
-    itemId: PlanningItemId;
-    expectedRevision: PlanningRevision;
-    reviewerProfileId?: ProfileId;
-    evidenceLinks?: readonly string[];
-    evidenceExceptionNote?: string;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>
-  | Readonly<{
-    kind: "decideReview";
-    itemId: PlanningItemId;
-    expectedRevision?: PlanningRevision;
-    decision: Extract<PlanningReviewStatus, "accepted" | "partial" | "changes_requested">;
-    note: string;
-    checklist: PlanningReviewChecklist;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>
-  | (VersionedItemReference & Readonly<{
-    kind: "withdrawReview";
-    reason: string;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>)
-  | (VersionedItemReference & Readonly<{
-    kind: "reopenReview";
-    evidenceLinks?: readonly string[];
-    evidenceExceptionNote?: string;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>)
-  | Readonly<{
-    kind: "assignSprint";
-    expectedSprintUpdatedAt?: string;
-    items: readonly VersionedItemReference[];
-    sprintId: SprintId | null;
-  }>
   | (VersionedItemReference & Readonly<{
     kind: "moveBacklog";
     before?: VersionedItemReference;

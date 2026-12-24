@@ -7,10 +7,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPlanningItemRevision } from "@/features/planning-items/model/planning-item-revision";
 import { dispatchPlanningGitHubProjections } from "@/features/planning-items/model/planning-items-github-projection";
 import {
-  createPlanningReviewPlanningItems,
-  requestPlanningReviewCommand,
-} from "@/features/planning-items/model/planning-items-review";
-import {
   changePlanningParentCommand,
   createPlanningReparentPlanningItems,
 } from "@/features/planning-items/model/planning-items-reparent";
@@ -650,24 +646,6 @@ async function applyTaskUpdate(
   return true;
 }
 
-async function requestReview(
-  supabase: SupabaseClient,
-  task: GitHubPlanningTaskSnapshot,
-  actorValue: GitHubPlanningActor,
-) {
-  const context = actorContext(actorValue);
-  const result = await createPlanningReviewPlanningItems(supabase).run({
-    actor: context,
-    mode: "commit",
-    command: requestPlanningReviewCommand(task.id, { expectedUpdatedAt: task.updatedAt }),
-  });
-  if (!result.ok) {
-    if (result.error.code === "dependencyUnavailable") throw new Error("FounderOps review dependency is unavailable.");
-    return false;
-  }
-  return result.status === "committed";
-}
-
 async function applySubIssueRelationship(
   supabase: SupabaseClient,
   child: GitHubPlanningTaskSnapshot,
@@ -875,9 +853,7 @@ async function processProjectDelivery({
     return { kind: "processed", reason: "corrected_in_github" };
   }
 
-  const applied = decision.kind === "request_review"
-    ? await requestReview(supabase, task, actorValue)
-    : await applyTaskUpdate(supabase, task, actorValue, decision.patch);
+  const applied = await applyTaskUpdate(supabase, task, actorValue, decision.patch);
   await enqueueTasksAndDispatch(supabase, store, delivery, lockToken, [task.id], observedIssue);
   await finalizeOrThrow(store, delivery.deliveryId, lockToken, {
     status: "processed",
@@ -1227,9 +1203,7 @@ export async function processGitHubPlanningWebhookDelivery({
       return { kind: "processed", reason: "corrected_in_github" };
     }
 
-    const applied = decision.kind === "request_review"
-      ? await requestReview(supabase, task, actorValue)
-      : await applyTaskUpdate(supabase, task, actorValue, decision.patch);
+    const applied = await applyTaskUpdate(supabase, task, actorValue, decision.patch);
     if (!applied) {
       await enqueueTasksAndDispatch(supabase, store, delivery, lockToken, [task.id]);
       await finalizeOrThrow(store, delivery.deliveryId, lockToken, {

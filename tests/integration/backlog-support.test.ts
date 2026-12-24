@@ -40,25 +40,19 @@ test("Backlog controls and five Sprint buckets have complete independent scalar 
     expect(receipt.sourceRevision).toBeTruthy(); expect(receipt.scopeRevision).toBeTruthy();
     expect(Date.parse(receipt.validUntil)).toBeLessThanOrEqual(body.readAuthority.deadline);
   }
-  const { PUT } = await importTestModule("src/app/api/sprint-commitments/route.ts", { "server-only": {} });
-  const saved = await PUT(f.request("founder", "/api/sprint-commitments", "PUT", { sprintId: sprintIds[1], profileId: f.actors.founder.profileId,
-    commitmentLevel: "Standard", weeklyHours: 13, note: "", expectedUpdatedAt: null }));
-  expect(saved.status).toBe(200);
+  await f.db.query("insert into public.sprint_commitments(sprint_id,profile_id,commitment_level,weekly_hours) values($1,$2,'Standard',13)", [sprintIds[1], f.actors.founder.profileId]);
   const after = await (await read("sprints")).json();
   expect(after.model.sprintBasis.sourceRevision).not.toBe(basis.sourceRevision);
   expect(after.model.sprintBasis.buckets[0]).toMatchObject({ capacityHours: 13, plannedHours: 1008 });
 }), 120_000);
 
-test("a permitted commitment mutation invalidates the published Planning source while rollback preserves it", () => withPlanningCredentialDatabase(async f => {
+test("a committed historical Sprint support change invalidates the published Planning source while rollback preserves it", () => withPlanningCredentialDatabase(async f => {
   const sprintId = `${f.prefix}-source-sprint`;
   await f.db.query("insert into public.sprints(id,project_id,name,status) values($1,'findmydoc-founder-execution','Synthetic source Sprint','planning')", [sprintId]);
   const { GET } = await importTestModule("src/app/api/planning-source-version/route.ts", { "server-only": {} });
   const source = async () => { const response = await GET(f.request("founder", "/api/planning-source-version")); expect(response.status).toBe(200); return (await response.json()).version; };
   const before = await source();
-  const { PUT } = await importTestModule("src/app/api/sprint-commitments/route.ts", { "server-only": {} });
-  const response = await PUT(f.request("founder", "/api/sprint-commitments", "PUT", { sprintId, profileId: f.actors.founder.profileId,
-    commitmentLevel: "Standard", weeklyHours: 13, note: "", expectedUpdatedAt: null }));
-  expect(response.status).toBe(200);
+  await f.db.query("insert into public.sprint_commitments(sprint_id,profile_id,commitment_level,weekly_hours) values($1,$2,'Standard',13)", [sprintId, f.actors.founder.profileId]);
   const changed = await source(); expect(changed).not.toBe(before);
   await f.db.query("begin");
   try {

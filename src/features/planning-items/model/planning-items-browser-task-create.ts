@@ -12,7 +12,7 @@ import { requirePlanningJsonContext } from "@/features/planning/server/planning-
 import { createNotificationPayload } from "@/lib/notification-catalog";
 import { newlyMentionedProfilesByField } from "@/lib/mentions";
 import { resolveTaskGitHubRepository } from "@/lib/github-repositories";
-import { isReviewStateLocked, reviewStateLockMessage, TASK_COMPLETED_LOCKED_MESSAGE } from "@/features/reviews/model/task-review-state";
+import { TASK_COMPLETED_LOCKED_MESSAGE } from "@/features/reviews/model/task-review-state";
 import { unsupportedSubIssueCreateField } from "@/features/tasks/model/task-creation-draft";
 import { normalizeFixedDate } from "@/features/planning-items/model/deliverable-schedule";
 import { isOperationalLeadRole } from "@/lib/platform";
@@ -285,7 +285,7 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
         })) : [],
       });
     if (requestedType === "initiative" && payload.approveNow) {
-      const approval = await planning.runCreateApproval("initiative", {
+      const approval = await planning.runCreateApproval({
         command: decidePlanningApprovalCommand(id, {
           expectedApprovalRevision: 1,
           action: "approve",
@@ -314,9 +314,8 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
   const githubRepository = resolveTaskGitHubRepository(requestedType, payload.githubRepo);
   if (!githubRepository.ok) return apiError(githubRepository.error, 400);
 
-  if (payload.approveNow && !isCeo) return apiError("Nur der CEO kann beim Erstellen direkt freigeben.", 403);
+  if (payload.approveNow) return apiError("Dieses Planungselement unterstützt keine Freigabe.", 400);
   let parentApprovalStatus: Task["parentApprovalStatus"] = null;
-  let initiative: { id: string; owner?: string | null; approval_status?: string | null } | null = null;
   const fixedDate = normalizeFixedDate(payload.fixedDate);
   if (payload.fixedDate && !fixedDate) return apiError("Fixtermin ist ungültig.", 400);
 
@@ -336,22 +335,10 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
     if (initiativeError || !initiativeRow || initiativeRow.task_type !== "initiative") {
       return apiError("Initiative wurde nicht gefunden.", 404);
     }
-    initiative = initiativeRow;
-    parentApprovalStatus = (initiative.approval_status as Task["parentApprovalStatus"]) || null;
-  }
-
-  let reviewOwnerProfileId: string | null = null;
-  if (taskType === "deliverable" && initiative) {
-    const { data: accountable, error: accountableError } = await planning.readAccountable(initiative.id);
-    if (accountableError) return apiError(accountableError.message, 500);
-    reviewOwnerProfileId = accountable?.profile_id || initiative.owner || null;
-  }
-
-  if (taskType === "deliverable" && initiative?.approval_status === "rejected") {
-    return apiError("In einer abgelehnten Initiative können keine Deliverables vorgeschlagen werden.", 409);
-  }
-  if (taskType === "deliverable" && payload.approveNow && initiative?.approval_status !== "approved") {
-    return apiError("Die Initiative muss vor dem Deliverable freigegeben sein.", 409);
+    if (initiativeRow.approval_status === "rejected") {
+      return apiError("In einer abgelehnten Initiative können keine Deliverables erstellt werden.", 409);
+    }
+    parentApprovalStatus = (initiativeRow.approval_status as Task["parentApprovalStatus"]) || null;
   }
 
   if (taskType === "sub_issue" && !parentTaskId) {
@@ -360,9 +347,6 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
   if (taskType === "sub_issue") {
     const { data: parent, error: parentError } = await planning.readCreateParent(parentTaskId);
     if (parentError || !parent || parent.task_type !== "deliverable") return apiError("Deliverable wurde nicht gefunden.", 404);
-    if (isReviewStateLocked(parent.review_status, parent.score_final)) {
-      return apiError(reviewStateLockMessage(parent.review_status, parent.score_final), 409);
-    }
     if (parent.status === "Erledigt") return apiError(TASK_COMPLETED_LOCKED_MESSAGE, 409);
     parentApprovalStatus = (parent.approval_status as Task["parentApprovalStatus"]) || null;
   }
@@ -402,7 +386,6 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
     hours: taskType === "sub_issue" ? 0 : Math.max(0, Math.min(200, Math.round(Number(payload.hours || 0)))),
     definitionOfDone: planningText(payload.definitionOfDone),
     sprintId: null,
-    reviewOwnerProfileId,
     taskType,
     parentTaskId,
     scoreRelevant,
@@ -433,24 +416,9 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
       profiles: mentionProfiles || [],
     }));
   }
-  if (taskType === "deliverable" && !payload.approveNow) {
-    const { data: leads, error: leadError } = await planning.readLeadIds();
-    if (leadError) return apiError(leadError.message, 500);
-    notifications.push(...(leads || [])
-      .filter((lead) => lead.id !== permission.profile?.id)
-      .map((lead) => createNotificationPayload("task.proposed", {
-        actorProfileId: permission.profile?.id,
-        recipientProfileId: lead.id,
-        entityType: "task",
-        entityId: id,
-        title: `Deliverable vorgeschlagen: ${title}`,
-        body: insert.description || "Ein neues Deliverable wartet auf Freigabe.",
-      })));
-  }
-
   const activityMessage = taskType === "sub_issue"
       ? "Sub-Issue erstellt"
-      : "Deliverable vorgeschlagen";
+      : "Deliverable erstellt";
   const requestMetadata = auditRequestMetadata(request);
   if (!permission.profile) return apiError("Aufgabe konnte nicht erstellt werden.", 500);
   const writer: BrowserCreateWriter = {
@@ -502,27 +470,13 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
   const created = transaction?.task;
   if (!created?.id) return apiError("Aufgabe konnte nicht erstellt werden.", 500);
 
-  let approvedTask: Task | null = null;
-  let approvalError = "";
-  if (taskType === "deliverable" && payload.approveNow) {
-    const approval = await planning.runCreateApproval("deliverable", {
-      command: decidePlanningApprovalCommand(created.id, {
-        expectedApprovalRevision: Number(created.approval_revision || 1),
-        action: "approve",
-        note: "Bei Erstellung durch CEO freigegeben.",
-      }),
-    });
-    if (!approval.ok) approvalError = "Deliverable konnte nicht freigegeben werden.";
-    else approvedTask = planningApprovalTaskFromResult(approval);
-  }
-
   const profileIds = [...new Set([created.assignee, created.owner, created.created_by].filter((value): value is string => typeof value === "string" && Boolean(value)))];
   const { data: profileRows } = profileIds.length
     ? await planning.readProfileNames(profileIds)
     : { data: [] };
   const profileNameById = new Map((profileRows || []).map((profile: { id: string; name: string }) => [profile.id, profile.name]));
 
-  const task: Task = approvedTask || mapTaskRow(created as TaskRowForMapping, profileNameById);
+  const task: Task = mapTaskRow(created as TaskRowForMapping, profileNameById);
   if (task.parentTaskId) task.parentApprovalStatus = parentApprovalStatus;
   const relation: TaskRelation | null = transaction?.relation
     ? {
@@ -537,7 +491,6 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
     : null;
 
   return NextResponse.json({
-    ok: !approvalError, task, relation, relatedTask: transaction?.relatedTask || null,
-    ...(approvalError ? { error: approvalError, code: "task_created_approval_failed" } : {}),
-  }, { status: approvalError ? 400 : 200 });
+    ok: true, task, relation, relatedTask: transaction?.relatedTask || null,
+  });
 }
