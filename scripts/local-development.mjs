@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import process from "node:process";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
+import { localSupabaseStatus } from "./lib/local-supabase-target.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const supabaseCli = resolve(root, "node_modules/.bin/supabase");
@@ -13,23 +14,6 @@ const localEnvPath = resolve(root, ".env.local");
 const seedSourcePath = resolve(root, "src/lib/seed/source.json");
 const localLoginEmail = "local-ceo@findmydoc.local";
 const localProjectId = "findmydoc-founder-execution";
-
-function isLoopbackHostname(hostname) {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
-}
-
-function assertLocalUrl(value, expectedPort, label) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`${label} is not a valid URL.`);
-  }
-  if (!isLoopbackHostname(url.hostname) || url.port !== expectedPort) {
-    throw new Error(`${label} must target a loopback host on port ${expectedPort}.`);
-  }
-  return url;
-}
 
 function runCli(args, options = {}) {
   try {
@@ -54,10 +38,8 @@ function stopStack() {
   console.log("Local Supabase stack is stopped.");
 }
 
-function readStatus() {
-  const status = JSON.parse(runCli(["status", "-o", "json"]));
-  assertLocalUrl(status.API_URL, "54321", "Local Supabase API URL");
-  assertLocalUrl(status.DB_URL, "54322", "Local Supabase database URL");
+async function readStatus() {
+  const status = await localSupabaseStatus(root);
   if (!status.ANON_KEY || !status.SERVICE_ROLE_KEY) throw new Error("Local Supabase keys are unavailable.");
   return status;
 }
@@ -645,14 +627,14 @@ async function seedLocalAuth(status, env) {
 }
 
 async function seed() {
-  const status = readStatus();
+  const status = await readStatus();
   const env = syncLocalEnv(status);
   await seedPlanningDatabase(status);
   await seedLocalAuth(status, env);
 }
 
-function dev() {
-  const status = readStatus();
+async function dev() {
+  const status = await readStatus();
   const env = syncLocalEnv(status);
   const result = spawnSync(nextCli, ["dev", "--hostname", "127.0.0.1"], {
     cwd: root,
@@ -666,10 +648,11 @@ async function main() {
   const command = process.argv[2];
   if (command === "start") {
     startStack();
-    syncLocalEnv(readStatus());
+    syncLocalEnv(await readStatus());
     return;
   }
   if (command === "stop") {
+    if (process.env.DISPOSABLE_DB_URL !== undefined) await localSupabaseStatus(root);
     stopStack();
     return;
   }
@@ -679,12 +662,13 @@ async function main() {
   }
   if (command === "reset") {
     startStack();
+    await readStatus();
     runCli(["db", "reset", "--local", "--no-seed"], { inherit: true });
     await seed();
     return;
   }
   if (command === "dev") {
-    dev();
+    await dev();
     return;
   }
   throw new Error("Usage: node scripts/local-development.mjs <start|reset|seed|dev|stop>");
