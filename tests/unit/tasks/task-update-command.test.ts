@@ -20,7 +20,7 @@ function command(profileId: string, result: TaskUpdateResult) {
     canChangeTaskStatus: () => false, githubInstallationAvailable: true,
     planningState: { beginTaskEdit }, data: { profiles: [] },
     startTransition: (action: () => void) => action(), setSaveError,
-    setStatusGuardNotice: vi.fn(), setStatusGuardTaskId: vi.fn(), syncTaskToGitHub,
+    syncTaskToGitHub,
   } as unknown as Parameters<typeof taskUpdateCommands>[0];
   return { ...taskUpdateCommands(options), save, setSaveError, syncTaskToGitHub };
 }
@@ -37,7 +37,18 @@ test("the assigned Founder can request completion and receives the server's evid
 });
 
 test("a fallback owner cannot change placement when another Founder is assigned", async () => {
-  const { updateTask, save } = command("other", { ok: true, task: { placement: "board" } });
-  expect(await updateTask(task, { placement: "board" })).toMatchObject({ ok: false, status: 403 });
+  const { updateTask, save, setSaveError } = command("other", { ok: true, task: { placement: "board" } });
+  const result = await updateTask(task, { placement: "board" });
+  expect(result).toMatchObject({ ok: false, status: 403 });
+  if (result.ok) throw new Error("Placement should be rejected");
+  expect(setSaveError).toHaveBeenLastCalledWith(result.error);
   expect(save).not.toHaveBeenCalled();
+});
+
+test("a response from the replaced session cannot publish an inline error or start GitHub sync", async () => {
+  const replaced = { ok: false, kind: "sessionSuperseded", status: 409, error: "Die Sitzung wurde ersetzt." } as const;
+  const { updateTask, setSaveError, syncTaskToGitHub } = command("assigned", replaced);
+  await expect(updateTask(task, { status: "Erledigt" })).resolves.toEqual(replaced);
+  expect(setSaveError.mock.calls).toEqual([[""]]);
+  expect(syncTaskToGitHub).not.toHaveBeenCalled();
 });

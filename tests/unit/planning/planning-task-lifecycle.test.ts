@@ -10,26 +10,29 @@ const draft = { creationRequestId: "request-a", taskType: "deliverable" as const
 const initial = { ...emptyPlanningShellState, tasks: [original] };
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 
-test("creation displays only its temporary item until authoritative task and related-record confirmation reach views and cache", async () => {
+test("new Deliverables enter only Backlog after confirmation while older Board reads preserve related updates", async () => {
   const response = deferred<{ task: Task; relatedTask: Partial<Task> & { id: string } }>();
   const oldRead = deferred<{ data: typeof initial }>();
-  const created = taskDetailStoryTask({ id: "created", title: "New proposal", updatedAt: "opaque/new", approvalStatus: "proposed", sprintId: "" });
+  const created = taskDetailStoryTask({ id: "created", title: draft.title, updatedAt: "opaque/new", placement: "backlog", approvalStatus: null });
   const { planning } = createPlanningState({ userId: "user", initialData: initial, adapter: {
-    readWorkspace: () => oldRead.promise,
+    readWorkspace: workspace => workspace === "planning" ? oldRead.promise : Promise.resolve({ data: { ...initial, tasks: [created] } }),
     createTask: () => response.promise,
     saveTask: async () => ({ task: original }),
   } });
   const refresh = planning.refreshWorkspace("planning");
   const create = planning.createTask(draft);
-  expect(planning.board().tasks.find(task => task.title === "New proposal")).toMatchObject({ approvalStatus: "proposed", sprintId: "" });
+  expect(planning.taskLifecycle()).toMatchObject([{ kind: "create", phase: "saving", submitted: { title: draft.title } }]);
+  expect(planning.board().tasks.map(task => task.id)).toEqual([original.id]);
   expect(planning.protectedCache()?.tasks).toHaveLength(1);
   response.resolve({ task: created, relatedTask: { id: original.id, status: "Blockiert", updatedAt: "opaque/related" } });
   await expect(create).resolves.toMatchObject({ ok: true, task: { id: "created" } });
   oldRead.resolve({ data: initial });
   await refresh;
-  expect(planning.board().tasks.map(task => task.id).sort()).toEqual(["created", "existing"]);
+  expect(planning.board().tasks.map(task => task.id)).toEqual([original.id]);
+  await expect(planning.refreshWorkspace("backlog")).resolves.toBe(true);
+  expect(planning.backlog().model.items).toMatchObject([{ id: created.id, placement: "backlog", approvalStatus: null }]);
   expect(planning.taskDetail(original.id).task).toMatchObject({ status: "Blockiert", updatedAt: "opaque/related" });
-  expect(planning.protectedCache()?.tasks.find(task => task.id === created.id)).toMatchObject({ approvalStatus: "proposed", sprintId: "", updatedAt: "opaque/new" });
+  expect(planning.protectedCache("backlog")?.tasks).toMatchObject([{ id: created.id, placement: "backlog", updatedAt: "opaque/new" }]);
 });
 
 

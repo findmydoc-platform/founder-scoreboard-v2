@@ -40,7 +40,7 @@ function PlanningOwnerContent() {
   const { updateTask } = useTaskUpdateCommand({
     planningState: owner.planningState, data: owner.data,
     currentProfile: storyProfile, canChangeTaskStatus: () => true,
-    githubInstallationAvailable: false, setSaveError: setError, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {},
+    githubInstallationAvailable: false, setSaveError: setError,
     syncTaskToGitHub: () => {}, startTransition: operation => operation(),
   });
   return <main>
@@ -107,8 +107,8 @@ function BoardEditingStory({ loseResponse = false }: { loseResponse?: boolean })
     return () => window.removeEventListener("planning-story-background", background);
   }, [owner, server]);
   const [, setError] = useState("");
-  const { updateTask } = useTaskUpdateCommand({ planningState: owner.planning, data, currentProfile: storyProfile, canChangeTaskStatus: () => true, githubInstallationAvailable: false, setSaveError: setError, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {}, syncTaskToGitHub: () => {}, startTransition: action => action() });
-  const board = usePlanningBoardState({ planningState: owner.planning, data, canChangeTaskStatus: () => true, updateTask, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {} });
+  const { updateTask } = useTaskUpdateCommand({ planningState: owner.planning, data, currentProfile: storyProfile, canChangeTaskStatus: () => true, githubInstallationAvailable: false, setSaveError: setError, syncTaskToGitHub: () => {}, startTransition: action => action() });
+  const board = usePlanningBoardState({ planningState: owner.planning, data, canChangeTaskStatus: () => true, updateTask, setSaveError: setError });
   const openTaskPanel = () => {};
   const controller = { ...board, planningState: owner.planning, data, visibleTasks: data.tasks, canChangeTaskStatus: () => true, canManageFinalTaskStatus: true, canManageTaskMeta: true, filters: { initiativeId: "Alle" }, filtersAvailable: true, openTaskPanel, startTaskPanel: openTaskPanel, planningLevel: "deliverable", planningParentFilterId: "all", selectedTaskId: null, setFilters: () => {}, setTaskDialogDefaults: () => {}, setView: () => {}, viewerOpenSubIssueIdsByDeliverableId: {}, view: "board" } as unknown as PlanningAppController;
   return <><output aria-label="Board write attempts">{attempts}</output><PlanningTaskViewRenderer controller={controller} /></>;

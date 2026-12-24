@@ -10,8 +10,6 @@ import type { ApprovalDecisionAction, Task } from "@/lib/types";
 export function useTaskMutationCommands(options: TaskMutationCommandContext) {
   const {
     closeTaskPanel,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setTaskDialogDefaults,
   } = options;
 
@@ -20,8 +18,6 @@ export function useTaskMutationCommands(options: TaskMutationCommandContext) {
   });
   const { updateTask } = useTaskUpdateCommand({
     ...options,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     syncTaskToGitHub,
   });
   const { createTask } = useTaskCreateCommand({
@@ -36,17 +32,13 @@ export function useTaskMutationCommands(options: TaskMutationCommandContext) {
 
   const decideTaskApproval = (task: Task, action: ApprovalDecisionAction, note = "") => {
     options.setSaveError("");
-    if (action === "reject") {
-      options.startTransition(async () => {
-        const result = await options.planningState.rejectTask(task, note);
-        if (result.ok) closeTaskPanel();
-        else options.setSaveError(result.error);
-      });
-      return;
-    }
     options.startTransition(async () => {
-      const result = await options.planningState.decideTaskApproval(task,action,note);
-      if(!result.ok)options.setSaveError(result.error);
+      const result = await options.planningState.decideInitiativeApproval(task, action, note);
+      if (result.ok) {
+        if (action === "reject") closeTaskPanel();
+      } else {
+        options.setSaveError(result.error);
+      }
     });
   };
 
