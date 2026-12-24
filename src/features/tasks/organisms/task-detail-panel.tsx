@@ -10,10 +10,8 @@ import { useTaskDiscardGuard } from "@/features/tasks/hooks/use-task-discard-gua
 import { TaskDiscardChangesDialog } from "@/features/tasks/molecules/task-discard-changes-dialog";
 import { TaskDetailPanelHeader } from "@/features/tasks/molecules/task-detail-panel-header";
 import { TaskDetailSurface } from "@/features/tasks/organisms/task-detail-surface";
-import { clearTaskReviewDraft } from "@/features/reviews/hooks/use-task-review-draft";
-import type { ReviewEvidenceSubmission } from "@/features/reviews/model/review-evidence";
 import { useModalDialog } from "@/shared/hooks/use-modal-dialog";
-import type { ApprovalDecisionAction, AuthenticatedProfile, Profile, ReviewDecision, Sprint, Task, TaskActivity, TaskBlocker, TaskComment, TaskExternalComment, TaskRelation, TaskRelationType, TaskReview, TaskReviewChecklist } from "@/lib/types";
+import type { ApprovalDecisionAction, AuthenticatedProfile, Profile, Task, TaskActivity, TaskBlocker, TaskComment, TaskExternalComment, TaskRelation, TaskRelationType } from "@/lib/types";
 
 import type { TaskDetailTabId } from "@/features/tasks/molecules/task-detail-tabs";
 
@@ -27,7 +25,6 @@ type Props = {
   comments: TaskComment[];
   externalComments: TaskExternalComment[];
   activities: TaskActivity[];
-  reviews: TaskReview[];
   detailDataError: string;
   detailDataLoading: boolean;
   onRetryDetailData?: () => void;
@@ -36,7 +33,6 @@ type Props = {
   blockers: TaskBlocker[];
   subIssues: Task[];
   teamProfiles: Profile[];
-  sprints: Sprint[];
   allTasks: Task[];
   relations: TaskRelation[];
   currentProfile?: Pick<AuthenticatedProfile, "id" | "name" | "platformRole"> | null;
@@ -73,9 +69,6 @@ type Props = {
   onReportBlocker: (payload: { reason: string; impact: string; needsHelpFrom: string }) => Promise<TaskActionResult>;
   onCreateSubIssue: () => void;
   onSyncGitHub: (options?: { createIfMissing?: boolean }) => void;
-  onReview: (task: Task, decision: ReviewDecision, score: number, checklist: TaskReviewChecklist, comment: string) => Promise<boolean> | boolean | void;
-  onReopenReview: (task: Task, evidence?: ReviewEvidenceSubmission) => Promise<boolean> | boolean | void;
-  onWithdrawReview: (task: Task, reason: string) => Promise<boolean> | boolean | void;
   onWithdraw: (reason: string) => void;
   onAddRelation: (payload: { relationType: TaskRelationType; relatedTaskId: string; note: string }, basis?: Task) => Promise<TaskActionResult>;
   onRemoveRelation: (relation: TaskRelation) => void;
@@ -90,12 +83,6 @@ export function TaskDetailPanel({ onClose, restoreFocusRef, ...surfaceProps }: P
   const { discard, keepEditing, open: discardDialogOpen, request: requestDiscard } = discardGuard;
   const requestClose = () => requestDiscard(onClose);
   const requestBack = () => requestDiscard(() => onBack?.());
-  const discardChanges = () => {
-    if (taskSurfaceProps.task.reviewStatus === "requested") {
-      clearTaskReviewDraft(taskSurfaceProps.task.id, taskSurfaceProps.task.reviewRequestedAt || "", taskSurfaceProps.currentProfile?.id || "");
-    }
-    discard();
-  };
   const dialogRef = useModalDialog<HTMLDivElement>({ open: true, onClose: requestClose, closeDisabled: discardDialogOpen, restoreFocusRef });
 
   useEffect(() => {
@@ -122,14 +109,13 @@ export function TaskDetailPanel({ onClose, restoreFocusRef, ...surfaceProps }: P
           aria-label="Detailpanel schließen"
           onClick={requestClose}
         />
-        <aside className={`${taskSurfaceProps.task.reviewStatus === "requested" ? "max-w-[1060px]" : "max-w-[920px]"} absolute inset-y-0 right-0 z-10 flex w-full flex-col overflow-hidden border-l border-slate-200 bg-white shadow-xl transition-[max-width] duration-200`}>
+        <aside className="absolute inset-y-0 right-0 z-10 flex w-full max-w-[920px] flex-col overflow-hidden border-l border-slate-200 bg-white shadow-xl">
           <TaskDetailPanelHeader
             task={taskSurfaceProps.task}
             previousTask={previousTask}
             onBack={onBack ? requestBack : undefined}
             onClose={requestClose}
             onRequestFullPage={(href) => {
-              if (taskSurfaceProps.task.reviewStatus === "requested") return true;
               if (!overviewDirty) return true;
               requestDiscard(() => router.push(href));
               return false;
@@ -148,7 +134,7 @@ export function TaskDetailPanel({ onClose, restoreFocusRef, ...surfaceProps }: P
       </div>
       <TaskDiscardChangesDialog
         open={discardDialogOpen}
-        onDiscard={discardChanges}
+        onDiscard={discard}
         onKeepEditing={keepEditing}
       />
     </>

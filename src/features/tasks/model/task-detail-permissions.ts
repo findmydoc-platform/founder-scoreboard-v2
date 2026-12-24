@@ -13,7 +13,6 @@ export type TaskDetailPermissions = {
   canComment: boolean;
   canCreateSubIssue: boolean;
   canEditBrief: boolean;
-  canEditChecklist: boolean;
   canEditEvidence: boolean;
   canEditNotes: boolean;
   canCompleteSubIssue: boolean;
@@ -37,10 +36,12 @@ export function taskOwnedByProfile(task: Pick<Task, "assigneeId" | "ownerId">, p
 export function taskDetailPermissions({
   task,
   profile,
+  parentStatus,
   unrestricted = false,
   operationalCorrection = false,
 }: {
   task: TaskPermissionTask;
+  parentStatus?: string;
   profile?: (TaskPermissionProfile & { name?: string }) | null;
   unrestricted?: boolean;
   operationalCorrection?: boolean;
@@ -51,26 +52,26 @@ export function taskDetailPermissions({
   const ownsTask = role === "founder" && taskOwnedByProfile(task, profile);
   const isCorrection = Boolean(profile?.id && operationalCorrection);
   const isStrategic = task.taskType === "epic" || task.taskType === "initiative";
-  const canUpdateStatus = isLead || ownsTask || (isStrategic && isCorrection);
-  const canWorkOnTask = canUpdateStatus || isCorrection;
   const isSubIssue = task.taskType === "sub_issue";
+  const lockedByParent = isSubIssue && normalizeStatus(parentStatus || "") === "Erledigt";
+  const canUpdateStatus = !lockedByParent && (isLead || ownsTask || (isStrategic && isCorrection));
+  const canWorkOnTask = !lockedByParent && (canUpdateStatus || isCorrection);
   const isDeliverable = task.taskType === "deliverable";
-  const completed = task.status === "Erledigt";
+  const completed = normalizeStatus(task.status || "") === "Erledigt";
 
   return {
     canChangePlacement: isDeliverable && canUpdateStatus && (!completed || task.placement === "backlog"),
     canComment: isContributor,
     canCreateSubIssue: !completed && isDeliverable && isContributor,
     canEditBrief: !completed && canWorkOnTask,
-    canEditChecklist: false,
-    canEditEvidence: !completed && isDeliverable && canWorkOnTask,
+    canEditEvidence: !completed && (isDeliverable || isSubIssue) && canWorkOnTask,
     canEditNotes: !completed && !isSubIssue && canWorkOnTask,
     canCompleteSubIssue: !completed && isSubIssue && canUpdateStatus,
     canManageFinalStatus: isStrategic ? unrestricted || role === "ceo" : isDeliverable && canUpdateStatus,
     canManageReviewOwner: false,
-    canManageTaskMeta: !completed && (isLead || isCorrection),
+    canManageTaskMeta: !completed && !lockedByParent && (isLead || isCorrection),
     canOpenReview: false,
-    canPrioritize: !completed && task.taskType !== "epic" && isLead,
+    canPrioritize: !completed && !lockedByParent && !isSubIssue && task.taskType !== "epic" && isLead,
     canReopenSubIssue: isSubIssue && canUpdateStatus,
     canReportBlocker: !completed && canWorkOnTask,
     canReparentSubIssue: !completed && isSubIssue && canUpdateStatus,

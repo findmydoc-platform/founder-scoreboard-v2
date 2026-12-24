@@ -52,6 +52,10 @@ export type PlanningTaskDetailView = {
   children: readonly Task[];
   childrenReadStatus: PlanningReadStatus;
   childrenCoverage: "not-loaded" | "loading" | "partial" | "complete" | "complete-empty" | "stale" | "failed" | "forbidden";
+  childEvidence?: {
+    status: PlanningReadStatus;
+    summary?: import("@/features/tasks/model/sub-issue-evidence").CompleteSubIssueEvidence;
+  };
   childProgress: ReturnType<typeof import("@/features/tasks/model/task-card-presentation").taskChildProgress> | null;
   scopedRead?: boolean;
   areaReadStatus?: Record<"discussion" | "timeline" | "relationships", PlanningReadStatus>;

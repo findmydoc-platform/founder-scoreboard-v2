@@ -25,7 +25,7 @@ function WithdrawalStory() {
   return <main className="p-4">
     <output aria-label="Removal writes">{writes}</output><output aria-label="Removal checks">{reads}</output>
     <p aria-label="Active tasks">{data.tasks.map(task => task.title).join(", ")}</p>
-    {data.tasks.some(task => task.id === root.id) ? <TaskDetailHeaderActions task={root} canEditOverview={false} canManageReviewOwner={false} canWithdrawTask githubInstallationAvailable={false} pending={false} onEditOverview={() => {}} onShowReviewSetup={() => {}} onSyncGitHub={() => {}} onWithdraw={reason => { withdrawTask(root, reason); }} /> : null}
+    {data.tasks.some(task => task.id === root.id) ? <TaskDetailHeaderActions task={root} canEditOverview={false} canSyncGitHub={false} canWithdrawTask githubInstallationAvailable={false} pending={false} onEditOverview={() => {}} onSyncGitHub={() => {}} onWithdraw={reason => { withdrawTask(root, reason); }} /> : null}
     {owner.planning.taskLifecycle().map(operation => <TaskLifecycleNotice key={operation.id} operation={operation} onCheck={id => owner.planning.checkTaskLifecycle(id)} />)}
   </main>;
 }

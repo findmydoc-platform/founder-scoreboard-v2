@@ -90,8 +90,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
     epicDialogDefaults,
     isPending,
     openTaskPanel,
-    reopenReviewTask,
-    reviewTask,
     removeTaskRelation,
     reportTaskBlocker,
     selectedInitiative,
@@ -113,7 +111,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
     updateTask,
     uploadTaskAttachment,
     withdrawTask,
-    withdrawReviewTask,
     currentProfile,
     source,
     taskPanelPreviousTask,
@@ -143,7 +140,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
           comments={selectedTaskComments}
           externalComments={selectedTaskExternalComments}
           activities={selectedTaskActivity}
-          reviews={data.taskReviews.filter((review) => review.taskId === selectedTask.id)}
           detailDataError={selectedTaskDetailError}
           detailDataLoading={selectedTaskDetailLoading}
           onRetryDetailData={retrySelectedTaskDetail}
@@ -151,7 +147,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
           blockers={selectedTaskBlockers}
           subIssues={selectedTaskSubIssues}
           teamProfiles={data.profiles}
-          sprints={data.sprints}
           initiative={selectedInitiative}
           currentProfile={currentProfile}
           operationalCorrection={controller.canCorrectOperationally}
@@ -198,9 +193,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
             status: "Offen",
           })}
           onSyncGitHub={(options) => syncTaskToGitHub(selectedTask, options)}
-          onReview={reviewTask}
-          onReopenReview={reopenReviewTask}
-          onWithdrawReview={withdrawReviewTask}
           onWithdraw={(reason) => withdrawTask(selectedTask, reason)}
           onAddRelation={(payload, basis) => addTaskRelation(basis || selectedTask, payload)}
           onRemoveRelation={(relation) => removeTaskRelation(selectedTask, relation)}

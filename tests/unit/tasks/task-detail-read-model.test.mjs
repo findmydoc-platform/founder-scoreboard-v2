@@ -63,7 +63,8 @@ function createSupabaseFixture(options = {}) {
       if (id === "target") return { data: options.missingTarget ? null : selectRow(target), error: null };
       if (id === "parent") return { data: selectRow(rows.parent), error: null };
       if (parentId === "target") {
-        let data = options.children || [rows.child];
+        const scopedFilters = call.eq.filter(([key]) => key === "project_id" || key === "task_type");
+        let data = (options.children || [rows.child]).filter(row => scopedFilters.every(([key, value]) => row[key] === value));
         const count = data.length;
         if (call.range) data = data.slice(call.range[0], call.range[1] + 1);
         if (options.upstreamCap) data = data.slice(0, options.upstreamCap);
@@ -98,7 +99,8 @@ function createSupabaseFixture(options = {}) {
     if (call.table === "task_blockers") return { data: [], error: null };
     if (call.table === "task_links") {
       const ids = call.in.find(([field]) => field === "task_id")?.[1] || [];
-      let data = (options.links || []).filter((link) => ids.includes(link.task_id));
+      const types = call.in.find(([field]) => field === "type")?.[1];
+      let data = (options.links || []).filter((link) => ids.includes(link.task_id) && (!types || types.includes(link.type)));
       const count = data.length;
       if (call.range) data = data.slice(call.range[0], call.range[1] + 1);
       else data = data.slice(0, 1000);
@@ -173,6 +175,39 @@ const { createSupabaseTaskDetailReadModel } = await importTestModule(
     "@/lib/sprint-review-window": { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS: 48 },
   },
 );
+
+test("detail evidence reads ordered links and provider PRs only for same-project direct Sub-Issues", async () => {
+  const parent = "target";
+  const project = "findmydoc-founder-execution";
+  const direct = { id: "child", title: "Verify result", parent_task_id: parent, project_id: project, task_type: "sub_issue", sort_order: 1, evidence_link: "https://proof.example/legacy" };
+  const sibling = { ...direct, id: "another-child", title: "Second source", sort_order: 2, evidence_link: null };
+  const unrelated = [
+    { ...direct, id: "foreign-project", project_id: "another-project" },
+    { ...direct, id: "not-a-sub-issue", task_type: "initiative" },
+  ];
+  const links = [
+    { id: 2, task_id: direct.id, type: "evidence", url: "https://proof.example/result", position: 1 },
+    { id: 3, task_id: sibling.id, type: "github_pull_request", label: "Verify PR", url: "https://github.com/example/project/pull/42", position: 1, metadata: { repository: "example/project", number: 42, status: "merged" } },
+    ...unrelated.map((task, index) => ({ id: index + 10, task_id: task.id, type: "evidence", url: "https://proof.example/foreign", position: 1 })),
+  ];
+  const supabase = createSupabaseFixture({ children: [direct, sibling, ...unrelated], links });
+  const result = await createSupabaseTaskDetailReadModel(supabase).load(
+    { itemId: parent, area: "child-evidence" },
+    { authorized: true, actorProfileId: "person" },
+  );
+
+  assert.equal(result.status, "ready");
+  assert.equal(result.model.readArea, "child-evidence");
+  assert.equal(result.model.childEvidence.count, 3);
+  assert.deepEqual(result.model.childEvidence.groups.map(group => [group.source.id, group.entries.map(link => link.url)]), [
+    [direct.id, ["https://proof.example/result", "https://proof.example/legacy"]],
+    [sibling.id, ["https://github.com/example/project/pull/42"]],
+  ]);
+  assert.equal(result.model.childEvidence.groups[1].entries[0].pullRequest.status, "merged");
+  assert.deepEqual(result.model.children, []);
+  assert.deepEqual(supabase.calls.filter(call => call.table === "task_links").map(call => call.in[0][1]), [[direct.id, sibling.id]]);
+  assert.equal(supabase.calls.some(call => call.table === "task_comments" || call.table === "profiles"), false);
+});
 
 test("task detail read model rejects unauthorized reads before querying", async () => {
   const supabase = createSupabaseFixture();
