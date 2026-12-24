@@ -18,13 +18,12 @@ export async function loadPlanningTeamMetrics(supabase: SupabaseClient, context:
     || !Number.isFinite(Date.parse(frame.evaluated_at)) || frame.valid_until !== null
     || !metrics || typeof metrics !== "object" || Array.isArray(metrics) || !Object.hasOwn(metrics, context.actorProfileId)
     || Object.entries(metrics).some(([id, value]) => !id || !value || !Number.isSafeInteger(value.openTasks) || value.openTasks < 0
-      || !Number.isSafeInteger(value.highPriorityTasks) || value.highPriorityTasks < 0 || value.highPriorityTasks > value.openTasks
-      || !Number.isSafeInteger(value.loadHours))) return { status: "unavailable" };
+      || !Number.isSafeInteger(value.highPriorityTasks) || value.highPriorityTasks < 0 || value.highPriorityTasks > value.openTasks)) return { status: "unavailable" };
   const publication = await context.publicationSource.read(context.signal);
   if (publication.status !== "ready") return { status: publication.status };
   if (context.signal?.aborted) return { status: "unavailable" };
   if (context.authorityDeadline <= Date.now()) return { status: "forbidden" };
   if (publication.revision !== frame.source_revision) return { status: "staleContinuation" };
   return { status: "ready", model: { revision: frame.source_revision, scopeRevision: frame.source_revision, observedAt: frame.evaluated_at,
-    validUntil: null, coverage: "complete", metricsByProfileId: Object.fromEntries(Object.entries(metrics).map(([id, value]) => [id, { openTasks: value.openTasks, highPriorityTasks: value.highPriorityTasks, loadHours: value.loadHours }])) } };
+    validUntil: null, coverage: "complete", metricsByProfileId: Object.fromEntries(Object.entries(metrics).map(([id, value]) => [id, { openTasks: value.openTasks, highPriorityTasks: value.highPriorityTasks }])) } };
 }

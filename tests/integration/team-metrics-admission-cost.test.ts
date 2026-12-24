@@ -17,9 +17,9 @@ test("Team metrics retain complete DTO and authority with one fresh profile guar
   if (reference.status !== "ready") throw new Error("Complete Team metric reference unavailable");
   const data = planningWorkspaceModelToPlanningShellState(reference.model);
   const expected = Object.fromEntries(data.profiles.map(person => [person.id, teamMemberStats(data.tasks, person)]));
-  expect(expected[f.actors.founder.profileId]).toEqual({ openTasks: 2, highPriorityTasks: 1, loadHours: 8 });
-  expect(expected[f.actors.ceo.profileId]).toEqual({ openTasks: 1, highPriorityTasks: 0, loadHours: 0 });
-  expect(expected[f.actors.other.profileId]).toEqual({ openTasks: 0, highPriorityTasks: 0, loadHours: 0 });
+  expect(expected[f.actors.founder.profileId]).toEqual({ openTasks: 2, highPriorityTasks: 1 });
+  expect(expected[f.actors.ceo.profileId]).toEqual({ openTasks: 1, highPriorityTasks: 0 });
+  expect(expected[f.actors.other.profileId]).toEqual({ openTasks: 0, highPriorityTasks: 0 });
 
   const { GET } = await importTestModule("src/app/api/team-data/route.ts", { "server-only": {} });
   const before = f.observed.length;

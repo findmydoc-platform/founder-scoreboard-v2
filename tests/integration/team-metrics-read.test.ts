@@ -40,14 +40,14 @@ test("Team aggregates retain complete association, open-priority and all-hours s
   const foreignTask = data.tasks.find(task => task.id === `${f.prefix}-metric-foreign`)!;
   expect(foreignTask).toMatchObject({ assigneeId: foreign, ownerId: target, assignee: profile.name });
   expect(data.tasks.find(task => task.id === `${f.prefix}-metric-unassigned`)).toMatchObject({ assigneeId: "", assignee: "", ownerId: "", owner: "" });
-  const expected = { openTasks: 1011, highPriorityTasks: 3, loadHours: 2059 };
+  const expected = { openTasks: 1011, highPriorityTasks: 3 };
   expect(teamMemberStats(data.tasks, profile)).toEqual(expected);
   expect(data.tasks.find(task => task.id === id(1008))?.sprintId).toBe(sprint);
   expect(data.sprints.find(value => value.id === sprint)?.endDate).toBe("2020-01-10");
   expect(data.tasks.find(task => task.id === `${f.prefix}-metric-proposal`)?.approvalStatus).toBe("proposed");
   expect(data.tasks.find(task => task.id === `${f.prefix}-metric-child`)?.taskType).toBe("sub_issue");
-  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === foreign)!)).toEqual({ openTasks: 2, highPriorityTasks: 1, loadHours: 13 });
-  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === f.actors.ceo.profileId)!)).toEqual({ openTasks: 1, highPriorityTasks: 0, loadHours: 0 });
+  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === foreign)!)).toEqual({ openTasks: 2, highPriorityTasks: 1 });
+  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === f.actors.ceo.profileId)!)).toEqual({ openTasks: 1, highPriorityTasks: 0 });
 
   const { GET } = await importTestModule("src/app/api/team-data/route.ts", { "server-only": {} });
   const before = f.observed.length;
@@ -80,7 +80,7 @@ test("Team metrics preserve mapped read roles and deny unmapped, unauthenticated
     expect(body.readAuthority.userId).toBe(f.actors[actor].userId);
     expect(body.readAuthority.deadline).toBeGreaterThan(Date.now());
     expect(body.model.coverage).toBe("complete");
-    expect(body.model.metricsByProfileId[f.actors.other.profileId]).toEqual({ openTasks: 0, highPriorityTasks: 0, loadHours: 0 });
+    expect(body.model.metricsByProfileId[f.actors.other.profileId]).toEqual({ openTasks: 0, highPriorityTasks: 0 });
   }
   const unmapped = await GET(f.request("unmapped", "/api/team-data?area=metrics"));
   expect(unmapped.status).toBe(403); expect(await unmapped.json()).not.toHaveProperty("model");
