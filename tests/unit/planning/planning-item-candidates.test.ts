@@ -5,7 +5,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { PlanningItemCandidatePage, PlanningItemCandidateQuery } from "@/features/planning-items/model/planning-item-candidates";
 import type { TaskDetailModel } from "@/features/tasks/model/task-detail-read-model";
 
-const actor = { id: "candidate-reader", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
+const actor = { id: "candidate-reader", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
 const task = taskDetailStoryTask({ id: "loaded-deliverable" });
 const query: PlanningItemCandidateQuery = { view: "candidates", kind: "initiative", query: " Säulen ", limit: 20 };
 const item = { id: "off-page-initiative", title: "Säulen außerhalb des Boards", taskType: "initiative" as const, parentTaskId: "", approvalStatus: "approved", updatedAt: "2026-11-01T12:00:00Z" };

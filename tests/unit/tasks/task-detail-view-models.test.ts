@@ -54,7 +54,6 @@ const profiles: Profile[] = [
     name: "Sebastian",
     platformRole: "founder",
     orgRole: "Founder",
-    weeklyCapacity: 40,
     color: "blue",
     githubLogin: "",
   },

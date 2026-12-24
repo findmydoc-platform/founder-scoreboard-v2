@@ -11,7 +11,7 @@ import type { PlanningFilterPreferences, PlanningShellState, Profile, Task } fro
 function completeFixture(): PlanningShellState {
   return {
     ...emptyPlanningShellState,
-    profiles: fixture.profiles.map(profile => ({ orgRole: "", githubLogin: "", weeklyCapacity: 20, ...profile })) as Profile[],
+    profiles: fixture.profiles.map(profile => ({ orgRole: "", githubLogin: "", ...profile })) as Profile[],
     tasks: fixture.tasks.map(task => ({ ...fixture.taskDefaults, placement: "board", ...task })) as Task[],
     sprints: fixture.sprints as PlanningShellState["sprints"],
     taskRelations: fixture.relationships as PlanningShellState["taskRelations"],

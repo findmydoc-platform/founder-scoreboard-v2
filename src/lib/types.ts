@@ -44,7 +44,6 @@ export type Profile = {
   deputyActiveFrom?: string;
   deputyActiveUntil?: string;
   focus?: string;
-  weeklyCapacity?: number;
   color?: string;
   avatarUrl?: string;
   googleChatUserId?: string;

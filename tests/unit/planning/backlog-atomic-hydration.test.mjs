@@ -6,7 +6,7 @@ const { DEFAULT_BACKLOG_FILTERS } = await importTestModule("src/features/backlog
 function fixture() {
   const deadline=Date.now()+60_000;
   const item={...Object.fromEntries(taskRowColumns.map(key=>[key,null])),id:"bounded-item",task_type:"deliverable",placement:"backlog",title:"Bounded Item",status:"Offen",owner:"bounded-person",assignee:"bounded-person",created_by:"bounded-person",updated_at:"2026-11-01T12:00:00Z",task_dependencies:[{note:"Existing dependency"}],task_notes:{note:"Omitted private note"}};
-  const person={id:"bounded-person",name:"Known person",platform_role:"founder",org_role:"Founder",github_login:"",deputy_for:null,deputy_active_from:null,deputy_active_until:null,focus:null,weekly_capacity:40,profile_color:null};
+  const person={id:"bounded-person",name:"Known person",platform_role:"founder",org_role:"Founder",github_login:"",deputy_for:null,deputy_active_from:null,deputy_active_until:null,focus:null,profile_color:null};
   const data={status:"ready",source_revision:"atomic-source",observed_at:new Date().toISOString(),valid_until:new Date(deadline).toISOString(),item_ids:[item.id],context_ids:[],rank_by_id:{[item.id]:1},parent_progress_by_id:{},total:1,hydrated_items:[item],hydrated_people:[person],hydrated_sprints:[]};
   const calls=[];
   const database={rpc(name){calls.push(name);return Promise.resolve({data,error:null});},from(){throw Error("No separate data dispatch or compatibility fallback");}};

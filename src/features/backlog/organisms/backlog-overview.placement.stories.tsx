@@ -13,8 +13,8 @@ import { BacklogOverview } from "./backlog-overview";
 
 const founder: AuthenticatedProfile = { id: "founder", name: "Mara Weber", platformRole: "founder", githubLogin: "" };
 const people = [
-  { ...founder, orgRole: "Founder", weeklyCapacity: 40 },
-  { ...founder, id: "other", name: "Noah Fischer", orgRole: "Founder", weeklyCapacity: 40 },
+  { ...founder, orgRole: "Founder" },
+  { ...founder, id: "other", name: "Noah Fischer", orgRole: "Founder" },
 ];
 const tasks = [
   taskDetailStoryTask({ id: "open", title: "Offen ohne Initiative", placement: "backlog", approvalStatus: "proposed", ownerId: founder.id, updatedAt: "open-r1", order: 10 }),

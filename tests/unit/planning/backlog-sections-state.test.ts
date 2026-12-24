@@ -7,7 +7,7 @@ import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-m
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import type { Task } from "@/lib/types";
 
-const actor={id:"section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"",weeklyCapacity:40};
+const actor={id:"section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:""};
 const primary=normalizeBacklogSelection({view:"backlog",filters:{...DEFAULT_BACKLOG_FILTERS,level:"epic",query:"Epic search"},limit:20})!;
 const orphanInitiatives=normalizeBacklogSelection({...primary,section:"orphanInitiatives"})!;
 const orphanDeliverables=normalizeBacklogSelection({...primary,section:"orphanDeliverables"})!;

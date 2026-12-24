@@ -55,7 +55,6 @@ function task(overrides: Partial<Task>): Task {
 const owner = {
   id: "founder-1",
   name: "Sebastian",
-  weeklyCapacity: 20,
 } as Profile;
 
 const model: BacklogModel = {

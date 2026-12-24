@@ -4,7 +4,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { PublishedTeamWorkweeksCard } from "./published-team-workweeks-card";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
 
-const profile = { id: "sebastian", name: "Sebastian", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "sebastian", weeklyCapacity: 40, color: "#2563eb" };
+const profile = { id: "sebastian", name: "Sebastian", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "sebastian", color: "#2563eb" };
 const workweek = {
   id: "confirmed", ownerProfileId: profile.id, effectiveFrom: "2026-09-07", effectiveTo: null,
   timezone: "Europe/Berlin", publicationRevision: 1, lastSyncAt: "2026-09-07T07:00:00.000Z",

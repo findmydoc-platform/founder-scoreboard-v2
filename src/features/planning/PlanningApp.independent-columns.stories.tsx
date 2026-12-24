@@ -15,7 +15,7 @@ import { taskStatuses } from "@/lib/status";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 import { mockAccountLifecycle } from "../../../tests/helpers/account-lifecycle-browser-fixture";
 
-const profile: Profile = { id: "independent-person", name: "Synthetic Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+const profile: Profile = { id: "independent-person", name: "Synthetic Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "" };
 const user = { id: "independent-user", email: "independent@example.test" } as User;
 const session = { user, userId: user.id, revision: "independent-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const open = taskDetailStoryTask({ id: "independent-open", placement: "board", title: "Synthetic ready open card", status: "Offen", assigneeId: profile.id, ownerId: profile.id });

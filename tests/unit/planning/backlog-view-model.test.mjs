@@ -10,8 +10,8 @@ function basePlanningShellState() {
   return {
     project: { id: "findmydoc-founder-execution", name: "findmydoc Planning", range: "" },
     people: [
-      { id: "ceo", name: "CEO", weeklyCapacity: 20 },
-      { id: "deputy", name: "Deputy", weeklyCapacity: 22 },
+      { id: "ceo", name: "CEO" },
+      { id: "deputy", name: "Deputy" },
     ],
     packages: [
       { id: "initiative-1", title: "Ärzte gewinnen", goal: "", priority: "P1", sortOrder: 10 },

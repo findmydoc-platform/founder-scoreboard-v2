@@ -21,7 +21,7 @@ function WithdrawalStory() {
     readTaskDetail: async () => { setReads(count => count + 1); throw Object.assign(new Error("Not found"), { status: 404 }); },
   } }));
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
-  const { withdrawTask } = useTaskWithdrawCommand({ planningState: owner.planning, currentProfile: { id: "ceo", name: "CEO", platformRole: "ceo", orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 }, closeTaskPanel: () => {}, setSaveError: setError, startTransition: action => action() });
+  const { withdrawTask } = useTaskWithdrawCommand({ planningState: owner.planning, currentProfile: { id: "ceo", name: "CEO", platformRole: "ceo", orgRole: "CEO", githubLogin: "" }, closeTaskPanel: () => {}, setSaveError: setError, startTransition: action => action() });
   return <main className="p-4">
     <output aria-label="Removal writes">{writes}</output><output aria-label="Removal checks">{reads}</output>
     <p aria-label="Active tasks">{data.tasks.map(task => task.title).join(", ")}</p>

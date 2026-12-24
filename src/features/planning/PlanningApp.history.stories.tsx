@@ -15,7 +15,7 @@ import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { planningWorkspaceHydration } from "./model/planning-workspace-hydration";
 import { PlanningStateProvider } from "./organisms/planning-state-provider";
 
-const profile: Profile = { id: "history-person", name: "Mara Beispiel", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person", weeklyCapacity: 40 };
+const profile: Profile = { id: "history-person", name: "Mara Beispiel", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person" };
 const user = { id: "history-user", email: "history@example.com" } as User;
 const session = { user, userId: user.id, revision: "history-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const active = taskDetailStoryTask({ id: "history-active", title: "Anforderungen für den Launch klären", status: "Offen", placement: "board", assigneeId: profile.id, assignee: profile.name, workstream: "Produkt", fixedDate: "2027-01-15", acceptanceCriteria: "Anforderungen abgestimmt" });

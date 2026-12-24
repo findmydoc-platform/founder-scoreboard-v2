@@ -11,7 +11,7 @@ import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-
 import { expectApplicationHeader } from "../../../../tests/helpers/application-header-browser-contract";
 import { mockAccountLifecycle } from "../../../../tests/helpers/account-lifecycle-browser-fixture";
 
-const profile = { id: "phone-planning-profile", name: "Mara", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "phone-planning", weeklyCapacity: 20 };
+const profile = { id: "phone-planning-profile", name: "Mara", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "phone-planning" };
 const user = { id: "phone-planning-user", email: "mara@example.test", app_metadata: {}, user_metadata: { name: "Mara" }, aud: "authenticated", created_at: "2026-01-01T00:00:00Z" } satisfies User;
 const data = { ...emptyPlanningShellState, project: { ...emptyPlanningShellState.project, name: "findmydoc", range: "November 2026" }, profiles: [profile] };
 const headerData: PlanningHeaderData = { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([{ id: "guide", name: "Team guide", category: "knowledge", url: "https://example.com/guide", previewImageUrl: "" }]), notifications: readyHeaderSlot({ unreadCount: 0, items: [] }), calendarEvents: readyHeaderSlot([]) };

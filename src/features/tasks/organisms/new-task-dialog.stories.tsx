@@ -13,7 +13,7 @@ import { taskDetailStoryTask } from "../molecules/task-detail-story-fixtures";
 import { NewTaskDialog } from "./new-task-dialog";
 import { createEpicParentBrowserFixture, storedParentEpic, searchedParentEpic, storedParentDeliverable, searchedParentDeliverable, storedRelationshipTarget, searchedRelationshipTarget, epicDetailInitiative } from "../../../../tests/helpers/epic-parent-browser-fixture";
 
-const profile = { id: "ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+const profile = { id: "ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "" };
 const parent = taskDetailStoryTask({ id: "initiative", title: "Freigegebene Initiative", taskType: "initiative", approvalStatus: "approved", updatedAt: "opaque/parent" });
 const initial = { ...emptyPlanningShellState, profiles: [profile], tasks: [parent] };
 function CreateStory({ saved = false }: { saved?: boolean }) {

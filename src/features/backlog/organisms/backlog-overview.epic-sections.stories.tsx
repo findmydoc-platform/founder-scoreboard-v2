@@ -18,7 +18,7 @@ let pendingChildrenAborted=()=>false;
 function EpicSectionsFixture(){
  const [counts,setCounts]=useState({level:0,orphanInitiatives:0,orphanDeliverables:0,legacy:0,children:0});
  const [bundle]=useState(()=>{
-  const userId="epic-section-reader",deadline=Date.now()+300_000,profile={id:"epic-section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"",weeklyCapacity:40};
+  const userId="epic-section-reader",deadline=Date.now()+300_000,profile={id:"epic-section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:""};
   const sections=["level","orphanInitiatives","orphanDeliverables"] as const;
   const rows=Object.fromEntries(sections.map(section=>[section,Array.from({length:21},(_,index)=>taskDetailStoryTask({id:`${section}-${index+1}`,title:section==="level"?`Epic ${index+1}`:section==="orphanInitiatives"?`Initiative ohne Epic ${index+1}`:`Deliverable ohne Initiative ${index+1}`,taskType:section==="level"?"epic":section==="orphanInitiatives"?"initiative":"deliverable",parentTaskId:"",placement:section==="orphanDeliverables"?"backlog":undefined,status:section!=="level"&&index===20?"Erledigt":"Offen",description:"Epic search",order:index+1,updatedAt:"2026-11-01T12:00:00Z"}))]));
   const omitted:(keyof Task)[]=["description","note","strategy","raciAssignments","evidenceLinks","linkedPullRequests"];

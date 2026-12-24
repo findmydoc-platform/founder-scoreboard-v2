@@ -10,9 +10,9 @@ import { allowedGitHubRepositories } from "@/lib/github-repositories";
 import { TaskDetailSurface } from "./task-detail-surface";
 
 const profiles: Profile[] = [
-  { id: "sebastian", name: "Sebastian Schütze", platformRole: "ceo", orgRole: "CEO", githubLogin: "SebastianSchuetze", weeklyCapacity: 40 },
-  { id: "volkan", name: "Mehmet Volkan Kablan", platformRole: "founder", orgRole: "Engineering", githubLogin: "MehmetVolkan", weeklyCapacity: 40 },
-  { id: "volker", name: "Volker Beispiel", platformRole: "founder", orgRole: "Operations", githubLogin: "volker", weeklyCapacity: 32 },
+  { id: "sebastian", name: "Sebastian Schütze", platformRole: "ceo", orgRole: "CEO", githubLogin: "SebastianSchuetze" },
+  { id: "volkan", name: "Mehmet Volkan Kablan", platformRole: "founder", orgRole: "Engineering", githubLogin: "MehmetVolkan" },
+  { id: "volker", name: "Volker Beispiel", platformRole: "founder", orgRole: "Operations", githubLogin: "volker" },
 ];
 
 const task = taskDetailStoryTask({
@@ -739,7 +739,7 @@ export const RemovedPullRequestStaysInCompletionHistory: Story = {
     }),
     subIssues: [taskDetailStoryTask({ id: "proof-sub-issue", title: "Messung prüfen", taskType: "sub_issue", parentTaskId: "closed-contact-form", status: "Erledigt" })],
     currentProfile: { id: "viewer", name: "Lesende Person", platformRole: "viewer" },
-    teamProfiles: [{ id: "alex", name: "Alex Beispiel", platformRole: "founder", orgRole: "", githubLogin: "", weeklyCapacity: 40 }],
+    teamProfiles: [{ id: "alex", name: "Alex Beispiel", platformRole: "founder", orgRole: "", githubLogin: "" }],
     githubInstallationAvailable: false,
     comments: [],
     activities: [{

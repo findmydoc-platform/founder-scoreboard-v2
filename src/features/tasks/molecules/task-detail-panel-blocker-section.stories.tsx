@@ -10,7 +10,7 @@ import { taskDetailStoryTask } from "./task-detail-story-fixtures";
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { TaskBlocker, Profile } from "@/lib/types";
 const task = taskDetailStoryTask({ id: "blocker-task", title: "Delivery task", status: "In Arbeit", updatedAt: "shown-r1" });
-const profile: Profile = { id: "founder", name: "Founder", platformRole: "ceo", orgRole: "CEO", githubLogin: "founder", weeklyCapacity: 40 };
+const profile: Profile = { id: "founder", name: "Founder", platformRole: "ceo", orgRole: "CEO", githubLogin: "founder" };
 const submission = { reason: "Dependency unavailable", impact: "Delivery delayed", needsHelpFrom: "Operations" };
 const controls = new Map<string, { finishReport(): void; finishRead(): void; endSession(): void; writes(): number; reads(): number }>();
 function Fixture({ scenario = "success" }: { scenario?: string }) {

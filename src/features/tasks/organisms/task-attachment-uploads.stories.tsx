@@ -10,7 +10,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { Profile, TaskActivity } from "@/lib/types";
 const task=taskDetailStoryTask({id:"attachment-task",updatedAt:"r1"});
-const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author",weeklyCapacity:40};
+const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author"};
 const markdown="[proof.txt](https://files.example.test/proof.txt)";
 const activity:TaskActivity={id:7,taskId:task.id,action:"task.attachment_uploaded",actorProfileId:profile.id,message:"",beforeData:null,afterData:{filename:"proof.txt",url:"https://files.example.test/proof.txt"},createdAt:"2026-10-28T00:00:00Z"};
 const controls=new Map<string,{finish():void;end():void;writes():number;reads():number}>();

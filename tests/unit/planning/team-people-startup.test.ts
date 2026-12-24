@@ -27,8 +27,8 @@ test("direct Team entry renders its people and CEO editing basis when Planning e
   const planningReads: string[] = [];
   const planningTables = new Set(["active_tasks", "planning_item_strategy", "planning_item_raci_assignments", "task_links"]);
   const people = [
-    { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", github_login: "", deputy_for: null, deputy_active_from: null, deputy_active_until: null, focus: "", weekly_capacity: 40, profile_color: null },
-    { id: "synthetic-founder", name: "Synthetic Founder", platform_role: "founder", org_role: "Founder", github_login: "", deputy_for: null, deputy_active_from: null, deputy_active_until: null, focus: "", weekly_capacity: 37, profile_color: null },
+    { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", github_login: "", deputy_for: null, deputy_active_from: null, deputy_active_until: null, focus: "", profile_color: null },
+    { id: "synthetic-founder", name: "Synthetic Founder", platform_role: "founder", org_role: "Founder", github_login: "", deputy_for: null, deputy_active_from: null, deputy_active_until: null, focus: "", profile_color: null },
   ];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), url = new URL(request.url);

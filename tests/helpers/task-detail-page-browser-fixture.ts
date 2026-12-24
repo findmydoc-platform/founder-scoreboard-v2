@@ -11,7 +11,7 @@ import { mockAccountLifecycle } from "./account-lifecycle-browser-fixture";
 import { releaseStoryFixture } from "@/features/platform-releases/organisms/platform-release-story-fixture";
 
 export const itemPageUser: User & { displayName: string } = { id: "item-page-user", email: "mara@example.com", displayName: "Mara", aud: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-11-01T12:00:00Z" };
-export const itemPageProfile: Profile = { id: "item-page-profile", name: "Mara", platformRole: "ceo", githubLogin: "mara", orgRole: "", weeklyCapacity: 40 };
+export const itemPageProfile: Profile = { id: "item-page-profile", name: "Mara", platformRole: "ceo", githubLogin: "mara", orgRole: "" };
 export const itemPageHeaderData: PlanningHeaderData = {
   quickLinks: readyHeaderSlot([{ id: "guide", name: "Team guide", category: "knowledge", url: "https://example.com/guide", previewImageUrl: "" }]),
   calendarEvents: readyHeaderSlot([]),

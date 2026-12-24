@@ -50,7 +50,7 @@ test("local simulation still requires a real user credential before governance p
 test("a real CEO Bearer credential retains user-RPC governance in supported local simulation", async () => {
   protocol = administratorProtocol({ role: "ceo", origin: "http://localhost" });
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("VERCEL", ""); vi.stubEnv("REQUIRE_SUPABASE_AUTH", "false"); vi.stubEnv("ENABLE_LOCAL_LOGIN", "true");
-  protocol.state.responses.update_profile_governance_transaction = { profile: { id: "bound-target", name: "Synthetic Founder", platform_role: "founder", weekly_capacity: 31 } };
+  protocol.state.responses.update_profile_governance_transaction = { profile: { id: "bound-target", name: "Synthetic Founder", platform_role: "founder" } };
   const { PATCH } = await route();
   expect((await PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder" }, { host: "localhost" }), context)).status).toBe(200);
   expect(protocol.calls[0].body.p_profile_id).toBe("bound-target");
@@ -58,7 +58,7 @@ test("a real CEO Bearer credential retains user-RPC governance in supported loca
 
 
 test("governance preserves original values including implicit deputy clears", async () => {
-  protocol.state.responses.update_profile_governance_transaction = { profile: { id: "bound-target", name: "Founder", platform_role: "founder", weekly_capacity: 30 } };
+  protocol.state.responses.update_profile_governance_transaction = { profile: { id: "bound-target", name: "Founder", platform_role: "founder" } };
   const expected = { platform_role: "deputy", deputy_for: "ceo", deputy_active_from: null, deputy_active_until: null };
   const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { platformRole: "founder", expected }), context);
   expect(response.status).toBe(200);

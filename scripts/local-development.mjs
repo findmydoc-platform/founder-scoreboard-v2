@@ -365,7 +365,6 @@ async function seedPlanningDatabase(status) {
       "deputy_active_from",
       "deputy_active_until",
       "focus",
-      "weekly_capacity",
       "profile_color",
     ], source.profiles.map((profile) => ({
       id: profile.id,
@@ -377,7 +376,6 @@ async function seedPlanningDatabase(status) {
       deputy_active_from: nullable(profile.deputyActiveFrom),
       deputy_active_until: nullable(profile.deputyActiveUntil),
       focus: nullable(profile.focus),
-      weekly_capacity: profile.weeklyCapacity,
       profile_color: profile.color || "#64748b",
     })));
     await upsertRows(client, "administrator_access_grants", [

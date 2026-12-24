@@ -14,7 +14,7 @@ import { PlanningBusinessStateContext } from "@/features/planning/hooks/use-plan
 import { createEpicParentBrowserFixture, parentDetailDeliverable, searchedRelationshipTarget, storedRelationshipTarget } from "../../../../tests/helpers/epic-parent-browser-fixture";
 import type { Profile, TaskRelation } from "@/lib/types";
 const source=taskDetailStoryTask({id:"source",title:"Source",updatedAt:"2026-10-28T00:00:00Z"}),target=taskDetailStoryTask({id:"target",title:"Target",updatedAt:"2026-10-28T00:00:00Z"});
-const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author",weeklyCapacity:40};
+const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author"};
 const note="Original relationship note";
 const relation:TaskRelation={id:7,taskId:source.id,relatedTaskId:target.id,relationType:"blocked_by",note,createdBy:profile.id,createdAt:"2026-10-28T00:00:00Z"};
 const controls=new Map<string,{writes():number;reads():number;finish():void;end():void}>();

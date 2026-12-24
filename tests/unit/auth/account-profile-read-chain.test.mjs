@@ -25,7 +25,7 @@ beforeEach(() => {
       const table = url.pathname.split("/").at(-1);
       reads.push({ table, query: url.searchParams, credential: request.headers.get("authorization") });
       if (protocol.state.queryFailure === table) return Response.json({ code: "42P01", message: "Synthetic query unavailable" }, { status: 400 });
-      if (table === "profiles") return Response.json([{ id: "synthetic-profile", name: "Synthetic Founder", platform_role: "founder", weekly_capacity: 32 }, { id: "other-profile", name: "Other Founder", platform_role: "founder", weekly_capacity: 24 }]);
+      if (table === "profiles") return Response.json([{ id: "synthetic-profile", name: "Synthetic Founder", platform_role: "founder" }, { id: "other-profile", name: "Other Founder", platform_role: "founder" }]);
       if (table === "projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "Current", review_objection_window_hours: 24 });
       if (table === "notification_preferences") return Response.json(["synthetic-profile", "other-profile"].map((profile_id, index) => ({ id: index + 1, profile_id, channel: "google_chat", event_type: "task.mention", enabled: true })));
       if (table === "profile_ui_preferences") return Response.json(["synthetic-profile", "other-profile"].map(profile_id => ({ profile_id, default_workspace: "planning", default_task_view: "board", planning_filters: {}, expanded_item_ids: [], created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z" })));

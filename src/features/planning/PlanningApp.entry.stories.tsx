@@ -16,7 +16,7 @@ import { createBrowserSessionAdapter } from "@/lib/credentials/browser";
 import { normalizePlanningBoardQuery } from "./model/planning-board-query";
 import { planningBoardStoryResponse } from "./model/planning-board-story-stream";
 
-const profile: Profile = { id: "entry-profile", name: "Entry Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "entry-person", weeklyCapacity: 40 };
+const profile: Profile = { id: "entry-profile", name: "Entry Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "entry-person" };
 const user = { id: "entry-user", email: "entry@example.com" } as User;
 const session = { user, userId: user.id, revision: "entry-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const task = taskDetailStoryTask({ id: "entry-task", placement: "board", title: "Planning entry task", updatedAt: "entry-r1", assigneeId: profile.id, ownerId: profile.id });

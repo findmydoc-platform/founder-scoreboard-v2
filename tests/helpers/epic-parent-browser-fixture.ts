@@ -7,7 +7,7 @@ import type { BrowserApiClient } from "@/lib/browser-api-client";
 import type { PlanningItemCandidateQuery } from "@/features/planning-items/model/planning-item-candidates";
 import type { Task } from "@/lib/types";
 
-export const epicParentProfile = { id: "epic-parent-ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+export const epicParentProfile = { id: "epic-parent-ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "" };
 const epic = (id: string, title: string, status: Task["status"] = "Offen") => taskDetailStoryTask({ id, title, taskType: "epic", parentTaskId: "", status, approvalStatus: "approved", updatedAt: "2026-11-01T12:00:00Z" });
 export const loadedParentEpic = epic("loaded-parent-epic", "Geladenes Epic");
 export const activeDefaultEpic = epic("global-active-epic", "Global aktives Epic", "In Arbeit");

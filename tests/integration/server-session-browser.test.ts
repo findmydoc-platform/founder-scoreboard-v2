@@ -82,7 +82,7 @@ function planningItemFixture() {
     assignee: "synthetic-profile", owner: "synthetic-profile", approval_status: "approved", problem_statement: "Preserve local drafts", updated_at: "2026-11-01T12:00:00Z" };
 }
 function planningProfilesFixture() {
-  return itemPageFixture ? [{ id: "synthetic-profile", auth_user_id: loginUser, name: "Synthetic Founder", platform_role: role, github_login: "synthetic", weekly_capacity: 40 }] : [];
+  return itemPageFixture ? [{ id: "synthetic-profile", auth_user_id: loginUser, name: "Synthetic Founder", platform_role: role, github_login: "synthetic" }] : [];
 }
 
 beforeAll(async () => {

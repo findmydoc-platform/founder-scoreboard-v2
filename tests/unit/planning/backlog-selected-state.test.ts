@@ -6,7 +6,7 @@ import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-m
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import type { Task } from "@/lib/types";
 
-const actor = { id: "selected-backlog-reader", name: "Synthetic reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
+const actor = { id: "selected-backlog-reader", name: "Synthetic reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
 const selectedVersion = "2026-11-01T12:00:00Z";
 const selected = taskDetailStoryTask({ id: "selected-backlog-child", placement: "backlog", title: "Selected child", parentTaskId: "selected-backlog-parent", updatedAt: selectedVersion, note: "Existing canonical note", evidenceLinks: ["https://evidence.example.test/known"] });
 const parent = taskDetailStoryTask({ id: "selected-backlog-parent", title: "Required context", taskType: "initiative", parentTaskId: "", updatedAt: "2026-11-01T12:00:00Z" });

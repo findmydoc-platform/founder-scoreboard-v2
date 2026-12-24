@@ -81,7 +81,7 @@ const childAreaControls = new Map<string,{fail():void;resolve():void}>();
 function IndependentBacklogChildrenStory() {
  const [requests,setRequests]=useState(0);
  const [bundle]=useState(()=>{
-  const profile={id:"backlog-child-founder",name:"Synthetic Founder",platformRole:"ceo" as const,orgRole:"CEO",githubLogin:"",weeklyCapacity:40};
+  const profile={id:"backlog-child-founder",name:"Synthetic Founder",platformRole:"ceo" as const,orgRole:"CEO",githubLogin:""};
   const source=[childAreaParent,childAreaPreview],data={...emptyPlanningShellState,tasks:source,profiles:[profile]};
   const initial:BacklogModel={revision:"backlog-selected-source",items:source,people:[profile],coverage:{items:"partial",people:"complete",strategies:"complete",raci:"complete",links:"complete"}};
   const deadline=Date.now()+60_000,userId="backlog-child-user";
@@ -136,7 +136,7 @@ const scopedBacklogChecks = new Map<string, { connectSession(): void }>();
 function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = false }: { parentRollups?: boolean; smallComplete?: boolean } = {}) {
  const [requests,setRequests]=useState({selected:0,controls:0,sprints:0,legacy:0,children:0});
  const [bundle]=useState(()=>{
-  const profile={id:"scoped-backlog-ceo",name:"Synthetic CEO",platformRole:"ceo" as const,orgRole:"CEO",githubLogin:"",weeklyCapacity:40};
+  const profile={id:"scoped-backlog-ceo",name:"Synthetic CEO",platformRole:"ceo" as const,orgRole:"CEO",githubLogin:""};
   const parent=taskDetailStoryTask({id:"scoped-backlog-parent",title:"Vollständiger ausgewählter Kontext",taskType:"initiative",parentTaskId:"",updatedAt:"2026-11-01T12:00:00Z"});
   const rows=Array.from({length:smallComplete?2:1008},(_,index)=>{const n=index+1;return taskDetailStoryTask({id:`scoped-candidate-${n}`,title:n===1008?"Nur über Beschreibung gefunden":`Backlog-Zeile ${n}`,
     placement:"backlog",description:n===1008?"Verdeckter Suchtext":"Ordinary description",parentTaskId:parent.id,order:n*10,approvalStatus:n%3===1?"proposed":"approved",
@@ -230,7 +230,7 @@ function SelectedInitiativeBacklogStory({ stalePage = false }: { stalePage?: boo
  const [counts,setCounts]=useState({selected:0,legacy:0});
  const [bundle]=useState(()=>{
   const userId="strategic-backlog-user",deadline=Date.now()+300_000;
-  const profile={id:"strategic-backlog-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"",weeklyCapacity:40};
+  const profile={id:"strategic-backlog-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:""};
   const parent=taskDetailStoryTask({id:"strategic-parent",title:"Ausgewähltes Epic",taskType:"epic",updatedAt:"2026-11-01T12:00:00Z"});
   const rows=Array.from({length:21},(_,index)=>taskDetailStoryTask({id:`strategic-initiative-${index+1}`,title:index===20?"Erledigte Initiative jenseits der Seite":`Ausgewählte Initiative ${String(index+1).padStart(2,"0")}`,
    taskType:"initiative",parentTaskId:parent.id,status:index===20?"Erledigt":"Offen",description:"Strategischer Suchtext",ownerId:profile.id,assigneeId:profile.id,owner:profile.name,assignee:profile.name,order:index+1,updatedAt:"2026-11-01T12:00:00Z"}));

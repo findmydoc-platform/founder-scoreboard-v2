@@ -24,7 +24,6 @@ const profile = {
   platformRole: "ceo" as const,
   orgRole: "CEO",
   githubLogin: "sebastian",
-  weeklyCapacity: 40,
   color: "#2563eb",
 };
 

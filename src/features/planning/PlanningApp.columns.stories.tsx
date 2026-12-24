@@ -15,7 +15,7 @@ import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardC
 import { taskStatuses } from "@/lib/status";
 import { planningBoardStoryResponse } from "./model/planning-board-story-stream";
 
-const profile: Profile = { id: "history-person", name: "History Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person", weeklyCapacity: 40 };
+const profile: Profile = { id: "history-person", name: "History Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person" };
 const user = { id: "history-user", email: "history@example.com" } as User;
 const session = { user, userId: user.id, revision: "history-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const active = taskDetailStoryTask({ id: "history-active", placement: "board", title: "Active work stays visible", status: "Blockiert", priority: "P0", order: 10, assigneeId: profile.id, ownerId: profile.id });

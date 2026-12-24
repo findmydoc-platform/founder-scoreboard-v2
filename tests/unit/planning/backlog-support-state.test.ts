@@ -6,7 +6,7 @@ import { normalizeBacklogSelection } from "@/features/backlog/model/backlog-sele
 import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 
-const actor = { id: "backlog-support-reader", name: "Synthetic support reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
+const actor = { id: "backlog-support-reader", name: "Synthetic support reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
 const userId = "backlog-support-user";
 const controlsQuery: BacklogSupportQuery = { view: "backlog-support", area: "controls", day: "2026-11-17" };
 const selectedQuery = normalizeBacklogSelection({ view: "backlog", filters: DEFAULT_BACKLOG_FILTERS, limit: 20 })!;

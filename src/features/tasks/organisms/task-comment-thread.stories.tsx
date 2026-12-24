@@ -10,7 +10,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { Profile, TaskComment } from "@/lib/types";
 const task=taskDetailStoryTask({id:"comment-task",title:"Delivery task",updatedAt:"task-r1"});
-const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author",weeklyCapacity:40};
+const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author"};
 const text="Submitted comment";
 const controls=new Map<string,{finishCreate():void;finishAt(index:number):void;finishRead():void;endSession():void;writes():number;reads():number}>();
 function Fixture({scenario="success"}:{scenario?:string}){

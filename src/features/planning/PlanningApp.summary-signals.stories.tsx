@@ -18,7 +18,7 @@ import type { Profile, TaskStatus } from "@/lib/types";
 import { taskStatuses } from "@/lib/status";
 import { mockAccountLifecycle } from "../../../tests/helpers/account-lifecycle-browser-fixture";
 
-const profile: Profile = { id: "summary-reader", name: "Synthetic reader", platformRole: "ceo", orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+const profile: Profile = { id: "summary-reader", name: "Synthetic reader", platformRole: "ceo", orgRole: "CEO", githubLogin: "" };
 const user = { id: "summary-user", email: "summary@example.test" } as User;
 const session = { user, userId: user.id, revision: "summary-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const cards = [

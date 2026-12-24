@@ -28,7 +28,7 @@ test("a denied Task detail cannot reappear in actual cache publication or a remo
 test("Team denial withholds Team-only profiles in actual cache while independently loaded identities survive", async () => {
   const session = { userId: "user", revision: "same", expiresAt: 4102444800, user: { id: "user" } };
   const task = taskDetailStoryTask({ id: "independent", updatedAt: "r1" });
-  const own = { id: "own", name: "Own", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 20 }, taskPerson = { id: "task-person", name: "Task person", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 20 }, teamOnly = { id: "team-only", name: "Team only", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 20 };
+  const own = { id: "own", name: "Own", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" }, taskPerson = { id: "task-person", name: "Task person", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" }, teamOnly = { id: "team-only", name: "Team only", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
   const browser = createBrowserPlanningState({ initialUserId: "user", initialWorkspace: "planning", initialCurrentProfile: { ...own, githubLogin: "own" }, initialData: { ...emptyPlanningShellState, tasks: [task], profiles: [own, taskPerson] }, initialHeaderData: emptyPlanningHeaderData });
   browser.runtime.session = session;
   browser.runtime.apiClient = createBrowserApiClient({ sessionPort: { current: async () => session, recover: async () => ({ kind: "superseded" }), clearIfCurrent: async () => {} } });

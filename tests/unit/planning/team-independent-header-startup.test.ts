@@ -34,7 +34,7 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
   const calendarEntered = new Promise<void>(resolve => { reachedCalendar = resolve; });
   const dataReads: string[] = [];
   const people = [
-    { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", focus: "", weekly_capacity: 40 },
+    { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", focus: "" },
     { id: "synthetic-founder", name: "Independent member", platform_role: "founder", org_role: "Operations", focus: "Delivery" },
   ];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

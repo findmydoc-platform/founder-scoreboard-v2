@@ -27,7 +27,7 @@ const statuses: TaskStatus[] = ["Offen", "In Arbeit", "Blockiert", "Erledigt"];
 const query = normalizePlanningBoardQuery({ view: "board", level: "deliverable", parentId: "all", filters: { query: "receipt" } });
 const session = { userId: "ssr-user", revision: "original-session", expiresAt: 3_500_000_000, user: { id: "ssr-user" } };
 const authority = { userId: session.userId, deadline: 3_000_000_000_000 };
-const person: Profile = { id: "ssr-profile", name: "Synthetic reader", platformRole: "ceo", orgRole: "", githubLogin: "", weeklyCapacity: 40 };
+const person: Profile = { id: "ssr-profile", name: "Synthetic reader", platformRole: "ceo", orgRole: "", githubLogin: "" };
 const readId = "original-ssr-query";
 const observedAt = "2026-11-13T12:00:00.000Z";
 

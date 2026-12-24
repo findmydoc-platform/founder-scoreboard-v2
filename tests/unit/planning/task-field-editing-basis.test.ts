@@ -34,7 +34,7 @@ test("summary-covered fields remain editable and a full authorized empty field c
 });
 
 test("an older full detail read cannot undo a confirmed own profile field or mapped omitted notification settings", async () => {
-  const profile={id:"person",name:"Ada",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"ada",weeklyCapacity:20,focus:"Before",notificationsEnabled:true};
+  const profile={id:"person",name:"Ada",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"ada",focus:"Before",notificationsEnabled:true};
   let finish!: (value: Awaited<ReturnType<NonNullable<import("@/features/planning/model/internal/planning-state-owner").PlanningStateAdapter["readTaskDetail"]>>>)=>void;
   const item={id:"detail",title:"Detail",updatedAt:"r1"} as Task;
   const initial={...emptyPlanningShellState,tasks:[item],profiles:[profile]};

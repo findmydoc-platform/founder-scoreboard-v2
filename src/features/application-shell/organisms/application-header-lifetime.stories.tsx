@@ -18,8 +18,8 @@ import type { Profile } from "@/lib/types";
 import { mockAccountLifecycle } from "../../../../tests/helpers/account-lifecycle-browser-fixture";
 
 const user = { id: "parity-user", email: "mara@example.test" } as User;
-const profile: Profile = { id: "parity-profile", name: "Mara", platformRole: "ceo", orgRole: "CEO", githubLogin: "mara", weeklyCapacity: 27, focus: "Accepted planning focus", notificationsEnabled: false, color: "#2563eb" };
-const calendarIdentity: Profile = { id: profile.id, name: profile.name, platformRole: "ceo", orgRole: "", githubLogin: "", weeklyCapacity: 0, color: profile.color };
+const profile: Profile = { id: "parity-profile", name: "Mara", platformRole: "ceo", orgRole: "CEO", githubLogin: "mara", focus: "Accepted planning focus", notificationsEnabled: false, color: "#2563eb" };
+const calendarIdentity: Profile = { id: profile.id, name: profile.name, platformRole: "ceo", orgRole: "", githubLogin: "", color: profile.color };
 const headerData = { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([]), calendarEvents: readyHeaderSlot([]), notifications: readyHeaderSlot({ unreadCount: 0, items: [] }) };
 
 function LifetimeJourney() {

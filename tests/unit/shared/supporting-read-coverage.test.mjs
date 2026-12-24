@@ -26,7 +26,7 @@ function postgrest(tables = {}) {
  };
  return {client:createClient("http://localhost:3000","synthetic-key",{global:{fetch},db:{retry:false},auth:{persistSession:false,autoRefreshToken:false}}),calls};
 }
-const profile=id=>({id,name:`Person ${id}`,platform_role:"founder",weekly_capacity:20});
+const profile=id=>({id,name:`Person ${id}`,platform_role:"founder"});
 const task=id=>({id,project_id:"findmydoc-founder-execution",title:`Task ${id}`,task_type:"initiative",status:"Offen",updated_at:"opaque/task"});
 test("Profile keeps unloaded planning scopes partial while reporting preference coverage independently",async()=>{
  const db=postgrest({projects:{rows:[{id:"findmydoc-founder-execution",name:"Project",range_label:null,review_objection_window_hours:48}]},profiles:{rows:[profile("person")]},active_tasks:{rows:[task("initiative")],count:1001},notification_preferences:{rows:[],count:1},profile_ui_preferences:{rows:[{profile_id:"person",updated_at:"opaque/preference"}],count:1001}});

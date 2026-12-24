@@ -15,7 +15,6 @@
       "orgRole": "CEO",
       "githubLogin": "",
       "focus": "Klinikpartnerschaften, Investor, Standort, Entscheidungen",
-      "weeklyCapacity": 10,
       "color": "#22c55e"
     },
     {
@@ -25,7 +24,6 @@
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Produkt, Bookimed-Crawler-Daten, MVP, Datenmodell",
-      "weeklyCapacity": 8,
       "color": "#3b82f6"
     },
     {
@@ -35,7 +33,6 @@
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Notion/CRM, Klinik-Onboarding, Prozesspflege",
-      "weeklyCapacity": 6,
       "color": "#f59e0b"
     },
     {
@@ -45,7 +42,6 @@
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Legal, Compliance, LOI, Founder Agreement, Standortfragen",
-      "weeklyCapacity": 6,
       "color": "#8b5cf6"
     },
     {
@@ -55,7 +51,6 @@
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Outreach-Kampagnen, Content, Social, Landingpages",
-      "weeklyCapacity": 6,
       "color": "#ec4899"
     },
     {
@@ -66,7 +61,6 @@
       "githubLogin": "",
       "deputyFor": "volkan",
       "focus": "Lokale Rollensimulation für operative Leitung",
-      "weeklyCapacity": 6,
       "color": "#0f766e"
     },
     {
@@ -76,7 +70,6 @@
       "orgRole": "Viewer",
       "githubLogin": "",
       "focus": "Lokale Rollensimulation für Lesezugriff",
-      "weeklyCapacity": 0,
       "color": "#64748b"
     }
   ],

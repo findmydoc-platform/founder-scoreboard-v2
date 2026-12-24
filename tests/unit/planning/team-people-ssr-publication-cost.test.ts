@@ -38,7 +38,7 @@ for (const boundary of ["current", "source", "actor", "deadline"] as const) {
     const directoryEntered = new Promise<void>(resolve => { enterDirectory = resolve; });
     const headerGate = new Promise<void>(resolve => { releaseHeader = resolve; });
     const people = [
-      { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", github_login: "", focus: "", weekly_capacity: 40 },
+      { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", github_login: "", focus: "" },
       { id: "synthetic-founder", name: "Synthetic Founder", platform_role: "founder", org_role: "Operations", github_login: "", focus: "Delivery" },
     ];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
