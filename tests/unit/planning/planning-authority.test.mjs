@@ -561,7 +561,7 @@ test("task comments bind their author, item and committed delivery IDs", async (
 });
 
 
-test("blocker HTTP workflow retains owner and review-state restrictions", async () => {
+test("blocker HTTP workflow requires the effective Owner and retains the completed-state restriction", async () => {
   const task = { id: "blocked-task", title: "Blocked", assignee: "synthetic-profile", owner: "synthetic-profile", status: "In Arbeit", task_type: "deliverable", review_status: "not_requested", score_final: false };
   const protocol = administratorProtocol({ role: "founder", responses: { report_task_blocker_transaction_v2: { blocker: { id: 2, task_id: task.id, profile_id: "synthetic-profile", reason: "Missing dependency", status: "open" } } } });
   const authFetch = globalThis.fetch;
@@ -575,11 +575,13 @@ test("blocker HTTP workflow retains owner and review-state restrictions", async 
   const run = () => POST(protocol.request("/api/tasks/blocked-task/blockers", "POST", { reason: "Missing dependency" }), { params: Promise.resolve({ id: task.id }) });
   expect((await run()).status).toBe(200);
   expect(protocol.calls.find(call => call.name === "report_task_blocker_transaction_v2").body).toMatchObject({ p_task_id: task.id, p_actor_profile_id: "synthetic-profile" });
-  task.assignee = "foreign"; task.owner = "foreign";
+  task.assignee = "foreign";
   expect((await run()).status).toBe(403);
-  task.assignee = "synthetic-profile"; task.review_status = "requested"; task.status = "Review";
+  task.assignee = "synthetic-profile"; task.review_status = "requested"; task.status = "In Arbeit";
+  expect((await run()).status).toBe(200);
+  task.status = "Erledigt";
   expect((await run()).status).toBe(403);
-  expect(protocol.calls.filter(call => call.name === "report_task_blocker_transaction_v2")).toHaveLength(1);
+  expect(protocol.calls.filter(call => call.name === "report_task_blocker_transaction_v2")).toHaveLength(2);
 });
 
 

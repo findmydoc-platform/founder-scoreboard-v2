@@ -21,19 +21,15 @@ async function taskApi(fixture: Fixture) {
     return taskDetail;
   }
 
-  async function revise(
-    id: string,
-    changes: { status?: TaskStatus; placement?: "backlog" | "board" },
-    actor: "founder" | "other" = "founder",
-  ) {
+  function submit(id: string, expectedUpdatedAt: string | undefined, changes: Record<string, unknown>, actor: Parameters<Fixture["request"]>[0] = "founder") {
+    return PATCH(fixture.request(actor, `/api/tasks/${id}`, "PATCH", { expectedUpdatedAt, ...changes }), context(id));
+  }
+  async function revise(id: string, changes: Record<string, unknown>, actor: Parameters<Fixture["request"]>[0] = "founder") {
     const { item } = await read(id);
-    return PATCH(fixture.request(actor, `/api/tasks/${id}`, "PATCH", {
-      expectedUpdatedAt: item.updatedAt,
-      ...changes,
-    }), context(id));
+    return submit(id, item.updatedAt, changes, actor);
   }
   const setStatus = (id: string, status: TaskStatus, actor?: "founder" | "other") => revise(id, { status }, actor);
-  return { read, revise, setStatus };
+  return { read, revise, setStatus, submit };
 }
 
 async function completionScenario(fixture: Fixture) {
@@ -121,4 +117,52 @@ test("an Owner can close a Deliverable with a direct Sub-Issue pull request and 
   expect(rejected.status).toBe(409);
   expect((await read(deliverableId, "target")).item.status).toBe("Offen");
   expect(await completionRecords()).toEqual(completed);
+}), 30_000);
+
+test("Browser workflow checks revision, role and the current assignee even for unchanged requests", () => withPlanningCredentialDatabase(async fixture => {
+  const { deliverableId, read, revise, submit } = await completionScenario(fixture);
+  const before = (await read(deliverableId)).item;
+  expect((await revise(deliverableId, { status: "In Arbeit" }, "other")).status).toBe(403);
+  expect((await revise(deliverableId, { placement: "board" }, "viewer")).status).toBe(403);
+  expect((await revise(deliverableId, { placement: "board" }, "unmapped")).status).toBe(403);
+  expect((await revise(deliverableId, { priority: "P0" }, "administrator")).status).toBe(403);
+  expect((await revise(deliverableId, { placement: "board" }, "administrator")).status).toBe(403);
+  const stale = await submit(deliverableId, "2020-01-01T00:00:00.000Z", { status: "In Arbeit" });
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ conflictReason: "revision" });
+
+  const reassigned = await revise(deliverableId, { ownerId: fixture.actors.other.profileId }, "ceo");
+  expect(reassigned.status).toBe(200);
+  const oldTab = await submit(deliverableId, before.updatedAt, { placement: "board" });
+  expect(oldTab.status).toBe(403);
+  expect((await read(deliverableId)).item).toMatchObject({ placement: before.placement, status: before.status, assigneeId: fixture.actors.other.profileId });
+
+  const moved = await revise(deliverableId, { placement: "board", status: "Blockiert" }, "deputy");
+  expect(moved.status).toBe(200);
+  expect((await read(deliverableId)).item).toMatchObject({ placement: "board", status: "Blockiert" });
+}), 30_000);
+
+test("Browser completion uses effective link edits and saves exactly one receipt", () => withPlanningCredentialDatabase(async fixture => {
+  const { deliverableId, read, revise } = await completionScenario(fixture);
+  const url = "https://example.test/initial-proof";
+  expect((await revise(deliverableId, { evidenceLinks: [url] })).status).toBe(200);
+  const before = await read(deliverableId, "timeline");
+  const rejected = await revise(deliverableId, { status: "Erledigt", evidenceLinks: [] });
+  expect(rejected.status).toBe(409);
+  expect(await rejected.json()).toMatchObject({ code: "COMPLETION_EVIDENCE_REQUIRED" });
+  expect((await read(deliverableId)).item).toMatchObject({ status: "In Arbeit", evidenceLinks: [url] });
+  expect((await read(deliverableId, "timeline")).activity).toEqual(before.activity);
+
+  const newUrl = "https://example.test/new-proof";
+  const completed = await revise(deliverableId, { placement: "board", status: "Erledigt", evidenceLinks: [newUrl, url] });
+  expect(completed.status).toBe(200);
+  expect(await completed.json()).toMatchObject({ task: { status: "Erledigt", placement: "board", evidenceLinks: [newUrl, url] } });
+  expect((await revise(deliverableId, { status: "Erledigt" })).status).toBe(200);
+  const parkAndReopen = await revise(deliverableId, { placement: "backlog", status: "Offen" });
+  expect(parkAndReopen.status).toBe(409);
+  expect(await parkAndReopen.json()).toMatchObject({ code: "COMPLETED_BACKLOG_CONFLICT" });
+  expect((await read(deliverableId)).item).toMatchObject({ status: "Erledigt", placement: "board", evidenceLinks: [newUrl, url] });
+  expect((await read(deliverableId, "timeline")).activity.filter(activity => activity.afterData?.completionEvidence)).toMatchObject([{
+    afterData: { completionEvidence: { url: newUrl, sourceTaskId: deliverableId } },
+  }]);
 }), 30_000);

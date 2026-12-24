@@ -13,10 +13,11 @@ import { emptyPlanningShellState } from "../model/planning-shell-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import { getProtectedPlanningShellStateCache } from "@/features/planning/model/internal/planning-protected-cache";
-import type { TaskComment } from "@/lib/types";
+import type { Profile, TaskComment } from "@/lib/types";
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 
 const task = taskDetailStoryTask({ id: "owner-task", title: "Before", updatedAt: "r1" });
+const storyProfile = { id: "story-profile", platformRole: "ceo" } as Profile;
 const initial = { ...emptyPlanningShellState, tasks: [task], taskComments: [{ id: 1, taskId: task.id, profileId: "story-profile", comment: "Loaded discussion", githubDeliveryStatus: "not_applicable", githubCommentUrl: "", createdAt: "2026-10-28T00:00:00Z" } satisfies TaskComment] };
 function PlanningOwnerStory() {
   const [lifetime]=useState(()=>createBrowserPlanningLifetime({current:async()=>({userId:"owner-story",revision:"owner-story-session",expiresAt:Math.floor(Date.now()/1000)+3600,user:{id:"owner-story"}}),subscribe:()=>()=>{}}));
@@ -38,9 +39,8 @@ function PlanningOwnerContent() {
   const [, setError] = useState("");
   const { updateTask } = useTaskUpdateCommand({
     planningState: owner.planningState, data: owner.data,
-    currentProfile: null, canChangeTaskStatus: () => true, canCorrectOperationally: true, canManageFinalTaskStatus: true, canManageTaskMeta: true,
+    currentProfile: storyProfile, canChangeTaskStatus: () => true,
     githubInstallationAvailable: false, setSaveError: setError, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {},
-    refreshCurrentWorkspaceModel: async () => { await owner.planningState.refreshWorkspace("planning"); },
     syncTaskToGitHub: () => {}, startTransition: operation => operation(),
   });
   return <main>
@@ -107,7 +107,7 @@ function BoardEditingStory({ loseResponse = false }: { loseResponse?: boolean })
     return () => window.removeEventListener("planning-story-background", background);
   }, [owner, server]);
   const [, setError] = useState("");
-  const { updateTask } = useTaskUpdateCommand({ planningState: owner.planning, data, currentProfile: null, canChangeTaskStatus: () => true, canCorrectOperationally: true, canManageFinalTaskStatus: true, canManageTaskMeta: true, githubInstallationAvailable: false, setSaveError: setError, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {}, refreshCurrentWorkspaceModel: async () => {}, syncTaskToGitHub: () => {}, startTransition: action => action() });
+  const { updateTask } = useTaskUpdateCommand({ planningState: owner.planning, data, currentProfile: storyProfile, canChangeTaskStatus: () => true, githubInstallationAvailable: false, setSaveError: setError, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {}, syncTaskToGitHub: () => {}, startTransition: action => action() });
   const board = usePlanningBoardState({ planningState: owner.planning, data, canChangeTaskStatus: () => true, updateTask, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {} });
   const openTaskPanel = () => {};
   const controller = { ...board, planningState: owner.planning, data, visibleTasks: data.tasks, canChangeTaskStatus: () => true, canManageFinalTaskStatus: true, canManageTaskMeta: true, filters: { initiativeId: "Alle" }, filtersAvailable: true, openTaskPanel, startTaskPanel: openTaskPanel, planningLevel: "deliverable", planningParentFilterId: "all", selectedTaskId: null, setFilters: () => {}, setTaskDialogDefaults: () => {}, setView: () => {}, viewerOpenSubIssueIdsByDeliverableId: {}, view: "board" } as unknown as PlanningAppController;
