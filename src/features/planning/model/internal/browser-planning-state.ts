@@ -1,4 +1,3 @@
-import type { Task } from "@/lib/types";
 "use client";
 
 import { backlogSelectionRead } from "../planning-backlog-hydration";
@@ -21,7 +20,7 @@ import { isProtectedToolPreviewUrl } from "@/lib/tool-preview-image";
 import type { BrowserApiClient, BrowserApiResponseClient } from "@/lib/browser-api-client";
 import { createBrowserApiClient } from "@/lib/browser-api-client";
 import { createBrowserSessionAdapter, type BrowserSessionSnapshot } from "@/lib/credentials/browser";
-import type { AuthenticatedProfile, PlanningHeaderData, PlanningShellState } from "@/lib/types";
+import type { AuthenticatedProfile, PlanningHeaderData, PlanningShellState, Task } from "@/lib/types";
 import * as planningApi from "../planning-api-client";
 import { consumePlanningBoardStream } from "../planning-board-stream";
 import * as profileTokenApi from "@/features/profile/model/profile-planning-items-api";
