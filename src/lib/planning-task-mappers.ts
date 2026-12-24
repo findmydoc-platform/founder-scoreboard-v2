@@ -80,6 +80,9 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
     : "deliverable";
   const isStrategic = taskType === "epic" || taskType === "initiative";
   const isDeliverable = taskType === "deliverable";
+  const placement = isDeliverable && !row.trashed_at && (row.placement === "backlog" || row.placement === "board")
+    ? row.placement
+    : undefined;
   const approvalStatus = taskType === "epic" || taskType === "sub_issue"
     ? null
     : row.approval_status || "proposed";
@@ -141,6 +144,7 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
     githubIssueLastSyncedAt: isStrategic ? "" : row.github_issue_last_synced_at || "",
     githubIssueSyncError: isStrategic ? "" : row.github_issue_sync_error || "",
     taskType,
+    ...(placement ? { placement } : {}),
     parentTaskId: row.parent_task_id || "",
     strategy: taskType === "initiative" ? {
       goal: options.strategy?.goal || "",
