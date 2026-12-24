@@ -19,6 +19,7 @@ export function githubWebhookProtocol() {
   }
   if(path.startsWith("claim_github_")) {if(!state.claim||state.processed.has(body.p_delivery_id))return Response.json(null);const table=path.includes("planning")?"github_planning_webhook_deliveries":"github_webhook_deliveries";const row=state.rows.get(table+":"+body.p_delivery_id);if(!row)return Response.json(null);return Response.json({...row,attempts:1,status:"processing"});}
   if(path==="resolve_github_issue_comment_webhook_tasks")return Response.json(state.taskMapping?[{task_id:"synthetic-task"}]:[]);
+  if(path==="task_review_comment_imports")return Response.json([]);
   if(path==="resolve_github_planning_webhook_tasks")return Response.json([]);
   if(path==="apply_github_issue_comment_webhook_projection_with_mentions"){state.applied.push(body);return Response.json("applied");}
   if(path.startsWith("finalize_github_")){state.finalized.push(body);state.processed.add(body.p_delivery_id);return Response.json(true);}

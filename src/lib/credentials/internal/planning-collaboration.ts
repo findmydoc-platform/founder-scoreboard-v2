@@ -1,3 +1,4 @@
+import { loadRetiredReviewComments } from "../../github-retired-review-comments";
 import "server-only";
 import type { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -21,9 +22,9 @@ import { taskDetailPermissions } from "@/features/tasks/model/task-detail-permis
 type Context = { action: PlanningCredentialInput["action"]; targetId: string; profile: AuthenticatedProfile | null; request: NextRequest; service: SupabaseClient; followup: SupabaseClient;
   current(): Promise<{ code?: string; message: string } | null> };
 const denied = () => ({ data: null, error: { code: "42501", message: "Keine Berechtigung für diese Aktion." } });
-const columns = { "planning.github-comments.import": "id,title,assignee,owner,status,review_owner_profile_id,review_status,score_final,evidence_link,updated_at,issue_url,github_repo,github_issue_number,issue_number,task_type", "planning.attachment.write": "id,title,task_type,assignee,owner,status,review_owner_profile_id,review_status,score_final,github_repo,github_issue_number,issue_number", "planning.comment.create": "id,title,task_type,assignee,owner,github_issue_number,github_issue_url,issue_number,issue_url",
+const columns = { "planning.github-comments.import": "id,title,assignee,owner,status,evidence_link,updated_at,issue_url,github_repo,github_issue_number,github_issue_url,issue_number,task_type", "planning.attachment.write": "id,title,task_type,assignee,owner,status,github_repo,github_issue_number,issue_number", "planning.comment.create": "id,title,task_type,assignee,owner,github_issue_number,github_issue_url,issue_number,issue_url",
   "planning.blocker.report": "id,title,assignee,owner,status,task_type,review_status,score_final" };
-type Task = { id: string; title: string; task_type: "epic" | "initiative" | "deliverable" | "sub_issue"; github_repo?: string; github_issue_number?: number; issue_number?: string; github_issue_url?: string; review_owner_profile_id?: string; evidence_link?: string | null; updated_at?: string; issue_url?: string; assignee?: string; owner?: string; status?: PlanningTask["status"]; review_status?: PlanningTask["reviewStatus"]; score_final?: boolean };
+type Task = { id: string; title: string; task_type: "epic" | "initiative" | "deliverable" | "sub_issue"; github_repo?: string; github_issue_number?: number; issue_number?: string; github_issue_url?: string; evidence_link?: string | null; updated_at?: string; issue_url?: string; assignee?: string; owner?: string; status?: PlanningTask["status"]; review_status?: PlanningTask["reviewStatus"]; score_final?: boolean };
 export function planningCollaborationOperations({ action, targetId, profile, service, followup, request, current }: Context) {
   const permitted = action === "planning.comment.create" || action === "planning.blocker.report" || action === "planning.attachment.write" || action === "planning.github-comments.import";
   const commentIds = new Set<number>();
@@ -37,7 +38,7 @@ export function planningCollaborationOperations({ action, targetId, profile, ser
     if (action === "planning.attachment.write" && result.data && profile) {
       const row = result.data;
       const permissions = taskDetailPermissions({ task: { assignee: row.assignee || "", assigneeId: row.assignee || "", owner: row.owner || "", ownerId: row.owner || "",
-        reviewOwnerProfileId: row.review_owner_profile_id || "", reviewStatus: row.review_status || "not_requested", scoreFinal: Boolean(row.score_final), status: row.status || "", taskType: row.task_type }, profile, unrestricted: false });
+        status: row.status || "", taskType: row.task_type }, profile, unrestricted: false });
       attachmentRepository = row.github_repo;
       attachmentReady = row.task_type === "deliverable" ? permissions.canEditEvidence : row.task_type === "sub_issue" && permissions.canEditBrief;
     }
@@ -71,10 +72,18 @@ export function planningCollaborationOperations({ action, targetId, profile, ser
       if (action !== "planning.github-comments.import" || await current()) throw Object.assign(new Error("Keine Berechtigung für diese Aktion."), { code: "42501" });
       return loadGitHubMentionTeam(service);
     },
+    async readRetiredReviewCommentMappings() {
+      if (action !== "planning.github-comments.import" || !targetId || await current()) return denied();
+      try {
+        return { data: await loadRetiredReviewComments(service, targetId), error: null };
+      } catch (error) {
+        return { data: null, error: { code: "review_import_unavailable", message: error instanceof Error ? error.message : "Review-Kommentare konnten nicht abgeglichen werden." } };
+      }
+    },
     async readExistingExternalComments(externalIds: string[]) {
       if (action !== "planning.github-comments.import" || !targetId || await current()) return denied();
       return await service.from("task_external_comments").select("external_id,author_login,body,source_updated_at,mention_recipient_profile_ids,mention_recipients_initialized")
-        .eq("source", "github").in("external_id", externalIds);
+        .eq("task_id", targetId).eq("source", "github").in("external_id", externalIds);
     },
     async importExternalComments(rows: Record<string, unknown>[]) {
       if (action !== "planning.github-comments.import" || !targetId || await current()) return denied();
@@ -93,16 +102,24 @@ export function planningCollaborationOperations({ action, targetId, profile, ser
       if (result.error || !result.data) return { data: null, error: result.error };
       const row = result.data;
       const permissions = taskDetailPermissions({ task: { assignee: row.assignee || "", assigneeId: row.assignee || "", owner: row.owner || "", ownerId: row.owner || "",
-        reviewOwnerProfileId: row.review_owner_profile_id || "", reviewStatus: row.review_status || "not_requested", scoreFinal: Boolean(row.score_final), status: row.status || "",
+        status: row.status || "",
         taskType: row.task_type === "sub_issue" ? "sub_issue" : "deliverable" }, profile, unrestricted: false });
       const previous = String(row.evidence_link || "").trim();
       if (!permissions.canEditEvidence || (previous && previous !== String(row.issue_url || "").trim())) return denied();
       if (!row.updated_at || row.evidence_link !== null && typeof row.evidence_link !== "string" || await current()) return denied();
-      const update = service.from("tasks").update({ evidence_link: evidence, github_issue_sync_status: "not_synced", github_issue_sync_error: null })
-        .eq("id", targetId).eq("updated_at", row.updated_at);
-      const compared = row.evidence_link === null ? update.is("evidence_link", null) : update.eq("evidence_link", row.evidence_link);
-      const saved = await compared.select("id").maybeSingle();
-      if (saved.error || saved.data) return saved;
+      const saved = await service.rpc("update_browser_planning_task_transaction_v2", {
+        p_task_id: targetId,
+        p_actor_profile_id: profile.id,
+        p_expected_updated_at: row.updated_at,
+        p_task_patch: { evidence_link: evidence },
+        p_note_present: false,
+        p_note: null,
+        p_dependency_present: false,
+        p_dependency_note: null,
+        p_activity_messages: [],
+        p_notifications: [],
+      });
+      if (saved.error?.code !== "P0001") return saved;
       return { data: null, error: { code: "import_evidence_stale", message: "Der Nachweis wurde inzwischen geändert. Die Kommentare wurden nicht importiert." } };
     },
     async uploadAttachment(input: { path: string; bytes: Uint8Array; filename: string; contentType: string }) {

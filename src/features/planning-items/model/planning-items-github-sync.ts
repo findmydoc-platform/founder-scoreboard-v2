@@ -4,13 +4,12 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizeCredentialAction, type GitHubInstallationCapability, type GitHubJobContext } from "@/lib/credentials";
-import { persistGitHubSyncFailure } from "@/lib/github-sync-failure-persistence";
 import {
   taskGitHubSyncFailure,
   taskGitHubSyncHttpStatus,
   type TaskGitHubProjectionFailure,
 } from "@/lib/github-sync/contract";
-import { projectTaskToGitHub } from "@/lib/github-sync/task-projection";
+import { projectTaskToGitHub, type PersistedGitHubProjectionRevision } from "@/lib/github-sync/task-projection";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import {
   type PlanningItemGitHubSyncCommand,
@@ -22,6 +21,7 @@ export type PlanningItemGitHubSyncTarget = {
   itemId: string;
   itemType: TeamPlanningItemType;
   command: PlanningItemGitHubSyncCommand;
+  correctionSourceRevision?: string;
 };
 
 function failureResult(
@@ -107,40 +107,20 @@ export async function preflightPlanningItemGitHubSync(
   return result.ok ? { status: "accepted" } : failureResult(result);
 }
 
-async function persistInfrastructureFailure(
-  supabase: SupabaseClient,
-  target: PlanningItemGitHubSyncTarget,
-  error: string,
-): Promise<PlanningItemGitHubSyncResult> {
-  const persisted = await persistGitHubSyncFailure(supabase, {
-    taskId: target.itemId,
-    errorMessage: error,
-    activityMessage: `GitHub-Sync fehlgeschlagen: ${error}`,
-  });
-  if (!persisted.ok) {
-    return {
-      status: "failed",
-      code: "github_sync_state_persist_failed",
-      error: "GitHub-Sync ist fehlgeschlagen, aber der Status konnte nicht sicher gespeichert werden.",
-      retryable: true,
-    };
-  }
-  return {
-    status: "failed",
-    code: "github_sync_unavailable",
-    error,
-    retryable: true,
-  };
-}
-
 type PlanningGitHubExecutionInput = {
   supabase: SupabaseClient;
   actorProfileId: string;
   targets: PlanningItemGitHubSyncTarget[];
 };
 
-export function executePlanningItemGitHubSyncs(input: PlanningGitHubExecutionInput) {
-  return executeWithCredential(input, { kind: "github-installation" });
+export type ClaimedPlanningGitHubExecution = Readonly<{
+  result: PlanningItemGitHubSyncResult;
+  revision?: PersistedGitHubProjectionRevision;
+}>;
+
+export async function executePlanningItemGitHubSyncs(input: PlanningGitHubExecutionInput) {
+  const executions = await executeWithCredential(input, { kind: "github-installation" });
+  return new Map([...executions].map(([itemId, { result }]) => [itemId, result]));
 }
 
 export function executeClaimedPlanningItemGitHubSyncs(input: PlanningGitHubExecutionInput & { claim: GitHubJobContext }) {
@@ -150,11 +130,11 @@ export function executeClaimedPlanningItemGitHubSyncs(input: PlanningGitHubExecu
 }
 
 async function executeWithCredential({ supabase, actorProfileId, targets }: PlanningGitHubExecutionInput, credential: GitHubInstallationInput["credential"]) {
-  const results = new Map<string, PlanningItemGitHubSyncResult>();
+  const results = new Map<string, ClaimedPlanningGitHubExecution>();
   const executable: PlanningItemGitHubSyncTarget[] = [];
   for (const target of targets) {
     if (target.itemType === "epic" || target.itemType === "initiative") {
-      results.set(target.itemId, invalidTypeResult(target.itemType));
+      results.set(target.itemId, { result: invalidTypeResult(target.itemType) });
       continue;
     }
     const preflight = await preflightPlanningItemGitHubSync(
@@ -165,7 +145,7 @@ async function executeWithCredential({ supabase, actorProfileId, targets }: Plan
     if (preflight.status === "accepted") {
       executable.push(target);
     } else {
-      results.set(target.itemId, preflight);
+      results.set(target.itemId, { result: preflight });
     }
   }
   if (!executable.length) return results;
@@ -180,7 +160,7 @@ async function executeWithCredential({ supabase, actorProfileId, targets }: Plan
     for (const target of executable) {
       results.set(
         target.itemId,
-        await persistInfrastructureFailure(supabase, target, message),
+        { result: failureResult(taskGitHubSyncFailure("github_sync_unavailable", message)) },
       );
     }
     return results;
@@ -189,21 +169,23 @@ async function executeWithCredential({ supabase, actorProfileId, targets }: Plan
   // GitHub mutations remain serial across tasks. The requested maximum
   // concurrency is therefore conservatively satisfied with one worker.
   for (const target of executable) {
+    let revision: PersistedGitHubProjectionRevision | undefined;
     const result = await projectTaskToGitHub({
       supabase,
       installationToken,
       taskId: target.itemId,
       actorProfileId,
       createIfMissing: target.command.createIfMissing,
+      correctionSourceRevision: target.correctionSourceRevision,
+      claim: credential.kind === "github-claimed-job" ? credential.claim : undefined,
+      onPersistedRevision: credential.kind === "github-claimed-job" ? (value) => { revision = value; } : undefined,
     });
-    results.set(target.itemId, result.ok
-      ? {
-        status: "synced",
-        code: result.code,
-        issue: result.issue,
-        warnings: result.warnings,
-      }
-      : failureResult(result));
+    results.set(target.itemId, {
+      result: result.ok
+        ? { status: "synced", code: result.code, issue: result.issue, warnings: result.warnings }
+        : failureResult(result),
+      revision,
+    });
   }
   return results;
 }

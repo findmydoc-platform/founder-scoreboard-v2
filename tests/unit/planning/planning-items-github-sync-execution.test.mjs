@@ -62,6 +62,10 @@ const syncModel = await importTestModule(
         projectionOrder.push(input.taskId);
         await new Promise((resolve) => setImmediate(resolve));
         activeProjections -= 1;
+        input.onPersistedRevision?.({
+          baseTaskRevision: "2026-12-24T05:30:00.123456+00:00",
+          taskRevision: "2026-12-24T05:30:02.567890+00:00",
+        });
         return {
           ok: true,
           code: "github_sync_succeeded",
@@ -72,7 +76,7 @@ const syncModel = await importTestModule(
             recovered: false,
             recreated: false,
           },
-          task: {},
+          task: { updatedAt: "2026-12-24T05:30:02.567890+00:00" },
           warnings: [],
           commentDelivery: {
             delivered: 0,
@@ -119,7 +123,7 @@ test("planning-item GitHub execution keeps mutations serial and preserves item o
   assert.equal(results.get("task-3").status, "synced");
 });
 
-test("installation-token failure is persisted for every requested task", async () => {
+test("installation-token failure reports each request without changing unclaimed task revisions", async () => {
   installationTokenError = new Error("GitHub unavailable");
   preflightFailures.clear();
   persistedFailures.length = 0;
@@ -140,7 +144,7 @@ test("installation-token failure is persisted for every requested task", async (
     ],
   });
 
-  assert.equal(persistedFailures.length, 2);
+  assert.equal(persistedFailures.length, 0);
   assert.equal(results.get("task-1").status, "failed");
   assert.equal(results.get("task-1").code, "github_sync_unavailable");
   assert.equal(results.get("task-2").retryable, true);
@@ -187,4 +191,24 @@ test("wait execution preserves structured content errors from the final projecti
   } finally {
     projectionFailures.clear();
   }
+});
+
+
+test("a claimed projection preserves only the exact persisted revision pair for finalization", async () => {
+  installationTokenError = null;
+  preflightFailures.clear();
+  const results = await syncModel.executeClaimedPlanningItemGitHubSyncs({
+    supabase: {},
+    actorProfileId: "profile-1",
+    targets: [{ itemId: "task-1", itemType: "deliverable", command: { createIfMissing: false } }],
+    claim: { family: "planning-projection", id: "request", lockToken: "lease" },
+  });
+  const execution = results.get("task-1");
+  assert.deepEqual(execution.revision, {
+    baseTaskRevision: "2026-12-24T05:30:00.123456+00:00",
+    taskRevision: "2026-12-24T05:30:02.567890+00:00",
+  });
+  assert.equal(execution.result.status, "synced");
+  assert.equal(execution.result.baseTaskRevision, undefined);
+  assert.equal(execution.result.taskRevision, undefined);
 });

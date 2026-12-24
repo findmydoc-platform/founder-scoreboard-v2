@@ -4,6 +4,10 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 
 const finalized = [];
 const executions = [];
+const revision = {
+  baseTaskRevision: "2026-12-24T05:30:00.123456+00:00",
+  taskRevision: "2026-12-24T05:30:02.567890+00:00",
+};
 let executionResult = {
   status: "synced",
   code: "github_sync_succeeded",
@@ -24,7 +28,7 @@ const projection = await importTestModule(
     "@/features/planning-items/model/planning-items-github-sync": {
       executeClaimedPlanningItemGitHubSyncs: async ({ targets, claim }) => {
         executions.push({ targets, claim });
-        return new Map(targets.map((target) => [target.itemId, executionResult]));
+        return new Map(targets.map((target) => [target.itemId, { result: executionResult, revision: executionResult.status === "synced" ? revision : undefined }]));
       },
     },
   },
@@ -55,7 +59,7 @@ test("dispatcher claims and finalizes the durable request instead of bypassing t
       }
       if (name === "finalize_planning_github_projection_request") {
         finalized.push(params);
-        return { data: { ...claimedRequest(), status: "completed" }, error: null };
+        return { data: { ...claimedRequest(), status: "completed", result: executionResult }, error: null };
       }
       throw new Error(`unexpected rpc ${name}`);
     },
@@ -71,7 +75,8 @@ test("dispatcher claims and finalizes the durable request instead of bypassing t
   assert.deepEqual(executions.at(-1).claim, { family: "planning-projection", id: "request-1", lockToken: calls[0].params.p_lock_token });
   assert.equal(finalized.length, 1);
   assert.equal(finalized[0].p_succeeded, true);
-  assert.equal(result.results.get("task-1").status, "synced");
+  assert.deepEqual(finalized[0].p_result, { ...executionResult, ...revision });
+  assert.deepEqual(result.results.get("task-1"), executionResult);
   assert.equal(result.completed, 1);
 });
 
@@ -120,6 +125,7 @@ test("dispatcher reports a failed finalization instead of claiming completion", 
   assert.equal(result.completed, 0);
   assert.equal(result.retryScheduled, 0);
   assert.equal(result.failed, 1);
+  assert.equal(result.results.get("task-1").status, "failed");
 });
 
 
@@ -142,4 +148,20 @@ test("outbox persists and reloads nonretryable content diagnostics without loss"
   assert.equal(dispatched.retryScheduled, 0);
   const reloaded = await projection.loadPlanningGitHubProjectionResults(supabase, "team-update:token:key");
   assert.deepEqual(reloaded.get("task-1"), executionResult);
+});
+
+
+test("a reclaimed request finalizes staged CAS success without another provider attempt", async () => {
+  const previous = executions.length;
+  const stagedResult = { status: "synced", code: "github_sync_succeeded", warnings: ["Synthetic warning"] };
+  const request = claimedRequest({ persisted_projection_result: { result: stagedResult, revision } });
+  const supabase = { async rpc(name, params) {
+    if (name === "claim_planning_github_projection_requests") return { data: [request], error: null };
+    assert.deepEqual(params.p_result, { ...stagedResult, ...revision });
+    return { data: { ...request, status: "completed", result: stagedResult }, error: null };
+  } };
+  const report = await projection.dispatchPlanningGitHubProjections({ supabase });
+  assert.equal(executions.length, previous);
+  assert.equal(report.completed, 1);
+  assert.deepEqual(report.results.get("task-1"), stagedResult);
 });

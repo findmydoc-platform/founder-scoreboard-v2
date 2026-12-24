@@ -142,7 +142,6 @@ test("Supabase planning webhook store loads evidence links from task_links", asy
   const store = processor.createSupabaseGitHubPlanningWebhookStore(supabase);
   const task = await store.loadTask("task-one");
 
-  assert.deepEqual(task?.evidenceLinks, ["https://example.com/second", "https://example.com/first"]);
   assert.equal(task?.evidenceLink, "https://example.com/second");
   const taskSelect = calls.find((call) => call.table === "tasks" && call.method === "select");
   assert.ok(taskSelect);

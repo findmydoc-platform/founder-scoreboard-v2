@@ -87,10 +87,13 @@ test("Project observations reload stable Issue identity and the current field va
     issueNumber: 17,
     projectNodeId: "PVT_project",
     projectItemNodeId: "PVTI_item",
+    contentNodeId: "I_issue",
     projectItemActive: true,
     projectItemUpdatedAt: "2026-08-16T12:01:00.000Z",
     changedFieldName: "Status",
     changedFieldValue: "Blocked",
+    changedFieldOptionId: "option-blocked",
+    changedFieldOptions: [{ id: "option-blocked", name: "Blocked" }],
   });
   assert.deepEqual((await load("PVTF_sprint")).changedFieldValue, {
     title: "Sprint 2",

@@ -2,7 +2,6 @@ import { GitHubConnectionError } from "../../github-app-errors";
 import "server-only";
 import { planningService } from "./planning-service";
 import { deliverPendingGitHubComments } from "../../github-comment-delivery";
-import { deliverPendingGitHubReviews } from "../../github-review-delivery";
 import { serverPlanningAuth } from "./server-session-view";
 import { safeRelativeNext } from "../../auth-redirect";
 import type { GitHubConnectionInput, GitHubConnectionResult } from "../types";
@@ -36,7 +35,6 @@ export async function authorizeGitHubConnection(input:GitHubConnectionInput):Pro
   const profileId = auth.profile.id;
   return {ok:true,next:safeRelativeNext(state.next),profileId,
     resumePendingComments: () => deliverPendingGitHubComments({ supabase: service, authorProfileId: profileId, limit: 100 }),
-    resumePendingReviews: () => deliverPendingGitHubReviews({ supabase: service, authorProfileId: profileId, limit: 100 }),
   };
   } catch { throw new GitHubConnectionError(safeRelativeNext(state.next)); }
 }

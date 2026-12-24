@@ -17,6 +17,9 @@ import {
 } from "@/features/planning-items/model/planning-items-relationships";
 import type { ActorContext, PlatformRole } from "@/features/planning-items/model/actor-context";
 import { getGitHubIssue } from "./github";
+import { resolveGitHubIssueNumber } from "./github-issue-reference";
+import { resolveTaskGitHubRepository } from "./github-repositories";
+import { githubProjectStatusOption } from "./github-sync/project-field-context";
 import { authorizeCredentialAction } from "./credentials";
 import {
   loadGitHubPlanningIssueFieldObservation,
@@ -78,6 +81,8 @@ type TaskMapping =
   | Readonly<{ kind: "missing" }>
   | Readonly<{ kind: "ambiguous" }>;
 
+type MappedIssue = Readonly<{ repositoryFullName: string; issueNumber: number }>;
+
 type BlockedByRelationship = Readonly<{ id: number }>;
 
 type FinalizeInput = Readonly<{
@@ -99,9 +104,8 @@ type ProjectionState = Readonly<{
 export type GitHubPlanningWebhookStore = Readonly<{
   claim(deliveryId: string, lockToken: string): Promise<ClaimedGitHubPlanningDelivery | null>;
   resolveTask(repository: string, issueNumber: number): Promise<TaskMapping>;
-  resolveSprint(title: string, startDate: string): Promise<TaskMapping>;
   resolveActor(githubUserId: number | null): Promise<GitHubPlanningActor | null>;
-  loadTask(taskId: string): Promise<GitHubPlanningTaskSnapshot | null>;
+  loadTask(taskId: string, issue?: MappedIssue): Promise<GitHubPlanningTaskSnapshot | null>;
   findBlockedByRelationship(taskId: string, relatedTaskId: string): Promise<BlockedByRelationship | null>;
   enqueueProjection(
     deliveryId: string,
@@ -280,20 +284,14 @@ function taskSnapshot(value: unknown): GitHubPlanningTaskSnapshot | null {
     intendedOutcome: text(row.intended_outcome),
     scopeConstraints: text(row.scope_constraints),
     acceptanceCriteria: text(row.acceptance_criteria),
-    evidenceRequired: text(row.evidence_required),
-    definitionOfDone: text(row.definition_of_done),
+    placement: row.placement === "backlog" || row.placement === "board" ? row.placement : null,
     status: text(row.status),
     priority: text(row.priority),
     workstream: text(row.workstream),
-    hours: Number(row.estimate_hours || 0),
     evidenceLink,
-    evidenceLinks: evidenceLinks.length ? evidenceLinks : evidenceLink ? [evidenceLink] : [],
     fixedDate: text(row.fixed_date),
-    sprintId: text(row.sprint_id),
-    ownerId: text(row.owner) || text(row.assignee),
+    ownerId: text(row.assignee) || text(row.owner),
     parentTaskId: text(row.parent_task_id),
-    reviewStatus: text(row.review_status) || "not_requested",
-    scoreFinal: Boolean(row.score_final),
   };
 }
 
@@ -339,22 +337,6 @@ export function createSupabaseGitHubPlanningWebhookStore(
       return { kind: "found", taskId };
     },
 
-    async resolveSprint(title, startDate) {
-      const { data, error } = await supabase
-        .from("sprints")
-        .select("id")
-        .eq("name", title)
-        .eq("start_date", startDate)
-        .limit(2);
-      if (error) throw new Error(`FounderOps Sprint mapping could not be loaded: ${error.message}`);
-      const rows = (data || []) as Array<{ id?: unknown }>;
-      if (!rows.length) return { kind: "missing" };
-      if (rows.length > 1) return { kind: "ambiguous" };
-      const sprintId = text(rows[0]?.id);
-      if (!sprintId) throw new Error("FounderOps Sprint mapping is invalid.");
-      return { kind: "found", taskId: sprintId };
-    },
-
     async resolveActor(githubUserId) {
       if (!githubUserId) return null;
       const { data, error } = await supabase.rpc("resolve_github_planning_webhook_actor", {
@@ -365,12 +347,13 @@ export function createSupabaseGitHubPlanningWebhookStore(
       return actor(row);
     },
 
-    async loadTask(taskId) {
+    async loadTask(taskId, issue) {
       const [taskResult, evidenceLinksResult] = await Promise.all([
         supabase
           .from("tasks")
-          .select("id,task_type,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,evidence_required,evidence_link,definition_of_done,status,priority,workstream,estimate_hours,fixed_date,sprint_id,owner,assignee,parent_task_id,review_status,score_final,updated_at")
+          .select("id,task_type,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,evidence_link,status,placement,priority,workstream,fixed_date,owner,assignee,parent_task_id,updated_at,github_repo,github_issue_number,github_issue_url,issue_number,issue_url")
           .eq("id", taskId)
+          .eq("project_id", "findmydoc-founder-execution")
           .is("trashed_at", null)
           .maybeSingle(),
         supabase
@@ -383,6 +366,12 @@ export function createSupabaseGitHubPlanningWebhookStore(
       ]);
       if (taskResult.error) throw new Error(`FounderOps planning task could not be loaded: ${taskResult.error.message}`);
       if (evidenceLinksResult.error) throw new Error(`FounderOps task evidence links could not be loaded: ${evidenceLinksResult.error.message}`);
+      if (!taskResult.data) return null;
+      if (issue) {
+        const repository = resolveTaskGitHubRepository(taskResult.data.task_type, taskResult.data.github_repo);
+        if (!repository.ok || repository.repository.toLowerCase() !== issue.repositoryFullName.toLowerCase()) return null;
+        if (resolveGitHubIssueNumber(taskResult.data, { repository: repository.repository, requireConsistent: true }) !== issue.issueNumber) return null;
+      }
       return taskSnapshot({
         ...(taskResult.data || {}),
         evidence_links: (evidenceLinksResult.data || []).map((link: { url?: unknown }) => text(link.url)).filter(Boolean),
@@ -418,11 +407,12 @@ export function createSupabaseGitHubPlanningWebhookStore(
     async loadProjectionState(deliveryId) {
       const { data, error } = await supabase
         .from("planning_github_projection_outbox")
-        .select("status,available_at,locked_at,last_error")
+        .select("status,available_at,locked_at,last_error,result")
         .eq("source_delivery_id", deliveryId);
       if (error) throw new Error(`Corrective GitHub projection state could not be loaded: ${error.message}`);
       const rows = (data || []) as Array<{
         status?: unknown;
+        result?: { status?: unknown; error?: unknown };
         available_at?: unknown;
         locked_at?: unknown;
         last_error?: unknown;
@@ -435,7 +425,11 @@ export function createSupabaseGitHubPlanningWebhookStore(
       for (const row of rows) {
         const status = text(row.status);
         if (status === "completed") {
-          completed += 1;
+          if (row.result?.status === "synced") completed += 1;
+          else {
+            failed += 1;
+            lastError ||= text(row.result?.error) || "GitHub did not confirm the corrective projection.";
+          }
           continue;
         }
         if (status === "failed") {
@@ -744,6 +738,25 @@ async function enqueueTasksAndDispatch(
   }
 }
 
+function hasCurrentProjectStatusIntent(
+  delivery: ClaimedGitHubPlanningDelivery,
+  project: GitHubPlanningProjectObservation,
+  task: GitHubPlanningTaskSnapshot,
+) {
+  const optionId = (prefix: string) => {
+    const fields = delivery.changedFields.filter((field) => field.startsWith(prefix));
+    return fields.length === 1 ? fields[0].slice(prefix.length) : "";
+  };
+  const from = optionId("select_from:");
+  const to = optionId("select_to:");
+  const expectedPreviousStatus = githubProjectStatusOption(task.status, task.placement);
+  return Boolean(
+    from && to && from !== to && to === project.changedFieldOptionId
+    && project.changedFieldOptions?.some(({ id, name }) => id === from && name === expectedPreviousStatus)
+    && Date.parse(task.updatedAt) < Date.parse(delivery.projectItemUpdatedAt)
+  );
+}
+
 async function processProjectDelivery({
   delivery,
   lockToken,
@@ -766,6 +779,9 @@ async function processProjectDelivery({
   }
 
   const project = await loadProject(delivery);
+  if (project.projectNodeId !== delivery.projectNodeId || project.projectItemNodeId !== delivery.projectItemNodeId || project.contentNodeId !== delivery.projectContentNodeId) {
+    throw new Error("GitHub Project observation did not match the verified delivery.");
+  }
   const observedIssue = {
     repositoryFullName: project.repositoryFullName,
     issueNumber: project.issueNumber,
@@ -786,64 +802,33 @@ async function processProjectDelivery({
     });
     return { kind: "ignored", reason: "task_not_found" };
   }
-  const task = await store.loadTask(mapping.taskId);
-  if (!task) throw new Error("FounderOps task disappeared after GitHub Project mapping.");
-
-  if (
-    delivery.action === "edited"
-    && (
-      !project.projectItemActive
-      || !project.projectItemUpdatedAt
-      || !sameTimestamp(project.projectItemUpdatedAt, delivery.projectItemUpdatedAt)
-    )
-  ) {
-    await enqueueTasksAndDispatch(supabase, store, delivery, lockToken, [task.id], observedIssue);
-    await finalizeOrThrow(store, delivery.deliveryId, lockToken, {
-      status: "processed",
-      statusReason: "superseded",
-    });
-    return { kind: "processed", reason: "corrected_in_github" };
+  const task = await store.loadTask(mapping.taskId, observedIssue);
+  if (!task) {
+    await finalizeOrThrow(store, delivery.deliveryId, lockToken, { status: "ignored", statusReason: "task_not_found" });
+    return { kind: "ignored", reason: "task_not_found" };
   }
 
-  let resolvedSprintId: string | null | undefined;
-  if (project.changedFieldName === "Sprint") {
-    if (project.changedFieldValue === null) {
-      resolvedSprintId = null;
-    } else if (
-      typeof project.changedFieldValue === "object"
-      && "title" in project.changedFieldValue
-      && "startDate" in project.changedFieldValue
-    ) {
-      const sprint = await store.resolveSprint(
-        project.changedFieldValue.title,
-        project.changedFieldValue.startDate,
-      );
-      resolvedSprintId = sprint.kind === "found" ? sprint.taskId : undefined;
-    }
+  if (delivery.action === "edited" && (
+    !project.projectItemActive || !project.projectItemUpdatedAt
+    || !sameTimestamp(project.projectItemUpdatedAt, delivery.projectItemUpdatedAt)
+  )) {
+    await finalizeOrThrow(store, delivery.deliveryId, lockToken, { status: "ignored", statusReason: "superseded" });
+    return { kind: "ignored", reason: "superseded" };
   }
-  const decision = decideGitHubProjectPlanningChange({
-    delivery: { action: delivery.action },
-    project,
-    task,
-    resolvedSprintId,
-  });
+
+  let decision = decideGitHubProjectPlanningChange({ delivery: { action: delivery.action }, project, task });
+  if (decision.kind === "update" && project.changedFieldName === "Status" && !hasCurrentProjectStatusIntent(delivery, project, task)) {
+    decision = { kind: "reconcile", reason: "project_status_intent_unconfirmed" };
+  }
   if (decision.kind === "ignored") {
-    if (decision.reason === "already_aligned") {
+    if (decision.reason === "already_aligned" && delivery.attempts > 1) {
       await enqueueTasksAndDispatch(supabase, store, delivery, lockToken, [task.id], observedIssue);
-      await finalizeOrThrow(store, delivery.deliveryId, lockToken, {
-        status: "processed",
-        statusReason: "already_aligned",
-      });
-      return { kind: "processed", reason: "corrected_in_github" };
     }
-    await finalizeOrThrow(store, delivery.deliveryId, lockToken, {
-      status: "ignored",
-      statusReason: decision.reason,
-    });
+    await finalizeOrThrow(store, delivery.deliveryId, lockToken, { status: "ignored", statusReason: decision.reason });
     return { kind: "ignored", reason: decision.reason };
   }
 
-  const actorValue = await store.resolveActor(delivery.senderId);
+  const actorValue = delivery.senderType.toLowerCase() === "user" ? await store.resolveActor(delivery.senderId) : null;
   if (!actorValue || decision.kind === "reconcile") {
     await enqueueTasksAndDispatch(supabase, store, delivery, lockToken, [task.id], observedIssue);
     await finalizeOrThrow(store, delivery.deliveryId, lockToken, {
@@ -1099,7 +1084,7 @@ export async function processGitHubPlanningWebhookDelivery({
     }
 
     if (delivery.eventName === "sub_issues" || delivery.eventName === "issue_dependencies") {
-      return processRelationshipDelivery({ delivery, lockToken, store, supabase, loadRelationship });
+      return await processRelationshipDelivery({ delivery, lockToken, store, supabase, loadRelationship });
     }
     if (delivery.eventName === "projects_v2_item") {
       const projectLoader = loadProject || (async (projectDelivery: ClaimedGitHubPlanningDelivery) => (
@@ -1112,7 +1097,7 @@ export async function processGitHubPlanningWebhookDelivery({
           token: (await authorizeCredentialAction({ credential: { kind: "github-claimed-job", claim }, action: "github.issue.read", target: { repositories: FOUNDEROPS_GITHUB_REPOSITORIES } })).github,
         })
       ));
-      return processProjectDelivery({ delivery, lockToken, store, supabase, loadProject: projectLoader });
+      return await processProjectDelivery({ delivery, lockToken, store, supabase, loadProject: projectLoader });
     }
     if (delivery.eventName !== "issues") {
       throw new Error(`GitHub planning event ${delivery.eventName} has no processor adapter.`);
@@ -1134,11 +1119,14 @@ export async function processGitHubPlanningWebhookDelivery({
       return { kind: "ignored", reason: "task_not_found" };
     }
 
-    const task = await store.loadTask(mapping.taskId);
-    if (!task) throw new Error("FounderOps task disappeared after GitHub mapping.");
+    const task = await store.loadTask(mapping.taskId, { repositoryFullName: delivery.repositoryFullName, issueNumber: delivery.issueNumber });
+    if (!task) {
+      await finalizeOrThrow(store, delivery.deliveryId, lockToken, { status: "ignored", statusReason: "task_not_found" });
+      return { kind: "ignored", reason: "task_not_found" };
+    }
     const [issue, actorValue, targetProfile] = await Promise.all([
       loadIssue(delivery),
-      store.resolveActor(delivery.senderId),
+      delivery.senderType.toLowerCase() === "user" ? store.resolveActor(delivery.senderId) : null,
       store.resolveActor(delivery.targetUserId),
     ]);
     if (!sameTimestamp(issue.updatedAt, delivery.issueUpdatedAt)) {
@@ -1155,7 +1143,7 @@ export async function processGitHubPlanningWebhookDelivery({
       targetUserId: delivery.targetUserId,
     };
     const fieldName = changedIssueFieldName(delivery);
-    const decision = (delivery.action === "field_added" || delivery.action === "field_removed")
+    let decision = (delivery.action === "field_added" || delivery.action === "field_removed")
       ? isFounderOpsManagedGitHubIssueField(fieldName)
         ? decideGitHubIssueFieldPlanningChange({
             ...(await (loadIssueField || (async (fieldDelivery, managedFieldName) => (
@@ -1178,8 +1166,11 @@ export async function processGitHubPlanningWebhookDelivery({
           targetProfileId: targetProfile?.profileId,
         });
 
+    if (decision.kind === "update" && Object.hasOwn(decision.patch, "status") && Date.parse(task.updatedAt) >= Date.parse(delivery.issueUpdatedAt)) {
+      decision = { kind: "reconcile", reason: "superseded_task_revision" };
+    }
     if (decision.kind === "ignored") {
-      if (decision.reason === "already_aligned") {
+      if (decision.reason === "already_aligned" && delivery.attempts > 1) {
         await enqueueTasksAndDispatch(supabase, store, delivery, lockToken, [task.id]);
         await finalizeOrThrow(store, delivery.deliveryId, lockToken, {
           status: "processed",

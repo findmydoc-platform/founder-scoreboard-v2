@@ -33,14 +33,16 @@ export function cronWebhookProtocol() {
    if(path==="try_acquire_github_issue_sync_lock")return Response.json("confirmed-task-lock");
    if(path==="begin_github_issue_sync_transaction_v2"){if(state.rotateAfterProjectionBegin)vi.stubEnv("CRON_SECRET","replacement-after-begin");return Response.json({updated_at:"confirmed-pending-revision"});}
    if(path==="release_github_issue_sync_lock")return Response.json(true);
-   if(path==="finalize_github_issue_sync_with_pull_requests_v1")return Response.json({updated_at:"final-revision"});
-   if(path==="profiles"||path==="task_relationship_edges")return Response.json([]);
+   if(path==="finalize_claimed_github_issue_sync_v1")return Response.json({updated_at:"final-revision"});
+   if(path==="profiles"||path==="task_relationship_edges"||path==="task_links")return Response.json([]);
+   if(path==="fail_github_issue_sync_transaction_cas")return Response.json({updated_at:body.p_expected_updated_at});
    if(path==="projects")return Response.json({github_project_owner:"findmydoc-platform",github_project_number:1,github_mention_team_slug:null});
    if(path==="claim_task_comment_github_deliveries"||path==="claim_task_review_github_deliveries")return Response.json([]);
    if(path==="active_tasks")return Response.json({id:"projection-task",task_type:"deliverable",title:"Synthetic projection",approval_status:"approved",status:"Offen",priority:"P2",updated_at:"original-revision",github_repo:"findmydoc-platform/management",github_issue_number:7,github_issue_url:"https://github.com/findmydoc-platform/management/issues/7"});
   }
   if(path==="tasks"){if(state.afterTaskRead)await state.afterTaskRead();return Response.json(state.fullProjection?(url.searchParams.has("id")?{id:"projection-task",trashed_at:null}:[]):null);}
   if(path==="claim_github_issue_comment_webhook_delivery"){if(state.commentClaim)state.liveClaims.set("github_webhook_deliveries:"+body.p_delivery_id,{delivery_id:body.p_delivery_id,status:"processing",lock_token:body.p_lock_token,locked_at:new Date().toISOString()});if(state.afterCommentClaim)await state.afterCommentClaim();return Response.json(state.commentClaim?{delivery_id:state.commentClaimId||body.p_delivery_id,action:state.commentAction,repository_full_name:"findmydoc-platform/management",issue_number:17,comment_id:404,comment_updated_at:"2026-10-17T10:00:00Z",attempts:1}:null);}
+  if(path==="task_review_comment_imports")return Response.json([]);
   if(path==="task_comments")return Response.json({id:7});
   if(path==="resolve_github_issue_comment_webhook_tasks"){if(state.afterResolveTask)await state.afterResolveTask();return Response.json([{task_id:"synthetic-task"}]);}
   if(path==="apply_github_issue_comment_webhook_projection_with_mentions"){state.applied.push(body);if(state.afterApply)await state.afterApply();return Response.json("applied");}

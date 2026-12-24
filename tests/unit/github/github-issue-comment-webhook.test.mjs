@@ -187,6 +187,7 @@ function storeFixture({
   claimed = claimedDelivery(),
   task = { kind: "found", taskId: "task-1619" },
   localComment = false,
+  reviews = [],
   projectionResult = "applied",
   finalizeResult = true,
 } = {}) {
@@ -206,6 +207,7 @@ function storeFixture({
       state.taskLookups.push({ repository, issueNumber });
       return task;
     },
+    async loadRetiredReviewComments() { return reviews; },
     async hasLocalComment(taskId, commentId) {
       state.localCommentLookups.push({ taskId, commentId });
       return localComment;
@@ -424,4 +426,39 @@ test("the fifth failed attempt becomes terminal and an already-final delivery is
   assert.deepEqual(skipped, { kind: "skipped" });
   assert.equal(skippedFixture.state.taskLookups.length, 0);
   assert.equal(skippedFixture.state.finalizations.length, 0);
+});
+
+
+test("confirmed delivery-only review comments are ignored before a GitHub read, including deletes", async () => {
+  for (const action of ["created", "edited", "deleted"]) {
+    const fixture = storeFixture({
+      claimed: claimedDelivery({ action }),
+      reviews: [{ task_review_id: 17, github_comment_id: 5307392288, github_issue_number: 1619, github_comment_url: commentSnapshot().htmlUrl }],
+    });
+    const result = await processor.processGitHubIssueCommentWebhookDelivery({
+      deliveryId: "delivery-comment-1", store: fixture.store,
+      loadComment: async () => { throw new Error("Review must not reach GitHub"); },
+    });
+    assert.deepEqual(result, { kind: "ignored", reason: "app_mirrored_comment" });
+    assert.equal(fixture.state.projections.length, 0);
+  }
+});
+
+test("only a matching review marker or confirmed comment identity suppresses an Issue comment", async () => {
+  const matchingRow = { task_review_id: 17, github_comment_id: null, github_issue_number: null, github_comment_url: null };
+  for (const [review, ignored] of [
+    [matchingRow, true],
+    [{ ...matchingRow, task_review_id: 18 }, false],
+    [{ ...matchingRow, github_issue_number: 1620 }, false],
+    [{ ...matchingRow, github_comment_id: 123 }, false],
+    [{ ...matchingRow, github_comment_id: 5307392288, github_comment_url: "https://github.com/findmydoc-platform/management/issues/1619#issuecomment-5307392288" }, false],
+  ]) {
+    const fixture = storeFixture({ reviews: [review] });
+    const result = await processor.processGitHubIssueCommentWebhookDelivery({
+      deliveryId: "delivery-comment-1", store: fixture.store,
+      loadComment: async () => commentSnapshot({ body: "Genuine text\n<!-- fmd-review-id:17 -->" }),
+    });
+    assert.equal(result.kind, ignored ? "ignored" : "processed");
+    assert.equal(fixture.state.projections.length, ignored ? 0 : 1);
+  }
 });
