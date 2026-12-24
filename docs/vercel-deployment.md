@@ -165,6 +165,10 @@ A database operator establishes the external write freeze before the snapshot. B
 
 Record the exact ledger under the freeze. Encrypt the role, schema, private data, Auth and migration archives, store them outside Git and keep the decryption key separately. Back up Storage objects and GitHub Project fields, values and views separately. Restore the same archive with outbound access disabled on an isolated target. Verify every comparison below, keep the signed operator report and digests in private evidence storage, then dispose of plaintext copies and the restore target. Any discrepancy blocks approval.
 
+Include explicit schema and object access control lists (ACLs) and default privileges in the encrypted backup. Record ownership, grantors, grantees, privileges and grant options. A logical dump alone can replace explicit ACLs with implicit defaults. On the isolated target, restore the recorded ACLs and default privileges under the original grantor roles where required. Use authorized role changes without broadening the recorded privileges.
+
+Compare source and restored ownership, explicit ACLs and default privileges for each object and role. Distinguish an absent ACL from an explicit ACL, including an empty one. Check effective privileges through role membership and `PUBLIC`, including schema `USAGE` and grant options. Block approval if any comparison differs. Keep the source unchanged and exclude credentials and ACL exports from logs.
+
 #### Approve a maintenance window
 
 1. After approval to release, hold the deployment job behind the protected environment while the run ID, attempt and exact main SHA are known. Check that the selected commit still represents the approved release.
