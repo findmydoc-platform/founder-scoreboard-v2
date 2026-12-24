@@ -1,5 +1,6 @@
 import { linkedTaskBrief, type LinkedTaskBrief } from "@/lib/github-brief-references";
 import { validateStoredPlanningContent } from "./planning-item-content-server";
+import { samePlanningRevision } from "./planning-revision-timestamp";
 import type { ContentLengthError, IssueContentTask } from "@/lib/github-issue-content";
 import { createHash } from "node:crypto";
 import type { AuthenticatedProfile } from "@/lib/types";
@@ -517,8 +518,7 @@ export async function buildPlanningItemUpdatePreview({
   const target = await loadPlanningItemUpdateTarget(supabase, itemId);
   if (!target.ok) return target;
   const revision = String(target.row.updated_at || "");
-  const subMilliseconds = (value: string) => value.match(/:\d{2}\.(\d{4,})/u)?.[1].slice(3, 6).padEnd(3, "0") || "000";
-  if (Date.parse(revision) !== Date.parse(parsed.expectedUpdatedAt) || subMilliseconds(revision) !== subMilliseconds(parsed.expectedUpdatedAt)) {
+  if (!samePlanningRevision(revision, parsed.expectedUpdatedAt)) {
     return { ok: false, status: 409, conflictReason: "revision", error: "Planungselement wurde zwischenzeitlich geändert. Bitte Kontext erneut laden." };
   }
 
