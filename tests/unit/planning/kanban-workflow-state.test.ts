@@ -22,12 +22,16 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+async function unexpectedWorkspaceRead(): Promise<never> {
+  throw new Error("This operation should use its existing scoped demand");
+}
+
 test("a completion awaiting evidence verification leaves the card blocked before and after the rejection", async () => {
   const write = deferred<{ task: Partial<Task> }>();
   const { planning } = createPlanningState({
     userId: "founder",
     initialData: { ...emptyPlanningShellState, tasks: [blocked] },
-    adapter: { saveTask: () => write.promise },
+    adapter: { saveTask: () => write.promise, readWorkspace: unexpectedWorkspaceRead },
   });
 
   const completion = planning.beginTaskEdit(blocked).save({ status: "Erledigt" });
@@ -82,7 +86,7 @@ test("parking keeps the live status and rejects a late Board response before Bac
     userId: "founder",
     initialWorkspace: "backlog",
     initialData: { ...emptyPlanningShellState, tasks: [persisted] },
-    adapter: { saveTask: async () => ({ task: persisted }) },
+    adapter: { saveTask: async () => ({ task: persisted }), readWorkspace: unexpectedWorkspaceRead },
   });
   expect(reopenedPage.planning.backlog().model.items).toMatchObject([parkedState]);
   expect(reopenedPage.planning.board().tasks).toEqual([]);
@@ -129,6 +133,7 @@ test("completion invalidates an in-flight Timeline and admits the durable eviden
     initialData: { ...emptyPlanningShellState, tasks: [blocked] },
     adapter: {
       now: () => startedAt,
+      readWorkspace: unexpectedWorkspaceRead,
       saveTask: async () => ({ task: completed }),
       readTaskDetail: async (_, options) => {
         if (++requests === 1) {
@@ -144,7 +149,7 @@ test("completion invalidates an in-flight Timeline and admits the durable eviden
   await expect(planning.beginTaskEdit(blocked).save({ status: "Erledigt" })).resolves.toMatchObject({ ok: true });
   expect(requests).toBe(1);
   expect(previousSignal?.aborted).toBe(true);
-  expect(planning.taskDetail(blocked.id).areaReadStatus.timeline).toBe("stale");
+  expect(planning.taskDetail(blocked.id).areaReadStatus?.timeline).toBe("stale");
   await expect(planning.loadTaskDetail(blocked.id, { area: "timeline" })).resolves.toMatchObject({ ok: true });
   old.resolve(timeline(blocked, []));
   await expect(previous).resolves.toMatchObject({ ok: false });
@@ -159,7 +164,7 @@ test("a canceled workflow write keeps the confirmed placement and blocks a depen
   const { planning } = createPlanningState({
     userId: "founder",
     initialData: { ...emptyPlanningShellState, tasks: [blocked] },
-    adapter: { saveTask: () => { attempts++; return write.promise; } },
+    adapter: { saveTask: () => { attempts++; return write.promise; }, readWorkspace: unexpectedWorkspaceRead },
   });
 
   const parking = planning.beginTaskEdit(blocked).save({ placement: "backlog" });
@@ -178,7 +183,7 @@ test("a separate editor cannot park with the revision from before reopening", as
   const { planning } = createPlanningState({
     userId: "founder",
     initialData: { ...emptyPlanningShellState, tasks: [done] },
-    adapter: { saveTask: basis => { revisions.push(basis.updatedAt); return write.promise; } },
+    adapter: { saveTask: basis => { revisions.push(basis.updatedAt); return write.promise; }, readWorkspace: unexpectedWorkspaceRead },
   });
 
   const reopening = planning.beginTaskEdit(done).save({ status: "Offen" });
@@ -222,6 +227,7 @@ test("moving a Backlog card to Board invalidates the previously selected page an
     initialData: { ...emptyPlanningShellState, tasks: [] },
     adapter: {
       now: () => startedAt,
+      readWorkspace: unexpectedWorkspaceRead,
       saveTask: async (basis, patch) => {
         entered = true;
         return { task: { ...basis, ...patch, updatedAt: "r2" } };
