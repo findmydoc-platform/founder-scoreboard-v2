@@ -127,6 +127,14 @@ export const DesktopWithExpandedNavigation: Story = {
     const status = canvas.getByRole("button", { name: `Status für ${active.title} ändern` });
     const park = canvas.getByRole("button", { name: `${active.title} ins Backlog verschieben` });
     await expect(status.getBoundingClientRect().bottom).toBeGreaterThan(park.getBoundingClientRect().top);
+    // Exercise wider fallback glyphs even on systems with a narrow default UI font.
+    const originalFont = board.style.fontFamily;
+    try {
+      board.style.fontFamily = "Verdana, DejaVu Sans, sans-serif";
+      await expect(status.getBoundingClientRect().bottom).toBeGreaterThan(park.getBoundingClientRect().top);
+    } finally {
+      board.style.fontFamily = originalFont;
+    }
   },
 };
 
@@ -140,9 +148,21 @@ export const PhoneKeepsScrollingInsideTheBoard: Story = {
     await expect(board.scrollWidth).toBeGreaterThan(board.clientWidth);
     board.focus();
     await userEvent.keyboard("[End]");
-    await waitFor(() => expect(board.scrollLeft + board.clientWidth).toBeGreaterThanOrEqual(board.scrollWidth - 1));
+    await expect(board).toHaveFocus();
+    await expect(board.scrollLeft).toBeGreaterThan(0);
+    const done = within(board).getByRole("region", { name: /^Erledigt,/ });
+    await waitFor(() => expect(done.getBoundingClientRect().right).toBeLessThanOrEqual(board.getBoundingClientRect().right));
+    // A reserved scrollbar gutter can make scrollWidth - clientWidth exceed the reachable offset.
+    const end = board.scrollLeft;
+    board.scrollBy({ left: board.clientWidth, behavior: "instant" });
+    await expect(board.scrollLeft).toBe(end);
+    await expect(board).toHaveFocus();
     await userEvent.keyboard("[Home]");
     await waitFor(() => expect(board.scrollLeft).toBe(0));
+    await expect(board).toHaveFocus();
+    const open = within(board).getByRole("region", { name: /^Offen,/ });
+    await expect(open.getBoundingClientRect().left).toBeGreaterThanOrEqual(board.getBoundingClientRect().left);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
     await userEvent.click(canvas.getByRole("button", { name: "Filter" }));
     const search = await canvas.findByRole("searchbox", { name: "Aufgaben durchsuchen" }) as HTMLInputElement;
     await expectSearchHintToFit(search);
