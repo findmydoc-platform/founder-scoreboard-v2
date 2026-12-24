@@ -410,7 +410,7 @@ export type ProfileUiPreference = {
   persistenceBasis?: ProfileUiPersistenceBasis;
   profileId: string;
   defaultWorkspace: string;
-  defaultTaskView: ViewMode;
+  defaultTaskView: "board";
   planningFilters: PlanningFilterPreferences;
   expandedInitiativeIds: string[];
   createdAt: string;
@@ -546,5 +546,3 @@ export type PlanningShellState = {
   meetingAttendance: MeetingAttendance[];
   audit: AuditEntry[];
 };
-
-export type ViewMode = "board" | "structure" | "table" | "gantt";

@@ -1,7 +1,7 @@
 import { googleChatDigestEventTypes } from "@/lib/notification-policy";
 import { rootWorkspaceFromPreference, type AppWorkspace } from "@/features/planning/model/workspace-preferences";
 import { normalizePlanningFilters } from "@/features/planning/model/planning-board-query";
-import type { PlanningShellState, PlanningFilterPreferences, Profile, ViewMode } from "@/lib/types";
+import type { PlanningShellState, PlanningFilterPreferences, Profile } from "@/lib/types";
 
 export type ProfileSettingsSectionId = "profile" | "notifications" | "board" | "api";
 
@@ -11,7 +11,7 @@ export type ProfileSettingsDraft = {
   notificationsEnabled: boolean;
   notificationEvents: Record<string, boolean>;
   defaultWorkspace: AppWorkspace;
-  defaultTaskView: ViewMode;
+  defaultTaskView: "board";
   planningFilters: PlanningFilterPreferences;
   expandedInitiativeIds: string[];
 };

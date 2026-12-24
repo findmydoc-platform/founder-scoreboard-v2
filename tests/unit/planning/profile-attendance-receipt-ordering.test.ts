@@ -43,21 +43,21 @@ for (const order of ["read-first", "receipt-first"] as const)
             const { planning } = createPlanningState({ userId: "account", initialWorkspace: "profile", initialData: initial, publishCache: data => { cache.current = data; }, adapter: {
                     saveTask: async () => ({ task: {} }), saveOwnProfileSettings: () => { writes++; return response.promise; }, readWorkspace: async () => { reads++; await readReady.promise; return { data: readValue === "foreign" ? foreign : initial, coverage: { profiles: "complete", profileUiPreferences: "complete", notificationPreferences: "complete" } }; },
                 } });
-            const saving = planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "Mine" }, uiPreferences: { ...ui, defaultTaskView: "table" }, notificationEvents: { task_assigned: false } });
+            const saving = planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "Mine" }, uiPreferences: { ...ui, planningFilters: { ...ui.planningFilters, priority: "P1" } }, notificationEvents: { task_assigned: false } });
             const reading = planning.refreshWorkspace("profile");
             if (order === "read-first") {
                 readReady.resolve();
                 await reading;
             }
-            response.resolve({ profile: { ...profile, focus: "Mine" }, uiPreference: { ...ui, defaultTaskView: "table", updatedAt: "own" }, notificationPreferences: [{ ...event, enabled: false }] });
+            response.resolve({ profile: { ...profile, focus: "Mine" }, uiPreference: { ...ui, planningFilters: { ...ui.planningFilters, priority: "P1" }, updatedAt: "own" }, notificationPreferences: [{ ...event, enabled: false }] });
             expect(await saving).toMatchObject({ ok: true });
             if (order === "receipt-first") {
                 readReady.resolve();
                 await reading;
             }
-            expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: readValue === "foreign" ? "Foreign" : "Mine", color: readValue === "foreign" ? "#222222" : "#111111" }, uiPreference: { defaultWorkspace: readValue === "foreign" ? "team" : "planning", defaultTaskView: readValue === "foreign" ? "board" : "table" }, notificationPreferences: [{ enabled: false }], save: { phase: "saved" } });
+            expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: readValue === "foreign" ? "Foreign" : "Mine", color: readValue === "foreign" ? "#222222" : "#111111" }, uiPreference: { defaultWorkspace: readValue === "foreign" ? "team" : "planning", planningFilters: { priority: readValue === "foreign" ? "Alle" : "P1" } }, notificationPreferences: [{ enabled: false }], save: { phase: "saved" } });
             expect(cache.current?.profiles.find(row => row.id === profile.id)?.focus).toBe(readValue === "foreign" ? "Foreign" : "Mine");
-            expect(cache.current?.profileUiPreferences[0].defaultTaskView).toBe(readValue === "foreign" ? "board" : "table");
+            expect(cache.current?.profileUiPreferences[0].planningFilters.priority).toBe(readValue === "foreign" ? "Alle" : "P1");
             expect(planning.profileSettings(other.id).profile?.focus).toBe("Independent");
             expect({ reads, writes }).toEqual({ reads: 1, writes: 1 });
         });
