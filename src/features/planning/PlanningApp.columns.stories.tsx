@@ -198,12 +198,12 @@ export const ColumnsLoadAndRetryIndependently: Story = {
     await expect(within(open).getByRole("button", { name: "Offen erneut laden" })).toHaveFocus();
     await userEvent.click(within(inProgress).getByRole("button", { name: "Weitere Karten in In Arbeit laden" }));
     const inProgressScroll = board.scrollLeft;
-    await waitFor(() => expect(within(inProgress).getByText("25 von 25 geladen")).toBeVisible());
+    await waitFor(() => expect(within(inProgress).getByText("25 von 25 geladen")).toBeInTheDocument());
     await expect(board.scrollLeft).toBe(inProgressScroll);
     await expect(within(open).getByText("20 von 25 geladen")).toBeVisible();
     await expect(within(board).getByText("Active work stays visible")).toBeVisible();
     await userEvent.click(within(open).getByRole("button", { name: "Offen erneut laden" }));
-    await waitFor(() => expect(within(open).getByText("25 von 25 geladen")).toBeVisible());
+    await waitFor(() => expect(within(open).getByText("25 von 25 geladen")).toBeInTheDocument());
     await expect(open).toHaveFocus();
     await expect(within(open).getByText("Offen work 25")).toBeVisible();
     await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("3");

@@ -98,6 +98,8 @@ export function TaskBoardView({
         const loading = history?.readStatus === "loading";
         const stale = history?.readStatus === "stale";
         const failed = history?.readStatus === "unavailable";
+        const canRequestPage = Boolean(history?.continuation || stale || failed);
+        const showReadStatus = history && (canRequestPage || loading || history.loaded !== history.total);
         const total = history ? history.total : tasks.length;
         const isEmpty = total === 0;
         const isDropTarget = dragOverStatus === status;
@@ -186,11 +188,11 @@ export function TaskBoardView({
                   )}
                 </div>
               )}
-              {history ? <div className="grid gap-2">
-                <p role="status" aria-live="polite" className="text-center text-xs text-slate-500">{history.total === null ? loading ? `${status} wird geladen …` : "Anzahl unbekannt" : `${history.loaded} von ${history.total} geladen`}</p>
+              {history ? <div className={showReadStatus ? "grid gap-2" : "contents"}>
+                <p role="status" aria-live="polite" className={showReadStatus ? "text-center text-xs text-slate-500" : "sr-only"}>{history.total === null ? loading ? `${status} wird geladen …` : "Anzahl unbekannt" : `${history.loaded} von ${history.total} geladen`}</p>
                 {failed ? <p role="alert" className="text-xs text-slate-600">Weitere Karten konnten nicht geladen werden.</p> : null}
                 {stale ? <p role="status" className="text-xs text-slate-600">Die Ergebnisliste hat sich geändert. Der angezeigte Stand ist veraltet.</p> : null}
-                {history.continuation || stale || failed ? <button ref={keepPageFocus} type="button" aria-disabled={loading} onClick={() => {
+                {canRequestPage ? <button ref={keepPageFocus} type="button" aria-disabled={loading} onClick={() => {
                   if (loading) return;
                   if (stale) history.onRefresh(); else history.onLoadMore();
                 }} className="min-h-11 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 aria-disabled:opacity-60">

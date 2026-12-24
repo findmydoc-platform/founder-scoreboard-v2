@@ -130,10 +130,12 @@ export const HistoryLoadsAndRetriesWithinItsColumn: Story = {
     await expect(board.getByRole("link", { name: active.title })).toBeVisible();
     await userEvent.click(retry);
     await expect(await done.findByText("40 von 123 geladen")).toBeVisible();
-    for (const count of [60, 80, 100, 120, 123]) {
+    for (const count of [60, 80, 100, 120]) {
       await userEvent.click(done.getByRole("button", { name: "Weitere erledigte laden" }));
       await expect(await done.findByText(`${count} von 123 geladen`)).toBeVisible();
     }
+    await userEvent.click(done.getByRole("button", { name: "Weitere erledigte laden" }));
+    await expect(await done.findByText("123 von 123 geladen")).toBeInTheDocument();
     await expect(done.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(completed.map(task => `/tasks/${task.id}`));
     await expect(done.queryByRole("button", { name: "Weitere erledigte laden" })).not.toBeInTheDocument();
     await expect(canvas.getByLabelText("History page reads")).toHaveTextContent("7");

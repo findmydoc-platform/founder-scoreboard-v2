@@ -579,12 +579,10 @@ export function TaskCard({
         <TaskTypeIcon taskType={task.taskType} size={15} className="mt-0.5" />
         <span className="min-w-0 break-words [overflow-wrap:anywhere]">{task.title}</span>
       </TaskReferenceLink>
-      {showParentContext && directParentType && (
+      {showParentContext && directParent && (
         <p className="mt-1.5 flex min-w-0 items-center gap-1 text-[11px] font-medium text-slate-500">
           <span className="shrink-0 text-slate-600">{directParentType} ·</span>
-          <span className={`truncate ${directParent ? "" : "text-amber-700"}`} title={directParent?.title}>
-            {directParent?.title || `Ohne ${directParentType}`}
-          </span>
+          <span className="truncate" title={directParent.title}>{directParent.title}</span>
         </p>
       )}
       <TaskCardGitHubLink task={task} />

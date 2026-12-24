@@ -105,7 +105,7 @@ export const ProgressivePagesKeepExistingSignals: Story = { args: { paging: true
   const board = await canvas.findByRole("region", { name: "Board nach Status" });
   await expect(within(board).queryByText("AC fehlt")).not.toBeInTheDocument();
   await userEvent.click(within(board).getByRole("button", { name: "Weitere erledigte laden" }));
-  await expect(await within(board).findByText("21 von 21 geladen")).toBeVisible();
+  await expect(await within(board).findByText("21 von 21 geladen")).toBeInTheDocument();
   await expect(within(board).getByRole("link", { name: "Completed compact card 21" })).toBeVisible();
   await expect(within(board).queryAllByText("AC fehlt")).toHaveLength(0);
   await expect(within(board).queryAllByText("DoD fehlt")).toHaveLength(0);

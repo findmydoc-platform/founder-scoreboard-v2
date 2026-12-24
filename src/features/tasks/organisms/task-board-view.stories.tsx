@@ -5,7 +5,8 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { TaskStatus } from "@/lib/types";
 import { TaskBoardView } from "./task-board-view";
 
-const openCard = taskDetailStoryTask({ id: "open", title: "Neue Website planen", placement: "board", status: "Offen" });
+const initiative = taskDetailStoryTask({ id: "launch", title: "Produktstart vorbereiten", taskType: "initiative" });
+const openCard = taskDetailStoryTask({ id: "open", title: "Neue Website planen", placement: "board", status: "Offen", parentTaskId: initiative.id });
 const parkedCard = taskDetailStoryTask({ id: "parked", title: "Zurückgestellte Website", placement: "backlog", status: "Offen" });
 const completed = Array.from({ length: 123 }, (_, index) => taskDetailStoryTask({
   id: `completed-${index + 1}`,
@@ -14,6 +15,11 @@ const completed = Array.from({ length: 123 }, (_, index) => taskDetailStoryTask(
   placement: "board",
   order: index + 1,
 }));
+
+function completeColumn(total: number) {
+  return { total, loaded: total, completeness: "complete" as const, continuation: null, readStatus: "current" as const,
+    onLoadMore: () => undefined, onRefresh: () => undefined };
+}
 
 function SelectedBoard({ completedTotal = 123, editable = false }: { completedTotal?: number; editable?: boolean }) {
   const [limit, setLimit] = useState(20);
@@ -30,17 +36,22 @@ function SelectedBoard({ completedTotal = 123, editable = false }: { completedTo
   const hasMore = loaded < total;
   const visibleTasks = [open, parkedCard, ...(completedTotal ? [done, ...completed.slice(1, Math.min(limit, completedTotal))] : [])];
   return <><output aria-label="Ausgeführte Aktion">{lastAction}</output><TaskBoardView
-    columns={{ Erledigt: {
-      total,
-      loaded,
-      completeness: hasMore ? "partial" : "complete",
-      continuation: hasMore ? "next-page" : null,
-      readStatus: "current",
-      onLoadMore: () => setLimit(value => value + 20),
-      onRefresh: () => undefined,
-    } }}
+    columns={{
+      Offen: completeColumn(visibleTasks.filter(task => task.placement === "board" && task.status === "Offen").length),
+      "In Arbeit": completeColumn(0),
+      Erledigt: {
+        total,
+        loaded,
+        completeness: hasMore ? "partial" : "complete",
+        continuation: hasMore ? "next-page" : null,
+        readStatus: "current",
+        onLoadMore: () => setLimit(value => value + 20),
+        onRefresh: () => undefined,
+      },
+    }}
     visibleTasks={visibleTasks}
-    allTasks={visibleTasks}
+    allTasks={[initiative, ...visibleTasks]}
+    showParentContext
     relations={[]}
     blockers={[]}
     draggedTaskId={null}
@@ -77,6 +88,16 @@ export const FourOperationalColumnsAndCompleteHistory: Story = {
       .toEqual(["Offen", "In Arbeit", "Blockiert", "Erledigt"]);
     await expect(board.getByRole("link", { name: openCard.title })).toBeVisible();
     await expect(board.queryByRole("link", { name: parkedCard.title })).not.toBeInTheDocument();
+    await expect(board.getByText(initiative.title)).toBeVisible();
+    await expect(board.queryAllByText("Ohne Initiative")).toHaveLength(0);
+    const open = within(board.getByRole("region", { name: "Offen, 1 Deliverable" }));
+    const empty = within(board.getByRole("region", { name: /In Arbeit, 0 Deliverables/ }));
+    const openProgress = open.getByRole("status");
+    const emptyProgress = empty.getByRole("status");
+    await expect(openProgress).toHaveTextContent("1 von 1 geladen");
+    await expect(emptyProgress).toHaveTextContent("0 von 0 geladen");
+    await expect(openProgress.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    await expect(emptyProgress.getBoundingClientRect().width).toBeLessThanOrEqual(1);
     const done = within(board.getByRole("region", { name: "Erledigt, 123 Deliverables" }));
     await expect(done.getAllByRole("article")).toHaveLength(20);
     await expect(done.getByText("20 von 123 geladen")).toBeVisible();
@@ -104,6 +125,9 @@ export const OneCardOnTheNextPage: Story = {
     await expect(done.getAllByRole("article")).toHaveLength(20);
     await userEvent.click(done.getByRole("button", { name: "Weitere erledigte laden" }));
     await expect(done.getAllByRole("article")).toHaveLength(21);
+    const progress = done.getByRole("status");
+    await expect(progress).toHaveTextContent("21 von 21 geladen");
+    await expect(progress.getBoundingClientRect().width).toBeLessThanOrEqual(1);
     await expect(done.getByRole("link", { name: "Abgeschlossene Aufgabe 21" })).toBeVisible();
     await expect(done.queryByRole("button", { name: "Weitere erledigte laden" })).not.toBeInTheDocument();
   },
