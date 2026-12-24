@@ -5,7 +5,7 @@ import type { Task } from "@/lib/types";
 
 const original = { id: "task-a", title: "Before", updatedAt: "opaque/r1", taskType: "deliverable" } as Task;
 const initial = { ...emptyPlanningShellState, tasks: [original] };
-function detail(task: Task) { return { revision: "detail", project: initial.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] }; }
+function detail(task: Task) { return { revision: "detail", project: initial.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] }; }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 
 test("a draft keeps its original version after a foreign refresh and requires an explicit resave against reviewed server data", async () => {

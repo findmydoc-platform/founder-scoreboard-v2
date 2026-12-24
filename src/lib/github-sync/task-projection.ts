@@ -19,7 +19,7 @@ import { mapTaskRow, type TaskRowForMapping } from "../planning-task-mappers";
 import { ACTIVE_TASKS_TABLE } from "../planning-read-model";
 import { requireActivePlanningItem } from "../planning-trash-mutation-guard";
 import type { Task } from "../types";
-import type { DbTaskLink } from "../planning-row-types";
+import { taskRowColumns, type DbTaskLink } from "../planning-row-types";
 import {
   taskGitHubSyncFailure,
   type GitHubCommentDeliverySummary,
@@ -80,7 +80,7 @@ function githubSyncResourceKey(
 
 async function loadTaskForSync(supabase: SupabaseClient, id: string): Promise<LoadedSyncTask> {
   const [{ data, error }, links] = await Promise.all([
-    supabase.from(ACTIVE_TASKS_TABLE).select("*").eq("id", id).single(),
+    supabase.from(ACTIVE_TASKS_TABLE).select(taskRowColumns.join(",")).eq("id", id).single(),
     supabase.from("task_links").select("id,task_id,type,url,label,position,metadata").eq("task_id", id).eq("type", "evidence"),
   ]);
   if (error || !data) throw new Error(error?.message || "Aufgabe nicht gefunden.");

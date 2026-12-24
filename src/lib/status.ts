@@ -8,9 +8,9 @@ export const SUB_ISSUE_STATUSES = DELIVERY_STATUSES;
 export function normalizeStatus(status: string): TaskStatus {
   const lower = status.toLowerCase();
   if (lower.includes("vorschlag") || lower.includes("draft") || lower.includes("idee")) return "Offen";
-  if (lower.includes("nacharbeit") || lower.includes("rework") || lower.includes("changes_requested")) return "Nacharbeit";
+  if (lower.includes("nacharbeit") || lower.includes("rework") || lower.includes("changes_requested")) return "In Arbeit";
   if (lower.includes("erledigt") || lower.includes("done") || lower.includes("beendet")) return "Erledigt";
-  if (lower.includes("review")) return "Review";
+  if (lower.includes("review")) return "In Arbeit";
   if (lower.includes("paus")) return "Pausiert";
   if (lower.includes("block")) return "Blockiert";
   if (lower.includes("arbeit") || lower.includes("aktiv") || lower.includes("progress")) return "In Arbeit";
@@ -19,7 +19,7 @@ export function normalizeStatus(status: string): TaskStatus {
 
 export function normalizeDeliveryStatus(status: string): TaskStatus {
   const normalized = normalizeStatus(status);
-  return normalized === "Review" || normalized === "Nacharbeit" || normalized === "Pausiert" ? "In Arbeit" : normalized;
+  return normalized === "Pausiert" ? "In Arbeit" : normalized;
 }
 
 export const normalizeSubIssueStatus = normalizeDeliveryStatus;
@@ -42,10 +42,6 @@ export function statusBadgeTone(status: string): UiTone {
       return "blue";
     case "Pausiert":
       return "amber";
-    case "Review":
-      return "violet";
-    case "Nacharbeit":
-      return "orange";
     case "Blockiert":
       return "rose";
     default:

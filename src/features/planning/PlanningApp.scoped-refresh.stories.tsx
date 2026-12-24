@@ -13,7 +13,7 @@ import type { Task } from "@/lib/types";
 
 const parent = taskDetailStoryTask({ id: "observed-parent", title: "Observed parent", taskType: "initiative", updatedAt: "2026-11-01T12:00:00Z" });
 const item = taskDetailStoryTask({ id: "observed-deliverable", title: "Observed Deliverable", placement: "backlog", parentTaskId: parent.id, approvalStatus: "approved", ownerId: itemPageProfile.id, assigneeId: itemPageProfile.id, assignee: itemPageProfile.name, updatedAt: parent.updatedAt });
-const omitted: (keyof Task)[] = ["description","note","strategy","problemStatement","intendedOutcome","scopeConstraints","acceptanceCriteria","evidenceRequired","definitionOfDone","raciAssignments","evidenceLinks","linkedPullRequests","reviewEvidenceExceptionNote","githubIssueSyncError","decisionNote","carryoverReason"];
+const omitted: (keyof Task)[] = ["description","note","strategy","problemStatement","intendedOutcome","scopeConstraints","acceptanceCriteria","raciAssignments","evidenceLinks","linkedPullRequests","githubIssueSyncError","decisionNote"];
 const compact = (task: Task) => { const row={...task,detailAvailability:"summary" as const};for(const field of omitted)Reflect.deleteProperty(row,field);return row; };
 
 let clock: { now: number; advance(milliseconds: number): void };

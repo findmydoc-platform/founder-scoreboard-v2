@@ -63,7 +63,7 @@ test("a failed shared read retains usable cards and a later refresh retries the 
 
 test.each(["complete", "partial"] as const)("the initial Board retains its declared %s coverage", coverage => {
   const session = { userId: "entry-user", revision: "entry-session", expiresAt: Math.floor(Date.now() / 1000) + 60, user: { id: "entry-user" } };
-  const read = planningWorkspaceHydration("planning", { revision: "r1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: coverage } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 });
+  const read = planningWorkspaceHydration("planning", { revision: "r1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: coverage } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 });
   const { planning } = createPlanningState({ userId: session.userId, initialData: data, initialSession: session, initialWorkspaceRead: read,
     adapter: { saveTask: async () => ({ task }), readWorkspace: async () => null },
   });
@@ -73,7 +73,7 @@ test.each(["complete", "partial"] as const)("the initial Board retains its decla
 
 test("returning with sufficient bound Planning content observes freshness without an equivalent content read", async () => {
   const session = { userId: "entry-user", revision: "entry-session", expiresAt: Math.floor(Date.now() / 1000) + 60, user: { id: "entry-user" } };
-  const model = { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" as const } };
+  const model = { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: "complete" as const } };
   const read = planningWorkspaceHydration("planning", model, session, { userId: session.userId, deadline: session.expiresAt * 1000 })!;
   let contentReads = 0;
   let versionReads = 0;
@@ -92,7 +92,7 @@ test("returning with sufficient bound Planning content observes freshness withou
 
 function sourceOwner(options: { version?: () => Promise<string>; expiresAt?: number; now?: () => number; workspace?: "planning" | "events" } = {}) {
   const session = { userId: "entry-user", revision: "entry-session", expiresAt: options.expiresAt || Math.floor(Date.now() / 1000) + 60, user: { id: "entry-user" } };
-  const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 })!;
+  const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 })!;
   let contentReads = 0;
   const owner = createPlanningState({ userId: session.userId, initialData: data, initialWorkspace: options.workspace, initialSession: session, initialWorkspaceRead: options.workspace ? undefined : read, adapter: {
     now: options.now, saveTask: async () => ({ task }),
@@ -148,7 +148,7 @@ test("a current-scope version denial removes cards instead of presenting reusabl
 
 test("freshness demand joins an already required query read without observing the old source", async () => {
   const session = { userId: "entry-user", revision: "entry-session", expiresAt: Math.floor(Date.now() / 1000) + 60, user: { id: "entry-user" } };
-  const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 })!;
+  const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 })!;
   const pending = deferred<{ data: typeof data; scopeRevision: string; query: { filters: { query: string } } }>();
   let versionReads = 0;
   const { planning } = createPlanningState({ userId: session.userId, initialData: data, initialSession: session, initialWorkspaceRead: read, adapter: {
@@ -167,7 +167,7 @@ test("freshness demand joins an already required query read without observing th
 test("the original Board read deadline expires before provider session expiry and equality cannot renew it", async () => {
   let now = 1_000, versions = 0, reads = 0;
   const session = { userId: "entry-user", revision: "original-session", expiresAt: 100, user: { id: "entry-user" } };
-  const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: 2_000 })!;
+  const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: 2_000 })!;
   const observed = deferred<string>();
   const owner = createPlanningState({ userId: session.userId, initialSession: session, initialWorkspaceRead: read, initialData: data, adapter: {
     now: () => now, saveTask: async () => ({ task }), readPlanningSourceVersion: () => { versions++; return observed.promise; },

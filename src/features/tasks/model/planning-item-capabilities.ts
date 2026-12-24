@@ -8,19 +8,9 @@ export function isStrategicPlanningItem(task: Pick<Task, "taskType"> | TaskType)
   return taskType === "epic" || taskType === "initiative";
 }
 
-export function canReviewPlanningItem(task: Pick<Task, "taskType"> | TaskType) {
-  const taskType = typeof task === "string" ? task : task.taskType;
-  return taskType === "deliverable";
-}
-
 export function canSyncPlanningItemToGitHub(task: Pick<Task, "taskType"> | TaskType) {
   const taskType = typeof task === "string" ? task : task.taskType;
   return taskType === "deliverable" || taskType === "sub_issue";
-}
-
-export function canHaveSprintPlanningItem(task: Pick<Task, "taskType"> | TaskType) {
-  const taskType = typeof task === "string" ? task : task.taskType;
-  return taskType === "deliverable";
 }
 
 export function allowedPlanningItemStatuses(task: Pick<Task, "taskType"> | TaskType): TaskStatus[] {

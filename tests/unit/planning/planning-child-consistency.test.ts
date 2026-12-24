@@ -10,9 +10,9 @@ const other = taskDetailStoryTask({ id: "new-parent", updatedAt: "other-r1" });
 const child = taskDetailStoryTask({ id: "direct-child", taskType: "sub_issue", parentTaskId: parent.id, status: "Offen", updatedAt: "child-r1" });
 function receipt(item: Task, children: Task[], now = Date.now()) {
   const model: TaskDetailModel = { revision: item.updatedAt!, sourceRevision: "children-source", readArea: "children", observedAt: new Date(now).toISOString(), validUntil: null, authorityDeadline: now + 10_000,
-    project: emptyPlanningShellState.project, item, ancestors: [], children, relatedItems: [], people: [], sprints: [], coverage: { children: "complete" },
+    project: emptyPlanningShellState.project, item, ancestors: [], children, relatedItems: [], people: [], coverage: { children: "complete" },
     childProgress: { completed: 0, total: children.length, unfinished: children.length, percentage: 0 },
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] };
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] };
   return { model, readAuthority: { userId: "user", deadline: model.authorityDeadline! } };
 }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }

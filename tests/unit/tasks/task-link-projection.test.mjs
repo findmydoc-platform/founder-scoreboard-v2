@@ -7,7 +7,7 @@ const { mapTaskRow } = await importTestModule("src/lib/planning-task-mappers.ts"
     profileNameById: (_profiles, profileId) => profileId || "",
   },
   "./status": {
-    normalizeSubIssueStatus: (status) => status === "Review" || status === "Nacharbeit" ? "In Arbeit" : status,
+    normalizeDeliveryStatus: (status) => status === "Review" || status === "Nacharbeit" ? "In Arbeit" : status,
   },
 });
 
@@ -100,8 +100,8 @@ test("Sub-Issue context falls back to the legacy description field", () => {
   assert.equal(task.intendedOutcome, "Legacy outcome");
   assert.equal(task.scopeConstraints, "Legacy scope");
   assert.equal(task.acceptanceCriteria, "Legacy acceptance");
-  assert.equal(task.evidenceRequired, "Legacy evidence");
-  assert.equal(task.definitionOfDone, "Legacy completion");
+  assert.equal("evidenceRequired" in task, false);
+  assert.equal("definitionOfDone" in task, false);
 
   const taskWithParallelContext = mapTaskRow({
     ...row,
@@ -111,7 +111,7 @@ test("Sub-Issue context falls back to the legacy description field", () => {
   assert.equal(taskWithParallelContext.problemStatement, "Legacy Sub-Issue description");
 });
 
-test("Sub-Issue read model exposes evidence while keeping review and score deliverable-only", () => {
+test("Sub-Issue read model exposes evidence and discards legacy workflow fields", () => {
   const task = mapTaskRow({
     id: "sub-legacy",
     task_type: "sub_issue",
@@ -143,12 +143,35 @@ test("Sub-Issue read model exposes evidence while keeping review and score deliv
   assert.equal(task.status, "In Arbeit");
   assert.deepEqual(task.evidenceLinks, ["https://legacy.example/proof"]);
   assert.equal(task.evidenceLink, "https://legacy.example/proof");
-  assert.equal(task.evidenceRequired, "Legacy proof");
-  assert.equal(task.reviewStatus, "not_requested");
-  assert.equal(task.reviewOwnerProfileId, "");
-  assert.equal(task.scorePoints, 0);
-  assert.equal(task.scoreFinal, false);
-  assert.equal(task.scoreRelevant, false);
+  assert.equal("evidenceRequired" in task, false);
+  for (const key of ["scoreRelevant"]) {
+    assert.equal(key in task, false, key);
+  }
   assert.equal(task.linkedPullRequests.length, 1);
   assert.equal(task.linkedPullRequests[0].status, "open");
+});
+
+test("a Deliverable retains placement and evidence without inheriting planning or approval defaults", () => {
+  const task = mapTaskRow({
+    id: "card",
+    task_type: "deliverable",
+    placement: "backlog",
+    status: "Blockiert",
+    approval_status: "rejected",
+    estimate_hours: 5,
+    sprint_id: "old",
+    definition_of_done: "Legacy",
+    evidence_link: "https://example.test/receipt",
+    review_status: "requested",
+    score_points: 10,
+    self_evidence_checked: true,
+  }, new Map());
+  assert.equal(task.placement, "backlog");
+  assert.equal(task.status, "Blockiert");
+  assert.equal(task.approvalStatus, null);
+  assert.deepEqual(task.evidenceLinks, ["https://example.test/receipt"]);
+  for (const key of ["selfEvidenceChecked"]) {
+    assert.equal(key in task, false, key);
+  }
+  assert.equal(mapTaskRow({ task_type: "initiative", approval_status: "proposed" }, []).approvalStatus, "proposed");
 });

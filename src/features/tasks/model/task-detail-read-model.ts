@@ -1,14 +1,12 @@
 import type {
   Profile,
   Project,
-  Sprint,
   Task,
   TaskActivity,
   TaskBlocker,
   TaskComment,
   TaskExternalComment,
   TaskRelation,
-  TaskReview,
 } from "@/lib/types";
 
 export const taskDetailReadLimits = {
@@ -19,7 +17,6 @@ export const taskDetailReadLimits = {
   blockers: 200,
   relationships: 250,
   activity: 500,
-  reviews: 100,
 } as const;
 
 export type TaskDetailCertificateArea = "target" | "discussion" | "timeline" | "children";
@@ -50,16 +47,15 @@ type TaskDetailModelFields = Readonly<{
   blockers: readonly TaskBlocker[];
   relationships: readonly TaskRelation[];
   activity: readonly TaskActivity[];
-  reviews: readonly TaskReview[];
 }>;
 
 // Canonical and legacy models retain their required supporting context. Only
 // independent children and child evidence may omit data they did not read.
 export type HydratedTaskDetailModel = TaskDetailModelFields & Readonly<{
-  supportingData?: never; project: Project; people: readonly Profile[]; sprints: readonly Sprint[];
+  supportingData?: never; project: Project; people: readonly Profile[];
 }>;
 export type TaskDetailModel = HydratedTaskDetailModel | (TaskDetailModelFields & Readonly<{
-  readArea: "children" | "child-evidence"; supportingData: "omitted"; project?: never; people?: never; sprints?: never;
+  readArea: "children" | "child-evidence"; supportingData: "omitted"; project?: never; people?: never;
 }>);
 
 export type TaskDetailHydration = Readonly<{

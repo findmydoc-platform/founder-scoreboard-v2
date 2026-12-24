@@ -18,7 +18,6 @@ function task(overrides: Partial<Task> = {}): Task {
     owner: "",
     workstream: "",
     fixedDate: "",
-    definitionOfDone: "",
     dependsOn: "",
     evidenceLink: "",
     evidenceLinks: [],
@@ -27,11 +26,6 @@ function task(overrides: Partial<Task> = {}): Task {
     issueUrl: "",
     note: "",
     watched: false,
-    hours: 0,
-    sprintId: "",
-    reviewStatus: "not_requested",
-    scorePoints: 0,
-    scoreFinal: false,
     githubRepo: "management",
     githubIssueNumber: null,
     githubIssueUrl: "",
@@ -43,7 +37,6 @@ function task(overrides: Partial<Task> = {}): Task {
     approvalStatus: "approved",
     approvalRevision: 1,
     parentApprovalStatus: "approved",
-    scoreRelevant: true,
     ...overrides,
   };
 }

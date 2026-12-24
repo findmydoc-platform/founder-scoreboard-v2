@@ -10,7 +10,7 @@ import type { PlanningTaskBlockerReports } from "@/features/tasks/model/task-blo
 import type { GoogleWorkspacePlanningState } from "@/features/team-workweek/model/google-workspace-state";
 import type { PrivateWorkweekPlanningState } from "@/features/team-workweek/model/private-workweek-planning-state";
 import type { PublishedWorkweekCalendars } from "@/features/team-workweek/model/published-workweek-calendar-state";
-import type { Task, TaskComment, TaskExternalComment, TaskBlocker, TaskRelation, TaskActivity, TaskReview } from "@/lib/types";
+import type { Task, TaskComment, TaskExternalComment, TaskBlocker, TaskRelation, TaskActivity } from "@/lib/types";
 import type { AppWorkspace } from "./workspace-routes";
 import type { TaskUpdateResult } from "@/features/tasks/hooks/task-mutation-command-types";
 
@@ -66,7 +66,6 @@ export type PlanningTaskDetailView = {
   blockers: readonly TaskBlocker[];
   relationships: readonly TaskRelation[];
   activities: readonly TaskActivity[];
-  reviews: readonly TaskReview[];
 };
 
 export type PlanningWorkspaceView = {
@@ -82,7 +81,7 @@ import type { PlanningToolsState } from "@/features/tools/model/tool-state";
 import type { PlanningEventsState } from "@/features/events/model/event-state";
 import type { PlanningNotificationsState } from "./planning-notifications-state";
 
-export type PlanningConfirmedSnapshot = { readonly [Key in "tasks" | "profiles" | "sprints" | "notificationPreferences" | "profileUiPreferences" | "profileFeatureTourAcknowledgements"]: import("@/lib/types").PlanningShellState[Key] extends readonly (infer Item)[] ? readonly Readonly<Item>[] : Readonly<import("@/lib/types").PlanningShellState[Key]> };
+export type PlanningConfirmedSnapshot = { readonly [Key in "tasks" | "profiles" | "notificationPreferences" | "profileUiPreferences" | "profileFeatureTourAcknowledgements"]: import("@/lib/types").PlanningShellState[Key] extends readonly (infer Item)[] ? readonly Readonly<Item>[] : Readonly<import("@/lib/types").PlanningShellState[Key]> };
 
 import type { AdministrationPeopleState } from "@/features/administration/model/administration-state";
 export interface PlanningState extends PlanningCandidateAccess, PlanningHierarchy, PlanningTaskGitHubSync, PlanningTaskRelationships, GoogleWorkspacePlanningState, PlanningTaskAttachments, PlanningTaskGitHubImports, AdministrationPeopleState, PlanningTaskComments, PlanningTaskCommentDrafts, PlanningTaskBlockerReports, PrivateWorkweekPlanningState, PublishedWorkweekCalendars, PlanningNotificationsState, PlanningEventsState, PlanningToolsState {

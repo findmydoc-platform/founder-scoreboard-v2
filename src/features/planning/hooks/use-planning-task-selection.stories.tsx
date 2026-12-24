@@ -30,7 +30,7 @@ function UnloadedPanelFlow({ fail = false, forbidden = false }: { fail?: boolean
     localStorage.setItem(seenKey, JSON.stringify(productUpdates.map(update => update.id)));
     void mockItemPageBrowser({ respond: input => {
       const path = new URL(String(input), window.location.origin).pathname;
-      if (path === "/api/planning-board-data") return Response.json({ model: { revision: "panel-r1", project: model.project, items: [], people: [itemPageProfile], sprints: [], relationships: [], preferences: [], coverage: { items: "partial" } }, currentProfile: itemPageProfile });
+      if (path === "/api/planning-board-data") return Response.json({ model: { revision: "panel-r1", project: model.project, items: [], people: [itemPageProfile], relationships: [], preferences: [], coverage: { items: "partial" } }, currentProfile: itemPageProfile });
       if (path === `/api/tasks/${model.item.id}/detail-data`) {
         if (forbidden) return Response.json({ error: "Kein Zugriff auf diese Aufgabe." }, { status: 403 });
         if (fail && reads++ === 0) return Response.json({ error: "Details sind vorübergehend nicht erreichbar." }, { status: 503 });
@@ -87,7 +87,7 @@ export const DeniedUnloadedItemShowsNoProtectedDetails: Story = { args: { forbid
 } };
 
 
-const historyTasks = ["A", "B", "C"].map(letter => taskDetailStoryTask({ id: `history-${letter}`, title: `Navigation ${letter}`, approvalStatus: "proposed", sprintId: "", updatedAt: `history-${letter}-r1` }));
+const historyTasks = ["A", "B", "C"].map(letter => taskDetailStoryTask({ id: `history-${letter}`, title: `Navigation ${letter}`, approvalStatus: "proposed", updatedAt: `history-${letter}-r1` }));
 const historyData = { ...emptyPlanningShellState, tasks: historyTasks };
 function StartAndPushNavigationFlow() {
   const [owner] = useState(() => createPlanningState({ userId: "history-user", initialData: historyData, adapter: {

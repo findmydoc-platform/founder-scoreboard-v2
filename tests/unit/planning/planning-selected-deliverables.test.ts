@@ -21,7 +21,7 @@ function source(level: "deliverable" | "epic" | "initiative" = "deliverable") {
     const data = name === "planning_source_version" ? revision : name === "workspace_access_contexts" ? [] : {
       status: "ready", source_revision: revision, evaluated_at: "2026-11-13T12:00:00Z", temporal_key: "stable", valid_until: validUntil,
       project: { id: "findmydoc-founder-execution", name: "Synthetic Planning" }, rows: [{ id: "selected", title: "Selected", task_type: level, approval_status: "approved", status: args?.p_column || "Offen" }],
-      card_ids: ["selected"], context_ids: ["selected"], profiles: [], sprints: [], preferences: [], relationships: [], blockers: [], strategies: [], raci: [], links: [],
+      card_ids: ["selected"], context_ids: ["selected"], profiles: [], preferences: [], relationships: [], blockers: [], strategies: [], raci: [], links: [],
       columns: Object.fromEntries(["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"].map(status => [status, { total: status === (args?.p_column || "Offen") ? 25 : 0 }])),
       metrics: { total: 25, open: 25, done: 0, blocked: 0 }, level_totals: { epic: level === "epic" ? 25 : 0, initiative: level === "initiative" ? 25 : 0, deliverable: level === "deliverable" ? 25 : 0 }, child_progress: {}, personal_children: {}, workspace_revision: { activeTaskCount: 25, latestUpdatedAt: "2026-11-01T00:00:00Z" },
       ...(choices ? { workstreams: [], initiative_options: [], epic_options: [] } : {}),

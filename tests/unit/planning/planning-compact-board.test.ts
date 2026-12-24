@@ -19,7 +19,7 @@ function fixture() {
     { id: "initiative", title: "Parent Initiative", task_type: "initiative", parent_task_id: "epic", status: "Offen", approval_status: "approved" },
     ...Array.from({ length: 45 }, (_, index) => ({ id: `item-${index.toString().padStart(2, "0")}`, title: `Item ${index}`, task_type: "deliverable", placement: "board", parent_task_id: "initiative", status: "Erledigt", priority: "P2", approval_status: "approved", sort_order: index, description: index === 44 ? "Unloaded description needle" : "Long brief ".repeat(100), acceptance_criteria: "Existing acceptance criteria", definition_of_done: index === 44 ? "Unloaded DoD needle" : "Existing DoD", updated_at: "2026-11-01T00:00:00Z" })),
   ];
-  const data: Record<string, unknown> = { projects: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], active_tasks: rows, planning_item_strategy: [], planning_item_raci_assignments: [], task_links: [], task_blockers: [], sprints: [], task_relationship_edges: [], profile_ui_preferences: [] };
+  const data: Record<string, unknown> = { projects: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], active_tasks: rows, planning_item_strategy: [], planning_item_raci_assignments: [], task_links: [], task_blockers: [], task_relationship_edges: [], profile_ui_preferences: [] };
   const denied = new Set<string>();
   const client = { rpc() { return Promise.resolve({ data: { ...(data.projects as object), scope_revision: "42" }, error: null }); }, from(table: string) {
     let start = 0, end = Infinity;
@@ -54,9 +54,9 @@ test("bounded Board cards and parent context omit briefs while complete coverage
   expect(board.model.board?.columns.Erledigt).toMatchObject({ total: 45, loaded: 20 });
   expect(board.model.items.find(item => item.id === "initiative")?.title).toBe("Parent Initiative");
   expect(board.model.items.every(item => !("description" in item) && !("acceptanceCriteria" in item) && !("definitionOfDone" in item))).toBe(true);
-  expect(board.model.taskOmittedFields).toEqual(expect.arrayContaining(["description", "acceptanceCriteria", "definitionOfDone"]));
+  expect(board.model.taskOmittedFields).toEqual(expect.arrayContaining(["description", "acceptanceCriteria"]));
   expect(board.model.board?.attentionById?.["item-00"]).toEqual([]);
-  expect(complete.model.items.find(item => item.id === "item-44")).toMatchObject({ description: "Unloaded description needle", definitionOfDone: "Unloaded DoD needle", acceptanceCriteria: "Existing acceptance criteria" });
+  expect(complete.model.items.find(item => item.id === "item-44")).toMatchObject({ description: "Unloaded description needle", acceptanceCriteria: "Existing acceptance criteria" });
 });
 
 
@@ -102,7 +102,7 @@ test("compact cards preserve complete quality, waiting and Blocker signals outsi
   expect(result.model.board?.cardIds).toEqual(["waiting"]);
   expect(result.model.board?.attentionById?.waiting).toEqual([{ id: "waiting", label: "Wartet", kind: "critical" }]);
   expect(result.model.items.find(item => item.id === "item-44")?.status).toBe("Offen");
-  expect(result.model.items.some(item => item.description || item.acceptanceCriteria || item.definitionOfDone)).toBe(false);
+  expect(result.model.items.some(item => item.description || item.acceptanceCriteria)).toBe(false);
   expect(result.model.board?.metrics.blocked).toBe(1);
 });
 
@@ -137,7 +137,7 @@ test("a later compact Board read retains opened full content and independent det
   const session = { userId: "reader", user: { id: "reader" }, revision: "compact-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
   const owner = createPlanningState({ userId: session.userId, initialData: planningWorkspaceModelToPlanningShellState(first.model), initialSession: session, initialWorkspaceRead: planningWorkspaceHydration("planning", first.model, session, { userId: session.userId, deadline: session.expiresAt * 1000 }), adapter: {
     saveTask: async task => ({ task }),
-    readTaskDetail: async () => ({ model: { revision: full.updatedAt || "full", project: complete.model.project, item: full, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }),
+    readTaskDetail: async () => ({ model: { revision: full.updatedAt || "full", project: complete.model.project, item: full, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }),
     readWorkspace: async (_, query) => {
       const result = await reader.load({ ...context, query });
       if (result.status !== "ready") throw new Error("Expected compact response");
@@ -146,7 +146,7 @@ test("a later compact Board read retains opened full content and independent det
   } });
   await expect(owner.planning.loadTaskDetail(full.id)).resolves.toMatchObject({ ok: true });
   await expect(owner.planning.ensureBoardQuery({ filters: { query: "Item 0" } })).resolves.toBe(true);
-  expect(owner.planning.taskDetail(full.id).task).toMatchObject({ description: "Long brief ".repeat(100), acceptanceCriteria: "Existing acceptance criteria", definitionOfDone: "Existing DoD", problemStatement: "Full problem", intendedOutcome: "Full outcome" });
+  expect(owner.planning.taskDetail(full.id).task).toMatchObject({ description: "Long brief ".repeat(100), acceptanceCriteria: "Existing acceptance criteria", problemStatement: "Full problem", intendedOutcome: "Full outcome" });
 
   expect(owner.planning.taskDetail(full.id).task?.problemStatement).toBe("Full problem");
 });

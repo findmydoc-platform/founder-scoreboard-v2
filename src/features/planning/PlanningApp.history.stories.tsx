@@ -48,8 +48,8 @@ function page(input: PlanningBoardQueryInput = {}) {
   })) as Record<TaskStatus, PlanningBoardColumn>;
   return {
     revision: "history-r1", scopeRevision: "history-source", queryRevision: "history-r1", query,
-    project: emptyPlanningShellState.project, items: cards, people: [profile], sprints: [], relationships: [], blockers: [], preferences: [],
-    coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", sprints: "complete", relationships: "complete", blockers: "complete", preferences: "complete" } as const,
+    project: emptyPlanningShellState.project, items: cards, people: [profile], relationships: [], blockers: [], preferences: [],
+    coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", relationships: "complete", blockers: "complete", preferences: "complete" } as const,
     board: {
       query, column: input.column, queryKey: planningBoardQueryKey(query), revision: "history-r1", observedAt: "2026-11-07T00:00:00Z",
       cardIds: cards.map(task => task.id), childProgressById: {}, columns, levelTotals: { deliverable: 124, epic: 0, initiative: 0 },

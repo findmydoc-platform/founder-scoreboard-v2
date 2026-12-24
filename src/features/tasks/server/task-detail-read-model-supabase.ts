@@ -35,19 +35,17 @@ import { mapProfile } from "@/lib/planning-profile-mappers";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
 import { subIssueEvidenceSummary } from "@/features/tasks/model/sub-issue-evidence";
-import { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS } from "@/lib/sprint-review-window";
 import type { Profile, Project, Task } from "@/lib/types";
 
 const projectId = "findmydoc-founder-execution";
 const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,profile_color";
-const projectSelect = "id,name,range_label,review_objection_window_hours";
+const projectSelect = "id,name,range_label";
 const relationSelect = "id,task_id,related_task_id,relation_type,note,created_by,created_at";
 
 type ProjectRow = {
   id: string;
   name: string;
   range_label: string | null;
-  review_objection_window_hours: number | null;
 };
 
 function project(row: ProjectRow): Project {
@@ -55,7 +53,6 @@ function project(row: ProjectRow): Project {
     id: row.id,
     name: row.name,
     range: row.range_label || "",
-    reviewObjectionWindowHours: Number(row.review_objection_window_hours || DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS),
     githubProjectOwner: "",
     githubProjectNumber: 0,
   };
@@ -202,7 +199,7 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
             revision: target.updated_at, sourceRevision: source!.sourceRevision, observedAt: source!.observedAt, validUntil: source!.validUntil,
             supportingData: "omitted" as const, taskOmittedFields: childListOmittedFields,
             item: mapChildListItem(target, []), ancestors: ancestors.map(row => mapChildListItem(row, [])), relatedItems: [],
-            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
           };
           if (area === "child-evidence") return { status: "ready", model: {
             ...envelope, readArea: area, children: [], childEvidence: await loadDirectChildEvidence(supabase, target),
@@ -242,9 +239,8 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
           project: project(projectResult.data), item,
           ancestors: ancestors.flatMap(row => tasks.get(row.id) || []),
           children: [], relatedItems: [], people,
-          sprints: [],
           discussion: { comments: [], externalComments: [] },
-          blockers: [], relationships: [], activity: [], reviews: [],
+          blockers: [], relationships: [], activity: [],
         };
         if (area === "discussion") {
           const [comments, externalComments] = await Promise.all([
@@ -335,7 +331,6 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
           ? []
           : relatedIds.flatMap((id) => tasksById.get(id) || []),
         people,
-        sprints: [],
         discussion: {
           comments: discussionUnavailable ? [] : ((comments.data || []) as DbTaskComment[]).map(mapTaskComment),
           externalComments: discussionUnavailable ? [] : ((externalComments.data || []) as DbTaskExternalComment[]).map(mapTaskExternalComment),
@@ -343,7 +338,6 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
         blockers: blockers.error ? [] : ((blockers.data || []) as DbTaskBlocker[]).map(mapTaskBlocker),
         relationships: relationshipsUnavailable ? [] : relationRows.map(mapTaskRelation),
         activity: timeline?.activity ?? [],
-        reviews: [],
       };
       return unavailable.length
         ? { status: "degraded", model, unavailable }

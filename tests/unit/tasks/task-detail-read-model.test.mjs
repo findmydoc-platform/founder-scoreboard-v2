@@ -10,7 +10,6 @@ const taskDetailReadLimits = {
   blockers: 200,
   relationships: 250,
   activity: 500,
-  reviews: 100,
 };
 
 function createSupabaseFixture(options = {}) {
@@ -168,10 +167,8 @@ const { createSupabaseTaskDetailReadModel } = await importTestModule(
       mapTaskReview: (row) => row,
     },
     "@/lib/planning-profile-mappers": { mapProfile: (row) => row },
-    "@/lib/planning-sprint-mappers": { mapSprint: (row) => row },
     "@/lib/planning-read-model": { ACTIVE_TASKS_TABLE: "active_tasks" },
     "@/lib/planning-task-mappers": { mapTaskRow },
-    "@/lib/sprint-review-window": { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS: 48 },
   },
 );
 
@@ -243,6 +240,9 @@ test("task detail read model returns complete targeted references in determinist
   );
   assert.equal(result.status, "ready");
   assert.equal(result.model.item.id, "target");
+  assert.equal("reviews" in result.model, false);
+  assert.equal("sprints" in result.model, false);
+  assert.equal("reviewObjectionWindowHours" in result.model.project, false);
   assert.deepEqual(result.model.ancestors.map(({ id }) => id), ["parent"]);
   assert.deepEqual(result.model.children.map(({ id }) => id), ["child"]);
   assert.deepEqual(result.model.relatedItems.map(({ id }) => id), ["related"]);

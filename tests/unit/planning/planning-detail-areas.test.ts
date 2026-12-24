@@ -7,8 +7,8 @@ import type { Task } from "@/lib/types";
 const task = { id: "canonical-detail", title: "Complete canonical target", updatedAt: "target-version", status: "Offen", taskType: "deliverable" } as Task;
 const target: TaskDetailModel = {
   revision: "target-version", sourceRevision: "target-source", readArea: "target", observedAt: "2026-11-15T12:00:00Z", validUntil: null, authorityDeadline: Date.now() + 60_000,
-  project: emptyPlanningShellState.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], sprints: [],
-  coverage: {}, discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+  project: emptyPlanningShellState.project, item: task, ancestors: [], children: [], relatedItems: [], people: [],
+  coverage: {}, discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
 };
 
 test("target readiness neither completes unrequested children nor invents discussion or timeline coverage", async () => {
@@ -159,7 +159,7 @@ test.each(["task-version", "source-version"] as const)("children without support
     readArea: "children", item: compact, ancestors: [], children: [], relatedItems: [], supportingData: "omitted",
     taskOmittedFields: ["description", "assignee", "owner", "createdBy"], coverage: { children: "complete" },
     childProgress: { completed: 0, total: 0, unfinished: 0, percentage: 0 },
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
   };
   const { planning } = createPlanningState({ userId: "user-a", initialData: { ...emptyPlanningShellState, tasks: [full] }, adapter: {
     readWorkspace: async () => null, saveTask: async () => ({ task: full }),
@@ -188,7 +188,7 @@ test.each(["target", "children"] as const)("parallel area acceptance keeps both 
       readArea: "children", supportingData: "omitted", item: summary, ancestors: [], children: [child], relatedItems: [],
       taskOmittedFields: ["description", "assignee", "owner", "createdBy"], coverage: { children: "complete" },
       childProgress: { completed: 0, total: 1, unfinished: 1, percentage: 0 },
-      discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+      discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
     },
   };
   type Reply = { model: TaskDetailModel; readAuthority: { userId: string; deadline: number } };
@@ -248,7 +248,7 @@ test.each(["different-source", "different-version", "missing-version", "expired-
     authorityDeadline: now + 55_000, item: { ...summary, ...(boundary === "unrelated-newer-receipt" ? { id: "another-child-scope", taskType: "sub_issue" as const, parentTaskId: task.id } : {}), updatedAt: boundary === "different-version" ? "2026-11-16T12:01:00.000Z" : version },
     ancestors: boundary === "unrelated-newer-receipt" ? [summary] : [], children: [], relatedItems: [], taskOmittedFields: ["description", "assignee", "owner", "createdBy"], coverage: { children: "complete" },
     childProgress: { completed: 0, total: 0, unfinished: 0, percentage: 0 },
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
   };
   type Reply = { model: TaskDetailModel; readAuthority: { userId: string; deadline: number } };
   let answerTarget!: (reply: Reply) => void, answerChildren!: (reply: Reply) => void;

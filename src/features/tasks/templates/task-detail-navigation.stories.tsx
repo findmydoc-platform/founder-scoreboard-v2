@@ -73,7 +73,7 @@ const meta = {
       if (path === `/api/tasks/${relatedSource.item.id}/detail-data`) return Response.json({ taskDetail: relatedSource, unavailable: [] });
       if (path === "/api/planning-board-data" && args.relatedTaskFirst) return Response.json({ error: "Planning refresh unavailable." }, { status: 503 });
       if (path === "/api/planning-board-data") return Response.json({ readAuthority: { userId: itemPageUser.id, deadline: Date.now() + 60_000 },
-        model: { revision: "board", project: boardData.project, items: args.missingTask ? [] : boardData.tasks, people: boardData.profiles, sprints: [], relationships: [], preferences: [] },
+        model: { revision: "board", project: boardData.project, items: args.missingTask ? [] : boardData.tasks, people: boardData.profiles, relationships: [], preferences: [] },
         headerData, currentProfile: itemPageProfile,
       });
       if (path === `/api/tasks/${model.item.id}/detail-data`) {

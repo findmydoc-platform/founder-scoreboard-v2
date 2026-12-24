@@ -150,7 +150,7 @@ function UnconfirmedPlacementStory() {
       readWorkspace: async () => ({ data, coverage: { tasks: "complete" } }),
       readTaskDetail: async () => {
         setChecks(count => count + 1);
-        return { model: { revision: "detail", project: data.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } };
+        return { model: { revision: "detail", project: data.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } };
       },
       saveTask: async () => { setWrites(count => count + 1); throw new Error("Antwort verloren"); },
     } });

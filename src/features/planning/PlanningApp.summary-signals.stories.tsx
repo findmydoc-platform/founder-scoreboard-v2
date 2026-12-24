@@ -31,8 +31,8 @@ const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [
 } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
 const model: PlanningWorkspaceModel = {
   revision: "summary-source", scopeRevision: "42", query, project: emptyPlanningShellState.project, items: cards,
-  people: [profile], sprints: [], relationships: [], blockers: [], preferences: [],
-  coverage: { items: "partial", people: "complete", sprints: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
+  people: [profile], relationships: [], blockers: [], preferences: [],
+  coverage: { items: "partial", people: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
   board: { query, queryKey: planningBoardQueryKey(query), revision: "summary-query", observedAt: "2026-11-13T12:00:00Z", validUntil: null,
     cardIds: cards.map(card => card.id), columns, metrics: { total: 2, open: 2, done: 0, blocked: 2 },
     childProgressById: Object.fromEntries(cards.map(card => [card.id, null])), attentionById: Object.fromEntries(cards.map(card => [card.id, null])),

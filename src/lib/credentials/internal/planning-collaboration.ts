@@ -23,8 +23,8 @@ type Context = { action: PlanningCredentialInput["action"]; targetId: string; pr
   current(): Promise<{ code?: string; message: string } | null> };
 const denied = () => ({ data: null, error: { code: "42501", message: "Keine Berechtigung für diese Aktion." } });
 const columns = { "planning.github-comments.import": "id,title,assignee,owner,status,evidence_link,updated_at,issue_url,github_repo,github_issue_number,github_issue_url,issue_number,task_type", "planning.attachment.write": "id,title,task_type,assignee,owner,status,github_repo,github_issue_number,issue_number", "planning.comment.create": "id,title,task_type,assignee,owner,github_issue_number,github_issue_url,issue_number,issue_url",
-  "planning.blocker.report": "id,title,assignee,owner,status,task_type,review_status,score_final" };
-type Task = { id: string; title: string; task_type: "epic" | "initiative" | "deliverable" | "sub_issue"; github_repo?: string; github_issue_number?: number; issue_number?: string; github_issue_url?: string; evidence_link?: string | null; updated_at?: string; issue_url?: string; assignee?: string; owner?: string; status?: PlanningTask["status"]; review_status?: PlanningTask["reviewStatus"]; score_final?: boolean };
+  "planning.blocker.report": "id,title,assignee,owner,status,task_type" };
+type Task = { id: string; title: string; task_type: "epic" | "initiative" | "deliverable" | "sub_issue"; github_repo?: string; github_issue_number?: number; issue_number?: string; github_issue_url?: string; evidence_link?: string | null; updated_at?: string; issue_url?: string; assignee?: string; owner?: string; status?: PlanningTask["status"] };
 export function planningCollaborationOperations({ action, targetId, profile, service, followup, request, current }: Context) {
   const permitted = action === "planning.comment.create" || action === "planning.blocker.report" || action === "planning.attachment.write" || action === "planning.github-comments.import";
   const commentIds = new Set<number>();
@@ -200,7 +200,7 @@ export function planningCollaborationOperations({ action, targetId, profile, ser
       if (task.error || !task.data) return { data: null, error: task.error };
       const row = task.data;
       const permissions = taskDetailPermissions({ task: { assignee: row.assignee || "", assigneeId: row.assignee || "", owner: row.owner || "", ownerId: row.owner || "",
-        reviewOwnerProfileId: "", reviewStatus: row.review_status || "not_requested", scoreFinal: Boolean(row.score_final), status: row.status || "",
+        status: row.status || "",
         taskType: row.task_type === "sub_issue" ? "sub_issue" : "deliverable" }, profile, unrestricted: false });
       if (!permissions.canReportBlocker || values.notifications.some(row => row.actor_profile_id !== profile.id || row.entity_id !== targetId || row.entity_type !== "task" || row.type !== "task.blocker_reported")) return denied();
       const active = await requireActivePlanningItem(service, targetId);

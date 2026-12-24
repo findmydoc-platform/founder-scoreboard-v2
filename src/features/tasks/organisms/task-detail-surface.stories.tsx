@@ -23,8 +23,6 @@ const task = taskDetailStoryTask({
   intendedOutcome: "Review, Kommentar und Zustellung sind in einer Aktivität nachvollziehbar.",
   scopeConstraints: "Keine neue Navigation und keine Änderung an bestehenden Rollen.",
   acceptanceCriteria: "Review-Kommentare unterstützen Erwähnungen\nBenachrichtigungen springen an die Fundstelle",
-  evidenceRequired: "Screenshot der Aktivität und erfolgreiche GitHub-Zustellung",
-  definitionOfDone: "Desktop und Mobile geprüft\nKontraste erfüllen WCAG 2.2 AA",
   assignee: "sebastian",
   owner: "sebastian",
   githubRepo: "findmydoc-platform/management",
@@ -248,8 +246,8 @@ function SummaryRefreshHarness({ failFirst = false, failSave = false, ...args }:
           if (failFirst && attempts === 1) throw new Error("Details vorübergehend nicht verfügbar.");
           return { model: {
             revision: "revision", project: emptyPlanningShellState.project, item: task,
-            ancestors: [], children: [], relatedItems: [], people: [], sprints: [],
-            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+            ancestors: [], children: [], relatedItems: [], people: [],
+            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
           } };
         },
       },
@@ -360,9 +358,8 @@ export const PlainTextUrls: Story = {
 const evidenceParent = taskDetailStoryTask({
   ...task, id: "evidence-parent", title: "Kontaktwege für den Launch prüfen",
   problemStatement: "Alle Kontaktwege sollen zum richtigen Formular führen.",
-  intendedOutcome: "", scopeConstraints: "", evidenceRequired: "", evidenceLinks: [], linkedPullRequests: [],
+  intendedOutcome: "", scopeConstraints: "", evidenceLinks: [], linkedPullRequests: [],
   acceptanceCriteria: "Alle definierten Kontaktwege führen zum richtigen Formular.\nWeiterleitungen funktionieren auf allen relevanten Endgeräten.",
-  definitionOfDone: "Funktionierende Kontaktwege sind mit einem kurzen Test dokumentiert.",
 });
 const sharedPR = { title: "Kontaktformular anbinden", repository: "example/web", number: 42,
   url: "https://github.com/example/web/pull/42", status: "merged" as const };
@@ -400,7 +397,7 @@ function ConflictEditingHarness(args: React.ComponentProps<typeof TaskDetailSurf
     initialData: { ...emptyPlanningShellState, tasks: [server.read()] },
     adapter: {
       readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [server.read()] } }),
-      readTaskDetail: async () => ({ model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }),
+      readTaskDetail: async () => ({ model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }),
       async saveTask(basis, patch) {
         setAttempts(count => count + 1);
         if (basis.updatedAt !== server.read().updatedAt) throw Object.assign(new Error("Aufgabe wurde zwischenzeitlich geändert."), { status: 409, kind: "versionConflict" });
@@ -460,7 +457,7 @@ function UnconfirmedEditingHarness(args: React.ComponentProps<typeof TaskDetailS
     readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [server.read()] } }),
     readTaskDetail: async () => {
       setReads(count => count + 1);
-      return { model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } };
+      return { model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } };
     },
     saveTask: async (_, patch) => {
       setWrites(count => count + 1);
@@ -511,7 +508,7 @@ function RetainedFieldBasisHarness(args: React.ComponentProps<typeof TaskDetailS
   const [writes, setWrites] = useState(0);
   const [owner] = useState(() => createPlanningState({ userId: "field-story", initialData: { ...emptyPlanningShellState, tasks: [{ ...task, updatedAt: "r1" }] }, adapter: {
     readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [{ ...task, updatedAt: "r2", problemStatement: "", detailAvailability: "summary" }] }, taskOmittedFields: ["problemStatement"] }),
-    readTaskDetail: async () => ({ model: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", problemStatement: "Fremder vollständiger Problemstand" }, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }),
+    readTaskDetail: async () => ({ model: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", problemStatement: "Fremder vollständiger Problemstand" }, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }),
     saveTask: async (_, patch) => { setWrites(count => count + 1); return { task: { ...patch, updatedAt: "r3" } }; },
   } }));
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
@@ -538,7 +535,7 @@ export const RetainedDetailNeedsConsciousComparison: Story = {
 
 export const FullGitHubReferences: Story = {
   args: {
-    task: { ...task, title: "other-org/title#4", problemStatement: "Änderung other-org/outside-repo#123 und `other-org/code#9`", intendedOutcome: "findmydoc-platform/founder-scoreboard-v2#397", scopeConstraints: "[manual other-org/fixed#7](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe other-org/checklist#22\n```\nother-org/code#23\n```", evidenceRequired: "other-org/evidence#8", definitionOfDone: "other-org/done#9", note: "other-org/note#5" },
+    task: { ...task, title: "other-org/title#4", problemStatement: "Änderung other-org/outside-repo#123 und `other-org/code#9`", intendedOutcome: "findmydoc-platform/founder-scoreboard-v2#397", scopeConstraints: "[manual other-org/fixed#7](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe other-org/checklist#22\n```\nother-org/code#23\n```", note: "other-org/note#5" },
     comments: [], activities: [],
   },
   play: async ({ canvasElement, args }) => {
@@ -572,7 +569,7 @@ export const StrategicReferencesRemainText: Story = {
 
 export const RepositoryGitHubReferences: Story = {
   args: {
-    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/clinic-dashboard", title: "Repositoryverweise im Aufgabenbrief", problemStatement: "Änderung management#361 und unknown#361", intendedOutcome: "Vergleiche website#12 mit other-org/outside-repo#123", scopeConstraints: "`management#9` und [management#10](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe management#22\n```\nmanagement#23\n```", evidenceRequired: "website#8", definitionOfDone: "management#24", note: "management#25" },
+    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/clinic-dashboard", title: "Repositoryverweise im Aufgabenbrief", problemStatement: "Änderung management#361 und unknown#361", intendedOutcome: "Vergleiche website#12 mit other-org/outside-repo#123", scopeConstraints: "`management#9` und [management#10](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe management#22\n```\nmanagement#23\n```", note: "management#25" },
     comments: [], activities: [],
   },
   play: async ({ canvasElement, args }) => {
@@ -612,7 +609,7 @@ export const AmbiguousRepositoryReferencesRemainText: Story = {
 
 export const RelativeGitHubReferences: Story = {
   args: {
-    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/website", title: "Relative #4", description: "Kontext #122", problemStatement: "Änderung #123, management#361 und other-org/outside-repo#123; `#9`; unknown#361", intendedOutcome: "Prüfe #124", scopeConstraints: "#125", acceptanceCriteria: "- [ ] Prüfe #126\n```\n#23\n```", evidenceRequired: "#127", definitionOfDone: "#128", note: "#5" },
+    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/website", title: "Relative #4", description: "Kontext #122", problemStatement: "Änderung #123, management#361 und other-org/outside-repo#123; `#9`; unknown#361", intendedOutcome: "Prüfe #124", scopeConstraints: "#125", acceptanceCriteria: "- [ ] Prüfe #126\n```\n#23\n```", note: "#5" },
     comments: [], activities: [],
   },
   play: async ({ canvasElement, args }) => {

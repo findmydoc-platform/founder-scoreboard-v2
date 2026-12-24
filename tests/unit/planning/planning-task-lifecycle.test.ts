@@ -40,7 +40,7 @@ test("withdrawal removes exactly its confirmed scope and late reads, related dat
   const root = { ...original, id: "root", approvalStatus: "proposed" as const };
   const child = { ...original, id: "child", taskType: "sub_issue" as const, parentTaskId: root.id };
   const hiddenChild = { ...child, id: "previously-unloaded-child" };
-  const data = { ...initial, tasks: [original, root, child], taskComments: [{ id: 1, taskId: child.id, comment: "Removed discussion" }] as typeof initial.taskComments, taskReviews: [{ id: 2, taskId: child.id }] as typeof initial.taskReviews };
+  const data = { ...initial, tasks: [original, root, child], taskComments: [{ id: 1, taskId: child.id, comment: "Removed discussion" }] as typeof initial.taskComments };
   const read = deferred<{ data: typeof data }>();
   const write = deferred<{ task: Partial<Task> }>();
   const removal = deferred<{ affectedTaskIds: string[] }>();
@@ -60,7 +60,7 @@ test("withdrawal removes exactly its confirmed scope and late reads, related dat
   await refresh;
   expect(planning.board().tasks.map(task => task.id)).toEqual([original.id]);
   expect(planning.protectedCache()?.tasks.map(task => task.id)).toEqual([original.id]);
-  expect(planning.taskDetail(child.id)).toMatchObject({ task: null, comments: [], reviews: [], removed: true });
+  expect(planning.taskDetail(child.id)).toMatchObject({ task: null, comments: [], removed: true });
   expect(planning.taskDetail("not-in-a-loaded-page").removed).toBe(false);
   expect(planning.taskDetail(hiddenChild.id).task).toBeNull();
 });
@@ -115,16 +115,16 @@ test("an unknown root removal pauses dependent task writes and child creation wh
 
 test("a confirmed creation survives a later approval failure and the original request cannot create a duplicate", async () => {
   let creates = 0;
-  const created = taskDetailStoryTask({ id: "confirmed-proposal", title: draft.title, approvalStatus: "proposed", sprintId: "", updatedAt: "opaque/created" });
+  const created = taskDetailStoryTask({ id: "confirmed-proposal", title: draft.title, taskType: "initiative", approvalStatus: "proposed", updatedAt: "opaque/created" });
   const { planning } = createPlanningState({ userId: "user", initialData: initial, adapter: {
     readWorkspace: async () => ({ data: initial }), saveTask: async () => ({ task: original }),
     createTask: async () => { creates++; return { task: created, approvalError: "Die Aufgabe wurde erstellt. Die Freigabe ist fehlgeschlagen." }; },
   } });
-  await expect(planning.createTask({ ...draft, approveNow: true })).resolves.toMatchObject({ ok: false, kind: "partiallyConfirmed", task: { id: created.id } });
+  await expect(planning.createTask({ ...draft, taskType: "initiative", parentTaskId: "", approveNow: true })).resolves.toMatchObject({ ok: false, kind: "partiallyConfirmed", task: { id: created.id } });
   expect(planning.taskLifecycle()[0]).toMatchObject({ phase: "partiallyConfirmed", taskId: created.id });
-  expect(planning.board().tasks.find(task => task.id === created.id)).toMatchObject({ approvalStatus: "proposed", sprintId: "" });
+  expect(planning.board().tasks.find(task => task.id === created.id)).toMatchObject({ approvalStatus: "proposed" });
   expect(planning.protectedCache()?.tasks.find(task => task.id === created.id)?.updatedAt).toBe("opaque/created");
-  await planning.createTask({ ...draft, approveNow: true });
+  await planning.createTask({ ...draft, taskType: "initiative", parentTaskId: "", approveNow: true });
   expect(creates).toBe(1);
 });
 
@@ -193,7 +193,7 @@ test("a read of the unchanged related record during creation cannot discard its 
 
 test("a created relationship survives an older complete detail response while a later complete read can confirm its removal", async () => {
   const old = deferred<{ model: TaskDetailModel }>();
-  const model: TaskDetailModel = { revision: "detail", project: initial.project, item: original, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [], coverage: { relationships: "complete" as const } };
+  const model: TaskDetailModel = { revision: "detail", project: initial.project, item: original, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], coverage: { relationships: "complete" as const } };
   let reads = 0;
   const relation = { id: 42, taskId: "created", relatedTaskId: original.id, relationType: "relates_to" as const, note: "New relation", createdBy: "user", createdAt: "now" };
   const { planning } = createPlanningState({ userId: "user", initialData: initial, adapter: {

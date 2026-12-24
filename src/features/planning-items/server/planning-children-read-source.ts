@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Profile, Task } from "@/lib/types";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
-import { activeTaskRowColumns, type DbTask } from "@/lib/planning-row-types";
+import { taskRowColumns, type DbTask } from "@/lib/planning-row-types";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
 import { taskChildProgress } from "@/features/tasks/model/task-card-presentation";
 import { taskDetailReadLimits } from "@/features/tasks/model/task-detail-read-model";
@@ -10,8 +10,8 @@ import { loadAllSupabaseRows } from "../model/supabase-pagination";
 import { compactPlanningCard, planningCardOmittedFields } from "./planning-card-summary";
 
 export const childListOmittedFields: readonly (keyof Task)[] = [...planningCardOmittedFields, "dependsOn", "evidenceLink", "assignee", "owner", "createdBy"];
-const omittedColumns = new Set(["description", "problem_statement", "intended_outcome", "scope_constraints", "acceptance_criteria", "evidence_required", "definition_of_done", "evidence_link", "review_evidence_exception_note", "github_issue_sync_error", "decision_note", "carryover_reason"]);
-export const childListRowSelect = activeTaskRowColumns.filter(column => !omittedColumns.has(column)).join(",");
+const omittedColumns = new Set(["description", "problem_statement", "intended_outcome", "scope_constraints", "acceptance_criteria", "evidence_link", "github_issue_sync_error", "decision_note"]);
+export const childListRowSelect = taskRowColumns.filter(column => !omittedColumns.has(column)).join(",");
 
 export function mapChildListItem(row: Partial<DbTask>, people: Profile[]) {
   return compactPlanningCard(mapTaskRow(row, people), childListOmittedFields);

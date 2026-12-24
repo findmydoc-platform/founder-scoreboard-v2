@@ -231,7 +231,7 @@ export type PlanningWarning = Readonly<{
 }>;
 
 export type EntityRef = Readonly<{
-  kind: PlanningItemKind | "profile" | "sprint" | "relationship";
+  kind: PlanningItemKind | "profile" | "relationship";
   id: string;
 }>;
 

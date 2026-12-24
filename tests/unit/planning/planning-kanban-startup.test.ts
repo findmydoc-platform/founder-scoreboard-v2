@@ -26,11 +26,11 @@ test("saved Gantt entry opens Kanban with supported filters and no alternate rea
   const authenticatedFetch = globalThis.fetch;
   const preference = {
     profile_id: "synthetic-profile", default_workspace: "planning", default_task_view: "gantt",
-    planning_filters: { query: "Retained search", sprintId: "old-sprint", review: "requested", quick: ["week", "mine"] }, expanded_item_ids: [], created_at: "2026-11-01T12:00:00Z", updated_at: "2026-11-01T12:00:00Z",
+    planning_filters: { query: "Retained search", review: "requested", quick: ["week", "mine"] }, expanded_item_ids: [], created_at: "2026-11-01T12:00:00Z", updated_at: "2026-11-01T12:00:00Z",
   };
   const preferenceReads: string[] = [], completeReads: string[] = [];
   const boardQueries: unknown[] = [];
-  const completeTables = new Set(["active_tasks", "profiles", "sprints", "planning_item_strategy", "planning_item_raci_assignments", "task_links", "task_relationship_edges", "task_blockers"]);
+  const completeTables = new Set(["active_tasks", "profiles", "planning_item_strategy", "planning_item_raci_assignments", "task_links", "task_relationship_edges", "task_blockers"]);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), url = new URL(request.url);
     if (url.pathname === "/rest/v1/rpc/planning_source_version") return Response.json("42");
@@ -51,7 +51,7 @@ test("saved Gantt entry opens Kanban with supported filters and no alternate rea
       boardQueries.push(p_query);
       return Response.json({
         status: "ready", source_revision: "42", evaluated_at: new Date().toISOString(), temporal_key: "steady", valid_until: null,
-        project: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], sprints: [], preferences: [preference],
+        project: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], preferences: [preference],
         workstreams: [], initiative_options: [], columns: Object.fromEntries(["Offen", "In Arbeit", "Blockiert", "Erledigt"].map(status => [status, { total: 0, ids: [] }])),
         metrics: { total: 0, open: 0, done: 0, blocked: 0 }, level_totals: { epic: 0, initiative: 0, deliverable: 0 },
         workspace_revision: { activeTaskCount: 0, latestUpdatedAt: "" }, personal_children: {},

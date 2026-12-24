@@ -30,7 +30,7 @@ function Fixture({ scenario = "empty" }: { scenario?: string }) {
     return result;
    }
    reads++;
-   return { response: new Response(null), body: { taskDetail: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", evidenceLink: "https://evidence.example.test", githubIssueSyncStatus: "not_synced" }, ancestors: [], children: [], relatedItems: [], people: [profile], sprints: [], discussion: { comments: [local], externalComments: [external] }, blockers: [], relationships: [], activity: [], reviews: [], coverage: { discussion: "complete" } } } as T };
+   return { response: new Response(null), body: { taskDetail: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", evidenceLink: "https://evidence.example.test", githubIssueSyncStatus: "not_synced" }, ancestors: [], children: [], relatedItems: [], people: [profile], discussion: { comments: [local], externalComments: [external] }, blockers: [], relationships: [], activity: [], coverage: { discussion: "complete" } } } as T };
   }, requestForm: async () => { throw new Error("Unexpected form"); }, requestBlob: async () => { throw new Error("Unexpected blob"); } };
   return { client, reads: () => reads, writes: () => writes, finish: () => finish() };
  });
