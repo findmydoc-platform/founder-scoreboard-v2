@@ -286,6 +286,8 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     async loadBacklog(query?: BacklogSelectionQuery | import("@/features/backlog/model/backlog-support").BacklogSupportQuery | import("@/features/backlog/model/backlog-rank-target").BacklogRankQuery, options?: { signal?: AbortSignal }) {
       const selected = query?.view === "backlog";
       if (action !== "planning.backlog.read" || !selected && await current()) return { status: "forbidden" as const };
+      // Admission itself uses a privileged maintenance RPC. Check the original binding first.
+      if (selected && !detailEnvironmentCurrent()) return { status: "unavailable" as const };
       let admissionChecked = false, admissionDenied = false;
       const admitSelection = async () => {
         admissionChecked = true;
