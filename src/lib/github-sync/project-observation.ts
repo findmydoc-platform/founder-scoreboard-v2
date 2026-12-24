@@ -55,10 +55,13 @@ export type GitHubPlanningProjectObservation = Readonly<{
   issueNumber: number;
   projectNodeId: string;
   projectItemNodeId: string;
+  contentNodeId: string;
   projectItemActive: boolean;
   projectItemUpdatedAt: string | null;
   changedFieldName: string | null;
   changedFieldValue: GitHubPlanningFieldValue;
+  changedFieldOptionId?: string;
+  changedFieldOptions?: GitHubProjectField["options"];
 }>;
 
 export async function loadGitHubPlanningProjectObservation({
@@ -118,8 +121,9 @@ export async function loadGitHubPlanningProjectObservation({
   const projectValues = (data.item?.fieldValues.nodes || []).filter((value): value is GitHubProjectItemFieldValue => Boolean(value?.field?.id));
   const issueValues = issue.issueFieldValues.nodes.filter((value): value is GitHubIssueFieldValue => Boolean(value?.field?.name));
   const changedFieldName = projectField?.name || issueField?.name || null;
+  const projectValue = projectValues.find((value) => value.field?.id === projectField?.id);
   const changedFieldValue = projectField
-    ? readGitHubProjectFieldValue(projectField, projectValues.find((value) => value.field?.id === projectField.id))
+    ? readGitHubProjectFieldValue(projectField, projectValue)
     : issueField
       ? readGitHubIssueFieldValue(issueField, issueValues.find((value) => value.field?.name === issueField.name))
       : null;
@@ -129,10 +133,14 @@ export async function loadGitHubPlanningProjectObservation({
     issueNumber: issue.number,
     projectNodeId: project.id,
     projectItemNodeId,
+    contentNodeId: issue.id,
     projectItemActive: Boolean(data.item && !data.item.isArchived),
     projectItemUpdatedAt: data.item?.updatedAt || null,
     changedFieldName,
     changedFieldValue,
+    ...(projectField?.name === "Status" && projectField.dataType === "SINGLE_SELECT" && projectValue?.optionId
+      ? { changedFieldOptionId: projectValue.optionId, changedFieldOptions: projectField.options }
+      : {}),
   };
 }
 

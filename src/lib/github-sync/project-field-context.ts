@@ -106,8 +106,6 @@ export const githubProjectItemFieldValuesSelection = `fieldValues(first: 100) {
 const githubStatusByFounderOpsStatus: Readonly<Record<string, string>> = {
   Offen: "Todo",
   "In Arbeit": "In Progress",
-  Review: "Review",
-  Nacharbeit: "Changes Requested",
   Blockiert: "Blocked",
   Erledigt: "Done",
 };
@@ -127,8 +125,8 @@ function uniqueFounderOpsValue(mapping: Readonly<Record<string, string>>, github
   return matches.length === 1 ? matches[0] : null;
 }
 
-export function githubProjectStatusOption(status: string) {
-  return githubStatusByFounderOpsStatus[status] || "";
+export function githubProjectStatusOption(status: string, placement?: "backlog" | "board" | null) {
+  return placement === "backlog" ? "Backlog" : githubStatusByFounderOpsStatus[status] || "";
 }
 
 export function githubProjectStatusToFounderOps(value: string) {

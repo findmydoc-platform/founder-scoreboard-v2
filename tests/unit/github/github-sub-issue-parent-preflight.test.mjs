@@ -10,7 +10,7 @@ function supabaseWithParent(data, error = null) {
       assert.equal(table, "active_tasks");
       return {
         select(columns) {
-          assert.match(columns, /task_type,approval_status/);
+          assert.match(columns, /task_type/);
           return this;
         },
         eq(column, value) {
@@ -43,7 +43,7 @@ function validParent(overrides = {}) {
   return {
     id: "parent-1",
     task_type: "deliverable",
-    approval_status: "approved",
+    approval_status: null,
     github_repo: "findmydoc-platform/management",
     github_issue_number: 42,
     github_issue_url: "https://github.com/findmydoc-platform/management/issues/42",
@@ -51,7 +51,7 @@ function validParent(overrides = {}) {
   };
 }
 
-test("preflights an active approved linked and reachable Deliverable", async () => {
+test("preflights an active linked and reachable Deliverable", async () => {
   let githubReads = 0;
   const preflight = await loadPreflight(async () => {
     githubReads += 1;
@@ -74,7 +74,6 @@ test("preflights an active approved linked and reachable Deliverable", async () 
 for (const scenario of [
   { name: "missing", data: null, error: null, message: /nicht aktiv oder nicht vorhanden/ },
   { name: "unchecked", data: null, error: { message: "database unavailable" }, message: /konnte nicht geprüft werden/ },
-  { name: "not approved", data: validParent({ approval_status: "proposed" }), error: null, message: /nicht freigegeben/ },
   { name: "not a Deliverable", data: validParent({ task_type: "sub_issue" }), error: null, message: /kein Deliverable/ },
   {
     name: "not linked",

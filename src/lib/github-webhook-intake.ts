@@ -155,6 +155,12 @@ function allowedRepository(repository: NormalizedRepository | null) {
   return Boolean(repository && normalizeGitHubRepository(repository.fullName));
 }
 
+function projectOptionId(value: unknown) {
+  const option = isJsonObject(value) ? value : null;
+  const id = boundedText(option?.id, 100);
+  return id && /^[A-Za-z0-9_-]+$/u.test(id) ? id : null;
+}
+
 function planningChangedFields(payload: JsonObject, eventName: string, action: string) {
   const changes = changedFieldNames(payload.changes);
   if (eventName === "issues") {
@@ -167,6 +173,14 @@ function planningChangedFields(payload: JsonObject, eventName: string, action: s
     if (action === "field_added" || action === "field_removed") {
       const field = isJsonObject(payload.field) ? boundedText(payload.field.name, 120) : null;
       return field ? [`issue_field:${field}`] : [];
+    }
+  }
+  if (eventName === "projects_v2_item" && action === "edited" && isJsonObject(payload.changes)) {
+    const field = payload.changes.field_value;
+    if (isJsonObject(field) && field.field_type === "single_select") {
+      const from = projectOptionId(field.from);
+      const to = projectOptionId(field.to);
+      if (from && to && from !== to) return ["field_value", `select_from:${from}`, `select_to:${to}`];
     }
   }
   if (eventName === "sub_issues") return ["parentTaskId"];

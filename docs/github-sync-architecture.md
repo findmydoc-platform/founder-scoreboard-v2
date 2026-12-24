@@ -29,7 +29,7 @@ Route --> Task["Task projection"]
 | `src/features/planning-items/model/planning-items-github-projection.ts` | `dispatchPlanningGitHubProjections` | Durable claim, lease recovery, terminal result persistence, and receipt refresh |
 | `src/lib/github-sync/issue-projection.ts` | `projectTaskGitHubIssue` | Issue document, labels, state, ownership marker, assignee, recovery, and creation |
 | `src/lib/github-sync/dependency-projection.ts` | `projectTaskGitHubDependencies` | Local relationship resolution and complete native dependency reconciliation |
-| `src/lib/github-sync/project-projection.ts` | `projectTaskToFounderOpsGitHubProject` | Project settings, membership, Sprint context, and native field reconciliation |
+| `src/lib/github-sync/project-projection.ts` | `projectTaskToFounderOpsGitHubProject` | Project settings, membership, Kanban placement, and native field reconciliation |
 | `src/lib/github-graphql.ts` | `githubGraphql` | GraphQL transport envelope, errors, missing data, and read/mutation classification |
 | `src/lib/github-comment-delivery.ts` | `deliverPendingGitHubComments` | Independent author-attributed comment outbox delivery |
 
@@ -66,26 +66,26 @@ Projection and close/reopen lifecycle requests use one item-wide delivery
 sequence. A later action cannot overtake an unfinished earlier action for the
 same item. Claim leases recover abandoned work after a crash. Replaying a
 Planning idempotency key reads the original request and receipt and creates no
-additional projection request.
+additional projection request. The successful persistence compare-and-set captures the exact before and after task revisions for the owning receipt. A reclaimed request resumes from its staged result after a lost response.
 
 The HTTP body uses the browser-safe `TaskGitHubSyncCommand` contract and must contain an explicit Boolean `createIfMissing`. The Route Handler rejects absent or non-Boolean creation intent before acquiring a GitHub token or entering the projection module.
 
 The order is contractual:
 
-1. Load the task and validate active state, repository, approval, creation intent, and local GitHub references.
+1. Load the task and validate active state, repository, creation intent, and local GitHub references.
 2. Acquire the resource lock.
 3. Reload and fully revalidate the task and parent under the lock.
 4. Read and validate the native Sub-Issue parent when applicable.
 5. Begin the compare-and-set transaction immediately before projection mutations.
 6. Apply the Issue projection.
 7. Apply the Dependency projection or native Sub-Issue parent relationship.
-8. Ensure GitHub Project membership, then reconcile Project fields as warning-only work.
+8. Ensure GitHub Project membership and reconcile its fields. A corrective webhook projection must confirm the desired Status field.
 9. Read linked Pull Requests as warning-only history.
 10. Finalize the compare-and-set transaction.
 11. Start Comment delivery as best effort.
 12. Release the lock on every exit after acquisition.
 
-Hard failures stop the workflow and persist `failed`. A stale compare-and-set result is retryable and is never persisted as a projection failure. Project field, linked Pull Request, and Comment delivery failures cannot roll back a successful core projection.
+Hard failures stop the workflow and persist `failed`. A stale compare-and-set result is retryable and is never persisted as a projection failure. Ordinary Project field failures and linked Pull Request read failures produce warnings. Comment delivery follows the persisted task update.
 
 Lock release is part of the typed outcome. A returned or thrown release error produces retryable `github_sync_unavailable` instead of reporting success; a finalized task patch is retained when the core projection already completed.
 
@@ -138,3 +138,5 @@ Before adding a step:
 7. Add behavior tests through the owning projection interface, including replay, lost success, wrong target, missing resource, and permission failure.
 8. Update this document and `CONTEXT.md` only if the domain language changes.
 9. Keep the route free of projection details and keep all clients on the shared response classifier.
+
+The replacement for historical Review deliveries is a local discussion comment. Webhook and manual imports suppress exact matches against the retained service-only import map before queuing mentions. This also covers a confirmed GitHub delivery with no local comment text.

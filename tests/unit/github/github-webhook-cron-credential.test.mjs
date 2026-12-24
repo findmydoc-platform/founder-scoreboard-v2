@@ -62,7 +62,7 @@ test.each(["begin","provider"])("Cron replacement after confirmed projection %s 
  expect(fixture.state.calls.filter(call=>call.path==="begin_github_issue_sync_transaction_v2")).toHaveLength(1);
  expect(fixture.state.calls.filter(call=>call.path==="release_github_issue_sync_lock").map(call=>call.body)).toEqual([{p_resource_key:"github:findmydoc-platform/management#7",p_lock_token:"confirmed-task-lock"}]);
  if(stage==="begin")expect(fixture.state.providerRequests).toEqual([]);
- else {expect(fixture.state.providerRequests.filter(call=>call.method==="PATCH")).toHaveLength(1);expect(fixture.state.projectionProviderConfirmed).toBe(true);expect(fixture.state.calls.filter(call=>call.path==="finalize_github_issue_sync_with_pull_requests_v1").map(call=>call.body)).toEqual([expect.objectContaining({p_task_id:"projection-task",p_expected_updated_at:"confirmed-pending-revision"})]);}
+ else {expect(fixture.state.providerRequests.filter(call=>call.method==="PATCH")).toHaveLength(1);expect(fixture.state.projectionProviderConfirmed).toBe(true);expect(fixture.state.calls.filter(call=>call.path==="finalize_claimed_github_issue_sync_v1").map(call=>call.body)).toEqual([expect.objectContaining({p_task_id:"projection-task",p_expected_updated_at:"confirmed-pending-revision"})]);}
  expect(response.status).toBe(500);
 });
 
@@ -84,5 +84,5 @@ test("a slow claim response cannot renew the Cron-observed original job lease",a
 test.each([["SUPABASE_SERVICE_ROLE_KEY","replacement-synthetic-service"],["NEXT_PUBLIC_SUPABASE_URL","https://replacement-storage.example.test"]])("confirmed projection bookkeeping retains database binding after %s replacement",async(name,value)=>{
  const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});vi.stubEnv("GITHUB_APP_ID","123");vi.stubEnv("GITHUB_APP_INSTALLATION_ID","42");vi.stubEnv("GITHUB_APP_PRIVATE_KEY",privateKey.export({type:"pkcs8",format:"pem"}));fixture.state.fullProjection=true;fixture.state.queueIds=[];fixture.state.afterProjectionProvider=async()=>vi.stubEnv(name,value);
  fixture.state.projectionRows=[{id:"b1111111-1111-4111-8111-111111111111",task_id:"projection-task",status:"processing",actor_profile_id:"actor-1",create_if_missing:false}];const route=await fixture.route();const response=await route.GET(fixture.request());
- expect(fixture.state.projectionProviderConfirmed).toBe(true);expect(fixture.state.providerRequests.filter(call=>call.method==="PATCH")).toHaveLength(1);expect(fixture.state.calls.filter(call=>["finalize_github_issue_sync_with_pull_requests_v1","release_github_issue_sync_lock","finalize_planning_github_projection_request"].includes(call.path))).toEqual([]);expect(response.status).toBe(500);
+ expect(fixture.state.projectionProviderConfirmed).toBe(true);expect(fixture.state.providerRequests.filter(call=>call.method==="PATCH")).toHaveLength(1);expect(fixture.state.calls.filter(call=>["finalize_claimed_github_issue_sync_v1","release_github_issue_sync_lock","finalize_planning_github_projection_request"].includes(call.path))).toEqual([]);expect(response.status).toBe(500);
 });

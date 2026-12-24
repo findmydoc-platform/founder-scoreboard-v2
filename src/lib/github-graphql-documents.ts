@@ -16,6 +16,7 @@ export const projectValidationQuery = `query FounderOpsProjectValidation($owner:
       fields(first: 100) {
         nodes {
           ... on ProjectV2FieldCommon { name dataType }
+          ... on ProjectV2SingleSelectField { options { name } }
         }
       }
     }

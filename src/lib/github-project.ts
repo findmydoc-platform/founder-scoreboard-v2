@@ -3,6 +3,7 @@ import type { GitHubResourceCredential } from "./github-http";
 import { githubGraphql } from "./github-graphql";
 import {
   FOUNDEROPS_GITHUB_PROJECT_FIELDS,
+  FOUNDEROPS_GITHUB_PROJECT_STATUSES,
   FOUNDEROPS_GITHUB_REPOSITORIES,
   validGitHubProjectNumber,
   validGitHubProjectOwner,
@@ -12,6 +13,8 @@ type ProjectField = {
   name: string;
   dataType: string;
 };
+
+type ProjectFieldWithOptions = ProjectField & { options?: { name: string }[] };
 
 type ProjectValidationData = {
   organization?: {
@@ -26,7 +29,7 @@ type ProjectValidationData = {
         totalCount: number;
       };
       fields: {
-        nodes: Array<ProjectField | null>;
+        nodes: Array<ProjectFieldWithOptions | null>;
       };
     } | null;
   } | null;
@@ -67,12 +70,18 @@ export async function validateFounderOpsGitHubProject(owner: string, number: num
     throw new Error(`Im GitHub Project fehlen Repository-Verknüpfungen: ${missingRepositories.join(", ")}.`);
   }
 
-  const fields = project.fields.nodes.filter((field): field is ProjectField => Boolean(field?.name && field.dataType));
+  const fields = project.fields.nodes.filter((field): field is ProjectFieldWithOptions => Boolean(field?.name && field.dataType));
   const missingFields = FOUNDEROPS_GITHUB_PROJECT_FIELDS.filter((expected) => (
     !fields.some((field) => field.name === expected.name && field.dataType === expected.dataType)
   ));
   if (missingFields.length) {
     throw new Error(`Im GitHub Project fehlen erwartete Felder: ${missingFields.map((field) => `${field.name} (${field.dataType})`).join(", ")}.`);
+  }
+
+  const statuses = fields.find((field) => field.name === "Status" && field.dataType === "SINGLE_SELECT")?.options || [];
+  const missingStatuses = FOUNDEROPS_GITHUB_PROJECT_STATUSES.filter((status) => statuses.filter(({ name }) => name === status).length !== 1);
+  if (missingStatuses.length) {
+    throw new Error(`Im GitHub Project fehlen eindeutige Statusoptionen: ${missingStatuses.join(", ")}.`);
   }
 
   return {
@@ -82,6 +91,6 @@ export async function validateFounderOpsGitHubProject(owner: string, number: num
     title: project.title,
     url: project.url,
     repositories,
-    fields,
+    fields: fields.map(({ name, dataType }) => ({ name, dataType })),
   };
 }

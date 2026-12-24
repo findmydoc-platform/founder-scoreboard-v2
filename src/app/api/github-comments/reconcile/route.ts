@@ -9,8 +9,7 @@ async function reconcile(request: NextRequest, preview: boolean) {
   if ("preview" in permission.reconciliation)
     return NextResponse.json({ ok: true, preview: await permission.reconciliation.preview() });
   const commentDelivery = await permission.reconciliation.comments();
-  const reviewDelivery = await permission.reconciliation.reviews();
-  return NextResponse.json({ ok: true, commentDelivery, reviewDelivery });
+  return NextResponse.json({ ok: true, commentDelivery });
 }
 async function respond(request: NextRequest, preview: boolean) {
   try {
