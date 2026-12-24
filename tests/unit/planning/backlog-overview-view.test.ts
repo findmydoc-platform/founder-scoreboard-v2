@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BACKLOG_FILTERS,
+  backlogAssigneeLabel,
   buildBacklogOverviewViewModel,
   buildSelectedBacklogOverviewViewModel,
 } from "@/features/backlog/model/backlog-view-model";
+import { readBacklogUrlFilters } from "@/features/backlog/model/backlog-url-filters";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import type { Profile, Task } from "@/lib/types";
 
@@ -82,6 +84,24 @@ const deliverableSelection: NonNullable<BacklogModel["selection"]> = {
 };
 
 describe("backlog overview view", () => {
+  it("keeps supported filters when opening a legacy Backlog link", () => {
+    const filters = readBacklogUrlFilters(new URLSearchParams({
+      "backlog.scope": "proposals", "backlog.readiness": "incomplete", "backlog.status": "Review",
+      "backlog.sort": "readiness", "backlog.direction": "desc", "backlog.priority": "P1", "backlog.query": "aktuell",
+    }));
+
+    expect(filters).toEqual({ ...DEFAULT_BACKLOG_FILTERS, priority: "P1", query: "aktuell" });
+  });
+
+  it("uses the effective person and does not substitute the owner's name for an unknown assigned person", () => {
+    const people = new Map([["p1", "Mara Weber"], ["p2", "Noah Fischer"]]);
+    const item = { ownerId: "p1", owner: "Mara Weber", assignee: "" };
+
+    expect(backlogAssigneeLabel({ ...item, assigneeId: " " }, people)).toBe("Mara Weber");
+    expect(backlogAssigneeLabel({ ...item, assigneeId: "p2" }, people)).toBe("Noah Fischer");
+    expect(backlogAssigneeLabel({ ...item, assigneeId: "unlisted", assignee: "unlisted" }, people)).toBe("Zuständigkeit nicht verfügbar");
+  });
+
   it("keeps parked completed items visible while excluding them from manual ranking", () => {
     const parked = task({ id: "parked", placement: "backlog", status: "Erledigt", order: 10 });
     const queued = task({ id: "queued", placement: "backlog", status: "Blockiert", order: 20 });

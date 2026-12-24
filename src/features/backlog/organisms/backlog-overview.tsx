@@ -6,12 +6,12 @@ import { useBacklogOrdering } from "@/features/backlog/hooks/use-backlog-orderin
 import { BacklogDeliverableActions } from "@/features/backlog/molecules/backlog-deliverable-actions";
 import { BacklogRankTable } from "@/features/backlog/molecules/backlog-rank-table";
 import { PlanningBacklogTree, type BacklogPlanningLevel } from "@/features/backlog/molecules/planning-backlog-tree";
-import { DEFAULT_BACKLOG_FILTERS, buildBacklogOverviewViewModel, buildSelectedBacklogOverviewViewModel, backlogUsesGlobalRank } from "@/features/backlog/model/backlog-view-model";
+import { DEFAULT_BACKLOG_FILTERS, buildBacklogOverviewViewModel, buildSelectedBacklogOverviewViewModel, backlogAssigneeLabel, backlogUsesGlobalRank } from "@/features/backlog/model/backlog-view-model";
 import { PlanningLevelSelect } from "@/features/planning/molecules/planning-level-select";
 import type { PlanningState } from "@/features/planning/model/planning-state";
 import type { TaskUpdateCommand } from "@/features/tasks/hooks/task-mutation-command-types";
 import { isOperationalLeadRole } from "@/lib/platform";
-import type { AuthenticatedProfile } from "@/lib/types";
+import type { AuthenticatedProfile, Task } from "@/lib/types";
 import { CustomSelect } from "@/shared/atoms/custom-select";
 import { UiNotice, UiButton } from "@/shared/atoms/ui-primitives";
 import { FilterField, FilterToolbar } from "@/shared/molecules/filter-toolbar";
@@ -47,6 +47,8 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
   const { isReordering, moveTask, reorderTask } = useBacklogOrdering({
     planningState, canManageBacklog, scoped, orderedTasks: view.orderedTasks, setMessage,
   });
+  const profileNames = useMemo(() => new Map(model.people.map(profile => [profile.id, profile.name])), [model.people]);
+  const assigneeLabel = (task: Task) => backlogAssigneeLabel(task, profileNames);
   const rankByTaskId = new Map(view.visibleItems.filter(item => item.rank > 0).map(item => [item.task.id, item.rank]));
   const activeFilters = view.activeFilters.map(({ reset, ...filter }) => ({ ...filter, onRemove: () => updateFilters(reset) }));
   const { assignees, epics, initiatives, priorities, statuses } = view.filterOptions;
@@ -133,6 +135,7 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
         onOpenTask={onOpenTask}
         visibleTaskIds={view.visibleTaskIds}
         rankByTaskId={rankByTaskId}
+        assigneeLabel={assigneeLabel}
         renderDeliverableActions={selectionCurrent ? task => <BacklogDeliverableActions task={task} profile={currentProfile} planningState={planningState} readCurrent={canEdit} updateTask={save} /> : undefined}
       /> : null}
       {level === "deliverable" && selectionCurrent ? (
@@ -149,6 +152,7 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
             isReordering={isReordering}
             items={view.visibleItems}
             orderedTasks={view.orderedTasks}
+            assigneeLabel={assigneeLabel}
             filters={filters}
             onFiltersChange={updateFilters}
             onMoveTask={moveTask}

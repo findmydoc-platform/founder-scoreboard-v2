@@ -6,7 +6,6 @@ import { BacklogTaskActions } from "@/features/backlog/molecules/backlog-task-ac
 import type { BacklogItem, BacklogSort, BacklogTableFilters } from "@/features/backlog/model/backlog-view-model";
 import { TaskReferenceLink } from "@/features/tasks/atoms/task-reference-link";
 import { TaskStatusBadge } from "@/features/tasks/atoms/task-status-control";
-import { taskAssigneeLabel } from "@/lib/display";
 import { normalizeStatus, priorityBadgeTone } from "@/lib/status";
 import type { Task } from "@/lib/types";
 import { CustomSelect } from "@/shared/atoms/custom-select";
@@ -33,7 +32,7 @@ function dropPlacement(event: DragEvent<HTMLTableRowElement>): BacklogPlacement 
 }
 
 export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReordering, items, orderedTasks, lastRank,
-  totalItems, onFiltersChange, onMoveTask, onOpenTask, onReorderTask }: {
+  totalItems, assigneeLabel, onFiltersChange, onMoveTask, onOpenTask, onReorderTask }: {
   canManageBacklog: boolean;
   canReorder: boolean;
   filters: BacklogTableFilters;
@@ -42,6 +41,7 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
   orderedTasks: readonly Task[];
   lastRank?: number;
   totalItems: number;
+  assigneeLabel: (task: Task) => string;
   onFiltersChange: (patch: Partial<BacklogTableFilters>) => void;
   onMoveTask: (taskId: string, action: BacklogMoveAction, shown?: readonly Task[]) => BacklogMoveResult;
   onOpenTask: (taskId: string) => void;
@@ -96,7 +96,7 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
                     {priority(item)}{status(item)}
                   </div>
                   {title(item)}
-                  <span className="text-xs text-slate-600">{item.initiative?.title || "Ohne Initiative"} · {taskAssigneeLabel(item.task)}</span>
+                  <span className="text-xs text-slate-600">{item.initiative?.title || "Ohne Initiative"} · {assigneeLabel(item.task)}</span>
                 </div>
                 {rowActions(item)}
               </article>
@@ -135,7 +135,7 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
               <DataCell className="font-semibold text-slate-600">{item.rank ? `#${item.rank}` : ""}</DataCell>
               <DataCell className="max-w-sm">{title(item)}</DataCell>
               <DataCell className="max-w-40 text-xs text-slate-600">{item.initiative?.title || "Ohne Initiative"}</DataCell>
-              <DataCell className="text-xs text-slate-600">{taskAssigneeLabel(item.task)}</DataCell>
+              <DataCell className="text-xs text-slate-600">{assigneeLabel(item.task)}</DataCell>
               <DataCell>{priority(item)}</DataCell>
               <DataCell>{status(item)}</DataCell>
             </DataRow>;

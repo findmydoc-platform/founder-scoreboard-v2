@@ -38,6 +38,7 @@ type PlanningBacklogTreeProps = {
   onOpenTask: (taskId: string) => void;
   visibleTaskIds?: ReadonlySet<string>;
   rankByTaskId: ReadonlyMap<string, number>;
+  assigneeLabel: (task: Task) => string;
   renderDeliverableActions?: (task: Task) => ReactNode;
 };
 
@@ -58,6 +59,7 @@ function TreeRow({
   onOpenTask,
   onToggle,
   rankByTaskId,
+  assigneeLabel,
   renderDeliverableActions,
   task,
 }: {
@@ -69,6 +71,7 @@ function TreeRow({
   onOpenTask: (taskId: string) => void;
   onToggle: (taskId: string) => void;
   rankByTaskId: ReadonlyMap<string, number>;
+  assigneeLabel: (task: Task) => string;
   renderDeliverableActions?: (task: Task) => ReactNode;
   task: Task;
 }) {
@@ -101,6 +104,7 @@ function TreeRow({
     return () => clearTimeout(timer);
   }, [owner, independent, isExpanded, task.id, detail?.childrenReadStatus]);
   const retry = () => { if (owner && lease.current) void owner.loadTaskDetail(task.id, { area: "children", refresh: true, signal: lease.current.signal }); };
+  const responsibility = assigneeLabel(task);
   const rank = task.taskType === "deliverable" ? rankByTaskId.get(task.id) : undefined;
   return (
     <li className="border-b border-slate-200 last:border-b-0">
@@ -141,14 +145,14 @@ function TreeRow({
               className="mt-2 max-w-md"
               completed={rollup.completed}
               label={directChildPluralLabel(task.taskType)}
-              leading={task.assignee || (task.detailAvailability === "summary" ? "Zuständigkeit nicht geladen" : <span className="text-amber-700">Owner fehlt</span>)}
+              leading={responsibility}
               percentage={rollup.percentage}
               total={rollup.total}
             />
           ) : null}
           {!rollup?.total || task.targetDate || task.fixedDate ? (
             <div className={classNames("flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500", rollup?.total ? "mt-2" : "mt-1")}>
-              {!rollup?.total ? (task.assignee ? <span>{task.assignee}</span> : task.detailAvailability === "summary" ? <span>Zuständigkeit nicht geladen</span> : <span className="text-amber-700">Owner fehlt</span>) : null}
+              {!rollup?.total ? <span>{responsibility}</span> : null}
               {task.targetDate ? <span>Zieltermin: {task.targetDate}</span> : task.fixedDate ? <span>Fixtermin: {task.fixedDate}</span> : null}
             </div>
           ) : null}
@@ -172,6 +176,7 @@ function TreeRow({
               onOpenTask={onOpenTask}
               onToggle={onToggle}
               rankByTaskId={rankByTaskId}
+              assigneeLabel={assigneeLabel}
               renderDeliverableActions={renderDeliverableActions}
               task={child}
             />
@@ -299,6 +304,7 @@ export function PlanningBacklogTree({
   onOpenTask,
   visibleTaskIds,
   rankByTaskId,
+  assigneeLabel,
   renderDeliverableActions,
 }: PlanningBacklogTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -338,6 +344,7 @@ export function PlanningBacklogTree({
       onOpenTask={onOpenTask}
       onToggle={toggle}
       rankByTaskId={rankByTaskId}
+      assigneeLabel={assigneeLabel}
       renderDeliverableActions={renderDeliverableActions}
       task={task}
     />

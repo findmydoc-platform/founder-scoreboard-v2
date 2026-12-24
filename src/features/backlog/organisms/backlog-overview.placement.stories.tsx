@@ -11,7 +11,11 @@ import type { AuthenticatedProfile } from "@/lib/types";
 import type { BacklogModel } from "../model/backlog-read-model";
 import { BacklogOverview } from "./backlog-overview";
 
-const founder: AuthenticatedProfile = { id: "founder", name: "Founder", platformRole: "founder", githubLogin: "" };
+const founder: AuthenticatedProfile = { id: "founder", name: "Mara Weber", platformRole: "founder", githubLogin: "" };
+const people = [
+  { ...founder, orgRole: "Founder", weeklyCapacity: 40 },
+  { ...founder, id: "other", name: "Noah Fischer", orgRole: "Founder", weeklyCapacity: 40 },
+];
 const tasks = [
   taskDetailStoryTask({ id: "open", title: "Offen ohne Initiative", placement: "backlog", approvalStatus: "proposed", ownerId: founder.id, updatedAt: "open-r1", order: 10 }),
   taskDetailStoryTask({ id: "blocked", title: "Zurückgestellt und blockiert", placement: "backlog", status: "Blockiert", parentTaskId: "initiative", approvalStatus: "proposed", assigneeId: founder.id, ownerId: "other", updatedAt: "blocked-r2", priority: "P1", order: 20 }),
@@ -25,7 +29,7 @@ function BacklogPlacementStory({ role = "founder", rejected = false }: { role?: 
   const [lastWrite, setLastWrite] = useState("");
   const [browser] = useState(() => {
     const browser = createBrowserPlanningState({
-      initialData: { ...emptyPlanningShellState, tasks },
+      initialData: { ...emptyPlanningShellState, tasks, profiles: people },
       initialWorkspace: "backlog",
       initialUserId: "placement-story",
       initialHeaderData: emptyPlanningHeaderData,
@@ -33,7 +37,7 @@ function BacklogPlacementStory({ role = "founder", rejected = false }: { role?: 
     });
     browser.runtime.session = { userId: "placement-story", revision: "story-session", expiresAt: 4102444800, user: { id: "placement-story" } };
     const model: BacklogModel = {
-      revision: "placement-story-revision", items: tasks, people: [], sprints: [], commitments: [],
+      revision: "placement-story-revision", items: tasks, people, sprints: [], commitments: [],
       coverage: { items: "complete", people: "complete", sprints: "complete", commitments: "complete", strategies: "complete", raci: "complete", links: "complete" },
     };
     const client: BrowserApiClient = {
@@ -91,6 +95,10 @@ export const DeputyCanPrioritizeAndPlaceAnotherFoundersTask: Story = {
     const canvas = within(canvasElement);
     const group = within(await canvas.findByRole("region", { name: "Vorgeschlagene Initiative" }));
     const row = within(group.getByRole("link", { name: "Fremde Aufgabe" }).closest("li")!);
+    await expect(row.getByText("Noah Fischer")).toBeVisible();
+    const orphanGroup = within(canvas.getByRole("region", { name: "Ohne Initiative" }));
+    const ownerOnlyRow = within(orphanGroup.getByRole("link", { name: "Offen ohne Initiative" }).closest("li")!);
+    await expect(ownerOnlyRow.getByText("Mara Weber")).toBeVisible();
     await userEvent.click(row.getByRole("combobox", { name: "Priorität ändern für Fremde Aufgabe" }));
     await userEvent.click(await within(document.body).findByRole("option", { name: "P0" }));
     await expect(canvas.getByLabelText("Letzte Aufgabenänderung")).toHaveTextContent('{"revision":"assigned-r3","status":"Offen","rank":30,"priority":"P2","patch":{"priority":"P0"}}');
@@ -98,6 +106,9 @@ export const DeputyCanPrioritizeAndPlaceAnotherFoundersTask: Story = {
     await expect(canvas.getByLabelText("Letzte Aufgabenänderung")).toHaveTextContent('{"revision":"assigned-r3","status":"Offen","rank":30,"priority":"P2","patch":{"placement":"board"}}');
     await userEvent.click(canvas.getByText("Deliverable-Rangfolge"));
     await expect(canvas.getAllByRole("button", { name: "Backlog-Aktionen für Fremde Aufgabe" }).some(button => button.getClientRects().length > 0)).toBe(true);
+    const rank = within(canvas.getByText("Deliverable-Rangfolge").closest("details")!);
+    const ownerOnlyRankRow = rank.getAllByRole("link", { name: "Offen ohne Initiative" }).find(link => link.getClientRects().length)?.closest<HTMLElement>("article, tr");
+    await expect(within(ownerOnlyRankRow!).getByText(/Mara Weber/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Backlog-Aktionen für Erledigt im Backlog" })).not.toBeInTheDocument();
   },
 };
