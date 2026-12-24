@@ -132,6 +132,42 @@ export async function verifyAuthorizationSecurity(client, failures) {
       and has_table_privilege(role.oid, relation.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) as exposed
     from pg_class as relation where relation.oid=to_regclass('workspace_private.planning_detail_area_revision')`)).rows[0];
   if (!detailRevision?.rls || detailRevision.exposed) failures.push("Detail area revisions must remain private with RLS and no client or service table grants");
+  for (const [signature, userAllowed, serverAllowed] of [
+    ["public.update_browser_planning_task_transaction_v2(text,timestamptz,jsonb,boolean,text,boolean,text,text[],jsonb,text)", false, true],
+    ["public.update_administrator_planning_task_transaction_v2(text,timestamptz,jsonb,boolean,text,boolean,text,text[],jsonb)", true, false],
+    ["public.update_team_planning_item_with_projection_transaction(uuid,text,text,text,timestamptz,uuid,text,jsonb,jsonb,jsonb,jsonb,text,text)", false, true],
+    ["public.preview_planning_delivery_evidence(text,jsonb)", false, true],
+  ]) {
+    const revision = (await client.query(`select procedure.prosecdef, procedure.proconfig,
+      has_function_privilege('anon',procedure.oid,'EXECUTE') as anon_execute,
+      has_function_privilege('authenticated',procedure.oid,'EXECUTE') as user_execute,
+      has_function_privilege('service_role',procedure.oid,'EXECUTE') as server_execute,
+      not exists(select 1 from aclexplode(coalesce(procedure.proacl,acldefault('f',procedure.proowner)))
+        where grantee = 0 and privilege_type='EXECUTE') as public_denied
+      from pg_proc procedure where procedure.oid=to_regprocedure($1)`, [signature])).rows[0];
+    if (!revision?.prosecdef || !revision.proconfig?.includes('search_path=""') || !revision.public_denied
+      || revision.anon_execute || revision.user_execute !== userAllowed || revision.server_execute !== serverAllowed) {
+      failures.push(`Planning revision violates its credential boundary: ${signature}`);
+    }
+  }
+  const kanbanGuards = (await client.query(`select count(*)::int as active_count from pg_trigger
+    where tgenabled in ('O', 'A') and ((tgrelid = 'public.tasks'::regclass and tgname = 'tasks_guard_kanban_workflow'
+      and tgfoid = to_regprocedure('workspace_private.guard_kanban_workflow()'))
+      or (tgrelid = 'public.task_links'::regclass and tgname = 'task_links_lock_evidence_sources'
+        and tgfoid = to_regprocedure('workspace_private.lock_evidence_link_tasks()')))`)).rows[0];
+  if (kanbanGuards?.active_count !== 2) failures.push("Kanban workflow and evidence locking triggers must be enabled");
+  const legacyPlanningWriters = await client.query(`select procedure.oid::regprocedure::text as signature from pg_proc procedure
+    join pg_namespace namespace on namespace.oid = procedure.pronamespace
+    where namespace.nspname = 'public' and procedure.proname = any($1::text[])
+      and (has_function_privilege('anon',procedure.oid,'EXECUTE')
+        or has_function_privilege('authenticated',procedure.oid,'EXECUTE')
+        or has_function_privilege('service_role',procedure.oid,'EXECUTE'))`, [[
+    "update_task_transaction", "update_planning_task_transaction", "update_browser_planning_task_transaction",
+    "update_administrator_planning_task_transaction", "update_team_planning_item_transaction",
+    "update_team_planning_item_with_review_evidence_transaction_v1", "replace_task_evidence_links",
+    "create_task_transaction", "reparent_planning_item_transaction", "update_backlog_order_transaction",
+  ]]);
+  for (const { signature } of legacyPlanningWriters.rows) failures.push(`Legacy planning writer remains executable: ${signature}`);
   const completionBoundary = (await client.query(`select
     exists(select 1 from pg_policies where schemaname = 'public' and tablename = 'audit_log'
       and policyname = 'audit_log_protect_completion_insert' and permissive = 'RESTRICTIVE'

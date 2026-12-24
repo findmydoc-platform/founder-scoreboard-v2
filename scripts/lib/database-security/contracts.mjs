@@ -37,7 +37,6 @@ export const authenticatedFunctionAllowlist = Object.freeze([
   "public.update_administration_github_project_transaction_v2(p_project_id text, p_expected_owner text, p_expected_number integer, p_expected_team_slug text, p_github_project_owner text, p_github_project_number integer, p_github_mention_team_slug text, p_request_ip text, p_user_agent text)",
   "public.update_administrator_planning_item_transaction(p_task_id text, p_expected_updated_at timestamp with time zone, p_patch jsonb, p_strategy jsonb, p_raci_assignments jsonb, p_request_ip text, p_user_agent text)",
   "public.update_administrator_planning_item_transaction_v2(p_task_id text, p_expected_updated_at timestamp with time zone, p_patch jsonb, p_strategy jsonb, p_raci_assignments jsonb, p_notifications jsonb, p_request_ip text, p_user_agent text)",
-  "public.update_administrator_planning_task_transaction(p_task_id text, p_expected_updated_at timestamp with time zone, p_task_patch jsonb, p_note_present boolean, p_note text, p_dependency_present boolean, p_dependency_note text, p_activity_messages text[], p_notifications jsonb)",
   "public.update_administrator_planning_task_transaction_v2(p_task_id text, p_expected_updated_at timestamp with time zone, p_task_patch jsonb, p_note_present boolean, p_note text, p_dependency_present boolean, p_dependency_note text, p_activity_messages text[], p_notifications jsonb)",
   "public.update_profile_governance_transaction(p_profile_id text, p_profile_patch jsonb, p_request_ip text, p_user_agent text)",
   "public.update_profile_technical_identity_transaction(p_profile_id text, p_profile_patch jsonb, p_request_ip text, p_user_agent text)",
@@ -149,4 +148,6 @@ export const planningContributorWritePolicies = Object.freeze([
 
 export const authenticatedDeniedTablePrivileges = Object.freeze([
   ["founder_sprint_scores", Object.freeze(["INSERT", "UPDATE", "DELETE"])],
+  ["tasks", Object.freeze(["INSERT", "UPDATE", "DELETE"])],
+  ["task_links", Object.freeze(["INSERT", "UPDATE", "DELETE"])],
 ]);
