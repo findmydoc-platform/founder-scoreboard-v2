@@ -7,15 +7,13 @@ export const FOUNDEROPS_GITHUB_REPOSITORIES = [
   "findmydoc-platform/clinic-dashboard",
 ] as const;
 
+export const FOUNDEROPS_GITHUB_PROJECT_STATUSES = ["Backlog", "Todo", "In Progress", "Blocked", "Done"] as const;
+
 export const FOUNDEROPS_GITHUB_PROJECT_FIELDS = [
   { name: "Status", dataType: "SINGLE_SELECT" },
-  { name: "Sprint", dataType: "ITERATION" },
   { name: "Workstream", dataType: "SINGLE_SELECT" },
-  { name: "Estimate hours", dataType: "NUMBER" },
   { name: "Evidence URL", dataType: "TEXT" },
   { name: "Priority", dataType: "SINGLE_SELECT" },
-  { name: "Effort", dataType: "SINGLE_SELECT" },
-  { name: "Start date", dataType: "DATE" },
   { name: "Target date", dataType: "DATE" },
 ] as const;
 

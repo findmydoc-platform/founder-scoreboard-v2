@@ -3,7 +3,6 @@ import "server-only";
 import { authorizeDeliveryAdmission, deliveryStore, DeliveryAdmissionDenied } from "./delivery-admission";
 import { runWithDeliveryAdmission } from "./delivery-admission-scope";
 import { deliverPendingGitHubComments, previewPendingGitHubComments } from "../../github-comment-delivery";
-import { deliverPendingGitHubReviews } from "../../github-review-delivery";
 import type { GitHubReconciliationInput } from "../notification-delivery-types";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -21,7 +20,7 @@ export async function authorizeDeliveryReconciliation(input: GitHubReconciliatio
   // Existing job claims retain their exact bookkeeping authority after a confirmed effect.
   const data = createClient(admission.configuration.url, admission.configuration.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: async (input, init) => {
         const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-        if (["/rest/v1/rpc/claim_task_comment_github_deliveries", "/rest/v1/rpc/claim_task_review_github_deliveries"].includes(url.pathname)) {
+        if (url.pathname === "/rest/v1/rpc/claim_task_comment_github_deliveries") {
           try {
             const assert = await admission.reassert();
             assert();
@@ -37,7 +36,10 @@ export async function authorizeDeliveryReconciliation(input: GitHubReconciliatio
   async function runJob<T>(job: () => Promise<T>) {
     return runWithDeliveryAdmission(admission.reassert, async () => {
       try {
-        return await job();
+        const result = await job();
+        const assert = await admission.reassert();
+        assert();
+        return result;
       }
       catch (error) {
         const assert = await admission.reassert();
@@ -47,9 +49,7 @@ export async function authorizeDeliveryReconciliation(input: GitHubReconciliatio
     });
   }
   let comments: ReturnType<typeof deliverPendingGitHubComments> | undefined;
-  let reviews: ReturnType<typeof deliverPendingGitHubReviews> | undefined;
   return { ok: true as const, reconciliation: Object.freeze({
       comments: () => comments ??= runJob(() => deliverPendingGitHubComments({ supabase: data, limit: 100 })),
-      reviews: () => reviews ??= runJob(() => deliverPendingGitHubReviews({ supabase: data, limit: 100 })),
     }) };
 }

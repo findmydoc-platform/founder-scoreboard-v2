@@ -64,6 +64,10 @@ async function projectionFixture(options = {}) {
   const supabase = {
     from(table) {
       if (table === "active_tasks") return taskQuery(tasks, loadIndexRef);
+      if (table === "task_links") {
+        const builder = { select: () => builder, eq: () => builder, then: (resolve) => resolve({ data: [], error: null }) };
+        return builder;
+      }
       if (table === "profiles") {
         const builder = {
           select: () => builder,
@@ -122,15 +126,6 @@ async function projectionFixture(options = {}) {
           failed: 0,
         };
       },
-    },
-    "../github-review-delivery": {
-      deliverPendingGitHubReviews: async () => ({
-        delivered: 0,
-        waitingForAuthorConnection: 0,
-        waitingForIssue: 0,
-        retryScheduled: 0,
-        failed: 0,
-      }),
     },
     "../github": {
       connectGitHubSubIssue: async () => {
@@ -332,13 +327,14 @@ test("task projection rejects contradictory references found during the locked r
   assert.deepEqual(fixture.calls, ["activeInitial", "lock", "activeReload", "release"]);
 });
 
-test("task projection revalidates approval under the lock and always releases it", async () => {
+test("a Deliverable without approval projects its linked issue", async () => {
   const fixture = await projectionFixture({
     tasks: [baseTask(), baseTask({ approvalStatus: "proposed" })],
   });
   const result = await fixture.project();
-  assert.equal(result.code, "github_sync_not_approved");
-  assert.deepEqual(fixture.calls, ["activeInitial", "lock", "activeReload", "release"]);
+  assert.equal(result.ok, true);
+  assert.equal(fixture.calls.includes("issue"), true);
+  assert.equal(fixture.calls.at(-1), "release");
 });
 
 test("task projection treats a changed resource identity after reload as stale", async () => {
@@ -356,7 +352,7 @@ test("task projection treats a changed resource identity after reload as stale",
   assert.deepEqual(fixture.calls, ["activeInitial", "lock", "activeReload", "release"]);
 });
 
-test("task projection revalidates Sub-Issue parent approval before parent preflight", async () => {
+test("Sub-Issue parent preflight still runs for a Deliverable without approval", async () => {
   const fixture = await projectionFixture({
     tasks: [
       baseTask({
@@ -372,8 +368,8 @@ test("task projection revalidates Sub-Issue parent approval before parent prefli
     ],
   });
   const result = await fixture.project();
-  assert.equal(result.code, "github_sync_not_approved");
-  assert.equal(fixture.calls.includes("parentPreflight"), false);
+  assert.equal(result.ok, true);
+  assert.equal(fixture.calls.includes("parentPreflight"), true);
   assert.equal(fixture.calls.at(-1), "release");
 });
 
@@ -472,9 +468,9 @@ test("task projection sends linked full references through real issue rendering 
 test("task projection checks final linked body at the existing codepoint limit without truncating", async ({ onTestFinished }) => {
   vi.stubEnv("APP_URL", "");
   onTestFinished(() => vi.unstubAllEnvs());
-  // The real renderer adds 341 codepoints for these fixed sections, source and marker.
+  // The real renderer adds 551 codepoints for these fixed sections, source and marker.
   const reference = "other-org/outside-repo#123";
-  const task = baseTask({ problemStatement: `${"x".repeat(65_536 - 341 - 83)} ${reference}` });
+  const task = baseTask({ problemStatement: `${"x".repeat(65_536 - 551 - 83)} ${reference}` });
   const exact = await projectionFixture({ tasks: [task, task], realContent: true });
   const accepted = await exact.project();
   assert.equal(accepted.ok, true);
@@ -532,8 +528,8 @@ test("task projection resolves relative references from the reloaded repository 
 test("task projection counts expanded relative references at the final body limit", async ({ onTestFinished }) => {
   vi.stubEnv("APP_URL", "");
   onTestFinished(() => vi.unstubAllEnvs());
-  // The fixed sections, source and marker add 341 codepoints; the linked reference plus its space add 68.
-  const task = baseTask({ problemStatement: `${"x".repeat(65_536 - 341 - 68)} #123` });
+  // The fixed sections, source and marker add 551 codepoints; the linked reference plus its space add 68.
+  const task = baseTask({ problemStatement: `${"x".repeat(65_536 - 551 - 68)} #123` });
   const exact = await projectionFixture({ tasks: [task, task], realContent: true });
   const accepted = await exact.project();
   assert.equal(accepted.ok, true);

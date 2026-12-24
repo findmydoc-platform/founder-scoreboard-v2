@@ -28,7 +28,7 @@ test("changing the delivery secret during digest reads prevents the later insert
 });
 test.each(["GET","POST"])("GitHub reconciliation %s accepts its delivery secret with fixed limits",async method=>{
  const api=await reconciliation();const response=await api[method](request("reconcile",{},"synthetic-delivery-secret"));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({ok:true});
- if(method==="POST")expect(fixture.delivery.database.filter(call=>call.path.startsWith("claim_task_")).map(call=>call.body)).toMatchObject([{p_limit:100,p_task_id:null,p_author_profile_id:null},{p_limit:100,p_task_id:null,p_author_profile_id:null}]);
+ if(method==="POST")expect(fixture.delivery.database.filter(call=>call.path.startsWith("claim_task_")).map(({path,body})=>({path,body}))).toMatchObject([{path:"claim_task_comment_github_deliveries",body:{p_limit:100,p_task_id:null,p_author_profile_id:null}}]);
 });
 test.each(["ceo","deputy"])("GitHub reconciliation retains %s without administrator activation",async role=>{
  fixture.state.role=role;fixture.state.snapshot={eligible:false,active:false,expiresAt:null};const api=await reconciliation();const response=await api.POST(request("reconcile"));expect(response.status).toBe(200);
@@ -36,7 +36,7 @@ test.each(["ceo","deputy"])("GitHub reconciliation retains %s without administra
 test("GitHub reconciliation denies founder despite active administrator access",async()=>{
  const api=await reconciliation();const response=await api.POST(request("reconcile"));expect(response.status).toBe(403);expect(fixture.delivery.database.some(call=>call.path.startsWith("claim_task_"))).toBe(false);
 });
-test("a changed reconciliation trigger cannot start the next review claim",async()=>{
+test("the comment-only response rechecks revoked reconciliation authority",async()=>{
  fixture.delivery.beforeRest=async path=>{if(path==="claim_task_comment_github_deliveries")vi.stubEnv("FOUNDEROPS_DELIVERY_SECRET","rotated-secret");};
  const api=await reconciliation();const response=await api.POST(request("reconcile",{},"synthetic-delivery-secret"));expect(response.status).toBe(401);expect(fixture.delivery.database.filter(call=>call.path.startsWith("claim_task_")).map(call=>call.path)).toEqual(["claim_task_comment_github_deliveries"]);
 });

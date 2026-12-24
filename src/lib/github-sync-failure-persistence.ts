@@ -1,6 +1,6 @@
 type GitHubSyncFailureRpcResult = {
   data: Record<string, unknown> | null;
-  error: { message?: string } | null;
+  error: { code?: string; message?: string } | null;
 };
 
 type GitHubSyncFailureRpcClient = {
@@ -26,6 +26,7 @@ export async function persistGitHubSyncFailure(
     taskId: string;
     errorMessage: string;
     activityMessage: string;
+    expectedRevision: string;
   },
   options: PersistGitHubSyncFailureOptions = {},
 ) {
@@ -37,12 +38,16 @@ export async function persistGitHubSyncFailure(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await sleep(retryDelaysMs[attempt - 1]);
     try {
-      const result = await client.rpc("fail_github_issue_sync_transaction", {
+      const result = await client.rpc("fail_github_issue_sync_transaction_cas", {
         p_task_id: params.taskId,
         p_error_message: params.errorMessage,
         p_activity_message: params.activityMessage,
+        p_expected_updated_at: params.expectedRevision,
       });
       if (!result.error) return { ok: true as const, data: result.data, attempts: attempt + 1 };
+      if (result.error.code === "P0001" || result.error.code === "P0002") {
+        return { ok: false as const, stale: true, error: result.error.message || lastError, attempts: attempt + 1 };
+      }
       lastError = result.error.message || lastError;
     } catch (error) {
       lastError = error instanceof Error ? error.message : lastError;

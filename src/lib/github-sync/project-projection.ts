@@ -37,19 +37,15 @@ type FieldContextData = {
   } | null;
 };
 
-type FounderOpsGitHubSprint = {
-  title: string;
-  startDate: string;
-};
-
 type FounderOpsGitHubProjectFieldInput = {
   dryRun?: boolean;
+  requireStatus?: boolean;
   itemId: string;
   projectId: string;
   projectNumber: number;
   projectOwner: string;
-  sprint?: FounderOpsGitHubSprint | null;
-  task: Pick<Task, "fixedDate" | "evidenceLink" | "hours" | "priority" | "status" | "taskType" | "workstream">;
+  issueId: string;
+  task: Pick<Task, "fixedDate" | "evidenceLink" | "priority" | "status" | "placement" | "taskType" | "workstream">;
   token: GitHubResourceCredential;
 };
 
@@ -65,6 +61,10 @@ function warningMessage(field: string, error: unknown) {
 async function syncFounderOpsGitHubProjectFields(input: FounderOpsGitHubProjectFieldInput) {
   const changes: string[] = [];
   const warnings: string[] = [];
+  function statusFailure(message: string) {
+    if (input.requireStatus) throw new Error(message);
+    warnings.push(message);
+  }
   let data: FieldContextData;
   try {
     data = await githubGraphql<FieldContextData>({
@@ -80,16 +80,15 @@ async function syncFounderOpsGitHubProjectFields(input: FounderOpsGitHubProjectF
       missingDataMessage: "GitHub Project-Felder lieferten keine Daten.",
     });
   } catch (error) {
-    return { changes, warnings: [warningMessage("GitHub Project-Felder", error)] };
+    statusFailure(warningMessage("GitHub Project-Felder", error));
+    return { changes, warnings };
   }
 
   const project = data.organization?.projectV2;
   const item = data.node;
-  if (!project || project.closed || project.id !== input.projectId || !item || item.project.id !== project.id || !item.content?.id) {
-    return {
-      changes,
-      warnings: ["GitHub Project-Felder konnten nicht synchronisiert werden: Project-Item oder Issue-Kontext ist nicht mehr erreichbar."],
-    };
+  if (!project || project.closed || project.id !== input.projectId || !item || item.id !== input.itemId || item.project.id !== project.id || item.content?.id !== input.issueId) {
+    statusFailure("GitHub Project-Felder konnten nicht synchronisiert werden: Project-Item oder Issue-Kontext ist nicht mehr erreichbar.");
+    return { changes, warnings };
   }
 
   const projectFields = new Map(
@@ -147,37 +146,27 @@ async function syncFounderOpsGitHubProjectFields(input: FounderOpsGitHubProjectF
     try {
       await updateProjectField(fieldName, expectedType, value, current);
     } catch (error) {
-      warnings.push(warningMessage(fieldName, error));
+      if (fieldName === "Status") statusFailure(warningMessage(fieldName, error));
+      else warnings.push(warningMessage(fieldName, error));
     }
   };
 
-  const statusName = githubProjectStatusOption(input.task.status);
+  const statusName = githubProjectStatusOption(input.task.status, input.task.taskType === "deliverable" ? input.task.placement : null);
   if (!statusName) {
-    warnings.push(`Status konnte nicht synchronisiert werden: Unbekannter FounderOps-Status ${input.task.status}.`);
+    statusFailure(`Status konnte nicht synchronisiert werden: Unbekannter FounderOps-Status ${input.task.status}.`);
   } else {
     const field = projectFields.get("Status");
-    const option = field?.options?.find((candidate) => candidate.name === statusName);
-    if (option) {
+    const options = field?.options?.filter((candidate) => candidate.name === statusName) || [];
+    if (options.length === 1) {
+      const [option] = options;
       await reconcileProject("Status", "SINGLE_SELECT", { singleSelectOptionId: option.id }, projectValues.get("Status")?.optionId);
     } else {
-      warnings.push(`Status konnte nicht synchronisiert werden: Option ${statusName} fehlt.`);
+      statusFailure(`Status konnte nicht synchronisiert werden: Option ${statusName} ist nicht eindeutig verfügbar.`);
     }
   }
 
   if (input.task.taskType === "sub_issue") {
     return { changes, warnings };
-  }
-
-  if (input.sprint !== undefined) {
-    const field = projectFields.get("Sprint");
-    const iterations = [...(field?.configuration?.iterations || []), ...(field?.configuration?.completedIterations || [])];
-    const iteration = input.sprint
-      ? iterations.find((candidate) => candidate.title === input.sprint?.title && candidate.startDate === input.sprint?.startDate)
-      : null;
-    await reconcileProject("Sprint", "ITERATION", iteration ? { iterationId: iteration.id } : null, projectValues.get("Sprint")?.iterationId);
-    if (input.sprint && !iteration) {
-      warnings.push(`Sprint konnte nicht synchronisiert werden: Keine Iteration für ${input.sprint.title} ab ${input.sprint.startDate}; alter Wert wurde entfernt.`);
-    }
   }
 
   const workstreamName = input.task.workstream.trim();
@@ -190,7 +179,6 @@ async function syncFounderOpsGitHubProjectFields(input: FounderOpsGitHubProjectF
     warnings.push(`Workstream konnte nicht synchronisiert werden: Option ${workstreamName} fehlt; alter Wert wurde entfernt.`);
   }
 
-  await reconcileProject("Estimate hours", "NUMBER", { number: input.task.hours }, projectValues.get("Estimate hours")?.number);
   const evidenceUrl = input.task.evidenceLink.trim();
   await reconcileProject("Evidence URL", "TEXT", evidenceUrl ? { text: evidenceUrl } : null, projectValues.get("Evidence URL")?.text);
 
@@ -235,7 +223,6 @@ async function syncFounderOpsGitHubProjectFields(input: FounderOpsGitHubProjectF
     }
   }
 
-  await reconcileIssue("Start date", "DATE", null, issueValues.get("Start date")?.value);
   const targetDate = input.task.fixedDate.trim();
   await reconcileIssue("Target date", "DATE", targetDate ? { dateValue: targetDate } : null, issueValues.get("Target date")?.value);
 
@@ -275,25 +262,6 @@ export async function loadGitHubProjectSettings(supabase: SupabaseClient) {
 }
 
 export const loadFounderOpsGitHubProjectSettings = loadGitHubProjectSettings;
-
-async function loadGitHubProjectSprint(supabase: SupabaseClient, sprintId: string) {
-  if (!sprintId) return { sprint: null as FounderOpsGitHubSprint | null, warnings: [] as string[] };
-  const { data, error } = await supabase
-    .from("sprints")
-    .select("name,start_date")
-    .eq("id", sprintId)
-    .maybeSingle<{ name: string | null; start_date: string | null }>();
-  if (error || !data?.name || !data.start_date) {
-    return {
-      sprint: undefined,
-      warnings: [`Sprint konnte nicht synchronisiert werden: FounderOps-Sprint ${sprintId} konnte nicht vollständig geladen werden.`],
-    };
-  }
-  return {
-    sprint: { title: data.name, startDate: data.start_date },
-    warnings: [] as string[],
-  };
-}
 
 async function ensureProjectMembership({
   issueNumber,
@@ -344,7 +312,7 @@ async function ensureProjectMembership({
         throw new Error(`GitHub Project-Item ${existing.id} wurde nicht wiederhergestellt.`);
       }
     }
-    return { itemId: existing.id, projectId: project.id };
+    return { itemId: existing.id, projectId: project.id, issueId: issue.id };
   }
 
   const mutation = await githubGraphql<{
@@ -362,7 +330,7 @@ async function ensureProjectMembership({
       `GitHub Issue ${repository}#${issueNumber} wurde nicht in Project ${projectOwner}#${projectNumber} aufgenommen.`,
     );
   }
-  return { itemId, projectId: project.id };
+  return { itemId, projectId: project.id, issueId: issue.id };
 }
 
 export async function projectTaskToFounderOpsGitHubProject({
@@ -371,9 +339,11 @@ export async function projectTaskToFounderOpsGitHubProject({
   issueNumber,
   repository,
   token,
+  requireStatus = false,
 }: {
   supabase: SupabaseClient;
   task: Task;
+  requireStatus?: boolean;
   issueNumber: number;
   repository: string;
   token: GitHubResourceCredential;
@@ -386,21 +356,17 @@ export async function projectTaskToFounderOpsGitHubProject({
     repository,
     token,
   });
-  const sprint = await loadGitHubProjectSprint(supabase, task.sprintId);
-  const fields = await syncFounderOpsGitHubProjectFields({
+  return syncFounderOpsGitHubProjectFields({
     itemId: item.itemId,
     projectId: item.projectId,
     projectNumber: project.number,
     projectOwner: project.owner,
-    sprint: sprint.sprint,
+    issueId: item.issueId,
+    requireStatus,
     task,
     token,
-  }).catch((error) => ({
-    changes: [],
-    warnings: [`GitHub Project-Felder konnten nicht synchronisiert werden: ${error instanceof Error ? error.message : "unbekannter Fehler"}`],
-  }));
-  return {
-    changes: fields.changes,
-    warnings: [...sprint.warnings, ...fields.warnings],
-  };
+  }).catch((error) => {
+    if (requireStatus) throw error;
+    return { changes: [], warnings: [warningMessage("GitHub Project-Felder", error)] };
+  });
 }

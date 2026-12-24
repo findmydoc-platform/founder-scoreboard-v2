@@ -254,7 +254,7 @@ test("a delivery superseded by a newer Issue snapshot cannot regress FounderOps"
 
 test("an already-aligned retry still dispatches the durable desired-state projection", async () => {
   policyDecision = { kind: "ignored", reason: "already_aligned" };
-  const { store, calls } = fixture();
+  const { store, calls } = fixture({ delivery: delivery({ attempts: 2 }) });
   const result = await processor.processGitHubPlanningWebhookDelivery({
     deliveryId: "delivery-one",
     supabase: {},

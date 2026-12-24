@@ -5,6 +5,7 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 const projectFieldContext = await importTestModule("src/lib/github-sync/project-field-context.ts");
 
 const statusOptions = [
+  ["status-backlog", "Backlog"],
   ["status-todo", "Todo"],
   ["status-progress", "In Progress"],
   ["status-review", "Review"],
@@ -105,7 +106,7 @@ function supabaseFixture() {
           error: null,
         }),
       };
-      if (table !== "projects" && table !== "sprints") {
+      if (table !== "projects") {
         throw new Error(`Unexpected table: ${table}`);
       }
       return builder;
@@ -118,7 +119,8 @@ const task = {
   evidenceLink: "",
   hours: 0,
   priority: "P4",
-  status: "Review",
+  status: "Blockiert",
+  placement: "backlog",
   taskType: "deliverable",
   workstream: " founderops ",
   sprintId: "sprint-6",
@@ -163,7 +165,7 @@ function projectionInput(overrides = {}) {
   };
 }
 
-test("Project projection writes exact values, clears blanks, preserves Effort, and serializes mutations", async () => {
+test("a parked Deliverable projects Backlog and only the retained fields", async () => {
   const mutations = [];
   let inFlight = 0;
   let maximumInFlight = 0;
@@ -183,16 +185,15 @@ test("Project projection writes exact values, clears blanks, preserves Effort, a
   assert.equal(maximumInFlight, 1);
 
   const byFieldId = new Map(mutations.map((mutation) => [mutation.variables.fieldId, mutation]));
-  assert.deepEqual(byFieldId.get("field-status").variables.value, { singleSelectOptionId: "status-review" });
-  assert.deepEqual(byFieldId.get("field-sprint").variables.value, { iterationId: "sprint-6" });
+  assert.deepEqual(byFieldId.get("field-status").variables.value, { singleSelectOptionId: "status-backlog" });
+  assert.equal(byFieldId.has("field-sprint"), false);
   assert.deepEqual(byFieldId.get("field-workstream").variables.value, { singleSelectOptionId: "workstream-founderops" });
-  assert.deepEqual(byFieldId.get("field-hours").variables.value, { number: 0 });
+  assert.equal(byFieldId.has("field-hours"), false);
   assert.equal(byFieldId.get("field-evidence").query.includes("ClearFounderOpsProjectField"), true);
 
   const issueMutations = mutations.filter((mutation) => mutation.query.includes("SetFounderOpsIssueField"));
   assert.deepEqual(issueMutations.map((mutation) => mutation.variables.issueFields[0]), [
     { fieldId: "issue-field-priority", singleSelectOptionId: "priority-low" },
-    { fieldId: "issue-field-start", delete: true },
     { fieldId: "issue-field-target", dateValue: "2026-08-01" },
   ]);
   assert.equal(JSON.stringify(mutations).includes("issue-field-effort"), false);
@@ -225,7 +226,7 @@ test("matching Project values make replay mutation-free", async () => {
     if (query.includes("FounderOpsProjectFields")) {
       return fieldContext({
         projectValues: [
-          { field: { id: "field-status", name: "Status" }, optionId: "status-review" },
+          { field: { id: "field-status", name: "Status" }, optionId: "status-backlog" },
           { field: { id: "field-sprint", name: "Sprint" }, iterationId: "sprint-6" },
           { field: { id: "field-workstream", name: "Workstream" }, optionId: "workstream-founderops" },
           { field: { id: "field-hours", name: "Estimate hours" }, number: 0 },
@@ -249,15 +250,28 @@ test("one Project field failure becomes a warning while later fields continue", 
   const project = await loadProjectProjection(async ({ query, variables }) => {
     if (query.includes("FounderOpsProjectMembership")) return membershipData();
     if (query.includes("FounderOpsProjectFields")) return fieldContext();
-    if (variables.fieldId === "field-hours") throw new Error("number update rejected");
+    if (variables.fieldId === "field-workstream") throw new Error("workstream update rejected");
     mutations.push({ query, variables });
     return { ok: true };
   });
   const result = await project.projectTaskToFounderOpsGitHubProject(projectionInput());
   assert.equal(
-    result.warnings.some((warning) => warning.includes("Estimate hours") && warning.includes("number update rejected")),
+    result.warnings.some((warning) => warning.includes("Workstream") && warning.includes("workstream update rejected")),
     true,
   );
   assert.equal(mutations.some((mutation) => mutation.variables.fieldId === "field-evidence"), true);
   assert.equal(mutations.some((mutation) => mutation.query.includes("SetFounderOpsIssueField")), true);
+});
+
+
+test("corrective projection retries a rejected GitHub status update", async () => {
+  const project = await loadProjectProjection(async ({ query, variables }) => {
+    if (query.includes("FounderOpsProjectMembership")) return membershipData();
+    if (query.includes("FounderOpsProjectFields")) return fieldContext();
+    if (variables.fieldId === "field-status") throw new Error("status update rejected");
+    return { ok: true };
+  });
+  await assert.rejects(() => project.projectTaskToFounderOpsGitHubProject({
+    ...projectionInput(), requireStatus: true,
+  }), /status update rejected/);
 });

@@ -92,11 +92,10 @@ export type GitHubUserCapability = Readonly<{
 }>;
 export type GitHubAuthoredCredentialInput =
   | { credential: {kind:"github-comment-delivery";commentId:number;claimToken:string};action:"github.comment.deliver" }
-  | { credential: {kind:"github-comment-preview";commentId:number;request:NextRequest};action:"github.comment.preview" }
-  | { credential: {kind:"github-review-delivery";reviewId:number;claimToken:string};action:"github.review.deliver" };
+  | { credential: {kind:"github-comment-preview";commentId:number;request:NextRequest};action:"github.comment.preview" };
 export type GitHubAuthoredCredentialResult = {ok:true;github:GitHubUserCapability};
 export type GitHubConnectionInput = {[Action in "github.connection.start"|"github.connection.complete"]:{credential:{kind:"github-oauth-request";request:NextRequest};action:Action}}["github.connection.start"|"github.connection.complete"];
-export type GitHubConnectionResult = {ok:true;next:string;profileId:string;redirect?:string; resumePendingComments?: () => Promise<unknown>; resumePendingReviews?: () => Promise<unknown>};
+export type GitHubConnectionResult = {ok:true;next:string;profileId:string;redirect?:string; resumePendingComments?: () => Promise<unknown>};
 export type GitHubSessionInput = {[Action in "github.connection.status"|"github.connection.disconnect"]:{credential:{kind:"session-request";request:NextRequest};action:Action}}["github.connection.status"|"github.connection.disconnect"];
 export type GitHubConnectionStatus = {connected:boolean;needsReconnect:boolean;expiresAt:string|null};
 export type GitHubAttachmentInput = {
