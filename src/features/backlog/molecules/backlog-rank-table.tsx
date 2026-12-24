@@ -72,6 +72,7 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
     <div className="min-w-0" data-tour-id="backlog-rank-table">
       <DataTableFrame
         title="Backlog-Rangfolge"
+        className="[&_h2]:sr-only"
         caption="Backlog-Rangfolge"
         description="Der Rang bestimmt die Reihenfolge. Die Priorität zeigt die Dringlichkeit."
         results={[{ id: "backlog", visibleCount: items.length, totalCount: totalItems }]}
