@@ -8,7 +8,6 @@ export const platformRoleOptions: PlatformRole[] = ["ceo", "founder", "deputy", 
 export const profileDraftFields: Array<keyof Profile> = [
   "platformRole",
   "orgRole",
-  "weeklyCapacity",
   "deputyFor",
   "deputyActiveFrom",
   "deputyActiveUntil",
@@ -18,7 +17,6 @@ export type TeamProfileDraft = Partial<Pick<Profile, (typeof profileDraftFields)
 
 export type TeamMemberStats = {
   highPriorityTasks: number;
-  loadHours: number;
   openTasks: number;
 };
 
@@ -33,7 +31,6 @@ export function teamProfileValues(patch: Partial<Profile>, profiles: readonly Pr
   const values: [string, string][] = [];
   if ("platformRole" in patch) values.push(["Plattformrolle", patch.platformRole ? roleOptionLabel(patch.platformRole) : "Nicht gesetzt"]);
   if ("orgRole" in patch) values.push(["Rolle im Team", patch.orgRole || "Leer"]);
-  if ("weeklyCapacity" in patch) values.push(["Wochenkapazität", `${patch.weeklyCapacity ?? 0} Stunden`]);
   if ("deputyFor" in patch) values.push(["Vertretung für", patch.deputyFor ? profiles.find(profile => profile.id === patch.deputyFor)?.name || "Person nicht verfügbar" : "Niemanden"]);
   if ("deputyActiveFrom" in patch) values.push(["Vertretung von", patch.deputyActiveFrom ? formatDate(patch.deputyActiveFrom, { includeYear: true }) : "Offen"]);
   if ("deputyActiveUntil" in patch) values.push(["Vertretung bis", patch.deputyActiveUntil ? formatDate(patch.deputyActiveUntil, { includeYear: true }) : "Offen"]);
@@ -63,7 +60,6 @@ export function teamMemberStats(tasks: Task[], profile: Profile): TeamMemberStat
   const openTasks = ownedTasks.filter((task) => normalizeStatus(task.status) !== "Erledigt");
   return {
     highPriorityTasks: openTasks.filter((task) => ["P0", "P1"].includes(task.priority)).length,
-    loadHours: ownedTasks.reduce((sum, task) => sum + task.hours, 0),
     openTasks: openTasks.length,
   };
 }

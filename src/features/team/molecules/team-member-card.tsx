@@ -13,14 +13,6 @@ const metricDefinitions = {
     label: "P0/P1 offen",
     description: "Offene P0- und P1-Aufgaben dieser Person.",
   },
-  loadHours: {
-    label: "Geplante Last",
-    description: "Summe der geschätzten Stunden aus Aufgaben dieser Person.",
-  },
-  weeklyCapacity: {
-    label: "Wochenkapazität",
-    description: "Operativ gesetzte Wochenkapazität für Planung und Lastvergleich.",
-  },
 };
 
 export function TeamMemberCard({
@@ -41,7 +33,7 @@ export function TeamMemberCard({
   return (
     <UiPanel as="article" padding="sm" className="relative min-w-0">
       <div className="absolute inset-y-0 left-0 w-1" style={{ backgroundColor: memberColor }} aria-hidden="true" />
-      <div className="grid gap-4 pl-1 xl:grid-cols-[minmax(220px,0.8fr)_minmax(520px,2fr)_auto] xl:items-center">
+      <div className="grid gap-4 pl-1 xl:grid-cols-[minmax(220px,0.8fr)_minmax(320px,1fr)_auto] xl:items-center">
         <div className="flex min-w-0 items-start gap-3">
           <div
             className="grid h-11 w-11 shrink-0 place-items-center rounded-md border bg-slate-50 text-sm font-semibold text-slate-700 xl:h-9 xl:w-9"
@@ -57,11 +49,9 @@ export function TeamMemberCard({
             {deputyText && <div className="mt-1 text-xs font-semibold text-blue-700">{deputyText}</div>}
           </div>
         </div>
-        <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4 xl:flex xl:flex-nowrap xl:items-center xl:gap-x-6">
+        <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 text-sm xl:flex xl:flex-nowrap xl:items-center xl:gap-x-6">
           <TeamMetric definition={metricDefinitions.openTasks} value={stats?.openTasks ?? "–"} />
           <TeamMetric definition={metricDefinitions.highPriorityTasks} value={stats?.highPriorityTasks ?? "–"} />
-          <TeamMetric definition={metricDefinitions.loadHours} value={stats ? `${stats.loadHours}h` : "–"} />
-          <TeamMetric definition={metricDefinitions.weeklyCapacity} value={`${profile.weeklyCapacity}h`} />
         </div>
         {canManageTeam && (
           <UiButton type="button" aria-label={`${profile.name} bearbeiten`} onClick={onEdit} size="sm" variant="secondary" className="w-full justify-self-start sm:w-auto xl:justify-self-end">
