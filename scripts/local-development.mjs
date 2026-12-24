@@ -483,18 +483,14 @@ async function seedPlanningDatabase(status) {
       ["sebastian-contact-mobile-smoke-test", "Bessere Übersicht in den Ergebnissen"],
     ];
     const releaseLinkedSubIssueIds = releaseLinkedSubIssues.map(([taskId]) => taskId);
-    await client.query("update tasks set title='Schnellere Arzttermin-Suche für Patient:innen',github_repo='demo/workspace',github_issue_number=210,github_issue_url='https://github.com/demo/workspace/issues/210' where id='GC1'");
-    await client.query("update tasks set title='Smart Match Release v0.52',github_repo='demo/workspace',github_issue_number=213,github_issue_url='https://github.com/demo/workspace/issues/213' where id='sebastian-contact-404-beheben-oder-links-umstellen'");
+    await client.query("update tasks set title='Schnellere Arzttermin-Suche für Patient:innen' where id='GC1'");
+    await client.query("update tasks set title='Smart Match Release v0.52' where id='sebastian-contact-404-beheben-oder-links-umstellen'");
     await client.query("delete from task_links where task_id = any($1::text[]) and type = 'github_pull_request'", [releaseLinkedSubIssueIds]);
     for (const [position, [taskId, taskTitle]] of releaseLinkedSubIssues.entries()) {
       await client.query("update tasks set title=$2 where id=$1", [taskId, taskTitle]);
       await client.query(
         "insert into task_links (task_id,type,label,url,position,metadata) values ($1,'github_pull_request',$2,$3,$4,$5::jsonb)",
         [taskId, "Release v0.52.0: schnellere Arztsuche", "https://github.com/demo/workspace/pull/1842", position, JSON.stringify({ repository: "demo/workspace", number: 1842, status: "merged", mergedAt: "2026-08-10T15:00:00.000Z" })],
-      );
-      await client.query(
-        "update tasks set github_repo=$2,github_issue_number=$3,github_issue_url=$4 where id=$1",
-        [taskId, "demo/workspace", 214 + position, `https://github.com/demo/workspace/issues/${214 + position}`],
       );
     }
     await upsertRows(client, "planning_item_strategy", ["task_id", "goal", "success_criteria", "scope_constraints"], source.initiatives.map((item) => ({
