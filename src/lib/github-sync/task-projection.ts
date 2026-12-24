@@ -327,7 +327,7 @@ export async function projectTaskToGitHub({
     if (!baseTaskRevision) return taskGitHubSyncFailure("github_sync_unavailable", "Die Aufgabenrevision konnte nicht gelesen werden.");
     const repository = reloadedEligibility.repository;
     if (correctionSourceRevision !== undefined && !samePlanningRevision(correctionSourceRevision, baseTaskRevision)) {
-      return taskGitHubSyncFailure("github_sync_invalid_target", "Die Aufgabenrevision hat sich seit der GitHub-Änderung geändert.");
+      return taskGitHubSyncFailure("github_sync_stale", staleSyncMessage);
     }
     if (githubSyncResourceKey(
       task.id,

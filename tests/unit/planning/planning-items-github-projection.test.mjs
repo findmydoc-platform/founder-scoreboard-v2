@@ -151,10 +151,24 @@ test("outbox persists and reloads nonretryable content diagnostics without loss"
 });
 
 
+test("a webhook correction without a sync cannot be acknowledged as delivered", async () => {
+  executionResult = { status: "notEligible", code: "github_sync_invalid_target", error: "Target changed", retryable: false };
+  const request = claimedRequest({ source_kind: "github_webhook", source_revision_token: revision.baseTaskRevision });
+  const supabase = { async rpc(name, params) {
+    if (name === "claim_planning_github_projection_requests") return { data: [request], error: null };
+    assert.equal(params.p_succeeded, false);
+    assert.equal(params.p_error_message, "Target changed");
+    return { data: { ...request, status: "retry_scheduled", result: params.p_result }, error: null };
+  } };
+  const report = await projection.dispatchPlanningGitHubProjections({ supabase });
+  assert.equal(report.completed, 0);
+  assert.equal(report.retryScheduled, 1);
+});
+
 test("a reclaimed request finalizes staged CAS success without another provider attempt", async () => {
   const previous = executions.length;
   const stagedResult = { status: "synced", code: "github_sync_succeeded", warnings: ["Synthetic warning"] };
-  const request = claimedRequest({ persisted_projection_result: { result: stagedResult, revision } });
+  const request = claimedRequest({ source_kind: "github_webhook", persisted_projection_result: { result: stagedResult, revision } });
   const supabase = { async rpc(name, params) {
     if (name === "claim_planning_github_projection_requests") return { data: [request], error: null };
     assert.deepEqual(params.p_result, { ...stagedResult, ...revision });
