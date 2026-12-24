@@ -41,7 +41,7 @@ type WorkspaceRoute = {
 };
 
 export const appNavigationSections = [
-  { id: "planning", label: "Kanban" },
+  { id: "planning", label: "Planung" },
   { id: "steering", label: "Steuerung" },
   { id: "team-resources", label: "Team & Ressourcen" },
   { id: "system", label: "System" },

@@ -197,7 +197,7 @@ export function PlanningFilters({
           className="mx-6 mb-4"
           panelId="planning-filters"
           searchLabel="Aufgaben durchsuchen"
-          searchPlaceholder="Aufgabe, Bereich, Priorität oder GitHub-Referenz suchen"
+          searchPlaceholder={parentContext ? "Aufgabe, Bereich oder GitHub-Referenz" : "Aufgabe, Bereich, Priorität oder GitHub-Referenz suchen"}
           query={filters.query}
           onQueryChange={(query) => onChange({ ...filters, query }, "replace")}
           expanded={expanded}
@@ -258,7 +258,7 @@ export function PlanningFilters({
                     inputSize="lg"
                     inputPadding="md"
                     className="w-full pl-9 pr-9"
-                    placeholder="Aufgabe, Bereich oder GitHub-Referenz"
+                    placeholder="Aufgaben durchsuchen"
                     aria-label="Aufgaben durchsuchen"
                   />
                   {filters.query ? (

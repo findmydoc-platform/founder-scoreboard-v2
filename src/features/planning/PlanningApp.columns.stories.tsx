@@ -33,7 +33,7 @@ function page(input: PlanningBoardQueryInput = {}, currentActive = active) {
     return [status, { total, loaded, completeness: partial ? "partial" : "complete", continuation: partial ? `next-${status}` : null } satisfies PlanningBoardColumn];
   })) as Record<TaskStatus, PlanningBoardColumn>;
   return { revision: "history-r1", query, project: emptyPlanningShellState.project, items: cards, people: [profile], relationships: [], preferences: [], coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", relationships: "complete", preferences: "complete" } as const,
-    board: { query, column: input.column, queryKey: planningBoardQueryKey(query), revision: "history-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: [...cards].sort((left, right) => left.priority.localeCompare(right.priority) || left.order - right.order || left.id.localeCompare(right.id)).map(task => task.id), workstreams: ["Unloaded workstream"], childProgressById: {}, columns, metrics: { total: matches.length, open: matches.filter(task => task.status !== "Erledigt").length, blocked: matches.filter(task => task.status === "Blockiert").length, done: matches.filter(task => task.status === "Erledigt").length }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 76, latestUpdatedAt: "history-r1" } },
+    board: { query, column: input.column, queryKey: planningBoardQueryKey(query), revision: "history-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: [...cards].sort((left, right) => left.priority.localeCompare(right.priority) || left.order - right.order || left.id.localeCompare(right.id)).map(task => task.id), initiativeOptions: [{ id: "history-parent", title: "Website veröffentlichen" }], levelTotals: { deliverable: 130 }, workstreams: ["Unloaded workstream"], childProgressById: {}, columns, metrics: { total: matches.length, open: matches.filter(task => task.status !== "Erledigt").length, blocked: matches.filter(task => task.status === "Blockiert").length, done: matches.filter(task => task.status === "Erledigt").length }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 76, latestUpdatedAt: "history-r1" } },
   };
 }
 const initial = page();
@@ -99,6 +99,58 @@ const meta = { title: "Planning/Active columns flow", component: ActiveColumnsFl
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const InitialActiveColumns: Story = {};
+
+function expectSearchHintToFit(search: HTMLInputElement) {
+  const style = getComputedStyle(search);
+  const context = document.createElement("canvas").getContext("2d")!;
+  context.font = style.font;
+  const usableWidth = search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  return expect(context.measureText(search.placeholder).width).toBeLessThanOrEqual(usableWidth);
+}
+
+export const DesktopWithExpandedNavigation: Story = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { viewport: { options: { desktop: { name: "Desktop", styles: { width: "1440px", height: "900px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    const expand = canvas.queryByRole("button", { name: "Navigation ausklappen" });
+    if (expand) await userEvent.click(expand);
+    const navigation = canvas.getByRole("navigation", { name: "Hauptnavigation" });
+    await waitFor(() => expect(navigation.getBoundingClientRect().width).toBeGreaterThan(200));
+    const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" }) as HTMLInputElement;
+    const initiative = canvas.getByRole("combobox", { name: "Nach Initiative filtern" });
+    await expect(search.clientWidth).toBeGreaterThan(initiative.clientWidth);
+    await expectSearchHintToFit(search);
+    await expect(board.scrollWidth).toBe(board.clientWidth);
+    await expect(within(board).getAllByRole("region")).toHaveLength(4);
+    const status = canvas.getByRole("button", { name: `Status für ${active.title} ändern` });
+    const park = canvas.getByRole("button", { name: `${active.title} ins Backlog verschieben` });
+    await expect(status.getBoundingClientRect().bottom).toBeGreaterThan(park.getBoundingClientRect().top);
+  },
+};
+
+export const PhoneKeepsScrollingInsideTheBoard: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    await expect(board.scrollWidth).toBeGreaterThan(board.clientWidth);
+    board.focus();
+    await userEvent.keyboard("[End]");
+    await waitFor(() => expect(board.scrollLeft + board.clientWidth).toBeGreaterThanOrEqual(board.scrollWidth - 1));
+    await userEvent.keyboard("[Home]");
+    await waitFor(() => expect(board.scrollLeft).toBe(0));
+    await userEvent.click(canvas.getByRole("button", { name: "Filter" }));
+    const search = await canvas.findByRole("searchbox", { name: "Aufgaben durchsuchen" }) as HTMLInputElement;
+    await expectSearchHintToFit(search);
+    await userEvent.keyboard("[Escape]");
+    await expect(canvas.queryByRole("dialog", { name: "Planung filtern" })).not.toBeInTheDocument();
+  },
+};
+
 export const UnloadedWorkstreamCanBeSelectedBeforeLoadingMore: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

@@ -123,7 +123,7 @@ export function TaskBoardView({
             className={`flex min-w-0 shrink-0 grow-0 flex-col overflow-hidden rounded-lg border bg-slate-50/80 transition-[width,border-color,background-color,box-shadow] duration-200 motion-reduce:transition-none ${
               isEmpty
                 ? "w-24"
-                : "w-[min(82vw,360px)] md:max-[1199px]:w-[520px] min-[1200px]:w-[320px]"
+                : "w-[min(82vw,360px)] md:max-[1199px]:w-[520px] min-[1200px]:w-80 min-[1200px]:min-w-66 min-[1200px]:shrink"
             } ${
               isDropTarget
                 ? "border-blue-500 bg-blue-50 ring-2 ring-blue-200"

@@ -599,7 +599,7 @@ export function TaskCard({
         <span className="shrink-0">{task.taskType === "deliverable" && task.fixedDate ? `Zieltermin ${formatDate(task.fixedDate)}` : task.targetDate || ""}</span>
       </div>
       {onStatusChange || canMoveToBacklog ? (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 min-[1200px]:text-sm">
           <TaskCardStatusMenu
             disabled={workflowPending}
             onStatusEditingStart={onStatusEditingStart}
