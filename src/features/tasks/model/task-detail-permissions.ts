@@ -1,6 +1,6 @@
 import { isOperationalLeadRole } from "@/lib/platform";
-import { allowedPlanningItemStatuses, isStrategicPlanningItem } from "@/features/tasks/model/planning-item-capabilities";
-import { normalizeStatus, normalizeSubIssueStatus } from "@/lib/status";
+import { strategicPlanningStatuses } from "@/features/tasks/model/planning-item-capabilities";
+import { DELIVERY_STATUSES, normalizeStatus, normalizeSubIssueStatus } from "@/lib/status";
 import type { AuthenticatedProfile, Task, TaskStatus } from "@/lib/types";
 
 type TaskPermissionProfile = Pick<AuthenticatedProfile, "id" | "platformRole">;
@@ -49,7 +49,7 @@ export function taskDetailPermissions({
   const isContributor = unrestricted || Boolean(role && role !== "viewer");
   const ownsTask = role === "founder" && taskOwnedByProfile(task, profile);
   const isCorrection = Boolean(profile?.id && operationalCorrection);
-  const isStrategic = isStrategicPlanningItem(task);
+  const isStrategic = task.taskType === "epic" || task.taskType === "initiative";
   const canUpdateStatus = isLead || ownsTask || (isStrategic && isCorrection);
   const canWorkOnTask = canUpdateStatus || isCorrection;
   const isSubIssue = task.taskType === "sub_issue";
@@ -86,11 +86,13 @@ export function taskStatusOptionsForPermissions(
   >,
   taskType: Task["taskType"] = "deliverable",
 ): TaskStatus[] {
-  const normalized = isStrategicPlanningItem(taskType) ? normalizeStatus(status) : normalizeSubIssueStatus(status);
+  const isStrategic = taskType === "epic" || taskType === "initiative";
+  const normalized = isStrategic ? normalizeStatus(status) : normalizeSubIssueStatus(status);
+  const availableStatuses = isStrategic ? strategicPlanningStatuses : DELIVERY_STATUSES;
   if (normalized === "Erledigt") {
     return permissions.canManageFinalStatus || permissions.canReopenSubIssue ? ["Erledigt", "Offen"] : ["Erledigt"];
   }
-  if (permissions.canManageFinalStatus || permissions.canCompleteSubIssue) return allowedPlanningItemStatuses(taskType);
-  if (permissions.canUpdateWorkingStatus) return allowedPlanningItemStatuses(taskType).filter((item) => item !== "Erledigt");
+  if (permissions.canManageFinalStatus || permissions.canCompleteSubIssue) return [...availableStatuses];
+  if (permissions.canUpdateWorkingStatus) return availableStatuses.filter((item) => item !== "Erledigt");
   return [normalized];
 }
