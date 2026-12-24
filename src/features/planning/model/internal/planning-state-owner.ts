@@ -221,8 +221,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           && profileSettings.team().profiles.every(profile => {
             const stats = values[profile.id];
             return stats && Number.isSafeInteger(stats.openTasks) && stats.openTasks >= 0
-              && Number.isSafeInteger(stats.highPriorityTasks) && stats.highPriorityTasks >= 0 && stats.highPriorityTasks <= stats.openTasks
-              && Number.isFinite(stats.loadHours) && stats.loadHours >= 0;
+              && Number.isSafeInteger(stats.highPriorityTasks) && stats.highPriorityTasks >= 0 && stats.highPriorityTasks <= stats.openTasks;
           });
         if (!valid) { teamMetricsStatus = "unavailable"; return false; }
         const deadline = Math.min(basis.deadline, response.readAuthority.deadline);
