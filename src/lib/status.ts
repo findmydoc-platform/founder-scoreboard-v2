@@ -1,8 +1,10 @@
 import type { UiTone } from "@/shared/atoms/ui-primitives";
 import type { TaskStatus } from "./types";
 
+export const DELIVERY_STATUSES = ["Offen", "In Arbeit", "Blockiert", "Erledigt"] as const satisfies readonly TaskStatus[];
+// Existing board and Sprint readers still use the legacy column list.
 export const taskStatuses: TaskStatus[] = ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt"];
-export const SUB_ISSUE_STATUSES = ["Offen", "In Arbeit", "Blockiert", "Erledigt"] as const satisfies readonly TaskStatus[];
+export const SUB_ISSUE_STATUSES = DELIVERY_STATUSES;
 
 export function normalizeStatus(status: string): TaskStatus {
   const lower = status.toLowerCase();
@@ -21,9 +23,11 @@ export function normalizeSubIssueStatus(status: string): TaskStatus {
   return normalized === "Review" || normalized === "Nacharbeit" || normalized === "Pausiert" ? "In Arbeit" : normalized;
 }
 
-export function isSubIssueStatus(status: string): status is (typeof SUB_ISSUE_STATUSES)[number] {
-  return SUB_ISSUE_STATUSES.includes(status as (typeof SUB_ISSUE_STATUSES)[number]);
+export function isDeliveryStatus(status: string): status is (typeof DELIVERY_STATUSES)[number] {
+  return DELIVERY_STATUSES.includes(status as (typeof DELIVERY_STATUSES)[number]);
 }
+
+export const isSubIssueStatus = isDeliveryStatus;
 
 export function isTaskStatusChange(currentStatus: string, nextStatus: string) {
   return normalizeStatus(currentStatus) !== normalizeStatus(nextStatus);

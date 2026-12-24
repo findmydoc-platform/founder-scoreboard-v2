@@ -15,10 +15,10 @@ const actors = await importTestModule(
   },
 );
 
-test("planning item kinds expose only their existing status sets", () => {
+test("planning item kinds expose only their status sets", () => {
   assert.equal(domain.isPlanningItemStatus("epic", "Pausiert"), true);
   assert.equal(domain.isPlanningItemStatus("initiative", "Review"), false);
-  assert.equal(domain.isPlanningItemStatus("deliverable", "Review"), true);
+  assert.equal(domain.isPlanningItemStatus("deliverable", "Review"), false);
   assert.equal(domain.isPlanningItemStatus("deliverable", "Pausiert"), false);
   assert.equal(domain.isPlanningItemStatus("sub_issue", "Erledigt"), true);
   assert.equal(domain.isPlanningItemStatus("sub_issue", "Nacharbeit"), false);
@@ -37,7 +37,7 @@ test("planning item parent rules encode the four-level hierarchy", () => {
 
 test("kind-specific capabilities stay separate", () => {
   for (const kind of domain.PLANNING_ITEM_KINDS) {
-    assert.equal(domain.supportsPlanningApproval(kind), ["initiative", "deliverable"].includes(kind));
+    assert.equal(domain.supportsPlanningApproval(kind), kind === "initiative");
     assert.equal(domain.supportsPlanningRaci(kind), kind === "initiative");
     assert.equal(domain.supportsPlanningReview(kind), kind === "deliverable");
     assert.equal(domain.supportsPlanningSprint(kind), kind === "deliverable");

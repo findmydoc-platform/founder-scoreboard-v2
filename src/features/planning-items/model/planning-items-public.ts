@@ -1,5 +1,6 @@
 export type {
   Deliverable,
+  DeliverablePlacement,
   DeliverableStatus,
   Epic,
   GitHubProjection,
@@ -26,6 +27,7 @@ export type {
   SubIssueStatus,
 } from "./planning-item-domain";
 export {
+  DELIVERABLE_PLACEMENTS,
   DELIVERABLE_STATUSES,
   GITHUB_PROJECTION_STATUSES,
   isPlanningItemStatus,

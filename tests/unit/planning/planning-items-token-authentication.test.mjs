@@ -126,10 +126,15 @@ test.each(["token", "role", "scope"])("prepared preview rejects %s loss after pr
   await expect(prepared.validate()).rejects.toMatchObject({ code: loss === "token" ? "P0004" : "P0007" });
 });
 
-test("HTTP preview preserves existing profile-name assignment matching", async () => {
-  const target = { ...planningTarget(), task_type: "deliverable", owner: "Synthetic Owner", assignee: "Synthetic Owner", problem_statement: "other-org/outside-repo#123" };
+test.each([
+  ["Synthetic Owner", 403],
+  ["profile-1", 200],
+])("HTTP preview resolves assignment %s by profile ID", async (assignee, expectedStatus) => {
+  const target = { ...planningTarget(), task_type: "deliverable", owner: "profile-1", assignee, problem_statement: "other-org/outside-repo#123" };
   await fixture({ receipt: { scopes: ["write:planning-items:update"], profile: { id: "profile-1", name: "Synthetic Owner", platformRole: "founder" } }, onData: request => {
-    if (new URL(request.url).pathname === "/rest/v1/rpc/has_valid_planning_review_evidence") return Response.json(false);
+    if (new URL(request.url).pathname === "/rest/v1/rpc/preview_planning_delivery_evidence") {
+      return Response.json({ current: [], effective: [], hasEvidence: false });
+    }
     return planningReadResponse(request, target);
   } });
   const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/preview/route.ts", { "server-only": {} });
@@ -137,15 +142,17 @@ test("HTTP preview preserves existing profile-name assignment matching", async (
     method: "POST", headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json" },
     body: JSON.stringify({ expectedUpdatedAt: target.updated_at, title: "Updated" }),
   }), { params: Promise.resolve({ id: "bound-item" }) });
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ valid: true, errors: [], resultingItem: { title: "Updated", problemStatement: "other-org/outside-repo#123" }, linkedBrief: { description: "", problemStatement: "[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)", intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "", evidenceRequired: "", definitionOfDone: "" } });
+  expect(response.status).toBe(expectedStatus);
+  if (expectedStatus === 200) {
+    expect(await response.json()).toMatchObject({ valid: true, errors: [], resultingItem: { title: "Updated", evidenceLinks: [], problemStatement: "other-org/outside-repo#123" }, linkedBrief: { problemStatement: "[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)" } });
+  }
 });
 
 test("HTTP preview rechecks authority even when the requested fields are invalid", async () => {
   let revoked = false;
   await fixture({ receipt: { scopes: ["write:planning-items:update"] }, onAuthenticate: () => revoked ? { code: "P0004" } : null, onData: request => {
     const response = planningReadResponse(request, planningTarget());
-    if (new URL(request.url).pathname === "/rest/v1/profiles") revoked = true;
+    if (new URL(request.url).pathname === "/rest/v1/active_tasks") revoked = true;
     return response;
   } });
   const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/preview/route.ts", { "server-only": {} });

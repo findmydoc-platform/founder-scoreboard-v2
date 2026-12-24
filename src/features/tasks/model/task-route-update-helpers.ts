@@ -1,6 +1,6 @@
 import { codepointLength } from "@/lib/github-issue-content";
 import { taskAssignedToProfile, type TaskUpdatePayload } from "@/features/tasks/model/task-mutation-contract";
-import { isSubIssueStatus, isTaskStatusChange, normalizeStatus, taskStatuses } from "@/lib/status";
+import { isSubIssueStatus, normalizeStatus, taskStatuses } from "@/lib/status";
 import type { AuthenticatedProfile } from "@/lib/types";
 
 export type TaskRouteDbUpdate = Record<string, unknown>;
@@ -23,43 +23,26 @@ const subIssueAllowedUpdateFields = new Set([
   "intendedOutcome",
   "scopeConstraints",
   "acceptanceCriteria",
-  "evidenceRequired",
-  "definitionOfDone",
   "status",
   "ownerId",
-  "parentTaskId",
+]);
+const deliverableAllowedUpdateFields = new Set([
+  ...subIssueAllowedUpdateFields,
+  "placement", "priority", "fixedDate", "dependsOn", "evidenceLink", "evidenceLinks", "note",
 ]);
 
 export function validateTaskTypeUpdateFields(
   currentTask: Pick<CurrentTaskForRoute, "task_type">,
   payload: TaskUpdatePayload,
 ): RouteGuardResult {
-  if (currentTask.task_type !== "sub_issue") return { ok: true };
-  const rawPayload = payload as TaskUpdatePayload & Record<string, unknown>;
-  const forbiddenField = Object.keys(rawPayload).find((field) => !subIssueAllowedUpdateFields.has(field));
+  const isSubIssue = currentTask.task_type === "sub_issue";
+  const allowedFields = isSubIssue ? subIssueAllowedUpdateFields : deliverableAllowedUpdateFields;
+  const forbiddenField = Object.keys(payload).find((field) => !allowedFields.has(field));
   if (!forbiddenField) return { ok: true };
   return {
     ok: false,
-    error: `Das Feld ${forbiddenField} ist für Sub-Issues nicht zulässig.`,
+    error: `Das Feld ${forbiddenField} ist für ${isSubIssue ? "Sub-Issues" : "Deliverables"} nicht zulässig.`,
     status: 400,
-  };
-}
-
-export function withoutUnchangedTaskStatus(
-  currentTask: CurrentTaskForRoute,
-  payload: TaskUpdatePayload,
-) {
-  if (
-    !payload.status
-    || (currentTask.task_type === "sub_issue" && !isSubIssueStatus(payload.status))
-    || !taskStatuses.includes(payload.status as (typeof taskStatuses)[number])
-    || isTaskStatusChange(currentTask.status || "", payload.status)
-  ) {
-    return { payload, statusNoop: false };
-  }
-  return {
-    payload: { ...payload, status: undefined },
-    statusNoop: true,
   };
 }
 
@@ -78,33 +61,13 @@ export function rejectClientGitHubSyncStatusUpdate(payload: unknown): RouteGuard
   return { ok: true };
 }
 
-export function restrictedTaskUpdateFields(payload: TaskUpdatePayload) {
-  const isImplicitReviewScoreReset = startsTaskReviewRequest(payload) && payload.scoreFinal === false && payload.scorePoints === undefined;
-
-  return [
-    payload.ownerId !== undefined ? "Zuständig" : "",
-    payload.priority !== undefined ? "Priorität" : "",
-    payload.parentTaskId !== undefined ? "Übergeordnetes Planning Item" : "",
-    payload.sprintId !== undefined ? "Sprint" : "",
-    payload.fixedDate !== undefined ? "Fixtermin" : "",
-    payload.scorePoints !== undefined || (payload.scoreFinal !== undefined && !isImplicitReviewScoreReset) ? "Score" : "",
-  ].filter(Boolean);
-}
-
 export function founderOwnedTaskUpdateFields(payload: TaskUpdatePayload) {
   return [
     payload.title !== undefined || payload.description !== undefined || payload.problemStatement !== undefined || payload.intendedOutcome !== undefined || payload.scopeConstraints !== undefined
-      || payload.acceptanceCriteria !== undefined || payload.evidenceRequired !== undefined || payload.definitionOfDone !== undefined
-      ? "Aufgabenbrief"
-      : "",
+      || payload.acceptanceCriteria !== undefined ? "Aufgabenbrief" : "",
     payload.evidenceLinks !== undefined || payload.evidenceLink !== undefined ? "Nachweis-Links" : "",
     payload.note !== undefined ? "Notiz" : "",
     payload.dependsOn !== undefined ? "Abhängigkeit" : "",
-    payload.selfDodChecked !== undefined || payload.selfEvidenceChecked !== undefined
-      || payload.selfDocumentedChecked !== undefined || payload.selfBlockersChecked !== undefined
-      ? "Founder-Checkliste"
-      : "",
-    payload.reviewStatus !== undefined ? "Review" : "",
   ].filter(Boolean);
 }
 
@@ -180,10 +143,6 @@ export function validateSubIssueStatusParentApproval({
   };
 }
 
-export function applyTaskStatusUpdate(update: TaskRouteDbUpdate, payload: TaskUpdatePayload) {
-  if (payload.status) update.status = payload.status;
-}
-
 export function applyFinalStatusReopen(
   update: TaskRouteDbUpdate,
   currentTask: CurrentTaskForRoute,
@@ -209,7 +168,7 @@ export function applyFinalStatusReopen(
 }
 
 export function applyTaskPriorityUpdate(update: TaskRouteDbUpdate, payload: TaskUpdatePayload): RouteGuardResult {
-  if (!payload.priority) return { ok: true };
+  if (payload.priority === undefined) return { ok: true };
   if (!priorities.has(payload.priority)) {
     return { ok: false, error: "Ungültige Priorität.", status: 400 };
   }
@@ -232,35 +191,10 @@ export function applyTaskBriefUpdateFields(update: TaskRouteDbUpdate, payload: T
   if (payload.intendedOutcome !== undefined) update.intended_outcome = payload.intendedOutcome.trim() || null;
   if (payload.scopeConstraints !== undefined) update.scope_constraints = payload.scopeConstraints.trim() || null;
   if (payload.acceptanceCriteria !== undefined) update.acceptance_criteria = payload.acceptanceCriteria.trim() || null;
-  if (payload.evidenceRequired !== undefined) update.evidence_required = payload.evidenceRequired.trim() || null;
-  if (payload.definitionOfDone !== undefined) update.definition_of_done = payload.definitionOfDone.trim() || null;
-  if (payload.evidenceLink !== undefined) update.evidence_link = payload.evidenceLink.trim() || null;
 }
 
-export function applyReviewStatusUpdate(update: TaskRouteDbUpdate, payload: TaskUpdatePayload): RouteGuardResult {
-  if (!payload.reviewStatus) return { ok: true };
-  if (payload.reviewStatus !== "requested") {
-    return { ok: false, error: "Review-Entscheidungen und Übergänge müssen über den jeweiligen Review-Vorgang erfolgen.", status: 409 };
-  }
-  update.review_status = "requested";
-  update.score_final = false;
-  return { ok: true };
-}
-
-export function applyTaskScoreUpdateFields(update: TaskRouteDbUpdate, payload: TaskUpdatePayload) {
-  if (payload.scorePoints !== undefined) update.score_points = Math.max(0, payload.scorePoints);
-  if (payload.scoreFinal !== undefined) update.score_final = Boolean(payload.scoreFinal);
-}
-
-export function startsTaskReviewRequest(payload: TaskUpdatePayload) {
+export function startsTaskReviewRequest(payload: { status?: string; reviewStatus?: string }) {
   return payload.status === "Review" || payload.reviewStatus === "requested";
-}
-
-export function applyTaskSelfChecklistUpdateFields(update: TaskRouteDbUpdate, payload: TaskUpdatePayload) {
-  if (payload.selfDodChecked !== undefined) update.self_dod_checked = Boolean(payload.selfDodChecked);
-  if (payload.selfEvidenceChecked !== undefined) update.self_evidence_checked = Boolean(payload.selfEvidenceChecked);
-  if (payload.selfDocumentedChecked !== undefined) update.self_documented_checked = Boolean(payload.selfDocumentedChecked);
-  if (payload.selfBlockersChecked !== undefined) update.self_blockers_checked = Boolean(payload.selfBlockersChecked);
 }
 
 export function markTaskGitHubSyncDirty(update: TaskRouteDbUpdate) {

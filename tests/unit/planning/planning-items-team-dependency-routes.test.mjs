@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test, vi } from "vitest";
 
+import { teamRevisionConflict } from "../../../src/features/planning-items/model/planning-item-update";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
 
 beforeEach(() => vi.resetModules());
@@ -85,7 +86,7 @@ function commonMocks(dependencyModel, supabase = { from: () => queryResult() }, 
         tokenId: "token-one",
         scopes: ["write:planning-items:update"],
       }),
-      planningItemsError: (error, status) => ({ body: { ok: false, error }, status }),
+      planningItemsError: (error, status, extra = {}) => ({ body: { ok: false, error, ...extra }, status }),
       planningItemsJson: (body, status = 200) => ({ body, status }),
       planningItemsTokenInactiveError: () => ({ body: { ok: false, code: "TOKEN_INACTIVE" }, status: 401 }),
     },
@@ -283,39 +284,40 @@ test("dependency removal previews and commits through the same update routes", a
   assert.equal(calls.at(-1)[1].dependency.relationshipId, 41);
 });
 
-test("late review-evidence conflicts remain actionable on the update route", async () => {
-  const parsedReview = {
+test("late completion-evidence conflicts remain actionable on the update route", async () => {
+  const parsedCompletion = {
     ok: true,
     expectedUpdatedAt,
-    presentFields: ["status", "evidenceExceptionNote"],
-    raw: { expectedUpdatedAt, status: "Review", evidenceExceptionNote: "Accepted without a link." },
+    presentFields: ["status"],
+    raw: { expectedUpdatedAt, status: "Erledigt" },
     dependency: null,
     githubSync: null,
     githubSyncMode: null,
   };
-  const reviewPreview = {
+  const completionPreview = {
     ...preview,
-    normalizedPatch: parsedReview.raw,
-    resultingItem: { id: "blocked", status: "Review" },
-    changedFields: ["status", "evidenceExceptionNote"],
+    normalizedPatch: parsedCompletion.raw,
+    resultingItem: { id: "blocked", status: "Erledigt" },
+    changedFields: ["status"],
     dependencyChange: undefined,
   };
-  const mocks = commonMocks({}, undefined, parsedReview);
+  const mocks = commonMocks({}, undefined, parsedCompletion);
   mocks["@/features/planning-items/model/planning-item-update"] = {
     prepareTeamPlanningItemRevision: async () => ({
       ok: true,
-      revision: { preview: reviewPreview, run: async () => ({
+      revision: { preview: completionPreview, run: async () => ({
         ok: false,
         error: {
           code: "conflict",
           reason: "state",
-          details: { planningReviewReason: "evidenceRequired" },
+          details: { deliveryCode: "COMPLETION_EVIDENCE_REQUIRED" },
         },
       }) },
     }),
     mapPlanningItemDatabaseRow: (_itemType, item) => item,
-    parsePlanningItemPatchPayload: () => parsedReview,
+    parsePlanningItemPatchPayload: () => parsedCompletion,
     planningItemUpdateHash: () => "a".repeat(64),
+    teamRevisionConflict,
     teamReviseTransactionFromResult: () => null,
   };
   const route = await importTestModule(
@@ -330,12 +332,13 @@ test("late review-evidence conflicts remain actionable on the update route", asy
   );
   const response = await route.handleTeamPlanningItemUpdate(
     {
-      json: async () => parsedReview.raw,
+      json: async () => parsedCompletion.raw,
       headers: { get: () => "00000000-0000-4000-8000-000000000309" },
       nextUrl: { origin: "https://example.test" },
     },
     { params: Promise.resolve({ id: "blocked" }) },
   );
   assert.equal(response.status, 409);
-  assert.match(response.body.error, /Evidence-Link/);
+  assert.equal(response.body.code, "COMPLETION_EVIDENCE_REQUIRED");
+  assert.match(response.body.error, /Nachweis-Link/);
 });

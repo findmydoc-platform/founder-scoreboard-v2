@@ -20,7 +20,7 @@ function database(taskOverrides: Record<string, unknown> = {}) {
     status: "In Arbeit", approval_status: "approved", approval_revision: 2,
     owner: "owner", assignee: "owner", parent_task_id: null,
     review_status: "not_requested", review_owner_profile_id: "reviewer",
-    score_final: false, sprint_id: null, score_relevant: false,
+    score_final: false, placement: "backlog",
     updated_at: revision, ...taskOverrides,
   };
   const rpc = vi.fn<(...args: unknown[]) => Promise<{ data: unknown; error: null | { code: string; message: string } }>>(async () => { throw new Error("Unexpected transaction"); });
@@ -49,13 +49,14 @@ function database(taskOverrides: Record<string, unknown> = {}) {
   return { client: client as unknown as SupabaseClient, task, rows, rpc };
 }
 
-test("Browser unchanged status returns the current revision without writing", async () => {
+test("Browser sends unchanged status to the transaction for revision and owner checks", async () => {
   const db = database();
-  const result = await createPlanningItemRevision(db.client).commitBrowserRevision({
-    itemId: "deliverable", payload: { expectedUpdatedAt: revision, status: "In Arbeit" }, permission,
-  });
-  expect(result).toMatchObject({ ok: true, value: { activities: [], task: { id: "deliverable", updatedAt: revision, approvalRevision: 2, sprintId: "", scoreRelevant: false } } });
-  expect(db.rpc).not.toHaveBeenCalled();
+  db.rpc.mockResolvedValue({ error: null, data: { task: db.task, activities: [] } });
+  const result = await browser(db, { status: "In Arbeit" });
+  expect(result).toMatchObject({ ok: true, value: { activities: [], task: { id: "deliverable", updatedAt: revision, status: "In Arbeit" } } });
+  expect(db.rpc).toHaveBeenCalledWith("update_browser_planning_task_transaction_v2", expect.objectContaining({
+    p_expected_updated_at: revision, p_task_patch: { status: "In Arbeit" }, p_activity_messages: [],
+  }));
 });
 
 test("GitHub unchanged title succeeds without a write", async () => {
@@ -89,28 +90,27 @@ const administrator = {
   authority: { capabilities: { operationalCorrection: true } },
 } as Extract<AuthzResult, { ok: true }>;
 
-test("Browser commits combined ownership, status, sprint, evidence and notes atomically", async () => {
+test("Browser commits combined ownership, status, placement, evidence and notes atomically", async () => {
   const db = database({ parent_task_id: "initiative" });
   db.rows.active_tasks.push({ id: "initiative", task_type: "initiative", status: "In Arbeit", review_status: "not_requested", score_final: false });
-  db.rows.sprints.push({ id: "sprint", score_locked: false });
   const updatedAt = "2026-09-24T11:00:00.000Z";
   db.rpc.mockResolvedValue({ error: null, data: {
-    task: { updated_at: updatedAt, approval_status: "approved", approval_revision: 2, sprint_id: "sprint", score_relevant: true },
+    task: { updated_at: updatedAt, approval_status: "approved", approval_revision: 2, placement: "board", status: "Blockiert", evidence_links: ["https://example.com/evidence", "https://example.com/second"] },
     activities: [{ id: 42, task_id: "deliverable", message: "Status geändert: In Arbeit → Blockiert", created_at: updatedAt }],
   } });
   const result = await browser(db, {
-    ownerId: "New Owner", status: "Blockiert", sprintId: "sprint", note: "Context", dependsOn: "  external blocker  ",
-    evidenceLinks: ["https://example.com/evidence", "https://example.com/second"], selfDodChecked: true,
+    ownerId: "new-owner", status: "Blockiert", placement: "board", note: "Context", dependsOn: "  external blocker  ",
+    evidenceLinks: ["https://example.com/evidence", "https://example.com/second"],
   }, ceo);
   expect(db.rpc).toHaveBeenCalledTimes(1);
   expect(db.rpc).toHaveBeenCalledWith("update_browser_planning_task_transaction_v2", expect.objectContaining({
     p_task_id: "deliverable", p_expected_updated_at: revision, p_actor_profile_id: "owner",
-    p_task_patch: expect.objectContaining({ assignee: "new-owner", owner: "new-owner", status: "Blockiert", sprint_id: "sprint", score_relevant: true, evidence_link: "https://example.com/evidence", evidence_links: ["https://example.com/evidence", "https://example.com/second"], self_dod_checked: true, github_issue_sync_status: "not_synced" }),
+    p_task_patch: expect.objectContaining({ assignee: "new-owner", owner: "new-owner", status: "Blockiert", placement: "board", evidence_links: ["https://example.com/evidence", "https://example.com/second"], github_issue_sync_status: "not_synced" }),
     p_note_present: true, p_note: "Context", p_dependency_present: true, p_dependency_note: "external blocker",
-    p_activity_messages: expect.arrayContaining(["Notiz aktualisiert", "Founder-Checkliste aktualisiert"]), p_notifications: [],
+    p_activity_messages: expect.arrayContaining(["Notiz aktualisiert", "Nachweis-Links geändert"]), p_notifications: [],
   }));
   expect(result).toMatchObject({ ok: true, value: {
-    task: { id: "deliverable", status: "Blockiert", ownerId: "new-owner", updatedAt, sprintId: "sprint", scoreRelevant: true, evidenceLinks: ["https://example.com/evidence", "https://example.com/second"] },
+    task: { id: "deliverable", status: "Blockiert", ownerId: "new-owner", updatedAt, placement: "board", evidenceLinks: ["https://example.com/evidence", "https://example.com/second"] },
     activities: [{ id: 42, taskId: "deliverable", action: "task.status_changed", actorProfileId: "owner", createdAt: updatedAt }],
   } });
 });
@@ -153,8 +153,6 @@ test("Browser late administrator denial resolves the expired access code", async
 test.each([
   ["unmapped session", {}, { ...permission, profile: null }, "forbidden"],
   ["unowned brief", { owner: "other", assignee: "other" }, permission, "forbidden"],
-  ["active review", { review_status: "requested" }, permission, "conflict"],
-  ["completed task", { status: "Erledigt" }, ceo, "conflict"],
   ["trashed task", { trashed_at: revision }, permission, "conflict"],
 ] as const)("Browser rejects %s before writing", async (_, overrides, auth, kind) => {
   const db = database(overrides);
@@ -171,19 +169,11 @@ test("Browser validates the current revision after the active-item guard", async
   expect(db.rpc).not.toHaveBeenCalled();
 });
 
-test("Browser rejects a locked target sprint before writing", async () => {
-  const db = database({ parent_task_id: "initiative" });
-  db.rows.active_tasks.push({ id: "initiative", task_type: "initiative" });
-  db.rows.sprints.push({ id: "sprint", score_locked: true });
-  expect(await browser(db, { sprintId: "sprint" }, ceo)).toMatchObject({ ok: false, error: { kind: "conflict" } });
-  expect(db.rpc).not.toHaveBeenCalled();
-});
-
-test("Browser rejects edits beneath a parent in Review", async () => {
+test("Browser allows Sub-Issue changes under a Deliverable with historical Review data", async () => {
   const db = database({ task_type: "sub_issue", parent_task_id: "parent" });
   db.rows.active_tasks.push({ id: "parent", review_status: "requested", status: "Review" });
-  expect(await browser(db, { title: "Changed title" })).toMatchObject({ ok: false, error: { kind: "conflict" } });
-  expect(db.rpc).not.toHaveBeenCalled();
+  db.rpc.mockResolvedValue({ error: null, data: { task: { ...db.task, title: "Changed title" } } });
+  expect(await browser(db, { title: "Changed title" })).toMatchObject({ ok: true, value: { task: { title: "Changed title" } } });
 });
 
 test("Browser exposes content validation details without committing", async () => {
@@ -194,7 +184,9 @@ test("Browser exposes content validation details without committing", async () =
 
 test.each([
   ["P0001", "conflict", "Aufgabe wurde zwischenzeitlich geändert. Bitte neu laden."],
-  ["P0015", "conflict", "Sprint-Zuordnung konnte nicht gespeichert werden. Bitte neu laden."],
+  ["P0017", "conflict", "Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt."],
+  ["P0019", "conflict", "Öffne diese Aufgabe zuerst wieder, bevor du sie ins Backlog verschiebst."],
+  ["P0016", "conflict", "Öffne diese Aufgabe zuerst wieder, bevor du sie bearbeitest."],
   ["P0002", "notFound", "Aufgabe wurde nicht gefunden."],
   ["P0006", "forbidden", "Aufgabenänderung ist nicht erlaubt."],
   ["23514", "invalidCommand", "Aufgabenänderung ist ungültig."],
@@ -202,7 +194,7 @@ test.each([
 ])("Browser maps transaction error %s", async (code, kind, message) => {
   const db = database();
   db.rpc.mockResolvedValue({ data: null, error: { code, message: "Rejected" } });
-  expect(await browser(db, { title: "Changed title" })).toEqual({ ok: false, error: { kind, message, ...(code === "P0001" ? { conflictReason: "revision" } : {}) } });
+  expect(await browser(db, { title: "Changed title" })).toMatchObject({ ok: false, error: { kind, message, ...(code === "P0001" ? { conflictReason: "revision" } : {}) } });
 });
 
 test("GitHub commits normalized evidence and status activities without notifications", async () => {
@@ -210,9 +202,10 @@ test("GitHub commits normalized evidence and status activities without notificat
   db.rpc.mockResolvedValue({ data: null, error: null });
   expect(await github(db, { evidenceLink: "https://example.com/evidence", status: "Blockiert" })).toEqual({ ok: true, status: "committed" });
   expect(db.rpc).toHaveBeenCalledTimes(1);
+  expect(db.rpc.mock.calls[0][1]).toMatchObject({ p_task_patch: expect.not.objectContaining({ evidence_links: expect.anything() }) });
   expect(db.rpc).toHaveBeenCalledWith("update_browser_planning_task_transaction_v2", expect.objectContaining({
     p_expected_updated_at: revision, p_actor_profile_id: "owner",
-    p_task_patch: expect.objectContaining({ evidence_link: "https://example.com/evidence", evidence_links: ["https://example.com/evidence"], status: "Blockiert", github_issue_sync_status: "not_synced", github_issue_sync_error: null }),
+    p_task_patch: expect.objectContaining({ evidence_link: "https://example.com/evidence", status: "Blockiert", github_issue_sync_status: "not_synced", github_issue_sync_error: null }),
     p_note_present: false, p_dependency_present: false, p_notifications: [],
     p_activity_messages: ["Status geändert: In Arbeit → Blockiert"],
   }));
@@ -222,7 +215,6 @@ test.each([
   ["stale revision", { updated_at: "2026-09-24T11:00:00.000Z" }, { title: "Changed title" }],
   ["unowned brief", { owner: "other", assignee: "other" }, { title: "Changed title" }],
   ["unsupported field", {}, { unknownField: true }],
-  ["locked review", { review_status: "requested" }, { title: "Changed title" }],
 ])("GitHub rejects %s without writing", async (_, overrides, patch) => {
   const db = database(overrides);
   expect(await github(db, patch)).toEqual({ ok: false, error: { code: "rejected" } });
@@ -254,7 +246,7 @@ test("Browser keeps its narrower no-op rule for an unchanged title", async () =>
   expect(db.rpc).toHaveBeenCalledTimes(1);
 });
 
-test("GitHub reopening applies the existing review and score effects", async () => {
+test("GitHub reopening writes only canonical status and projection changes", async () => {
   const db = database({ status: "Erledigt", review_status: "accepted", score_final: true, score_points: 5 });
   db.rpc.mockResolvedValue({ data: null, error: null });
   const result = await createPlanningItemRevision(db.client).commitGitHubRevision({
@@ -264,6 +256,6 @@ test("GitHub reopening applies the existing review and score effects", async () 
   });
   expect(result).toEqual({ ok: true, status: "committed" });
   expect(db.rpc).toHaveBeenCalledWith("update_browser_planning_task_transaction_v2", expect.objectContaining({
-    p_task_patch: expect.objectContaining({ status: "Offen", score_final: false, review_status: "not_requested", review_requested_at: null }),
+    p_task_patch: { status: "Offen", github_issue_sync_status: "not_synced", github_issue_sync_error: null },
   }));
 });

@@ -11,9 +11,7 @@ import {
 import { loadAllSupabaseRows } from "@/features/planning-items/model/supabase-pagination";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import { canonicalPlanningDependency } from "@/features/planning-items/model/planning-items-team-dependency-contract";
-import {
-  storedReviewEvidenceIsValid,
-} from "@/features/reviews/model/review-evidence";
+import { storedTaskEvidenceIsValid } from "@/features/tasks/model/task-evidence-links";
 
 type SupabaseServer = SupabaseClient;
 
@@ -181,7 +179,7 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
   const strategiesByTaskId = new Map(strategies.map((strategy) => [strategy.task_id, strategy]));
   const raciByTaskId = groupByTask(raciAssignments);
   const evidenceLinksByTaskId = groupByTask(evidenceLinks);
-  const evidenceByTaskId = new Map(tasks.map((task) => [task.id, storedReviewEvidenceIsValid(
+  const evidenceByTaskId = new Map(tasks.map((task) => [task.id, storedTaskEvidenceIsValid(
     task.evidence_link,
     evidenceLinksByTaskId.get(task.id) || [],
   )]));

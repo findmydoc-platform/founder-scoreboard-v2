@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
+import { persistTeamPlanningItemRevision, teamRevisionConflict } from "../../../src/features/planning-items/model/planning-item-update";
 
 const expectedUpdatedAt = "2026-09-12T10:00:00.000Z";
 const idempotencyKey = "00000000-0000-4000-8000-000000000302";
@@ -39,7 +40,7 @@ function receipt(overrides = {}) {
   return { request_hash: updateHash, contract_version: 3, response: transaction(), ...overrides };
 }
 
-async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ceo", previewError, receiptAfterPreview, commitError, projectionFailures = 0 } = {}) {
+async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ceo", previewError, receiptAfterPreview, commitError, replayError, projectionFailures = 0 } = {}) {
   vi.resetModules();
   const calls = [];
   const writes = [];
@@ -56,7 +57,15 @@ async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ce
     eq() { return query; },
     async maybeSingle() { return { data: currentReceipt, error: null }; },
   };
-  const supabase = { from: () => query };
+  const supabase = {
+    from: () => query,
+    async rpc(name, parameters) {
+      assert.equal(name, "update_team_planning_item_with_projection_transaction");
+      assert.deepEqual(parameters.p_patch, {});
+      if (replayError) return { data: null, error: { code: replayError } };
+      return { data: { ...currentReceipt.response, replayed: true, projectionOperationId: operationId }, error: null };
+    },
+  };
   const mocks = {
     "next/server": { after: (callback) => scheduled.push(callback) },
     "@/lib/api-input": { auditRequestMetadata: () => ({ user_agent: "test-agent" }) },
@@ -78,6 +87,8 @@ async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ce
     },
     "@/features/planning-items/model/planning-item-update": {
       parsePlanningItemPatchPayload: () => parsed,
+      persistTeamPlanningItemRevision,
+      teamRevisionConflict,
       planningItemUpdateHash: () => updateHash,
       mapPlanningItemDatabaseRow: (_type, item) => item,
       prepareTeamPlanningItemRevision: async () => {
@@ -163,6 +174,14 @@ for (const [name, stored, role, status] of [
     assert.deepEqual(current.scheduled, []);
   });
 }
+
+test.each([["P0001", 409], ["P0004", 401], ["P0006", 403]])("a saved receipt cannot bypass the current decision %s", async (replayError, status) => {
+  const current = await fixture({ replayError });
+  const response = await current.request();
+  assert.equal(response.status, status);
+  assert.deepEqual(current.calls, []);
+  assert.deepEqual(current.writes, []);
+});
 
 test("valid wait replay returns the stored item with refreshed projection status", async () => {
   const current = await fixture();
