@@ -467,6 +467,14 @@ export async function verifyAuthorizationSecurity(client, failures) {
     ["tablename", "policyname", "cmd"],
   );
 
+  const profileBoundary = (await client.query(`select
+    has_column_privilege('authenticated','public.profiles','weekly_capacity','SELECT,UPDATE') as capacity_access,
+    has_column_privilege('anon','public.profiles','weekly_capacity','SELECT,UPDATE') as anonymous_capacity,
+    has_function_privilege('authenticated','public.update_profile_settings_transaction(text,jsonb,jsonb,jsonb,text,text)','EXECUTE') as settings_write,
+    has_function_privilege('anon','public.update_profile_settings_transaction(text,jsonb,jsonb,jsonb,text,text)','EXECUTE') as anonymous_write,
+    has_function_privilege('service_role','public.update_profile_settings_transaction(text,jsonb,jsonb,jsonb,text,text)','EXECUTE') as settings_service`)).rows[0];
+  if (!profileBoundary?.settings_service || profileBoundary.capacity_access || profileBoundary.anonymous_capacity
+    || profileBoundary.settings_write || profileBoundary.anonymous_write) failures.push("Retired profile capacity must stay private and profile settings writes must remain service-only");
   const profileWritePrivileges = await client.query(
     `with client_role(role_name) as (
        values ('anon'::name), ('authenticated'::name)
