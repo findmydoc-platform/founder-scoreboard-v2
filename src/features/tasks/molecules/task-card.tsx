@@ -394,7 +394,7 @@ function TaskCardStatusMenu({
       triggerLabel={currentStatus}
       menuClassName="[&_button[role=menuitem]]:min-h-11 min-[1200px]:[&_button[role=menuitem]]:min-h-9"
       triggerIcon={<CircleDot size={12} aria-hidden="true" />}
-      triggerClassName={`coarse-touch-target min-h-11 min-w-0 rounded-full px-2 text-[11px] min-[1200px]:min-h-7 ${triggerTone}`}
+      triggerClassName={`coarse-touch-target min-h-11 min-w-0 rounded-full min-[1200px]:min-h-7 ${triggerTone}`}
       triggerButtonProps={{
         draggable: false,
         title: "Status ändern",
@@ -599,7 +599,7 @@ export function TaskCard({
         <span className="shrink-0">{task.taskType === "deliverable" && task.fixedDate ? `Zieltermin ${formatDate(task.fixedDate)}` : task.targetDate || ""}</span>
       </div>
       {onStatusChange || canMoveToBacklog ? (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 min-[1200px]:text-sm">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 [&_button]:gap-1 [&_button]:px-1.5 [&_button]:text-xs!">
           <TaskCardStatusMenu
             disabled={workflowPending}
             onStatusEditingStart={onStatusEditingStart}
@@ -616,7 +616,7 @@ export function TaskCard({
             aria-disabled={workflowPending}
             data-tour-id="board-to-backlog"
             aria-label={`${task.title} ins Backlog verschieben`}
-            className="coarse-touch-target min-h-11 gap-1.5 min-[1200px]:min-h-7"
+            className="coarse-touch-target min-h-11 min-[1200px]:min-h-7"
             onClick={() => { if (!workflowPending) onMoveToBacklog?.(); }}
           >
             <ListTodo size={14} aria-hidden="true" />

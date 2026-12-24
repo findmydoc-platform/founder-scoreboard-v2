@@ -126,14 +126,33 @@ export const DesktopWithExpandedNavigation: Story = {
     await expect(within(board).getAllByRole("region")).toHaveLength(4);
     const status = canvas.getByRole("button", { name: `Status für ${active.title} ändern` });
     const park = canvas.getByRole("button", { name: `${active.title} ins Backlog verschieben` });
-    await expect(status.getBoundingClientRect().bottom).toBeGreaterThan(park.getBoundingClientRect().top);
+    const card = park.closest("article")!;
+    const label = within(status).getByText(active.status);
+    const expectActionsToFit = async () => {
+      const statusBox = status.getBoundingClientRect();
+      const parkBox = park.getBoundingClientRect();
+      await expect(statusBox.bottom).toBeGreaterThan(parkBox.top);
+      await expect(statusBox.right).toBeLessThanOrEqual(parkBox.left);
+      await expect(parkBox.right).toBeLessThanOrEqual(card.getBoundingClientRect().right);
+      await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      await expect(park.scrollWidth).toBeLessThanOrEqual(park.clientWidth);
+      await expect(park.scrollHeight).toBeLessThanOrEqual(park.clientHeight);
+    };
+    await expectActionsToFit();
     // Exercise wider fallback glyphs even on systems with a narrow default UI font.
     const originalFont = board.style.fontFamily;
+    const originalPadding = board.style.paddingRight;
     try {
       board.style.fontFamily = "Verdana, DejaVu Sans, sans-serif";
-      await expect(status.getBoundingClientRect().bottom).toBeGreaterThan(park.getBoundingClientRect().top);
+      await expectActionsToFit();
+      // Reserve room for a classic scrollbar with wide glyphs on every platform.
+      board.style.paddingRight = "20px";
+      board.style.fontFamily = "monospace";
+      await expect(board.scrollWidth).toBe(board.clientWidth);
+      await expectActionsToFit();
     } finally {
       board.style.fontFamily = originalFont;
+      board.style.paddingRight = originalPadding;
     }
   },
 };
