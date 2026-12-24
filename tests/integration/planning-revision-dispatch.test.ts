@@ -55,7 +55,7 @@ it("real Auth and PostgREST retain Planning revision roles, JWTs and live checks
       expect(revision.scopeRevision).toEqual(expect.any(String));
       // Cookie proxy contributes one live Auth request. Count maintenance admission independently.
       expect(attempts.filter(path => path !== "/rest/v1/rpc/production_maintenance_active")).toHaveLength(17);
-      expect(attempts.filter(path => path === "/rest/v1/rpc/production_maintenance_active")).toHaveLength(13);
+      expect(attempts.filter(path => path === "/rest/v1/rpc/production_maintenance_active")).toHaveLength(10);
       expect(attempts.filter(path => path === "/auth/v1/user")).toHaveLength(5);
       for (const rpc of ["workspace_dispatch_prepare", "current_authenticated_profile", "workspace_release_permit"]) {
         expect(attempts.filter(path => path === `/rest/v1/rpc/${rpc}`)).toHaveLength(3);

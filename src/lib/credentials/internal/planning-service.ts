@@ -12,17 +12,20 @@ type Denial = { code?: string; message: string; status?: number };
 function configuration(strict: boolean) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
-  const key = serviceKey || (!strict && (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-    || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY));
-  return url && key ? { url, key } : null;
+  const publicKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
+  const key = serviceKey || (!strict && publicKey);
+  return url && key ? { url, key, publicKey } : null;
+}
+
+function environmentCurrent(captured: ReturnType<typeof configuration>, strict: boolean) {
+  const active = configuration(strict);
+  return Boolean(captured && active && captured.url === active.url && captured.key === active.key && captured.publicKey === active.publicKey);
 }
 
 export function planningServiceEnvironmentGuard(strict: boolean) {
   const captured = configuration(strict);
-  return () => {
-    const active = configuration(strict);
-    return Boolean(captured && active && captured.url === active.url && captured.key === active.key);
-  };
+  return () => environmentCurrent(captured, strict);
 }
 
 export function planningService(strict: boolean, beforeDispatch?: () => Promise<Denial | null>, assertCurrent?: () => void, operationSignal?: AbortSignal) {
@@ -39,8 +42,7 @@ export function planningService(strict: boolean, beforeDispatch?: () => Promise<
         const assertDispatch = () => {
           assertCurrent?.();
           signal?.throwIfAborted();
-          const active = configuration(strict);
-          if (active?.url !== captured.url || active.key !== captured.key) throw new WorkspaceAccessError(503, "workspace_access_unavailable");
+          if (!environmentCurrent(captured, strict)) throw new WorkspaceAccessError(503, "workspace_access_unavailable");
         };
         const url = new URL(request.url), expected = new URL(captured.url);
         if (url.origin !== expected.origin || !url.pathname.startsWith("/rest/v1/")) throw new WorkspaceAccessError(403, "workspace_access_denied");
@@ -68,8 +70,7 @@ export function planningPublicationSource(data: SupabaseClient | null, profile: 
       assertCurrent();
       if (signal?.aborted) return { status: "unavailable" as const };
       const assertEnvironment = () => {
-        const active = configuration(false);
-        if (active?.url !== captured.url || active.key !== captured.key) throw new WorkspaceAccessError(503, "workspace_access_unavailable");
+        if (!environmentCurrent(captured, false)) throw new WorkspaceAccessError(503, "workspace_access_unavailable");
       };
       assertEnvironment();
       const read = detail ? data.rpc("planning_detail_publication_context", { p_item_id: detail.itemId, p_area: detail.area }) : data.rpc("planning_board_publication_context");

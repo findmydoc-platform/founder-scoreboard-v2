@@ -1,6 +1,6 @@
 import { runtimeObservationScope } from "../../runtime-logging";
 import "server-only";
-import { observedSupabaseFetch } from "./observed-fetch";
+import { observedPreparedSessionFetch, observedSupabaseFetch } from "./observed-fetch";
 import { classifyRuntimeError, observeRuntimePhase, observeRuntimeResultPhase, recordRuntimeResult, recordRuntimeFailure, recordWorkspaceMembership } from "../../runtime-logging";
 import { performance } from "node:perf_hooks";
 import { resolveSessionRequest } from "./session-request";
@@ -62,16 +62,26 @@ async function membership(key: string, email: string, startedAt: number, credent
   try { return await verification; } finally { if (pending.get(key) === verification) pending.delete(key); }
 }
 
-function clients() {
+function sessionConfiguration() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key || !secret) {
+  return { url, key, secret };
+}
+
+function clients() {
+  const { url, key, secret } = sessionConfiguration();
+  if (!url?.trim() || !key?.trim() || !secret?.trim()) {
     recordRuntimeFailure({ operation: "calendar.authorization", errorCode: "provider_configuration_invalid", errorCategory: "configuration_error" });
     throw unavailable();
   }
-  const options = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: observedSupabaseFetch } };
-  return { url: url.replace(/\/$/, ""), key, options, auth: createClient(url, key, options), service: createClient(url, secret, options) };
+  const assertConfiguration = () => {
+    const current = sessionConfiguration();
+    if (url !== current.url || key !== current.key || secret !== current.secret) throw unavailable();
+  };
+  const fetch: typeof globalThis.fetch = (input, init) => observedSupabaseFetch(input, init, assertConfiguration);
+  const options = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch } };
+  return { url: url.replace(/\/$/, ""), key, options, assertConfiguration, auth: createClient(url, key, options), service: createClient(url, secret, options) };
 }
 
 async function workspaceContext(service: SupabaseClient, userId: string): Promise<AccessContext> {
@@ -103,6 +113,7 @@ async function workspaceEntry(service: SupabaseClient, userId: string, sessionId
 
 type SessionBinding = {
   token: string; userId: string; sessionId: string; profileId: string; deadline: number;
+  assertConfiguration(): void;
   workspace: boolean; groupedDispatch: boolean; url: string; service: SupabaseClient; auth: SupabaseClient;
   mode: AccessContext["mode"]; linkingEnforced: boolean; subject?: string; email?: string;
 };
@@ -132,7 +143,8 @@ async function dispatchPreparedRequest(binding: SessionBinding, request: Request
     }
     cleanup = prepared.data;
     if (prepared.data) request.headers.set("x-founderops-workspace-permit", permit);
-    return await observedSupabaseFetch(request, undefined, () => {
+    return await observedPreparedSessionFetch(request, () => {
+      binding.assertConfiguration();
       if (Date.now() >= binding.deadline) throw loginRequired();
       assertDispatch?.();
     });
@@ -155,6 +167,7 @@ function boundDataFetch(binding: SessionBinding, assertDispatch?: () => void): t
       const request = new Request(input, init);
       const url = new URL(request.url);
       if (url.origin !== new URL(binding.url).origin || !url.pathname.startsWith("/rest/v1/")) throw denied();
+      binding.assertConfiguration();
       if (Date.now() >= binding.deadline) throw loginRequired();
       const user = await observeRuntimePhase("supabase.user", () => binding.auth.auth.getUser(binding.token));
       if (user.error) {
@@ -178,6 +191,7 @@ function boundDataFetch(binding: SessionBinding, assertDispatch?: () => void): t
       if (Date.now() >= binding.deadline) throw loginRequired();
       request.headers.set("authorization", `Bearer ${binding.token}`);
       const assertCurrent = () => {
+        binding.assertConfiguration();
         if (Date.now() >= binding.deadline) throw loginRequired();
         assertDispatch?.();
       };
@@ -300,7 +314,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
       deadline = (await membership(key, identity.email, startedAt, deadline)).expiresAt;
     }
     if (!workspace) recordWorkspaceMembership({ result: "bypass", reason: "not_required", cacheOwnerId, evidenceAgeMs: null, remainingLifetimeMs: null, expired: false });
-    const binding: SessionBinding = { token, userId: claims.sub, sessionId: claims.session_id,
+    const binding: SessionBinding = { assertConfiguration: environment.assertConfiguration, token, userId: claims.sub, sessionId: claims.session_id,
       profileId: context.profileId, deadline, workspace, groupedDispatch: action === "calendar.read" || action === "planning.revision.read" || action === "planning.board.read" || action === "planning.backlog.read", url: environment.url, service: environment.service, auth: environment.auth,
       mode: context.mode, linkingEnforced: context.linkingEnforced, subject, email };
     const constrainedData = (assertDispatch: () => void) => createClient(environment.url, environment.key, { ...environment.options,
@@ -309,6 +323,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
     const data = constrainedData(() => {});
     // This live user-bound RPC also enforces profile rebinding and current role before every action.
     const profile = await observeRuntimeResultPhase(runtimeObservationScope() === "calendar" ? "calendar.profile" : "supabase.db.identity.rpc", () => data.rpc("current_authenticated_profile"));
+    binding.assertConfiguration();
     if (Date.now() >= claims.exp * 1000) return invalidSession();
     if (Date.now() >= deadline) throw unavailable();
     if (profile.error) return { ok: false, status: 403, error: "Teamprofil konnte nicht eindeutig geprüft werden." };

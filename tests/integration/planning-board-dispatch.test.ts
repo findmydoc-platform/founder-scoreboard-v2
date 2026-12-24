@@ -13,6 +13,14 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
   let tamperNextProfile = false, successfulLiveChecks = 0;
   let rejectedProfileStatus: number | undefined;
   try {
+    const reads = await fixture.database.query(`select proname, pronargs, provolatile, prosecdef,
+      has_function_privilege('authenticated', oid, 'EXECUTE') as mapped,
+      has_function_privilege('anon', oid, 'EXECUTE') as anonymous
+      from pg_proc where pronamespace='public'::regnamespace
+        and proname in ('current_authenticated_profile','planning_board_publication_context')
+      order by proname`);
+    expect(reads.rows).toEqual(["current_authenticated_profile", "planning_board_publication_context"].map(proname =>
+      ({ proname, pronargs: 0, provolatile: "s", prosecdef: true, mapped: true, anonymous: false })));
     await fixture.mode("linking");
     const project = await fixture.database.query("insert into public.projects(id,name) values('findmydoc-founder-execution','Synthetic Planning') on conflict(id) do nothing returning id");
     createdProject = project.rowCount === 1;
@@ -29,7 +37,9 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       if (url.origin !== new URL(fixture.local.API_URL).origin) throw new Error("Unexpected external provider");
       attempts.push(url.pathname);
       const tamperProfile = url.pathname === "/rest/v1/rpc/current_authenticated_profile" && tamperNextProfile;
-      if (url.pathname === "/rest/v1/rpc/current_authenticated_profile") {
+      if (url.pathname === "/rest/v1/rpc/current_authenticated_profile" || url.pathname === "/rest/v1/rpc/planning_board_publication_context") {
+        expect(request.method).toBe("POST");
+        expect(url.search).toBe("");
         // Compare in memory so failure diagnostics never contain a credential.
         expect(request.headers.get("authorization") === `Bearer ${token}`).toBe(true);
         expect(request.headers.has("x-founderops-workspace-permit")).toBe(true);
@@ -39,6 +49,14 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
         }
       }
       const response = await nativeFetch(request);
+      if (response.ok && ["/rest/v1/rpc/current_authenticated_profile", "/rest/v1/rpc/planning_board_publication_context"].includes(url.pathname)) {
+        // The pre-request hook consumes the permit only in a writable transaction.
+        const permit = request.headers.get("x-founderops-workspace-permit");
+        const remaining = await fixture.database.query(`select count(*)::integer as remaining
+          from workspace_private.request_permits
+          where permit_hash=encode(extensions.digest($1::text,'sha256'),'hex')`, [permit]);
+        expect(remaining.rows[0].remaining).toBe(1);
+      }
       if (url.pathname === "/auth/v1/user" && response.ok) successfulLiveChecks++;
       if (tamperProfile) rejectedProfileStatus = response.status;
       return response;
@@ -69,7 +87,7 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       // Count maintenance checks separately. The admitted page has one bounded
       // selection, two publication checks and no whole-workspace fallback.
       const count = (path: string) => attempts.filter(entry => entry === path).length;
-      expect(count("/rest/v1/rpc/production_maintenance_active")).toBe(25);
+      expect(count("/rest/v1/rpc/production_maintenance_active")).toBe(18);
       expect(attempts.filter(path => path !== "/rest/v1/rpc/production_maintenance_active")).toHaveLength(34);
       expect(count("/auth/v1/user")).toBe(9);
       expect(count("/rest/v1/rpc/workspace_dispatch_prepare")).toBe(7);
@@ -98,6 +116,18 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       expect(attempts).toContain("/rest/v1/fmd_tools");
       expect((await fixture.database.query("select count(*)::integer as remaining from workspace_private.request_permits where user_id=$1", [actor.userId])).rows[0].remaining).toBe(0);
       attempts = [];
+      if (role === "founder") {
+        await fixture.database.query("update workspace_private.production_maintenance set active=true where singleton");
+        try {
+          expect((await authorized.planning.loadBoard()).status).not.toBe("ready");
+          expect(attempts).toContain("/rest/v1/rpc/production_maintenance_active");
+          expect(attempts).not.toContain("/rest/v1/rpc/workspace_dispatch_prepare");
+          expect(attempts).not.toContain("/rest/v1/rpc/planning_deliverable_selection");
+        } finally {
+          await fixture.database.query("update workspace_private.production_maintenance set active=false where singleton");
+        }
+        attempts = [];
+      }
       const beforeLiveChecks = successfulLiveChecks;
       tamperNextProfile = true;
       expect(await authorize()).toMatchObject({ ok: false, status: 403 });
