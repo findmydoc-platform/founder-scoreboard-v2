@@ -97,7 +97,7 @@ begin
       v_manual_links := jsonb_build_array(v_link) || coalesce((
         select jsonb_agg(entry.url order by entry.position)
         from jsonb_array_elements_text(v_current_links) with ordinality as entry(url, position)
-        where entry.position > 1 and lower(entry.url) <> lower(v_link)
+        where lower(entry.url) <> lower(v_link)
       ), '[]'::jsonb);
     end if;
   end if;

@@ -112,12 +112,37 @@ it("guards status, placement and effective evidence through browser and Personal
     await expect(preview({ evidence_links: [proof] })).resolves.toEqual({ current: links, effective: [proof], hasEvidence: true });
     await expect(preview({ evidence_links: ["https://"] })).rejects.toMatchObject({ code: "22023" });
     expect(await task()).toMatchObject({ status: "Offen", evidence_link: proof });
-    await browser({ evidence_link: "https://example.test/replacement" });
-    expect((await db.query("select url from public.task_links where task_id='delivery' order by position,id")).rows).toEqual([
-      { url: "https://example.test/replacement" }, { url: links[1] },
-    ]);
+    await browser({ placement: "backlog" });
+    const newLink = "https://example.test/added";
+    const appended = [newLink, ...links];
+    await expect(preview({ evidence_link: newLink })).resolves.toEqual({ current: links, effective: appended, hasEvidence: true });
+    await expect(browser({ evidence_link: newLink, placement: "board", status: "In Arbeit" })).resolves.toMatchObject({
+      task: { placement: "board", status: "In Arbeit", evidence_link: newLink, evidence_links: appended },
+    });
 
-    await browser({ evidence_links: [] });
+    const duplicate = "https://example.test/ALSO-KEPT";
+    const deduplicated = [duplicate, newLink, proof];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(browser({ evidence_link: duplicate })).resolves.toMatchObject({ task: { evidence_links: deduplicated } });
+    }
+    const readManualLinks = async () => (await db.query("select url from public.task_links where task_id='delivery' and type='evidence' order by position,id"))
+      .rows.map(row => row.url);
+    expect(await readManualLinks()).toEqual(deduplicated);
+
+    const fullList = Array.from({ length: 20 }, (_, index) => `https://example.test/evidence/${index + 1}`);
+    await browser({ evidence_links: fullList });
+    await browser({ placement: "backlog" });
+    const beforeOverflow = await task();
+    await expect(preview({ evidence_link: newLink })).rejects.toMatchObject({ code: "22023" });
+    await expect(browser({ evidence_link: newLink, placement: "board", status: "Erledigt" })).rejects.toMatchObject({ code: "22023" });
+    expect(await task()).toEqual(beforeOverflow);
+    expect(await readManualLinks()).toEqual(fullList);
+    expect(await activities()).toHaveLength(2);
+    const movedExistingLink = [fullList[1], fullList[0], ...fullList.slice(2)];
+    await expect(browser({ evidence_link: fullList[1] })).resolves.toMatchObject({ task: { evidence_links: movedExistingLink } });
+    expect(await readManualLinks()).toEqual(movedExistingLink);
+
+    await browser({ evidence_links: [], status: "Offen" });
     await db.query(`insert into public.task_links(task_id,type,label,url,metadata)
       values ('child','github_pull_request','PR',$1,'{"repository":"example/project","number":42,"status":"merged"}')`, [pullRequest]);
     await withLocalDatabase(async concurrent => {
