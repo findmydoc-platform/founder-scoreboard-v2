@@ -158,13 +158,6 @@ export function createPlanningItemRevision(supabase: SupabaseClient, administrat
 type TaskUpdateTransactionResult = {
   task?: {
     updated_at?: string;
-    approval_status?: "draft" | "proposed" | "approved" | "rejected" | null;
-    approval_revision?: number;
-    proposed_by?: string | null;
-    proposed_at?: string | null;
-    decided_by?: string | null;
-    decided_at?: string | null;
-    decision_note?: string | null;
     status?: string;
     placement?: TaskPlacement | null;
     evidence_links?: string[];
@@ -199,7 +192,7 @@ async function commitBrowserRevision(
   const expectedUpdatedAt = payload.expectedUpdatedAt;
   const { data: currentTask } = await supabase
     .from("tasks")
-    .select("id,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,task_type,approval_status,approval_revision,assignee,owner,status,placement,priority,parent_task_id,fixed_date,evidence_link,target_date,updated_at")
+    .select("id,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,task_type,assignee,owner,status,placement,priority,parent_task_id,fixed_date,evidence_link,target_date,updated_at")
     .eq("id", id)
     .single();
   if (!currentTask) {
@@ -539,13 +532,6 @@ async function commitBrowserRevision(
       evidence_links: result.task.evidence_links,
     }),
     updatedAt: result.task.updated_at,
-    approvalStatus: result.task.approval_status ?? null,
-    approvalRevision: Number(result.task.approval_revision || 1),
-    proposedById: result.task.proposed_by || "",
-    proposedAt: result.task.proposed_at || "",
-    decidedById: result.task.decided_by || "",
-    decidedAt: result.task.decided_at || "",
-    decisionNote: result.task.decision_note || "",
   };
 
   return { ok: true, value: {

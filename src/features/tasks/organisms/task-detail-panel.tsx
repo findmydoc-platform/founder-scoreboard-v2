@@ -69,7 +69,6 @@ type Props = {
   onReportBlocker: (payload: { reason: string; impact: string; needsHelpFrom: string }) => Promise<TaskActionResult>;
   onCreateSubIssue: () => void;
   onSyncGitHub: (options?: { createIfMissing?: boolean }) => void;
-  onWithdraw: (reason: string) => void;
   onAddRelation: (payload: { relationType: TaskRelationType; relatedTaskId: string; note: string }, basis?: Task) => Promise<TaskActionResult>;
   onRemoveRelation: (relation: TaskRelation) => void;
   onDecideApproval: (action: ApprovalDecisionAction, note?: string, basis?: Task) => void;

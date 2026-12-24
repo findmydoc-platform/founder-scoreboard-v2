@@ -44,8 +44,10 @@ export async function handleBrowserTaskUpdate(request: NextRequest, context: { p
         id,
         parentTaskId: task.parentTaskId || "",
         parentApprovalStatus: task.parentApprovalStatus ?? null,
-        approvalStatus: task.approvalStatus ?? null,
-        approvalRevision: Number(task.approvalRevision || 1),
+        ...(task.taskType === "initiative" ? {
+          approvalStatus: task.approvalStatus,
+          approvalRevision: task.approvalRevision,
+        } : {}),
         githubIssueSyncStatus: task.githubIssueSyncStatus || "not_synced",
         githubIssueSyncError: task.githubIssueSyncError || "",
         updatedAt: task.updatedAt,

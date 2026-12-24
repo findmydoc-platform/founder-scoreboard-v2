@@ -1,8 +1,6 @@
 "use client";
 
-import { ExternalLink, GitBranch, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { PlanningTrashActionDialog } from "@/features/planning/molecules/planning-trash-action-dialog";
+import { ExternalLink, GitBranch, Pencil, RefreshCw } from "lucide-react";
 import { isExpiredGitHubSyncPending } from "@/features/tasks/model/github-sync-queue";
 import { canSyncPlanningItemToGitHub } from "@/features/tasks/model/planning-item-capabilities";
 import { TaskSharePopover } from "@/features/tasks/molecules/task-share-popover";
@@ -16,12 +14,10 @@ type Props = {
   task: Task;
   canEditOverview: boolean;
   canSyncGitHub: boolean;
-  canWithdrawTask: boolean;
   githubInstallationAvailable: boolean;
   pending: boolean;
   onEditOverview: () => void;
   onSyncGitHub: (options?: { createIfMissing?: boolean }) => void;
-  onWithdraw: (reason: string) => void;
 };
 
 function githubIssueLabel(task: Task) {
@@ -36,14 +32,11 @@ export function TaskDetailHeaderActions({
   task,
   canEditOverview,
   canSyncGitHub,
-  canWithdrawTask,
   githubInstallationAvailable,
   pending,
   onEditOverview,
   onSyncGitHub,
-  onWithdraw,
 }: Props) {
-  const [withdrawOpen, setWithdrawOpen] = useState(false);
   const supportsGitHub = canSyncPlanningItemToGitHub(task);
   const linkedIssue = supportsGitHub && hasGitHubIssue(task);
   const issueUrl = task.githubIssueUrl || task.issueUrl;
@@ -79,19 +72,7 @@ export function TaskDetailHeaderActions({
       label: "Workflow",
       items: workflowItems,
     }] : []),
-    ...(canWithdrawTask ? [{
-      id: "planning",
-      label: "Planung",
-      items: [{
-        id: "withdraw",
-        label: "Deliverable zurückziehen",
-        icon: <Trash2 size={16} />,
-        tone: "danger" as const,
-        disabled: pending,
-        disabledReason: pending ? "Änderung wird gespeichert." : undefined,
-        onSelect: () => setWithdrawOpen(true),
-      }],
-    }] : []),
+
   ];
 
   return (
@@ -157,19 +138,6 @@ export function TaskDetailHeaderActions({
         />
       </div>
 
-      {withdrawOpen ? (
-        <PlanningTrashActionDialog
-          action="withdraw"
-          entityLabel="Deliverable"
-          itemTitle={task.title}
-          pending={pending}
-          onClose={() => setWithdrawOpen(false)}
-          onConfirm={(reason) => {
-            setWithdrawOpen(false);
-            onWithdraw(reason);
-          }}
-        />
-      ) : null}
     </>
   );
 }

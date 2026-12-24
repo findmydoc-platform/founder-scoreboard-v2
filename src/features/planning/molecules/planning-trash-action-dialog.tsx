@@ -16,7 +16,7 @@ const actionCopy = {
   },
   restore: {
     title: "Aus dem Papierkorb wiederherstellen",
-    description: "Das Item kehrt in die aktive Planung zurück und muss anschließend erneut freigegeben werden.",
+    description: "Die Initiative kehrt in die Planung zurück und benötigt erneut eine Freigabe.",
     confirmLabel: "Wiederherstellen",
   },
 } satisfies Record<PlanningTrashAction, { title: string; description: string; confirmLabel: string }>;
@@ -66,7 +66,7 @@ export function PlanningTrashActionDialog({
           <div className="text-xs font-semibold uppercase tracking-wide text-amber-700">{entityLabel}</div>
           <h2 id={titleId} className="mt-1 text-lg font-semibold text-slate-950">{copy.title}</h2>
           <p className="mt-1 truncate text-sm font-medium text-slate-800">{itemTitle}</p>
-          <p id={descriptionId} className="mt-2 text-sm leading-6 text-slate-600">{copy.description}</p>
+          <p id={descriptionId} className="mt-2 text-sm leading-6 text-slate-600">{action === "restore" && entityLabel === "Deliverable" ? "Das Deliverable kehrt mit seinen Sub-Issues in die Planung zurück." : copy.description}</p>
         </div>
         {requiresReason && (
           <div className="px-5 py-4">

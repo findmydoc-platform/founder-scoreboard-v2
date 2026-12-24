@@ -248,8 +248,8 @@ test("approval uses the observed item kind and the existing operational decision
 });
 
 test("trash withdrawal keeps proposer ownership and binds the following lifecycle to its commit", async () => {
-  const task = { id: "withdraw-target", task_type: "deliverable", approval_status: "proposed", approval_revision: 1, proposed_by: "synthetic-profile", trash_revision: 0 };
-  const transaction = { rootType: "deliverable", rootId: task.id, affectedTaskIds: [task.id], trashRevision: 1, item: task, eventIds: [] };
+  const task = { id: "withdraw-target", task_type: "initiative", approval_status: "proposed", approval_revision: 1, proposed_by: "synthetic-profile", trash_revision: 0 };
+  const transaction = { rootType: "initiative", rootId: task.id, affectedTaskIds: [task.id], trashRevision: 1, item: task, eventIds: [] };
   const protocol = administratorProtocol({ responses: {
     prepare_planning_trash_command: { task, actorRole: "founder", affectedTaskIds: [task.id] },
     mutate_planning_trash_command_transaction: transaction,
@@ -258,7 +258,7 @@ test("trash withdrawal keeps proposer ownership and binds the following lifecycl
   const authFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/tasks") return Response.json({ task_type: "deliverable" });
+    if (url.pathname === "/rest/v1/tasks") return Response.json({ task_type: "initiative" });
     if (url.pathname === "/rest/v1/planning_github_lifecycle_outbox") return Response.json([]);
     return authFetch(request);
   });
@@ -268,13 +268,13 @@ test("trash withdrawal keeps proposer ownership and binds the following lifecycl
   expect(permission.ok).toBe(true);
   await permission.planning.readItemKind();
   const call = { command: { kind: "actOnItem", action: { kind: "withdraw", itemId: task.id, expectedApprovalRevision: 1, reason: "Revise proposal" } } };
-  const result = await permission.planning.runTrash("deliverable", call);
+  const result = await permission.planning.runTrash("initiative", call);
   expect(result).toMatchObject({ ok: true, status: "committed" });
   result.changes.find(change => change.field === "planningTrash").after.rootId = "foreign-root";
   await permission.planning.trashLifecycle();
   expect(protocol.calls.find(call => call.name === "claim_planning_github_lifecycle_jobs_for_root").body.p_root_id).toBe(task.id);
   protocol.state.responses.prepare_planning_trash_command = { task: { ...task, proposed_by: "foreign-proposer" }, actorRole: "founder", affectedTaskIds: [task.id] };
-  expect(await permission.planning.runTrash("deliverable", call)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(await permission.planning.runTrash("initiative", call)).toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(await authorizeCredentialAction({ ...input, action: "planning.trash.restore" })).toMatchObject({ ok: false, status: 403 });
 });
 
@@ -628,9 +628,12 @@ test("held workweek read cannot dispatch a new resource request after its origin
 test("administrator task correction retains named expiry across the final user-data binding await", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
-    const protocol = administratorProtocol({ role: "founder", snapshot: { eligible: true, active: true, expiresAt: new Date(Date.now()+10_000).toISOString() } });
+    const deadline = Date.now() + 10_000;
+    const protocol = administratorProtocol({ role: "founder", snapshot: { eligible: true, active: true, expiresAt: new Date(deadline).toISOString() } });
     const authFetch = globalThis.fetch;
-    let expireOnBinding = false, resourceCalls = 0;
+    let expireOnBinding = false;
+    let resourceCalls = 0;
+    let bindingsAfterExpiry = 0;
     vi.stubGlobal("fetch", async (input, init) => {
       const request = new Request(input, init), url = new URL(request.url);
       if (url.pathname === "/rest/v1/active_tasks") { resourceCalls++; return Response.json({ id: "admin-task", task_type: "deliverable", trashed_at: null }); }
@@ -639,10 +642,12 @@ test("administrator task correction retains named expiry across the final user-d
         expireOnBinding = true;
         return response;
       }
-      if (url.pathname.endsWith("/workspace_access_context") && expireOnBinding) {
+      const binding = url.pathname.endsWith("/workspace_access_context");
+      if (binding && Date.now() >= deadline) bindingsAfterExpiry++;
+      if (binding && expireOnBinding) {
         expireOnBinding = false;
         const response = await authFetch(request);
-        vi.setSystemTime(Date.now() + 10_001);
+        vi.setSystemTime(deadline + 1);
         return response;
       }
       return authFetch(request);
@@ -653,6 +658,7 @@ test("administrator task correction retains named expiry across the final user-d
     expireOnBinding = false;
     const result = await grant.planning.revise({ expectedUpdatedAt: "2026-10-17T08:00:00Z", title: "Correction" });
     expect(result).toMatchObject({ ok: false, error: { kind: "forbidden", code: "administrator_access_expired" } });
+    expect(bindingsAfterExpiry).toBe(0);
     expect(resourceCalls).toBe(0);
     expect(protocol.calls.some(call => call.name.includes("transaction"))).toBe(false);
   } finally { vi.useRealTimers(); }

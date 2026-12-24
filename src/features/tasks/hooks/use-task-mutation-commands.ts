@@ -2,7 +2,6 @@
 
 import type { TaskMutationCommandContext } from "@/features/tasks/hooks/task-mutation-command-types";
 import { useTaskCreateCommand } from "@/features/tasks/hooks/use-task-create-command";
-import { useTaskWithdrawCommand } from "@/features/tasks/hooks/use-task-withdraw-command";
 import { useTaskGitHubSyncCommand } from "@/features/tasks/hooks/use-task-github-sync-command";
 import { useTaskUpdateCommand } from "@/features/tasks/hooks/use-task-update-command";
 import type { ApprovalDecisionAction, Task } from "@/lib/types";
@@ -25,10 +24,6 @@ export function useTaskMutationCommands(options: TaskMutationCommandContext) {
     setTaskDialogDefaults,
     syncTaskToGitHub,
   });
-  const { withdrawTask } = useTaskWithdrawCommand({
-    ...options,
-    closeTaskPanel,
-  });
 
   const decideTaskApproval = (task: Task, action: ApprovalDecisionAction, note = "") => {
     options.setSaveError("");
@@ -45,7 +40,6 @@ export function useTaskMutationCommands(options: TaskMutationCommandContext) {
   return {
     createTask,
     decideTaskApproval,
-    withdrawTask,
     githubSyncNotice,
     syncLinkedGitHubTasks,
     syncTaskToGitHub,
