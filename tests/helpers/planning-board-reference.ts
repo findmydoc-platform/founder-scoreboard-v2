@@ -18,7 +18,7 @@ export function projectPlanningBoard(model: PlanningWorkspaceModel, context: Pla
   const input = context.query || {};
   const query = normalizePlanningBoardQuery({ ...input, filters: input.filters || preference?.planningFilters });
   const queryKey = planningBoardQueryKey(query);
-  const revision = digest([model.items, model.relationships, model.blockers, model.people, model.sprints]);
+  const revision = digest([model.items, model.relationships, model.blockers, model.people]);
   const statuses: readonly TaskStatus[] = DELIVERY_STATUSES;
   const column = input.column || (input.continuation ? "Erledigt" : undefined);
   if (column && !statuses.includes(column)) return { status: "staleContinuation" };

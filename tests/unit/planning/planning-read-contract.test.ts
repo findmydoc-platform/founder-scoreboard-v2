@@ -4,7 +4,6 @@ import { DEFAULT_PLANNING_FILTERS } from "@/features/planning/model/planning-boa
 import { buildPlanningBoardViewModel } from "@/features/planning/model/planning-board-view-model";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { groupDirectChildrenByParent, taskChildProgress } from "@/features/tasks/model/task-card-presentation";
-import { sprintObjectionWindowState } from "@/lib/sprint-review-window";
 import { isActiveDeputy, taskBelongsToProfile } from "@/lib/platform";
 import type { PlanningFilterPreferences, PlanningShellState, Profile, Task } from "@/lib/types";
 
@@ -13,7 +12,6 @@ function completeFixture(): PlanningShellState {
     ...emptyPlanningShellState,
     profiles: fixture.profiles.map(profile => ({ orgRole: "", githubLogin: "", ...profile })) as Profile[],
     tasks: fixture.tasks.map(task => ({ ...fixture.taskDefaults, placement: "board", ...task })) as Task[],
-    sprints: fixture.sprints as PlanningShellState["sprints"],
     taskRelations: fixture.relationships as PlanningShellState["taskRelations"],
   };
 }
@@ -45,12 +43,6 @@ test("deputy authority expires by date without requiring a source write", () => 
   const deputy = { platformRole: "deputy" as const, deputyFor: "fixture-reviewer", deputyActiveFrom: activeFrom, deputyActiveUntil: activeUntil };
   expect(isActiveDeputy(deputy, "2026-11-13")).toBe(atDate);
   expect(isActiveDeputy(deputy, "2026-11-14")).toBe(nextDate);
-});
-
-test("objection validity expires after its inclusive deadline without a write", () => {
-  const { endDate, dueAt, atDeadline, afterDeadline } = fixture.expected.objectionWindow;
-  expect(sprintObjectionWindowState(endDate, dueAt, new Date("2026-11-13T12:00:00Z")).open).toBe(atDeadline);
-  expect(sprintObjectionWindowState(endDate, dueAt, new Date("2026-11-13T12:00:00.001Z")).open).toBe(afterDeadline);
 });
 
 test.each(fixture.ownershipCases)("ownership preserves $name", ({ task, belongs }) => {

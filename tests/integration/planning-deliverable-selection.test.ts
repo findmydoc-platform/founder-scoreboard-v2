@@ -13,26 +13,25 @@ import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-
 
 test("real Deliverable selection preserves the frozen complete reference and independent literal expectations before its page limit", async () => {
   await withPlanningCredentialDatabase(async ({ db, local }) => {
-    const taskIds = fixture.tasks.map(task => task.id), profileIds = fixture.profiles.map(profile => profile.id), sprintIds = fixture.sprints.map(sprint => sprint.id);
-    expect((await db.query("select id from public.tasks where id=any($1) union all select id from public.profiles where id=any($2) union all select id from public.sprints where id=any($3)", [taskIds, profileIds, sprintIds])).rows).toEqual([]);
+    const taskIds = fixture.tasks.map(task => task.id), profileIds = fixture.profiles.map(profile => profile.id);
+    expect((await db.query("select id from public.tasks where id=any($1) union all select id from public.profiles where id=any($2)", [taskIds, profileIds])).rows).toEqual([]);
     await db.query("begin");
     try {
       for (const profile of fixture.profiles) await db.query("insert into public.profiles(id,name,platform_role) values($1,$2,$3)", [profile.id, profile.name, profile.platformRole]);
-      for (const sprint of fixture.sprints) await db.query("insert into public.sprints(id,project_id,name,status,start_date,end_date) values($1,'findmydoc-founder-execution',$2,$3,$4,$5)", [sprint.id, sprint.name, sprint.status, sprint.startDate, sprint.endDate]);
       const tasks = fixture.tasks.map(task => {
         const source = { ...fixture.taskDefaults, ...task };
         return { ...source, placement: source.taskType === "deliverable" ? source.id === "fixture-unscheduled" ? "backlog" : "board" : null };
       }) as Task[];
       for (const task of tasks) {
-        await db.query(`insert into public.tasks(id,project_id,title,description,status,priority,assignee,owner,workstream,fixed_date,target_date,definition_of_done,task_type,parent_task_id,approval_status,sprint_id,review_status,review_owner_profile_id,score_final,github_repo,github_issue_number,github_issue_url,issue_number,issue_url,evidence_link,sort_order,updated_at,placement)
-          values($1,'findmydoc-founder-execution',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,
-        [task.id, task.title, task.description, task.status, task.priority, task.assigneeId || null, task.ownerId || null, task.workstream, task.fixedDate || null, task.targetDate || null, task.definitionOfDone, task.taskType, task.parentTaskId || null, task.approvalStatus, task.sprintId || null, task.reviewStatus, task.reviewOwnerProfileId || null, task.scoreFinal, task.githubRepo || null, task.githubIssueNumber, task.githubIssueUrl || null, String(task.issueNumber || ""), task.issueUrl || null, task.evidenceLink || null, task.order, task.updatedAt,
+        await db.query(`insert into public.tasks(id,project_id,title,description,status,priority,assignee,owner,workstream,fixed_date,target_date,task_type,parent_task_id,approval_status,github_repo,github_issue_number,github_issue_url,issue_number,issue_url,evidence_link,sort_order,updated_at,placement)
+          values($1,'findmydoc-founder-execution',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+        [task.id, task.title, task.description, task.status, task.priority, task.assigneeId || null, task.ownerId || null, task.workstream, task.fixedDate || null, task.targetDate || null, task.taskType, task.parentTaskId || null, task.approvalStatus, task.githubRepo || null, task.githubIssueNumber, task.githubIssueUrl || null, String(task.issueNumber || ""), task.issueUrl || null, task.evidenceLink || null, task.order, task.updatedAt,
           task.placement]);
         if (task.strategy) await db.query("insert into public.planning_item_strategy(task_id,goal) values($1,$2)", [task.id, task.strategy.goal]);
         if (task.dependsOn) await db.query("insert into public.task_dependencies(task_id,note) values($1,$2)", [task.id, task.dependsOn]);
       }
       for (const edge of fixture.relationships) await db.query("insert into public.task_relationship_edges(task_id,related_task_id,relation_type) values($1,$2,$3)", [edge.taskId, edge.relatedTaskId, edge.relationType]);
-      const data = { ...emptyPlanningShellState, tasks, profiles: fixture.profiles, sprints: fixture.sprints, taskRelations: fixture.relationships } as PlanningShellState;
+      const data = { ...emptyPlanningShellState, tasks, profiles: fixture.profiles, taskRelations: fixture.relationships } as PlanningShellState;
       const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
       const legacyClient = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
       // The public provider cannot see this transaction's uncommitted fixture.
@@ -73,7 +72,6 @@ test("real Deliverable selection preserves the frozen complete reference and ind
       await db.query("rollback");
       await db.query("select set_config('founderops.trash_lifecycle_write','on',false)");
       await db.query("delete from public.tasks where id=any($1)", [taskIds]);
-      await db.query("delete from public.sprints where id=any($1)", [sprintIds]);
       await db.query("delete from public.profiles where id=any($1)", [profileIds]);
     }
   });
