@@ -71,7 +71,7 @@ export const viewTabs: Array<{ id: ViewMode; label: string; icon: typeof Columns
 ];
 
 export const workspaceLabels: Record<Workspace, string> = {
-  planning: "Projekt",
+  planning: "Kanban",
   backlog: "Backlog",
   "decision-log": "Decision Log",
   events: "Termine & Erinnerungen",
@@ -86,7 +86,7 @@ export const workspaceLabels: Record<Workspace, string> = {
 
 export const workspaceDescriptions: Record<Workspace, string> = {
   planning: "Eingeplante Aufgaben nach Arbeitsstatus.",
-  backlog: "Priorisiert Aufgaben, bereitet Vorschläge vor und ordnet freigegebene Deliverables Sprints zu.",
+  backlog: "Sammelt Aufgaben, zeigt ihre Hierarchie und bereitet sie fürs Kanban vor.",
   "decision-log": "Unternehmensentscheidungen · Notion ist die Quelle der Wahrheit.",
   events: "Zeigt wichtige Termine, Zielgruppen und Erinnerungen.",
   sprint: "Zeigt Weekly Updates, Punkte, Review-Reife und Sprintabschluss.",

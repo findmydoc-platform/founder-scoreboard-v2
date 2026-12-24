@@ -19,7 +19,6 @@ const workspaceRoutes = await importTestModule(
       Bell: icon,
       BookOpenCheck: icon,
       CalendarClock: icon,
-      GanttChart: icon,
       LayoutDashboard: icon,
       Link2: icon,
       ListOrdered: icon,
@@ -48,19 +47,15 @@ const currentProfile = {
   notificationsEnabled: true,
 };
 
-test("workspace routes include every navigable workspace while persisted defaults stay explicit", () => {
+test("Planning navigation exposes Kanban and Backlog, with old Sprint links resolving to Planning", () => {
   assert.deepEqual(
-    workspaceRoutes.workspaceRoutes.map((route) => route.id),
-    [...workspacePreferences.appWorkspaceIds],
+    workspaceRoutes.appNavItems.filter((route) => route.navigationSection === "planning").map(({ label, href }) => ({ label, href })),
+    [{ label: "Kanban", href: "/planning" }, { label: "Backlog", href: "/backlog" }],
   );
-
-  for (const workspace of workspacePreferences.persistedWorkspaceIds) {
-    assert.equal(
-      workspacePreferences.rootWorkspaceFromPreference(workspace),
-      workspace === "projects" ? "backlog" : workspace,
-    );
-  }
-
+  assert.equal(workspaceRoutes.appNavItems.some((route) => route.href === "/sprint"), false);
+  assert.equal(workspaceRoutes.workspacePath("sprint"), "/planning");
+  assert.equal(workspacePreferences.rootWorkspaceFromPreference("sprint"), "planning");
+  assert.equal(workspacePreferences.rootWorkspaceFromPreference("projects"), "backlog");
   assert.equal(workspacePreferences.appWorkspaceFromValue("decision-log"), "decision-log");
   assert.equal(workspacePreferences.rootWorkspaceFromPreference("decision-log"), "planning");
 });
