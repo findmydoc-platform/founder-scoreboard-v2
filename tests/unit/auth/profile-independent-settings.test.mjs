@@ -41,13 +41,17 @@ function expectNoPlanningEnumeration() {
   expect(reads.filter(read => ["active_tasks", "planning_item_strategy", "planning_item_raci_assignments", "task_links"].includes(read.table))).toEqual([]);
   const notificationRead = reads.find(read => read.table === "notification_preferences");
   expect(notificationRead.query.get("channel")).toBe("eq.google_chat");
+  expect(notificationRead.query.get("event_type")).toContain("task.mention");
+  expect(notificationRead.query.get("event_type")).toContain("event.upcoming");
+  expect(reads.find(read => read.table === "profiles").query.get("select").split(",")).not.toContain("weekly_capacity");
+  expect(reads.find(read => read.table === "projects").query.get("select").split(",")).not.toContain("review_objection_window_hours");
   expect(notificationRead.query.get("order")).toBe("profile_id.asc");
   expect(notificationRead.query.has("profile_id")).toBe(false);
 }
 function expectPreferences(preferences) {
   expect(preferences.map(row => row.profileId)).toEqual(profileIds);
   for (const id of profileIds) expect(preferences.find(row => row.profileId === id)).toMatchObject({
-    planningFilters: { initiativeId: `${id}-saved-filter-outside-options` }, expandedInitiativeIds: [`${id}-saved-expanded-outside-options`],
+    planningFilters: { initiativeId: `${id}-saved-filter-outside-options` }, persistenceBasis: { expanded_item_ids: [`${id}-saved-expanded-outside-options`] },
   });
 }
 
@@ -58,7 +62,10 @@ it("Profile API retains complete authorized settings and off-page preferences wh
   const body = await response.json();
   expect(body.currentProfile).toMatchObject({ id: "synthetic-profile", platformRole: "founder" });
   expect(body.model.people.map(row => row.id)).toEqual(profileIds);
-  expect(body.model.people[0]).toMatchObject({ focus: "Independent focus", weeklyCapacity: 37, persistenceBasis: { platform_role: "founder", weekly_capacity: 37 } });
+  expect(body.model.people[0]).toMatchObject({ focus: "Independent focus", persistenceBasis: { platform_role: "founder" } });
+  expect(body.model.people[0]).not.toHaveProperty("weeklyCapacity");
+  expect(body.model.people[0].persistenceBasis).not.toHaveProperty("weekly_capacity");
+  expect(body.model.project).not.toHaveProperty("reviewObjectionWindowHours");
   expectPreferences(body.model.preferences);
   expect(body.model.notificationPreferences.map(row => row.profileId)).toEqual(profileIds);
   expect(body.model.initiatives).toEqual([]);
@@ -87,7 +94,7 @@ it("direct Profile SSR publishes complete independent settings without waiting f
   expect(page.props.initialProtectedDataLoaded).toBe(true);
   expect(page.props.initialCurrentProfile).toMatchObject({ id: "synthetic-profile", platformRole: "founder" });
   expect(page.props.initialData.profiles.map(row => row.id)).toEqual(profileIds);
-  expect(page.props.initialData.profiles[0]).toMatchObject({ focus: "Independent focus", weeklyCapacity: 37 });
+  expect(page.props.initialData.profiles[0]).toMatchObject({ focus: "Independent focus" });
   expectPreferences(page.props.initialData.profileUiPreferences);
   expect(page.props.initialData.notificationPreferences.map(row => row.profileId)).toEqual(profileIds);
   expect(page.props.initialData.tasks).toEqual([]);

@@ -5,7 +5,7 @@ import { emptyPlanningShellState } from "@/features/planning/model/planning-shel
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
 import type { Profile, Task } from "@/lib/types";
 
-const ceo = { id: "ceo", name: "Ada", platformRole: "ceo", orgRole: "CEO", focus: "Before", weeklyCapacity: 20 } as Profile;
+const ceo = { id: "ceo", name: "Ada", platformRole: "ceo", orgRole: "CEO", focus: "Before" } as Profile;
 const founder = { ...ceo, id: "founder", name: "Bea", platformRole: "founder", orgRole: "Founder" } as Profile;
 const task = { id: "task", title: "Before", updatedAt: "r1" } as Task;
 const initial = { ...emptyPlanningShellState, profiles: [ceo, founder], tasks: [task] };
@@ -56,30 +56,30 @@ test("a delayed own-settings acknowledgement does not replace independently conf
   const own = deferred<{ profile: Profile; notificationPreferences: [] }>();
   const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
     saveTask: async () => ({ task }),
-    readWorkspace: async () => ({ data: { ...initial, profiles: [{ ...ceo, focus: "Confirmed own", weeklyCapacity: 30 }, founder] } }),
-    saveTeamProfile: async () => ({ id: ceo.id, weeklyCapacity: 30 }), saveOwnProfileSettings: () => own.promise,
+    readWorkspace: async () => ({ data: { ...initial, profiles: [{ ...ceo, focus: "Confirmed own", orgRole: "Operations" }, founder] } }),
+    saveTeamProfile: async () => ({ id: ceo.id, orgRole: "Operations" }), saveOwnProfileSettings: () => own.promise,
   } });
   const savingOwn = planning.saveOwnProfileSettings(ceo.id, { profilePatch: { focus: "Confirmed own" } });
-  await planning.saveTeamProfile(ceo.id, { weeklyCapacity: 30 });
+  await planning.saveTeamProfile(ceo.id, { orgRole: "Operations" });
   own.resolve({ profile: { ...ceo, focus: "Confirmed own" }, notificationPreferences: [] });
   await savingOwn;
-  expect(planning.profileSettings(ceo.id).profile).toMatchObject({ focus: "Confirmed own", weeklyCapacity: 30 });
-  expect(planning.team().profiles.find(profile => profile.id === ceo.id)).toMatchObject({ focus: "Confirmed own", weeklyCapacity: 30 });
+  expect(planning.profileSettings(ceo.id).profile).toMatchObject({ focus: "Confirmed own", orgRole: "Operations" });
+  expect(planning.team().profiles.find(profile => profile.id === ceo.id)).toMatchObject({ focus: "Confirmed own", orgRole: "Operations" });
 });
 
 test("an own-settings confirmation protects only its fields from a delayed Team read", async () => {
   const read = deferred<typeof initial>();
   const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data: await read.promise, coverage: { profiles: "complete", profileUiPreferences: "complete", notificationPreferences: "complete" } }),
-    saveTeamProfile: async () => ({ id: ceo.id, weeklyCapacity: 30 }),
-    saveOwnProfileSettings: async () => ({ profile: { ...ceo, focus: "Confirmed own", weeklyCapacity: 35 }, notificationPreferences: [] }),
+    saveTeamProfile: async () => ({ id: ceo.id, orgRole: "Operations" }),
+    saveOwnProfileSettings: async () => ({ profile: { ...ceo, focus: "Confirmed own", orgRole: "Product" }, notificationPreferences: [] }),
   } });
-  const savingTeam = planning.saveTeamProfile(ceo.id, { weeklyCapacity: 30 });
+  const savingTeam = planning.saveTeamProfile(ceo.id, { orgRole: "Operations" });
   await Promise.resolve();
   await planning.saveOwnProfileSettings(ceo.id, { profilePatch: { focus: "Confirmed own" } });
-  read.resolve({ ...initial, profiles: [{ ...ceo, weeklyCapacity: 35 }, founder] });
+  read.resolve({ ...initial, profiles: [{ ...ceo, orgRole: "Product" }, founder] });
   await savingTeam;
-  expect(planning.profileSettings(ceo.id).profile).toMatchObject({ focus: "Confirmed own", weeklyCapacity: 35 });
+  expect(planning.profileSettings(ceo.id).profile).toMatchObject({ focus: "Confirmed own", orgRole: "Product" });
   expect(planning.team().readStatus).toBe("stale");
 });
 
@@ -89,12 +89,12 @@ test("rejecting a Team edit preserves a concurrent own-settings confirmation, pr
     saveTask: async () => ({ task: { ...task, title: "Independent", updatedAt: "r2" } }), readWorkspace: async () => ({ data: initial }), saveTeamProfile: () => rejected.promise,
     saveOwnProfileSettings: async () => ({ profile: { ...ceo, focus: "Confirmed own" }, notificationPreferences: [] }),
   } });
-  const saving = planning.saveTeamProfile(founder.id, { weeklyCapacity: 35 });
+  const saving = planning.saveTeamProfile(founder.id, { orgRole: "Product" });
   await planning.saveOwnProfileSettings(ceo.id, { profilePatch: { focus: "Confirmed own" } });
   await planning.saveTask(task, { title: "Independent" });
   rejected.reject(Object.assign(new Error("Only the CEO"), { status: 403 }));
   await expect(saving).resolves.toMatchObject({ ok: false, kind: "rejected", status: 403 });
-  expect(planning.team().profiles.find(profile => profile.id === founder.id)?.weeklyCapacity).toBe(20);
+  expect(planning.team().profiles.find(profile => profile.id === founder.id)?.orgRole).toBe("Founder");
   expect(planning.profileSettings(ceo.id).profile?.focus).toBe("Confirmed own");
   expect(planning.taskDetail(task.id).task?.title).toBe("Independent");
 });
@@ -102,13 +102,13 @@ test("rejecting a Team edit preserves a concurrent own-settings confirmation, pr
 test("a lost Team save keeps the submission and a matching safe read cannot confirm it or repeat the write", async () => {
   let writes = 0;
   const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
-    saveTask: async () => ({ task }), readWorkspace: async () => ({ data: { ...initial, profiles: [ceo, { ...founder, weeklyCapacity: 35 }] } }),
+    saveTask: async () => ({ task }), readWorkspace: async () => ({ data: { ...initial, profiles: [ceo, { ...founder, orgRole: "Product" }] } }),
     saveTeamProfile: async () => { writes++; throw new Error("Lost response"); },
   } });
-  await expect(planning.saveTeamProfile(founder.id, { weeklyCapacity: 35 })).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
+  await expect(planning.saveTeamProfile(founder.id, { orgRole: "Product" })).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
   await planning.checkTeamProfile(founder.id);
-  expect(planning.team().saves).toMatchObject([{ profileId: founder.id, phase: "unconfirmed", submitted: { weeklyCapacity: 35 }, checkStatus: "checked" }]);
-  await expect(planning.saveTeamProfile(founder.id, { weeklyCapacity: 40 })).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
+  expect(planning.team().saves).toMatchObject([{ profileId: founder.id, phase: "unconfirmed", submitted: { orgRole: "Product" }, checkStatus: "checked" }]);
+  await expect(planning.saveTeamProfile(founder.id, { orgRole: "Delivery" })).resolves.toMatchObject({ ok: false, kind: "unconfirmed" });
   expect(writes).toBe(1);
 });
 
@@ -119,9 +119,9 @@ test.each([null, "other-account"])("Team operations and membership cannot publis
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data: initial }), saveTeamProfile: () => write.promise,
     subscribeSession: listener => { replace = listener; return () => {}; },
   } });
-  const saving = planning.saveTeamProfile(founder.id, { weeklyCapacity: 35 });
+  const saving = planning.saveTeamProfile(founder.id, { orgRole: "Product" });
   replace(account);
-  write.resolve({ id: founder.id, weeklyCapacity: 35 });
+  write.resolve({ id: founder.id, orgRole: "Product" });
   await expect(saving).resolves.toMatchObject({ ok: false, kind: "sessionSuperseded" });
   expect(planning.team()).toMatchObject({ profiles: [], saves: [], readStatus: "not-loaded", completeness: "none" });
 });
@@ -133,10 +133,10 @@ test("Team editing cannot optimistically publish fields outside its existing gov
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data: initial }),
     saveTeamProfile: async (_id, patch) => { submitted = patch; return write.promise; },
   } });
-  const saving = planning.saveTeamProfile(founder.id, { weeklyCapacity: 35, focus: "Outside contract" } as never);
+  const saving = planning.saveTeamProfile(founder.id, { orgRole: "Product", weeklyCapacity: 35, focus: "Outside contract" } as never);
   expect(planning.team().profiles.find(profile => profile.id === founder.id)?.focus).toBe("Before");
-  expect(submitted).toEqual({ weeklyCapacity: 35 });
-  write.resolve({ id: founder.id, weeklyCapacity: 35 });
+  expect(submitted).toEqual({ orgRole: "Product" });
+  write.resolve({ id: founder.id, orgRole: "Product" });
   await saving;
 });
 
@@ -214,7 +214,14 @@ test("an editor retains its displayed basis, stops a known overlap and requires 
 });
 
 test("an editor submits only dirty fields and preserves unrelated accepted preferences", async () => {
-  const preference = { profileId: ceo.id, defaultWorkspace: "planning", defaultTaskView: "board", planningFilters: defaultFilters(), expandedInitiativeIds: [], createdAt: "", updatedAt: "" } as import("@/lib/types").ProfileUiPreference;
+  const rawPreferences = {
+    default_workspace: "reviews", default_task_view: "table", expanded_item_ids: ["historical"],
+    planning_filters: { sprintId: "previous", quick: ["week", "mine"], initiativeId: "retained" },
+  };
+  const preference = {
+    profileId: ceo.id, defaultWorkspace: "planning", planningFilters: defaultFilters(rawPreferences.planning_filters),
+    persistenceBasis: rawPreferences, createdAt: "", updatedAt: "",
+  };
   let data = { ...initial, profileUiPreferences: [preference] };
   let sent: unknown;
   const { planning } = createPlanningState({ userId: "account", initialData: data, initialWorkspace: "profile", adapter: {
@@ -225,7 +232,8 @@ test("an editor submits only dirty fields and preserves unrelated accepted prefe
   data = { ...data, profiles: [{ ...ceo, color: "#f00" }, founder], profileUiPreferences: [{ ...preference, planningFilters: { ...preference.planningFilters } }] };
   await planning.refreshWorkspace("profile");
   await editor.save({ profilePatch: { focus: "Draft", color: ceo.color }, uiPreferences: { ...preference, planningFilters: { ...preference.planningFilters, query: "mine" } } });
-  expect(sent).toMatchObject({ profilePatch: { focus: "Draft" }, uiPreferences: { planningFilters: { query: "mine" } } });
+  expect(sent).toMatchObject({ profilePatch: { focus: "Draft" }, uiPreferences: { planningFilters: { query: "mine", initiativeId: "retained", quick: ["mine"] } }, expected: { ui: rawPreferences } });
+  expect(Object.keys((sent as { uiPreferences: object }).uiPreferences).sort()).toEqual(["defaultWorkspace", "planningFilters"]);
   expect((sent as {profilePatch: object}).profilePatch).not.toHaveProperty("color");
 });
 
@@ -235,14 +243,14 @@ test("Team editors preserve a rejected server CAS draft and bind conscious resav
   let expected: unknown;
   const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data, coverage: { profiles: "complete", profileUiPreferences: "complete", notificationPreferences: "complete" } }),
-    saveTeamProfile: async (_id, patch, basis) => { writes++; expected = basis; if (writes === 1) { data = { ...initial, profiles: [ceo, { ...founder, weeklyCapacity: 28 }] }; throw Object.assign(new Error("Foreign change"), { status: 409, code: "profile_revision_conflict" }); } return { id: founder.id, ...patch }; },
+    saveTeamProfile: async (_id, patch, basis) => { writes++; expected = basis; if (writes === 1) { data = { ...initial, profiles: [ceo, { ...founder, orgRole: "Engineering" }] }; throw Object.assign(new Error("Foreign change"), { status: 409, code: "profile_revision_conflict" }); } return { id: founder.id, ...patch }; },
   } });
   const editor = planning.beginTeamProfileEdit(founder);
-  await expect(editor.save({ weeklyCapacity: 35 })).resolves.toMatchObject({ ok: false, kind: "versionConflict" });
-  expect(editor.view()).toMatchObject({ phase: "conflict", current: { weeklyCapacity: 28 }, canResave: true });
-  await editor.resave({ weeklyCapacity: 35 });
+  await expect(editor.save({ orgRole: "Product" })).resolves.toMatchObject({ ok: false, kind: "versionConflict" });
+  expect(editor.view()).toMatchObject({ phase: "conflict", current: { orgRole: "Engineering" }, canResave: true });
+  await editor.resave({ orgRole: "Product" });
   expect(writes).toBe(2);
-  expect(expected).toMatchObject({ weekly_capacity: 28 });
+  expect(expected).toMatchObject({ org_role: "Engineering" });
 });
 
 
@@ -255,37 +263,37 @@ test("a second accepted change invalidates the reviewed rebase and unavailable r
     saveTeamProfile: async (_id, patch) => { writes++; return { id: founder.id, ...patch }; },
   } });
   const editor = planning.beginTeamProfileEdit(founder);
-  data = { ...initial, profiles: [ceo, { ...founder, weeklyCapacity: 28 }] };
+  data = { ...initial, profiles: [ceo, { ...founder, orgRole: "Engineering" }] };
   await planning.refreshWorkspace("team");
   available = false;
-  await expect(editor.save({ weeklyCapacity: 35 })).resolves.toMatchObject({ kind: "versionConflict" });
+  await expect(editor.save({ orgRole: "Product" })).resolves.toMatchObject({ kind: "versionConflict" });
   expect(editor.view().canResave).toBe(false);
-  await expect(editor.resave({ weeklyCapacity: 35 })).resolves.toMatchObject({ kind: "versionConflict" });
+  await expect(editor.resave({ orgRole: "Product" })).resolves.toMatchObject({ kind: "versionConflict" });
   expect(writes).toBe(0);
   available = true;
   await editor.refreshConflict();
   expect(editor.view().canResave).toBe(true);
-  data = { ...initial, profiles: [ceo, { ...founder, weeklyCapacity: 32 }] };
+  data = { ...initial, profiles: [ceo, { ...founder, orgRole: "Design" }] };
   await planning.refreshWorkspace("team");
-  await expect(editor.resave({ weeklyCapacity: 35 })).resolves.toMatchObject({ kind: "versionConflict" });
+  await expect(editor.resave({ orgRole: "Product" })).resolves.toMatchObject({ kind: "versionConflict" });
   expect(writes).toBe(0);
-  expect(editor.view().current?.weeklyCapacity).toBe(32);
+  expect(editor.view().current?.orgRole).toBe("Design");
 });
 
 test("closing an editor does not discard its pending write, while the closed handle cannot start another write", async () => {
   const pending = deferred<Partial<Profile> & { id: string }>();
   let writes = 0;
   const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
-    saveTask: async () => ({ task }), readWorkspace: async () => ({ data: { ...initial, profiles: [ceo, { ...founder, weeklyCapacity: 35 }] } }),
+    saveTask: async () => ({ task }), readWorkspace: async () => ({ data: { ...initial, profiles: [ceo, { ...founder, orgRole: "Product" }] } }),
     saveTeamProfile: async () => { writes++; return pending.promise; },
   } });
   const editor = planning.beginTeamProfileEdit(founder);
-  const saving = editor.save({ weeklyCapacity: 35 });
+  const saving = editor.save({ orgRole: "Product" });
   editor.close();
-  pending.resolve({ id: founder.id, weeklyCapacity: 35 });
+  pending.resolve({ id: founder.id, orgRole: "Product" });
   await saving;
-  expect(planning.team().profiles.find(profile => profile.id === founder.id)?.weeklyCapacity).toBe(35);
-  await expect(editor.save({ weeklyCapacity: 40 })).resolves.toMatchObject({ kind: "sessionSuperseded" });
+  expect(planning.team().profiles.find(profile => profile.id === founder.id)?.orgRole).toBe("Product");
+  await expect(editor.save({ orgRole: "Delivery" })).resolves.toMatchObject({ kind: "sessionSuperseded" });
   expect(writes).toBe(1);
 });
 
@@ -298,30 +306,30 @@ test("an editor from a replaced account cannot dispatch and an uncertain editor 
     saveTeamProfile: async () => { writes++; throw new Error("Lost response"); },
   } });
   const editor = planning.beginTeamProfileEdit(founder);
-  await expect(editor.save({ weeklyCapacity: 35 })).resolves.toMatchObject({ kind: "unconfirmed" });
+  await expect(editor.save({ orgRole: "Product" })).resolves.toMatchObject({ kind: "unconfirmed" });
   await editor.refreshConflict();
-  await expect(editor.resave({ weeklyCapacity: 35 })).resolves.toMatchObject({ kind: "unconfirmed" });
+  await expect(editor.resave({ orgRole: "Product" })).resolves.toMatchObject({ kind: "unconfirmed" });
   replace("replacement");
-  await expect(editor.save({ weeklyCapacity: 40 })).resolves.toMatchObject({ kind: "sessionSuperseded" });
+  await expect(editor.save({ orgRole: "Delivery" })).resolves.toMatchObject({ kind: "sessionSuperseded" });
   expect(editor.view()).toMatchObject({ phase: "ended", current: null, canResave: false });
   expect(writes).toBe(1);
 });
 
 test("profile acceptance retains the raw basis only for the same accepted fields", async () => {
-  const before = { ...ceo, persistenceBasis: { focus: "Before", weekly_capacity: 20, profile_color: null } };
+  const before = { ...ceo, persistenceBasis: { focus: "Before", org_role: "CEO", profile_color: null } };
   const read = deferred<typeof initial>();
   let sent: unknown;
   let reads = 0;
   const { planning } = createPlanningState({ userId: "account", initialData: { ...initial, profiles: [before, founder] }, initialWorkspace: "team", adapter: {
-    saveTask: async () => ({ task }), readWorkspace: async () => ({ data: ++reads === 1 ? await read.promise : { ...initial, profiles: [{ ...before, focus: "Own", weeklyCapacity: 35, persistenceBasis: { focus: "Own", weekly_capacity: 35, profile_color: null } }, founder] } }),
-    saveOwnProfileSettings: async patch => { sent = patch; return { profile: { ...before, focus: patch.profilePatch?.focus, persistenceBasis: { focus: patch.profilePatch?.focus || null, weekly_capacity: 20, profile_color: null } }, notificationPreferences: [] }; },
+    saveTask: async () => ({ task }), readWorkspace: async () => ({ data: ++reads === 1 ? await read.promise : { ...initial, profiles: [{ ...before, focus: "Own", orgRole: "Product", persistenceBasis: { focus: "Own", org_role: "Product", profile_color: null } }, founder] } }),
+    saveOwnProfileSettings: async patch => { sent = patch; return { profile: { ...before, focus: patch.profilePatch?.focus, persistenceBasis: { focus: patch.profilePatch?.focus || null, org_role: "CEO", profile_color: null } }, notificationPreferences: [] }; },
   } });
   const oldRead = planning.refreshWorkspace("team");
   await planning.saveOwnProfileSettings(ceo.id, { profilePatch: { focus: "Own" } });
-  read.resolve({ ...initial, profiles: [{ ...before, weeklyCapacity: 35, persistenceBasis: { focus: "Before", weekly_capacity: 35, profile_color: null } }, founder] });
+  read.resolve({ ...initial, profiles: [{ ...before, orgRole: "Product", persistenceBasis: { focus: "Before", org_role: "Product", profile_color: null } }, founder] });
   await oldRead;
   const shown = planning.profileSettings(ceo.id).profile!;
-  expect(shown.persistenceBasis).toMatchObject({ focus: "Own", weekly_capacity: 35, profile_color: null });
+  expect(shown.persistenceBasis).toMatchObject({ focus: "Own", org_role: "Product", profile_color: null });
   const editor = planning.beginOwnProfileEdit({ profile: shown, uiPreference: null, notificationPreferences: [] });
   await editor.save({ profilePatch: { color: "#2563eb" } });
   expect(sent).toMatchObject({ expected: { profile: { profile_color: null } } });
@@ -349,17 +357,17 @@ test("a late followup for an earlier confirmed Team write cannot replace a newer
   let writes = 0;
   const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data: await read.promise, coverage: { profiles: "complete", profileUiPreferences: "complete", notificationPreferences: "complete" } }),
-    saveTeamProfile: async () => ++writes === 1 ? { id: founder.id, weeklyCapacity: 30 } : secondWrite.promise,
+    saveTeamProfile: async () => ++writes === 1 ? { id: founder.id, orgRole: "Operations" } : secondWrite.promise,
   } });
-  const first = planning.saveTeamProfile(founder.id, { weeklyCapacity: 30 });
+  const first = planning.saveTeamProfile(founder.id, { orgRole: "Operations" });
   await Promise.resolve();
-  const second = planning.saveTeamProfile(founder.id, { weeklyCapacity: 40 });
-  read.resolve({ ...initial, profiles: [ceo, { ...founder, weeklyCapacity: 30 }] });
+  const second = planning.saveTeamProfile(founder.id, { orgRole: "Delivery" });
+  read.resolve({ ...initial, profiles: [ceo, { ...founder, orgRole: "Operations" }] });
   await first;
-  expect(planning.team().saves).toMatchObject([{ phase: "saving", submitted: { weeklyCapacity: 40 } }]);
+  expect(planning.team().saves).toMatchObject([{ phase: "saving", submitted: { orgRole: "Delivery" } }]);
   secondWrite.reject(new Error("Lost response"));
   await second;
-  expect(planning.team().saves).toMatchObject([{ phase: "unconfirmed", submitted: { weeklyCapacity: 40 } }]);
+  expect(planning.team().saves).toMatchObject([{ phase: "unconfirmed", submitted: { orgRole: "Delivery" } }]);
 });
 
 
@@ -369,9 +377,9 @@ test("a new editor cannot replace a retained unknown operation with a local comp
     saveTask: async () => ({ task }), readWorkspace: async () => ({ data: initial }),
     saveTeamProfile: async () => { writes++; throw new Error("Lost response"); },
   } });
-  await planning.saveTeamProfile(founder.id, { weeklyCapacity: 35 });
+  await planning.saveTeamProfile(founder.id, { orgRole: "Product" });
   const editor = planning.beginTeamProfileEdit(planning.team().profiles.find(profile => profile.id === founder.id)!);
-  await expect(editor.save({ weeklyCapacity: 40 })).resolves.toMatchObject({ kind: "unconfirmed" });
-  expect(planning.team().saves).toMatchObject([{ phase: "unconfirmed", submitted: { weeklyCapacity: 35 } }]);
+  await expect(editor.save({ orgRole: "Delivery" })).resolves.toMatchObject({ kind: "unconfirmed" });
+  expect(planning.team().saves).toMatchObject([{ phase: "unconfirmed", submitted: { orgRole: "Product" } }]);
   expect(writes).toBe(1);
 });

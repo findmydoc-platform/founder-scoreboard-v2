@@ -5,7 +5,7 @@ import { notificationEventLabel } from "@/lib/notification-policy";
 import type { PlanningShellState } from "@/lib/types";
 import type { OwnProfileSettingsPatch } from "./profile-settings-contract";
 
-export function ownProfileSettingsValues(patch: OwnProfileSettingsPatch, data: Pick<PlanningShellState, "profiles" | "tasks" | "sprints">): [string, string][] {
+export function ownProfileSettingsValues(patch: OwnProfileSettingsPatch, data: Pick<PlanningShellState, "profiles" | "tasks">): [string, string][] {
   const values: [string, string][] = [];
   const profile = patch.profilePatch;
   if (profile && "focus" in profile) values.push(["Fokus", profile.focus || "Leer"]);
@@ -17,7 +17,7 @@ export function ownProfileSettingsValues(patch: OwnProfileSettingsPatch, data: P
   values.push(["Startbereich", workspaceRoutes.find(route => route.id === ui.defaultWorkspace)?.label || "Nicht verfügbar"]);
   const filters = ui.planningFilters;
   const profileName = (value: string) => value === "Alle" ? "Alle" : data.profiles.find(person => person.id === value || person.name === value)?.name || "Person nicht verfügbar";
-  const taskName = (value: string) => value === "Alle" ? "Alle" : data.tasks.find(task => task.id === value)?.title || "Aufgabe nicht verfügbar";
+  const taskName = (value: string) => value === "Alle" ? "Alle" : data.tasks.find(task => task.id === value)?.title || `Gespeicherte Initiative (${value})`;
   const filterLabels: Record<string, string> = { critical: "Kritisch", blocked: "Blockiert", github: "GitHub fehlt" };
   const label = (value: string) => !value || value === "Alle" ? "Alle" : filterLabels[value] || "Nicht verfügbar";
   values.push(
@@ -28,8 +28,7 @@ export function ownProfileSettingsValues(patch: OwnProfileSettingsPatch, data: P
     ["Filter: Suche", filters.query || "Leer"],
     ["Filter: Zieltermin von", filters.targetFrom ? formatDate(filters.targetFrom, { includeYear: true }) : "Offen"],
     ["Filter: Zieltermin bis", filters.targetTo ? formatDate(filters.targetTo, { includeYear: true }) : "Offen"],
-    ["Schnellfilter", filters.quick.map(value => quickFilters.find(filter => filter.id === value)?.label || "Filter nicht verfügbar").join(", ") || "Keine"],
-    ["Aufgeklappte Initiativen", ui.expandedInitiativeIds.map(id => data.tasks.find(task => task.id === id)?.title || "Initiative nicht verfügbar").join(", ") || "Keine"],
+    ["Schnellfilter", filters.quick.map(value => quickFilters.find(filter => filter.id === value)?.label || (value === "mine" ? "Meine Aufgaben" : "Filter nicht verfügbar")).join(", ") || "Keine"],
   );
   return values;
 }

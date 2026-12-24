@@ -77,7 +77,7 @@ test("saved Gantt entry opens Kanban with supported filters and no alternate rea
   expect(preferenceReads.length).toBeGreaterThan(0);
   expect(preferenceReads.every(binding => binding === "eq.synthetic-profile")).toBe(true);
   expect(page.props.initialData.profileUiPreferences).toEqual([
-    expect.objectContaining({ profileId: "synthetic-profile", defaultTaskView: "board" }),
+    expect.objectContaining({ profileId: "synthetic-profile", defaultWorkspace: "planning", persistenceBasis: expect.objectContaining({ default_task_view: "gantt", expanded_item_ids: [] }) }),
   ]);
   expect(completeReads).toEqual([]);
   expect(page.props.initialWorkspaceRead?.board?.query).toMatchObject({

@@ -31,7 +31,7 @@ export type PlanningItemRaciAssignment = {
   sortOrder: number;
 };
 
-export type ProfilePersistenceBasis = Partial<Record<"focus" | "profile_color" | "notifications_enabled" | "platform_role" | "org_role" | "weekly_capacity" | "deputy_for" | "deputy_active_from" | "deputy_active_until", string | number | boolean | null>>;
+export type ProfilePersistenceBasis = Partial<Record<"focus" | "profile_color" | "notifications_enabled" | "platform_role" | "org_role" | "deputy_for" | "deputy_active_from" | "deputy_active_until", string | number | boolean | null>>;
 
 export type Profile = {
   persistenceBasis?: ProfilePersistenceBasis;
@@ -44,7 +44,7 @@ export type Profile = {
   deputyActiveFrom?: string;
   deputyActiveUntil?: string;
   focus?: string;
-  weeklyCapacity: number;
+  weeklyCapacity?: number;
   color?: string;
   avatarUrl?: string;
   googleChatUserId?: string;
@@ -410,9 +410,7 @@ export type ProfileUiPreference = {
   persistenceBasis?: ProfileUiPersistenceBasis;
   profileId: string;
   defaultWorkspace: string;
-  defaultTaskView: "board";
   planningFilters: PlanningFilterPreferences;
-  expandedInitiativeIds: string[];
   createdAt: string;
   updatedAt: string;
 };

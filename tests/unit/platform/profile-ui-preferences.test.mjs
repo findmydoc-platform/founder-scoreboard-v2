@@ -78,8 +78,8 @@ test("new profiles start with neutral planning defaults instead of current contr
   });
 
   assert.equal(draft.defaultWorkspace, "planning");
-  assert.equal(draft.defaultTaskView, "board");
-  assert.deepEqual(draft.expandedInitiativeIds, []);
+  assert.equal(Object.hasOwn(draft, "defaultTaskView"), false);
+  assert.equal(Object.hasOwn(draft, "expandedInitiativeIds"), false);
   assert.deepEqual(draft.planningFilters, {
     query: "",
     assignee: "Alle",
@@ -112,9 +112,9 @@ test("saved profile preferences remain intact while legacy workspaces are normal
   });
 
   assert.equal(draft.defaultWorkspace, "planning");
-  assert.equal(draft.defaultTaskView, "board");
+  assert.equal(Object.hasOwn(draft, "defaultTaskView"), false);
   assert.deepEqual(draft.planningFilters, planningFilters);
-  assert.deepEqual(draft.expandedInitiativeIds, ["initiative-1"]);
+  assert.equal(Object.hasOwn(draft, "expandedInitiativeIds"), false);
 });
 
 test("profile preference reads use only canonical planning fields", () => {
@@ -130,14 +130,17 @@ test("profile preference reads use only canonical planning fields", () => {
 
   assert.equal(preference.planningFilters.initiativeId, "initiative-current");
   assert.equal(preference.planningFilters.assignee, "profile-2");
-  assert.deepEqual(preference.expandedInitiativeIds, ["initiative-1"]);
+  assert.equal(Object.hasOwn(preference, "expandedInitiativeIds"), false);
+  assert.equal(Object.hasOwn(preference, "defaultTaskView"), false);
+  assert.deepEqual(preference.persistenceBasis.expanded_item_ids, ["initiative-1"]);
 });
 
 
 test("profile read bases preserve nullable stored business values without copying credential or identity data", () => {
   const profile = planningProfileMappers.mapProfile({ id: "sebastian", name: "Founder", platform_role: "founder", org_role: null, focus: null, profile_color: null, notifications_enabled: null, weekly_capacity: 20, deputy_for: null, deputy_active_from: null, deputy_active_until: null, auth_user_id: "private-binding", github_access_token: "private-token" });
   assert.equal(profile.color, "#3b82f6");
-  assert.deepEqual(profile.persistenceBasis, { focus: null, profile_color: null, notifications_enabled: null, platform_role: "founder", org_role: null, weekly_capacity: 20, deputy_for: null, deputy_active_from: null, deputy_active_until: null });
+  assert.equal(Object.hasOwn(profile, "weeklyCapacity"), false);
+  assert.deepEqual(profile.persistenceBasis, { focus: null, profile_color: null, notifications_enabled: null, platform_role: "founder", org_role: null, deputy_for: null, deputy_active_from: null, deputy_active_until: null });
   assert.equal(JSON.stringify(profile).includes("private-binding"), false);
   assert.equal(JSON.stringify(profile).includes("private-token"), false);
   const preference = planningProfileMappers.mapProfileUiPreference({ profile_id: "sebastian", default_workspace: "reviews", default_task_view: "board", planning_filters: {}, expanded_item_ids: [], created_at: "before", updated_at: "before" });

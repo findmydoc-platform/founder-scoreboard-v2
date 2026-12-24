@@ -73,7 +73,7 @@ function fixture(empty = false, protectedBasis = false, summaryOnly = false) {
     items: [], relationships: [],
     people: protectedBasis ? [person, { ...person, id: "protected-directory-marker", name: "Synthetic private directory entry" }] : [person],
     sprints: protectedBasis ? [{ id: "protected-sprint-marker", name: "Synthetic private Sprint", status: "planning", startDate: "2026-11-16", endDate: "2026-11-22", reviewDueAt: "2026-11-23", scoreLocked: false }] : [],
-    preferences: protectedBasis ? [{ profileId: person.id, defaultWorkspace: "planning", defaultTaskView: "board", planningFilters: { ...query.filters, query: "protected-preference-marker" }, expandedInitiativeIds: ["protected-preference-marker"], createdAt: observedAt, updatedAt: observedAt }] : [],
+    preferences: protectedBasis ? [{ profileId: person.id, defaultWorkspace: "planning", planningFilters: { ...query.filters, query: "protected-preference-marker" }, createdAt: observedAt, updatedAt: observedAt }] : [],
     taskOmittedFields: ["description", "definitionOfDone"],
     coverage: { items: "partial", people: "complete", sprints: "complete", preferences: "complete", relationships: "partial" },
     board: {

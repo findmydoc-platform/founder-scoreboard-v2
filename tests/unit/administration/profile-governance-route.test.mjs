@@ -14,9 +14,9 @@ test("profile governance returns only governance fields through the real route a
     deputy_for: null, deputy_active_from: null, deputy_active_until: null, weekly_capacity: 31,
     auth_user_id: "excluded", github_login: "excluded",
   } };
-  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { weeklyCapacity: 31 }), context);
+  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder" }), context);
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ profile: { id: "bound-target", name: "Synthetic Founder", platformRole: "founder", orgRole: "Founder", deputyFor: "", deputyActiveFrom: "", deputyActiveUntil: "", weeklyCapacity: 31, persistenceBasis: { platform_role: "founder", org_role: "Founder", deputy_for: null, deputy_active_from: null, deputy_active_until: null, weekly_capacity: 31 } }, notificationPreferences: [] });
+  expect(await response.json()).toEqual({ profile: { id: "bound-target", name: "Synthetic Founder", platformRole: "founder", orgRole: "Founder", deputyFor: "", deputyActiveFrom: "", deputyActiveUntil: "", persistenceBasis: { platform_role: "founder", org_role: "Founder", deputy_for: null, deputy_active_from: null, deputy_active_until: null } }, notificationPreferences: [] });
   expect(protocol.calls[0].body.p_profile_id).toBe("bound-target");
 });
 
@@ -29,7 +29,7 @@ test.each(["founder", "deputy", "viewer"])("%s cannot use CEO governance even wi
 
 test.each([["P0002", 404], ["23514", 409], ["22023", 400], ["42501", 403], ["unexpected", 500]])("governance error %s keeps its response contract", async (code, status) => {
   protocol.state.responses.update_profile_governance_transaction = () => Response.json({ code, message: "Sensitive upstream detail" }, { status: 400 });
-  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { weeklyCapacity: 31 }), context);
+  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder" }), context);
   expect(response.status).toBe(status);
   expect(JSON.stringify(await response.json())).not.toContain("Sensitive upstream detail");
 });
@@ -52,7 +52,7 @@ test("a real CEO Bearer credential retains user-RPC governance in supported loca
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("VERCEL", ""); vi.stubEnv("REQUIRE_SUPABASE_AUTH", "false"); vi.stubEnv("ENABLE_LOCAL_LOGIN", "true");
   protocol.state.responses.update_profile_governance_transaction = { profile: { id: "bound-target", name: "Synthetic Founder", platform_role: "founder", weekly_capacity: 31 } };
   const { PATCH } = await route();
-  expect((await PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { weeklyCapacity: 31 }, { host: "localhost" }), context)).status).toBe(200);
+  expect((await PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder" }, { host: "localhost" }), context)).status).toBe(200);
   expect(protocol.calls[0].body.p_profile_id).toBe("bound-target");
 });
 
@@ -66,14 +66,21 @@ test("governance preserves original values including implicit deputy clears", as
 });
 
 test("governance refuses incomplete or technical comparison fields before dispatch", async () => {
-  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { weeklyCapacity: 31, expected: { weekly_capacity: 30, auth_user_id: "foreign" } }), context);
+  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder", expected: { org_role: "Operations", auth_user_id: "foreign" } }), context);
   expect(response.status).toBe(400);
   expect(protocol.calls).toEqual([]);
 });
 
 test("governance distinguishes its actual comparison conflict from other409 outcomes", async () => {
   protocol.state.responses.update_profile_governance_transaction = () => Response.json({ code: "P0004", message: "Sensitive upstream detail" }, { status: 400 });
-  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { weeklyCapacity: 31, expected: { weekly_capacity: 30 } }), context);
+  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder", expected: { org_role: "Operations" } }), context);
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({ code: "profile_revision_conflict", error: "Profil wurde zwischenzeitlich geändert." });
+});
+
+
+test.each(["weeklyCapacity", "weekly_capacity"])("CEO governance rejects retired capacity field %s before dispatch", async (field) => {
+  const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder", [field]: 31 }), context);
+  expect(response.status).toBe(400);
+  expect(protocol.calls).toEqual([]);
 });

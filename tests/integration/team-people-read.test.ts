@@ -4,7 +4,7 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 import type { Profile } from "@/lib/types";
 
 test("Team people and the CEO editing basis remain available when Planning Item reads fail", () => withPlanningCredentialDatabase(async f => {
-  await f.db.query("update public.profiles set name='Independent Team member',org_role='Operations',weekly_capacity=37 where id=$1", [f.actors.other.profileId]);
+  await f.db.query("update public.profiles set name='Independent Team member',org_role='Operations' where id=$1", [f.actors.other.profileId]);
   const authenticatedFetch = globalThis.fetch;
   const planningReads: string[] = [];
   const planningCollections = new Set([
@@ -30,8 +30,8 @@ test("Team people and the CEO editing basis remain available when Planning Item 
   ].map(actor => `${f.prefix}-${actor}`).sort());
   expect(body.model.readCoverage.people).toBe("complete");
   expect(body.model.people.find((profile: Profile) => profile.id === f.actors.other.profileId)).toMatchObject({
-    id: f.actors.other.profileId, name: "Independent Team member", platformRole: "founder", orgRole: "Operations", weeklyCapacity: 37,
-    persistenceBasis: { platform_role: "founder", org_role: "Operations", weekly_capacity: 37 },
+    id: f.actors.other.profileId, name: "Independent Team member", platformRole: "founder", orgRole: "Operations",
+    persistenceBasis: { platform_role: "founder", org_role: "Operations" },
   });
   expect(body.model.items).toEqual([]);
   expect(body.model.readCoverage.items).toBe("partial");

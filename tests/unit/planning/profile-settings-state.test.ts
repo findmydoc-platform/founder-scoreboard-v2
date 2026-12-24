@@ -5,7 +5,7 @@ import type { NotificationPreference, Profile, ProfileUiPreference, Task } from 
 
 const profile = { id: "person-a", name: "Ada", focus: "Before", notificationsEnabled: true } as Profile;
 const task = { id: "task-a", title: "Before", updatedAt: "r1" } as Task;
-const preference = { profileId: profile.id, defaultWorkspace: "planning", defaultTaskView: "board", planningFilters: { quick: [] }, expandedInitiativeIds: [], createdAt: "before", updatedAt: "before" } as unknown as ProfileUiPreference;
+const preference = { profileId: profile.id, defaultWorkspace: "planning", planningFilters: { quick: [] }, createdAt: "before", updatedAt: "before" } as unknown as ProfileUiPreference;
 const initial = { ...emptyPlanningShellState, profiles: [profile], tasks: [task], profileUiPreferences: [preference] };
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -29,22 +29,22 @@ test("own settings appear together while pending and only the acknowledged profi
   expect(planning.protectedCache()?.profiles[0].focus).toBe("After");
 });
 
-test("rejecting own settings preserves independent confirmed task and Sprint reads and does not restore the shell snapshot", async () => {
+test("rejecting own settings preserves independent confirmed task and Team reads and does not restore the shell snapshot", async () => {
   const response = deferred<{ profile: Profile; notificationPreferences: [] }>();
-  const sprint = { id: "sprint-a", name: "Confirmed Sprint" };
+  const member = { ...profile, id: "teammate", name: "Confirmed member" };
   const { planning } = createPlanningState({ userId: "account-a", initialData: initial, initialWorkspace: "profile", adapter: {
     saveTask: async () => ({ task: { ...task, title: "Independent", updatedAt: "r2" } }),
-    readWorkspace: async () => ({ data: { ...initial, tasks: [{ ...task, title: "Independent", updatedAt: "r2" }], sprints: [sprint] as never[] } }),
+    readWorkspace: async () => ({ data: { ...initial, tasks: [{ ...task, title: "Independent", updatedAt: "r2" }], profiles: [profile, member] } }),
     saveOwnProfileSettings: () => response.promise,
   } });
   const saving = planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "Rejected" } });
   await planning.saveTask(task, { title: "Independent" });
-  await planning.refreshWorkspace("sprint");
+  await planning.refreshWorkspace("team");
   response.reject(Object.assign(new Error("Invalid"), { status: 400 }));
   await expect(saving).resolves.toMatchObject({ ok: false, kind: "rejected" });
   expect(planning.profileSettings(profile.id)).toMatchObject({ profile: { focus: "Before" }, save: { phase: "rejected", submitted: { profilePatch: { focus: "Rejected" } } } });
   expect(planning.taskDetail(task.id).task).toMatchObject({ title: "Independent", updatedAt: "r2" });
-  expect(planning.protectedCache()?.sprints).toEqual([sprint]);
+  expect(planning.team().profiles).toContainEqual(member);
 });
 
 test("an old read from another area cannot replace a confirmed own profile or persisted preferences", async () => {
