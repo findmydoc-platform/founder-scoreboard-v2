@@ -27,7 +27,7 @@ export function deliveryConfiguration() {
   return { url: process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "",
     key: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "" };
 }
-function assertDatabaseBinding(configuration: ReturnType<typeof deliveryConfiguration>) {
+export function assertDatabaseBinding(configuration: ReturnType<typeof deliveryConfiguration>) {
   const current = deliveryConfiguration();
   if (current.url !== configuration.url || current.key !== configuration.key)
     throw new DeliveryAdmissionDenied({ ok: false, status: 503, error: "Zustellkonfiguration wurde geändert." });
@@ -102,14 +102,13 @@ export function deliveryStore(admission: DeliveryAdmission): SupabaseClient {
       fetch: async (input, init) => {
         try {
           const assert = await admission.reassert();
-          assert();
+          return await observedSupabaseFetch(input, init, assert);
         }
         catch (error) {
           if (error instanceof DeliveryAdmissionDenied || error instanceof WorkspaceAccessError)
             return Response.json({ message: error.message, code: "delivery_admission_denied" }, { status: error.status });
           throw error;
         }
-        return observedSupabaseFetch(input, init);
       },
     } });
 }
@@ -125,7 +124,7 @@ export function bookkeepingStore(admission: DeliveryAdmission): SupabaseClient {
         }
         throw error;
       }
-      return observedSupabaseFetch(input, init);
+      return observedSupabaseFetch(input, init, () => assertDatabaseBinding(admission.configuration));
     },
   } });
 }

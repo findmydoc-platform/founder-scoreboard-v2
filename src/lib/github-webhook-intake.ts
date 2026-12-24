@@ -6,6 +6,10 @@ import { normalizeGitHubRepository } from "./github-repositories";
 export const githubWebhookMaxPayloadBytes = 2 * 1024 * 1024;
 
 const deliveryIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+export function validGitHubDeliveryId(id: unknown): id is string {
+  return typeof id === "string" && deliveryIdPattern.test(id);
+}
+
 const issueCommentActions = new Set(["created", "edited", "deleted"]);
 const planningEventNames = new Set(["issues", "sub_issues", "issue_dependencies", "projects_v2_item"]);
 const issuePlanningActions = new Set([
@@ -212,7 +216,7 @@ export function normalizeGitHubIssueWebhook({
 
   const deliveryId = boundedText(headers.deliveryId, 128);
   const eventName = boundedText(headers.eventName, 64)?.toLowerCase() || null;
-  if (!deliveryId || !deliveryIdPattern.test(deliveryId) || !eventName) {
+  if (!validGitHubDeliveryId(deliveryId) || !eventName) {
     return rejected(400, "github_webhook_invalid_headers", "GitHub webhook headers are invalid.");
   }
 

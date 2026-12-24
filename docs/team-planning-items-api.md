@@ -81,6 +81,10 @@ A valid token without all required scopes receives `403 Forbidden`, `code: "INSU
 
 Token management is session-authorized; bearer-token planning operations use the same v2 contract.
 
+## FounderOps skill and planning templates
+
+The FounderOps skill and CLI use the personal v2 API under the caller’s token. Read context and the applicable templates before drafting. Preview creates and updates before committing the explicitly requested operation. Use the current item revision for updates and preserve the idempotency key when checking an uncertain commit. Placement and status follow the same rules as the app; only Initiatives have approval decisions.
+
 ## Planning prompt templates
 
 `GET /api/team/planning-items/v2/context` includes the active templates under `context.promptTemplates`. Each entry contains its `kind`, `text`, and `version`. The four kinds are `general`, `initiative`, `deliverable`, and `sub_issue`. Clients use the general template and the template for the requested item type before drafting.
@@ -181,7 +185,7 @@ Use `githubSync` only on Deliverables and Sub-Issues. If any item includes `gith
 | Deliverable | `Offen`, `In Arbeit`, `Blockiert`, `Erledigt` | None | Optional, active and non-rejected Initiative |
 | Sub-Issue | `Offen`, `In Arbeit`, `Blockiert`, `Erledigt` | None | Active Deliverable that is not completed |
 
-A new Initiative starts `proposed`. Changing the parent of an approved Initiative creates a new `proposed` revision and preserves its work status and children. Parent and child working statuses are independent.
+A new Initiative starts `proposed`. Deliverable placement is independent of Initiative approval. Changing the parent of an approved Initiative creates a new `proposed` revision and preserves its work status and children. Parent and child working statuses are independent.
 
 ## PATCH semantics
 
@@ -287,7 +291,7 @@ Only an Epic with zero direct Initiative and Deliverable references can be delet
 
 ## Current contract
 
-The legacy hierarchy tables and v1 transport adapters were removed in the controlled cutover. Historical Initiative links and immutable delete replay receipts remain available under canonical storage names; they are not active planning write paths.
+The v2 contract uses canonical Planning Items and rejects retired hierarchy inputs. Historical Initiative links and immutable delete replay receipts remain available for compatibility; they are not active planning write paths.
 
 The OpenAPI document is available at `/founderops-team-planning-items-v2-openapi.json`.
 
@@ -311,9 +315,9 @@ Existing database text columns remain unchanged. Previously truncated text canno
 
 Create previews include `items[].linkedBrief` for each Deliverable and Sub-Issue. Update previews include `linkedBrief` beside `resultingItem`, based on the complete resulting brief. Both outputs are present even when no GitHub sync is requested. Epics and Initiatives omit this property.
 
-`linkedBrief` contains exactly `description`, `problemStatement`, `intendedOutcome`, `scopeConstraints`, `acceptanceCriteria`, `evidenceRequired`, and `definitionOfDone`. Every value is Markdown text; empty fields are empty strings. The title is excluded. For example, authored text `other-org/outside-repo#123` produces `[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)`. Full references may target any GitHub repository without changing the allowed write targets or querying GitHub.
+`linkedBrief` contains exactly `description`, `problemStatement`, `intendedOutcome`, `scopeConstraints`, `acceptanceCriteria`. Every value is Markdown text; empty fields are empty strings. The title is excluded. For example, authored text `other-org/outside-repo#123` produces `[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)`. Full references may target any GitHub repository without changing the allowed write targets or querying GitHub.
 
-Relative references such as `#123` use the task's full repository after the existing repository policy and defaults have been applied. The reference resolver adds no fallback. If the context is missing or invalid, the token remains text without a new warning. A repository-only Sub-Issue update recalculates links for all seven resulting brief fields. The authored brief and its changed fields stay unchanged; full references keep their explicit targets.
+Relative references such as `#123` use the task's full repository after the existing repository policy and defaults have been applied. The reference resolver adds no fallback. If the context is missing or invalid, the token remains text without a new warning. A repository-only Sub-Issue update recalculates links for all five resulting brief fields. The authored brief and its changed fields stay unchanged; full references keep their explicit targets.
 
 Existing Markdown links and reference definitions, complete URLs including query and fragment, inline code, fenced and indented code blocks, escapes, and invalid reference tokens retain their authored bytes. The task view and GitHub issue projection use the same reference resolution as previews. This adds links without introducing general Markdown rendering in the task view.
 

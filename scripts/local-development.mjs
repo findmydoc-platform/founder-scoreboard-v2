@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import process from "node:process";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
+import { openLocalWorkspace } from "./lib/local-maintenance.mjs";
 import { localSupabaseStatus } from "./lib/local-supabase-target.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -570,6 +571,7 @@ async function seed() {
   const env = syncLocalEnv(status);
   await seedPlanningDatabase(status);
   await seedLocalAuth(status, env);
+  await openLocalWorkspace(status.DB_URL);
 }
 
 async function dev() {
