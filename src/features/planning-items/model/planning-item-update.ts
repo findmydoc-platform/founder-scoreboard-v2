@@ -234,9 +234,17 @@ function publicInitiative(row: DatabaseRow, strategy?: StrategyRow, raciAssignme
   };
 }
 
+function receiptPlacement(row: DatabaseRow) {
+  if (isDeliverablePlacement(row.placement)) return row.placement;
+  // Older receipts carry the original sprint and status. A later board move must not change this snapshot.
+  if (!Object.hasOwn(row, "sprint_id") || !row.status) return undefined;
+  return row.status === "Offen" && row.sprint_id === null ? "backlog" : "board";
+}
+
 function publicTask(row: DatabaseRow): UnknownRecord {
   const itemType = taskTypeFromRow(row);
   const isSubIssue = itemType === "sub_issue";
+  const placement = isSubIssue ? undefined : receiptPlacement(row);
   const evidenceLinks = Array.isArray(row.evidence_links)
     ? row.evidence_links.filter((link): link is string => typeof link === "string")
     : typeof row.evidence_link === "string" && row.evidence_link.trim() ? [row.evidence_link.trim()] : [];
@@ -257,7 +265,7 @@ function publicTask(row: DatabaseRow): UnknownRecord {
     parentTaskId: String(row.parent_task_id || ""),
     ownerId: String(row.owner || row.assignee || ""),
     assigneeId: String(row.assignee || ""),
-    ...(!isSubIssue && isDeliverablePlacement(row.placement) ? { placement: row.placement } : {}),
+    ...(placement ? { placement } : {}),
     priority: isSubIssue ? "" : String(row.priority || "P2"),
     workstream: isSubIssue ? "" : String(row.workstream || ""),
     fixedDate: isSubIssue ? "" : String(row.fixed_date || ""),

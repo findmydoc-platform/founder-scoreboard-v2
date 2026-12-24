@@ -126,7 +126,7 @@ Each dependency is normalized independently of its storage direction:
 }
 ```
 
-V2 rejects the retired `milestone` item type and the `milestoneId` and `packageId` parent fields. Path and parent references must use current planning-item IDs. It also refuses a replay receipt written under the older response contract.
+V2 rejects the retired `milestone` item type and the `milestoneId` and `packageId` parent fields. Path and parent references must use current planning-item IDs. Create accepts receipt version 3. Update accepts receipt versions 2 and 3, including version 2 parent changes. Earlier receipts return `409 Conflict`.
 
 ## Create payload
 
@@ -158,6 +158,8 @@ The collection endpoint has the strict shape `{"items":[...]}`. Canonical `itemT
 Only CEO and Deputy may create Epics and Initiatives. Both require an owner. A Deliverable may omit `parentTaskId` or use an active, non-rejected Initiative. A Sub-Issue requires an active Deliverable that is not completed. Deliverables and Sub-Issues default to the current token profile when `ownerId` is omitted.
 
 A Deliverable starts with `placement: "backlog"` and `status: "Offen"`. A Sub-Issue starts `Offen` under its parent. The brief fields are `description`, `problemStatement`, `intendedOutcome`, `scopeConstraints`, and `acceptanceCriteria`. Send existing manual links in `evidenceLinks`. `fixedDate` stores a Deliverable's explicit Fixtermin. Only CEO and Deputy can assign a Deliverable priority other than `P2`. A batch containing any retired input field fails before creating an item. The commit maps each receipt item to current public fields.
+
+For a pre-Kanban receipt, retry the same supported payload with the original token and key. FounderOps checks the original normalized create input, including item order and GitHub sync options. A valid retry returns the saved batch ID, item IDs and revisions with `replayed: true`. Adding `evidenceLinks` changes the input. The original Deliverable snapshot determines its placement. An `Offen` Deliverable without a sprint maps to `backlog`. All other historical Deliverables map to `board`. A later move leaves this result intact. A historical retry returns the saved sync result even in `wait` mode.
 
 Use `githubSync` only on Deliverables and Sub-Issues. If any item includes `githubSync`, the top-level `githubSyncMode` must be `async` or `wait`.
 
@@ -275,7 +277,7 @@ GitHub projection is intentionally unavailable for Epics and Initiatives. The AP
 
 Deliverables and Sub-Issues retain the existing response contract. The Planning commit stores its GitHub projection request durably and atomically with the item and idempotency receipt. `projectionOperationId` identifies the stored request. `wait` processes that stored request before returning; `async` returns `accepted` after the durable commit and only uses request-lifecycle work as a wake-up optimization. GitHub failure never rolls back a successful FounderOps create or update, and replaying the same idempotency key never creates another request.
 
-Update replay validates the stored contract, item, actor permissions, and request hash before processing any queued GitHub projection. A rejected replay does not start GitHub processing. Valid replay returns the stored Planning Item and, in `wait` mode, its refreshed projection status.
+Update replay validates the stored contract, item, actor permissions, and request hash before processing any queued GitHub projection. A rejected replay does not start GitHub processing. Current receipts return the stored Planning Item and, in `wait` mode, its refreshed projection status. For pre-Kanban Deliverables, a retry with the original `expectedUpdatedAt` returns the recorded revision, status, evidence and placement even after a later move. The same placement rule applies to create and update receipts. The server checks current access to the item before returning the snapshot.
 
 ## Empty Epic deletion
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "vitest";
 import * as repositories from "../../../src/lib/github-repositories";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
@@ -405,6 +406,61 @@ test("Create request hashes distinguish content beyond the former truncation bou
   assert.notEqual(create.planningItemCreateHash(first, null, []), create.planningItemCreateHash(second, null, []));
 });
 
+
+test("a pre-Kanban v3 batch replays only the original canonical input without writing or projecting again", async () => {
+  const create = await loadCreate();
+  const raw = { itemType: "deliverable", title: "Original contract" };
+  // Frozen v3 wire input, including field order and the former empty owner default.
+  const committed = [{
+    clientId: "planning-items-create-1", itemType: "deliverable", title: raw.title,
+    description: "", parentTaskId: "", ownerId: "", status: "Offen", approvalStatus: "proposed",
+    problemStatement: "", intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "",
+    evidenceRequired: "", definitionOfDone: "", githubRepo: repositories.defaultGitHubRepository,
+    scoreRelevant: false, priority: "P2", workstream: "", hours: 0,
+  }];
+  const stored = {
+    id: "original-batch", contract_version: 3,
+    request_hash: createHash("sha256").update(JSON.stringify(committed)).digest("hex"),
+    response_tasks: [{ itemType: "deliverable", item: {
+      id: "original-task", task_type: "deliverable", status: "Offen", sprint_id: null, updated_at: "2026-09-10",
+    } }],
+  };
+  const supabase = {
+    from(table) {
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: stored, error: null }; },
+        then(resolve) { return Promise.resolve({ data: table === "profiles" ? [{ id: actor.profileId, name: "CEO" }] : [], error: null }).then(resolve); },
+      };
+    },
+    rpc() { throw new Error("Replay must not write"); },
+  };
+  const tokenActor = { ...actor, credential: { kind: "planningToken", tokenId: "token-1", scopes: ["write:planning-items:create"] } };
+  const retry = (item, githubSyncMode = null) => create.createTeamCreatePlanningItems({
+    supabase, actor: tokenActor, tokenId: "token-1", rawItems: [item], githubSyncMode,
+    dispatchGitHubProjections() { throw new Error("Historical replay must not dispatch projection"); },
+    scheduleAfter() { throw new Error("Replay must not schedule projection"); },
+  }).run({
+    actor: tokenActor, mode: "commit", command: create.planningItemCreateCommand([item], actor.profileId),
+    idempotencyKey: "a1111111-1111-4111-8111-111111111111",
+  });
+  const result = await retry(raw);
+  assert.equal(result.ok, true);
+  assert.deepEqual(create.planningCreateTransactionFromResult(result), {
+    replayed: true, batchId: stored.id, items: stored.response_tasks,
+  });
+  for (const change of [{ title: "Other" }, { ownerId: actor.profileId }, { evidenceLinks: [] }, { evidenceLinks: ["https://example.test/other"] }]) {
+    assert.deepEqual((await retry({ ...raw, ...change })).error, { code: "conflict", reason: "idempotency" });
+  }
+  const githubSync = { createIfMissing: true };
+  stored.request_hash = createHash("sha256").update(JSON.stringify({
+    items: committed, githubSyncMode: "wait", githubSyncCommands: [githubSync],
+  })).digest("hex");
+  const waiting = await retry({ ...raw, githubSync }, "wait");
+  assert.equal(create.planningCreateTransactionFromResult(waiting).replayed, true);
+  assert.equal((await retry({ ...raw, githubSync }, "async")).error.reason, "idempotency");
+  assert.equal((await retry({ ...raw, githubSync: { createIfMissing: false } }, "wait")).error.reason, "idempotency");
+});
 
 test("create replay survives changed mention expansion diagnostics", async () => {
   const create = await loadCreate();

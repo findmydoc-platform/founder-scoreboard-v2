@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ContentLengthError } from "@/lib/github-issue-content";
 import type { ActorContext } from "./actor-context";
 import type { PlanningInvocation, PlanningError } from "./planning-items";
-import type { PlanningItemGitHubSyncResult } from "./planning-items-contract";
+import { TEAM_PLANNING_ITEM_PATCH_FIELDS, type PlanningItemGitHubSyncResult } from "./planning-items-contract";
 import { DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE } from "./planning-item-domain";
 import {
   persistTeamPlanningItemRevision,
@@ -149,7 +149,7 @@ export async function commitTeamPlanningItemUpdate(
     if (itemType === "epic" && !["ceo", "deputy"].includes(actor.platformRole)) {
       return failure("Nur CEO oder Deputy können Epics bearbeiten.", 403);
     }
-    const requestHash = stored.response?.commandKind === "changeParent" && reparentField
+    const requestHash = stored.response?.commandKind === "changeParent" && reparentField && parsed.presentFields.length === 1
       ? planningReparentHash(itemId, parsed.expectedUpdatedAt, String(parsed.raw[reparentField] || "") || null)
       : stored.response?.commandKind === "dependency" && parsed.dependency
         ? planningDependencyUpdateHash(itemId, parsed.expectedUpdatedAt, parsed.dependency)
@@ -179,6 +179,16 @@ export async function commitTeamPlanningItemUpdate(
     if (!checked.ok) return reviseFailure(checked.error);
     if (!checked.transaction.replayed) throw new Error("Planning-Items-Wiederholung wurde nicht bestätigt.");
     const transaction = { ...received.transaction, ...checked.transaction };
+    const { itemType, item } = received.transaction;
+    if ((itemType === "deliverable" || itemType === "sub_issue")
+      && Object.hasOwn(item, "sprint_id") && !Object.hasOwn(item, "placement")) {
+      return completed({
+        ...transaction,
+        changedFields: transaction.changedFields?.filter(field => TEAM_PLANNING_ITEM_PATCH_FIELDS.some(key => key === field)),
+        systemEffects: transaction.systemEffects?.filter(effect =>
+          effect && typeof effect === "object" && "field" in effect && effect.field === "githubIssueSyncStatus"),
+      });
+    }
     return parsed.githubSyncMode
       ? finishProjection(transaction, transaction.projectionOperationId || operationId, false)
       : completed(transaction);

@@ -379,10 +379,61 @@ export function planningItemCreateHash(
   githubSyncCommands: Array<PlanningItemGitHubSyncCommand | null> = [],
 ) {
   const committedItems = items.map(planningItemCreateCommitItem);
+  return hashCommittedItems(committedItems, githubSyncMode, githubSyncCommands);
+}
+
+function hashCommittedItems(
+  committedItems: readonly object[],
+  githubSyncMode: TeamPlanningItemGitHubSyncMode | null,
+  githubSyncCommands: readonly (PlanningItemGitHubSyncCommand | null)[],
+) {
   const hashInput = githubSyncMode || githubSyncCommands.some(Boolean)
     ? { items: committedItems, githubSyncMode, githubSyncCommands }
     : committedItems;
   return createHash("sha256").update(JSON.stringify(hashInput), "utf8").digest("hex");
+}
+
+// Pre-Kanban v3 hashed the preview in insertion order, including retired defaults.
+// Only receipt comparison uses that representation. New commits use the current contract.
+function historicalCreateItem(item: PlanningItemCreatePreviewItem, raw: PlanningItemCreateInput) {
+  const { clientId, itemType, title, description, parentTaskId, ownerId, status } = item;
+  const base = {
+    clientId, itemType, title, description, parentTaskId,
+    ownerId: itemType === "deliverable" ? intakeText(raw.ownerId, 120) : ownerId,
+    status,
+    approvalStatus: itemType === "initiative" || itemType === "deliverable" ? "proposed" : null,
+  };
+  if (isStrategicPlanningItemType(itemType)) {
+    return { ...base, ...planningItemCreateCommitItem(item) };
+  }
+  return {
+    ...base,
+    problemStatement: item.problemStatement,
+    intendedOutcome: item.intendedOutcome,
+    scopeConstraints: item.scopeConstraints,
+    acceptanceCriteria: item.acceptanceCriteria,
+    evidenceRequired: "",
+    definitionOfDone: "",
+    githubRepo: item.githubRepo,
+    scoreRelevant: false,
+    ...(itemType === "deliverable" ? {
+      priority: item.priority, workstream: item.workstream, fixedDate: item.fixedDate, hours: 0,
+    } : {}),
+  };
+}
+
+function matchesHistoricalCreate(
+  stored: StoredCreateRequest,
+  preview: PlanningItemCreatePreviewItem[],
+  dependencies: TeamCreateDependencies,
+  commands: (PlanningItemGitHubSyncCommand | null)[],
+) {
+  if (stored.contract_version !== 3 || stored.response_tasks.length !== preview.length) return false;
+  if (preview.some((item, index) => item.itemType !== stored.response_tasks[index].itemType
+    || item.evidenceLinks?.length || Object.hasOwn(dependencies.rawItems[index], "evidenceLinks")
+    || Object.hasOwn(stored.response_tasks[index].item, "placement"))) return false;
+  const committed = preview.map((item, index) => historicalCreateItem(item, dependencies.rawItems[index]));
+  return hashCommittedItems(committed, dependencies.githubSyncMode, commands) === stored.request_hash;
 }
 
 export function planningItemCreateGitHubSyncCommands(items: PlanningItemCreateInput[]) {
@@ -609,11 +660,12 @@ async function prepareTeamCreate(
   const githubSyncCommands = planningItemCreateGitHubSyncCommands([...dependencies.rawItems]);
   const requestHash = planningItemCreateHash(preview, dependencies.githubSyncMode, githubSyncCommands);
   if (stored) {
-    if (requestHash !== stored.request_hash) {
+    if (requestHash !== stored.request_hash &&
+      !matchesHistoricalCreate(stored, preview, dependencies, githubSyncCommands)) {
       return { data: { kind: "error", error: { code: "conflict", reason: "idempotency" } }, error: null };
     }
     let replayItems = stored.response_tasks;
-    if (dependencies.githubSyncMode === "wait" && dependencies.dispatchGitHubProjections && request.idempotencyKey) {
+    if (requestHash === stored.request_hash && dependencies.githubSyncMode === "wait" && dependencies.dispatchGitHubProjections && request.idempotencyKey) {
       await dependencies.dispatchGitHubProjections(
         dependencies.supabase,
         `team-create:${dependencies.tokenId}:${request.idempotencyKey}`,
