@@ -9,7 +9,7 @@ One element in the FounderOps planning hierarchy. Every Planning Item is exactly
 _Avoid_: Task as the generic hierarchy term, Package, Milestone
 
 **Epic**:
-A strategic planning container at the root of the hierarchy. It has no parent and no approval, Review, Sprint, RACI, or GitHub projection state.
+A strategic planning container at the root of the hierarchy. It has no parent or approval, RACI, or GitHub projection state.
 _Avoid_: Milestone
 
 **Initiative**:
@@ -17,20 +17,22 @@ A strategic Planning Item that may belong to an Epic. It owns strategy, RACI, an
 _Avoid_: Package
 
 **Deliverable**:
-An approval-aware Planning Item that may belong to an Initiative. It owns Review, Sprint, an optional Fixed Date, and GitHub projection state. Its assigned Sprint defines its execution period.
+An executable Planning Item that may belong to an Initiative. It owns a brief, placement, working status, an optional Fixed Date, and GitHub projection state.
 _Avoid_: generic Task when the hierarchy type matters
 
-**Sprint**:
-A time container that defines the execution period of its assigned Deliverables. It is not a hierarchy parent; an unassigned Deliverable has no execution period.
-_Avoid_: parent, Deliverable date range
-
 **Fixed Date**:
-An optional single calendar date on a Deliverable. It is separate from the Sprint period and never contains a Sprint name or relative time expression.
+An optional single calendar date on a Deliverable. It records a date rather than a relative time expression.
 _Avoid_: Deadline text, target period, Sprint label
 
 **Sub-Issue**:
-A Planning Item below one approved Deliverable. It can have a GitHub projection but does not own approval, Review, Sprint, or RACI state.
+A Planning Item below one Deliverable. It can have a GitHub projection but does not own approval or RACI state.
 _Avoid_: child Task when the hierarchy type matters
+
+**Placement**:
+The independent Backlog or Board location of a Deliverable. Moving to Backlog preserves working status.
+
+**Completion receipt**:
+The recorded evidence URL, source item and completion time for a Deliverable closure.
 
 **GitHub projection**:
 The one-way representation of FounderOps task state in GitHub. FounderOps and Supabase remain authoritative.

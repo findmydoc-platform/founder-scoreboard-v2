@@ -1,6 +1,6 @@
 # Manual acceptance checklist
 
-Use these repeatable checks against an identified commit/environment with controlled accounts and disposable planning data. Record results outside the repository. External sends, provider changes, production data changes and Sprint closure require their existing operator authorization. A source merge or successful build is not live acceptance.
+Use these repeatable checks against an identified commit/environment with controlled accounts and disposable planning data. Record results outside the repository. External sends, provider changes and production data changes require their existing operator authorization. A source merge or successful build is not live acceptance.
 
 ## Prerequisites and session lifecycle
 
@@ -9,13 +9,13 @@ Use these repeatable checks against an identified commit/environment with contro
 - Reload, reopen the browser and resume after standby. Protected data must not appear before authorization and a valid reload must not flash an incorrect login gate.
 - Check `GET /api/health` for base readiness. It is not an integration or full authorization test.
 - Exercise session refresh, local clear, account replacement and normal global logout with suitable test accounts. Delayed responses must not restore old cookies or protected data. Temporary failures must not clear a usable local session.
-- Inspect an unmapped account and Viewer/Founder/Deputy/CEO access. Temporary administrator correction must expire and must not grant CEO or Review governance.
+- Inspect an unmapped account and Viewer/Founder/Deputy/CEO access. Temporary administrator correction must expire and must not grant CEO or Initiative approval governance.
 
 See [Authentication flow](auth-flow.md) and [Workspace acceptance/recovery](google-workspace-access.md#acceptance-and-recovery) for linking, epoch, membership-deadline and explicit Bearer checks. Do not use global logout for a shared-backend smoke account with an active production session.
 
 ## Planning creation and editing
 
-1. Create each permitted item type using the current hierarchy. Check parentless Initiative/Deliverable proposals, approval parent requirements and mandatory approved Deliverable parent for Sub-Issues.
+1. Create each permitted item type using the current hierarchy. Check parentless Initiatives and Deliverables, Initiative approval requirements and the mandatory active Deliverable parent for Sub-Issues.
 2. Submit invalid content and simulate a definite server rejection. Keep entered values, visible error/focus and the original creation request ID. Correct and retry.
 3. Exercise an unconfirmed creation result. Check the existing operation instead of creating a duplicate. If creation succeeds but approval fails, preserve the created item and explain that partial result.
 4. Open the same item from Planning and as a full page. Verify three local tabs, direct children in Overview and type-specific actions. The stored update date and time appear below the title in both views. Child title and "Öffnen" open the same item with keyboard support; free row space remains non-interactive. Sub-Issues are not independent board cards.
@@ -35,17 +35,19 @@ Use the [Planning Item UI contract](planning-item-ui.md) for exact counts, error
 - Simulate browser-storage capture failure. Keep the composer text and show its error without starting a POST.
 - Report reason, impact and requested help for a blocker. Keep the report distinct from a `blocked_by` relationship and verify the existing status effect.
 - Add/remove an authorized dependency. Check direction, inverse deduplication, neutral duplicate suppression, counts, protected endpoints and local rollback after rejection.
-- Request Review with valid Evidence or an explicit allowed exception note. A linked GitHub Issue alone is not Review evidence. Verify owner/reviewer/state restrictions and the content/parent/relationship locks.
-- Open unfinished and completed Sub-Issues during Review. With unsaved Review input, verify "Weiter bearbeiten" retains the input and "Änderungen verwerfen" opens the chosen child. Preserve existing editing permissions.
-- Exercise acceptance and both rework outcomes. Acceptance finalizes completion/score; rework returns work to `Nacharbeit`. Check withdrawal/reopening and current revision handling. Comments remain available through their independent permission while protected content stays locked.
+- Close a Deliverable without qualifying evidence through the detail control and Kanban drag/drop. Verify the item stays in place and the error identifies the missing evidence. An Issue link alone does not qualify.
+- Add a valid link or link a pull request on the Deliverable or an active direct Sub-Issue. Close the Deliverable and verify the activity records the selected URL, source and completion time. Reopen and verify a later closure checks current evidence again.
+- Complete a Sub-Issue without evidence. Verify it remains reachable from the parent detail.
 
-## Sprint, trash and compatibility
+## Backlog, Kanban and compatibility
 
-- Set owner commitments and Weekly attendance under self/operational-lead permissions, reload and verify task/Weekly scoring separately.
-- Close a disposable Sprint with unfinished blocked work. Inspect carry-over origin, accepted blocker state, score and notification effects. Do not close an active business Sprint as a smoke test.
+- Create a Deliverable and verify it appears only in Backlog. Move it to the Board, then return an unfinished card to Backlog. Reload and verify status, priority and rank are preserved. Reopen a completed card before returning it.
+- Verify a Founder can move their own Deliverables under the assignment rule and cannot move another person's. Verify CEO and Deputy can move permitted cards and manage priority and rank.
+- Check that an unapproved or absent Initiative does not prevent an otherwise eligible Deliverable from moving to the Board. Check Initiative approval separately.
+- With more than 20 completed cards, verify the initial page, total, further loading and search for an off-page card. Verify no age based removal.
 - Withdraw an eligible Deliverable with a reason, verify its children leave active planning, then inspect permitted restoration and rejection rollback. Direct Deliverable deletion is not an available replacement.
 - Delete only an empty Epic with authorized operational-lead access and a current revision. Reject non-empty, stale and unauthorized deletion.
-- Check historical Initiative URLs and retired Execution/Review redirects. Legacy Focus storage/API compatibility must not restore visible Execution UI.
+- Check historical Initiative URLs and retired Execution, Sprint and Review redirects. Legacy Focus storage must not restore visible Execution UI.
 
 ## GitHub and Google Chat
 

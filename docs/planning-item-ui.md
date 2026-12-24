@@ -8,12 +8,12 @@ The creation drawer, item detail page and item detail modal present the same Pla
 
 | Type | Creation behavior |
 | --- | --- |
-| Epic | Strategic title, context, owner and optional target date. No approval, Sprint, Review, Evidence or GitHub workflow. |
+| Epic | Strategic title, context, owner and optional target date. No approval, Evidence or GitHub workflow. |
 | Initiative | Strategic goal, success criteria, scope, owner, optional Epic and RACI context. Approval has the additional hierarchy and RACI requirements in the hierarchy contract. |
-| Deliverable | Title, authored brief, responsibility, planning context and optional initial relationship. It may be proposed without an Initiative; approval requires an approved Initiative. Sprint is assigned through planning, not created as a parent. |
-| Sub-Issue | Required approved Deliverable parent and title, default owner, optional context, work brief, repository and initial relationship. Parent context is inherited, not duplicated as independently editable Initiative, Epic or RACI fields. No independent priority, Sprint, schedule, estimate, workstream, approval, Review, score or manual Evidence gate. |
+| Deliverable | Title, authored brief, responsibility, planning context and optional initial relationship. It can stand alone or belong to an Initiative. New Deliverables enter Backlog and can move to the Board without an approval step. |
+| Sub-Issue | Required active Deliverable parent and title, default owner, optional context, work brief, repository and initial relationship. Parent context is inherited, not duplicated as independently editable Initiative, Epic or RACI fields. No independent priority, schedule, workstream, approval or completion Evidence gate. |
 
-The title must contain at least three characters after trimming. The form validates required parent selection for Sub-Issues and applies the shared content-length rules. Owner defaults and further server requirements remain effective. Optional brief fields must not become mandatory through presentation changes. Approval and external Issue creation are separate, permission-gated intents; changing the selected Initiative must not leave an invalid approve/create combination enabled.
+The title must contain at least three characters after trimming. The form validates required parent selection for Sub-Issues and applies the shared content-length rules. Owner defaults and further server requirements remain effective. Optional brief fields must not become mandatory through presentation changes. Initiative approval and external Issue creation are separate, permission-gated intents.
 
 Each opened form keeps one valid `creationRequestId`, generated once unless supplied by its opening context. Draft changes, validation failures and retry after a definite rejection reuse it. A fresh opening without a supplied ID gets a new UUID. The ID is not a visible input and grants no authority.
 
@@ -30,18 +30,17 @@ The existing operation notices and check actions own these distinctions. A succe
 
 ## Reading an item
 
-`TaskDetailSurface` is shared by full page and modal and supports all four item types. Its information order is item identity and hierarchy, title/actions, operational facts, Planning context, dependencies, conditional workflow content, then tabs and the active panel. Type-inapplicable fields and actions are omitted. A primary owner is not a Review Owner, creator or RACI assignment.
+`TaskDetailSurface` is shared by full page and modal and supports all four item types. Its information order is item identity and hierarchy, title/actions, operational facts, Planning context, dependencies, conditional workflow content, then tabs and the active panel. Type-inapplicable fields and actions are omitted. A primary owner is distinct from the creator and RACI assignments.
 
 The stored item update date and time appear directly below the title in both detail views. This timestamp is distinct from the fixed date and individual comment timestamps; it does not summarize discussion or descendant activity.
 
-The local tabs are `Übersicht`, `Beziehungen` and `Aktivität`, in that order. Direct children belong in the Overview, not a fourth tab. The child type follows the hierarchy: Initiative below Epic, Deliverable below Initiative, Sub-Issue below Deliverable, and none below Sub-Issue. The child title and "Öffnen" use the same keyboard-accessible navigation; free row space does not open the item. Open and completed Sub-Issues remain reachable during Review under the existing permissions. Unsaved Review input uses the existing discard guard before opening a child.
+The local tabs are `Übersicht`, `Beziehungen` and `Aktivität`, in that order. Direct children belong in the Overview, not a fourth tab. The child type follows the hierarchy: Initiative below Epic, Deliverable below Initiative, Sub-Issue below Deliverable, and none below Sub-Issue. The child title and "Öffnen" use the same keyboard-accessible navigation; free row space does not open the item. Open and completed Sub-Issues remain reachable under the existing permissions.
 
 Overview keeps authored requirements and submitted proof distinct:
 
-- `evidenceRequired` describes the expected proof.
 - `evidenceLinks` contains manual proof URLs; legacy `evidenceLink` remains compatible.
-- Review evidence may also come from linked Pull Requests. The GitHub Issue link is not sufficient Review evidence by itself.
-- Strategic items and Sub-Issues do not acquire a Deliverable Evidence workflow merely because they share a detail component.
+- Completion evidence may also come from linked pull requests on the Deliverable or an active direct Sub-Issue. A GitHub Issue link alone does not qualify.
+- Strategic items and Sub-Issues have no completion evidence requirement.
 
 Evidence normalization accepts at most 20 non-empty HTTP(S) URL entries, validates the 2,048-character URL limit, and removes duplicate normalized URLs using the current case-insensitive comparison. Link labels derive from the hostname or local GitHub/Notion mapping. There is no remote document-title or metadata request. Invalid edits retain the complete draft.
 
@@ -55,7 +54,7 @@ The selectors in `task-detail-state.ts` and `task-detail-presentation.ts`, compo
 | --- | --- |
 | Direct-child progress | Completed direct children divided by all direct children of the appropriate type. Completion uses normalized `Erledigt`; deeper descendants are excluded. |
 | `Beziehungen N` | Sum of the normalized `waitsOn`, `blocks` and `related` row counts. Deduplicate each direction by linked item; suppress a neutral row already represented directionally. A linked item in two distinct directions is not one global unique-item count. |
-| `Aktivität N` | Local comments plus imported comments plus system activities accepted by `isUsefulTaskActivity`, plus Review entries. Date headings and composer controls do not count. |
+| `Aktivität N` | Local comments plus imported comments and system activities accepted by `isUsefulTaskActivity`. Date headings and composer controls do not count. |
 
 Detail tab counts are shown only for known, positive totals. Visual numeric counts above 99 use `99+`; accessible names retain the full count. Loading or error states omit definitive totals. `Übersicht` always exists. Relationships and Activity remain available while data is unknown, when they have content, or when an authorized add/comment action is available. If an active destination disappears, return to Overview and announce it.
 
@@ -69,11 +68,11 @@ Overview edit captures server-backed baseline values and submits only permitted 
 
 An editor retains its revision basis. A concurrent update shows the conflict with the baseline, submitted and current server values available through the existing editor workflow. Refreshing the conflict is a read; it does not silently overwrite the draft. Explicit resave is available only when the editor reports that it is allowed. Unconfirmed saves must be checked rather than blindly resent.
 
-Status, owner, priority, fixed date, hierarchy, Sprint and Review responsibility use their existing independent direct operations. Their state is not part of Overview Save/Cancel. Cancel resets the Overview draft only and cannot undo a confirmed direct change. Approval decisions, Review request/decision/withdraw/reopen, relationships, blockers, comments, attachments, GitHub actions and withdrawal are independent operations too.
+Status, owner, priority, fixed date, placement and hierarchy use independent direct operations. Their state is not part of Overview Save/Cancel. Cancel resets the Overview draft only and cannot undo a confirmed direct change. Initiative approval, relationships, blockers, comments, attachments, GitHub actions and withdrawal are independent operations too.
 
-Failures stay with the affected operation: validation at its field, conflict/save failure in the editor, relationship failure in Relationships, comment/upload/import failure in Activity, and approval or Review failure in its workflow. Keep entered notes, selected targets and existing content after rejection. An unknown result is not proof of failure or permission to repeat an external effect. Confirmed updates provide visible success feedback without a routine global toast.
+Failures stay with the affected operation: validation at its field, conflict/save failure in the editor, relationship failure in Relationships, comment/upload/import failure in Activity, and approval failure in its workflow. Keep entered notes, selected targets and existing content after rejection. An unknown result is not proof of failure or permission to repeat an external effect. Confirmed updates provide visible success feedback without a routine global toast.
 
-Overview dirty state protects tab changes, Cancel, close, Back and navigation through the existing discard dialog. Detail also tracks an active Review draft and installs browser-unload protection. Modal and full page use the same discard guard. Review draft persistence and the Review-specific full-page handoff retain their existing behavior; navigation must not invent a second draft lifecycle.
+Overview dirty state protects tab changes, Cancel, close, Back and navigation through the existing discard dialog. Modal and full page use the same discard guard and browser-unload protection.
 
 ## Comment submission and recovery
 
@@ -89,13 +88,12 @@ Unsent drafts stay per item in the planning owner's memory across tab, item and 
 
 ## Permissions and workflow placement
 
-Consume `taskDetailPermissions`, `taskRelationshipAccess`, approval policies and the Review state model. UI visibility never grants server access. Re-evaluate current role, ownership, item type and state rather than copying a role-only matrix.
+Consume `taskDetailPermissions`, `taskRelationshipAccess` and approval policies. UI visibility never grants server access. Re-evaluate current role, ownership, item type and state rather than copying a role-only matrix.
 
 - Mapped viewers read; they do not edit fields, report blockers or compose comments. Existing authorized GitHub import and Issue projection remain distinct reader actions.
-- Founder work permissions depend on ownership and the operation. Operational leads and temporary administrator correction have different limits; administrator access does not grant approval or Review governance.
-- Review request, active/final Review and completed-item protections constrain content, planning, parent, relationship and attachment changes. Comments retain their separate availability. An authorized completed-item reopen must succeed before editing resumes.
-- Approval is not work status. Initiative and Deliverable approval use their actual revision and parent state; Sub-Issues retain parent-context restrictions without an independent approval workflow.
-- Review Owner is shown with Review, not as a duplicate primary owner. Active Review uses the existing Review rail/surface and its request, decision, withdrawal and reopening operations.
+- Founder work permissions depend on ownership and the operation. Operational leads and temporary administrator correction have different limits; administrator access does not grant Initiative approval.
+- Completed-item protections constrain content, planning, parent, relationship and attachment changes. Comments retain their separate availability. An authorized reopen must succeed before editing resumes.
+- Approval is not work status. Only Initiatives use approval revisions and decisions. Deliverables and Sub-Issues retain their applicable parent-context restrictions.
 - GitHub Issue actions retain type eligibility, explicit creation intent and pending/error state. Comment import is separate from projection. Missing author credentials cannot turn successful installation-token projection into failure.
 - Import may populate Evidence only under the existing Evidence-edit permission and empty-evidence rule; an allowed comment read does not grant a field mutation.
 - Deliverable withdrawal uses its eligibility, reason, expected approval revision and reversible trash workflow. A rejected withdrawal retains its reason and rolls back optimistic removal.
@@ -106,9 +104,9 @@ Relationship selection currently excludes the current item and Sub-Issues; Epic 
 
 The shared modal stack locks document scrolling and makes the background inert. Only the top modal owns its keyboard loop. Opening focuses the declared autofocus target or first focusable control. Tab and Shift+Tab remain inside the dialog. Escape respects pending/close-disabled state and lets an expanded owned control handle its own dismissal. Closing restores the connected opener or the next active modal's appropriate target.
 
-Creation uses a fixed header, one bounded scroll body and fixed footer. At narrow widths it fills the dynamic viewport; wider drawers use the current type-specific width. Close and submission actions remain reachable. Detail modal chrome remains separate from item actions; the normal maximum width is 920 pixels and active Review can use 1,060 pixels. At small widths the surface fills the viewport. Its responsive scroll ownership is implemented by `TaskDetailSurface`; full-page content uses normal page scrolling. Do not add competing panel or metadata-rail scroll regions. Sticky regions must not obscure focused controls or errors.
+Creation uses a fixed header, one bounded scroll body and fixed footer. At narrow widths it fills the dynamic viewport; wider drawers use the current type-specific width. Close and submission actions remain reachable. Detail modal chrome remains separate from item actions; the normal maximum width is 920 pixels. At small widths the surface fills the viewport. Its responsive scroll ownership is implemented by `TaskDetailSurface`; full-page content uses normal page scrolling. Do not add competing panel or metadata-rail scroll regions. Sticky regions must not obscure focused controls or errors.
 
-Full page and modal share selectors, content, permissions and operation/error semantics. Container navigation and available width may differ. Review-specific layout remains supported; parity does not require identical pixel geometry. Responsive reflow preserves DOM and reading order, wraps titles and labels, and confines horizontal scrolling to its owning surface, such as the tab strip. Follow the repository's Mobile First, Responsive Web Design, WCAG 2.2 AA and WAI-ARIA Modal Dialog Pattern requirements.
+Full page and modal share selectors, content, permissions and operation/error semantics. Container navigation and available width may differ. Parity does not require identical pixel geometry. Responsive reflow preserves DOM and reading order, wraps titles and labels, and confines horizontal scrolling to its owning surface, such as the tab strip. Follow the repository's Mobile First, Responsive Web Design, WCAG 2.2 AA and WAI-ARIA Modal Dialog Pattern requirements.
 
 Full pages use the [application header and context](application-shell.md). The global area is `Planung`; the Item title and operational actions remain in the content. Supported return navigation belongs in the context bar and uses the same discard guard as other departures. Global GitHub access does not grant Item projection to Epics or Initiatives.
 

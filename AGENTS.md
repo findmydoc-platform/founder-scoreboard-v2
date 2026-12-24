@@ -18,16 +18,16 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Keep repository documentation limited to current behavior, architecture, supported operating procedures, and ADRs. Store one-off plans, research, review reports, test-run results, performance reports, and their supporting assets outside the repository; Git retains history.
 - Deployments must use the repository's GitHub Actions workflows, never a direct local Vercel deployment.
 - Auth and roles are security boundaries. Changes to OAuth, sessions, `profiles.platform_role`, deputy handling, API guards, grants, or RLS require focused tests.
-- Decision Log entries are CEO-editable only. Deputies may operate sprint and task workflows but must not edit CEO decisions.
+- Decision Log entries are CEO-editable only. Deputies may operate planning and task workflows but must not edit CEO decisions.
 - Task Intake, AI-assisted task creation, and bulk planning remain CEO-only unless the CEO explicitly approves a broader product scope.
 - Never expose database credentials, Supabase service keys, raw GitHub tokens, OpenAI keys, authorization headers, or in-app model access through browser state, logs, API responses, issues, or documentation.
 - GitHub Issues are a one-way backup from the app to `findmydoc-platform/management`; do not make GitHub the source of truth without a new approved plan.
 - Server-side GitHub sync uses GitHub App installation tokens. User-authored GitHub comments and attachments use encrypted server-side GitHub App user tokens with refresh rotation.
 - Google Chat bot branding is `FounderOps`. Keep `https://founder-ops.findmydoc.eu/api/google-chat/events` aligned with `docs/google-chat-rollout.md`.
-- Planning hierarchy is `Epic / Milestone -> Initiative -> Deliverable -> Sub-Issue`. Sprint is a time container, not a parent. Keep docs, Supabase, UI, GitHub projection, and tests aligned.
-- Keep milestone storage, initiative assignment, GitHub mapping, and UI CRUD aligned when changing milestone behavior.
-- New deliverables follow `docs/task-template-v2.md`; keep Problem Statement, Intended Outcome, Acceptance Criteria, Evidence, and Definition of Done separate.
-- Execution workspace is retired as visible UI. Keep legacy Focus data compatible, and represent attention as compact Planning or Review signals.
+- Planning hierarchy is `Epic -> Initiative -> Deliverable -> Sub-Issue`. Initiatives and Deliverables can be unparented. Only Initiatives require approval. Keep docs, Supabase, UI, GitHub projection, and tests aligned.
+- Preserve historical milestone links and canonical Initiative parent assignments.
+- New deliverables follow `docs/task-template-v2.md`; keep Problem Statement, Intended Outcome, Scope Constraints, Acceptance Criteria, and Evidence links distinct.
+- Execution is retired as visible UI. Keep legacy Focus data compatible, and represent attention as compact Planning signals.
 - German visible or persisted text must use real UTF-8 umlauts.
 - Keep private execution drafts and sensitive founder analysis outside Git repositories. Do not publish them to shared systems without an explicit publication request.
 - After meaningful frontend or API changes, run `pnpm test`, `pnpm run lint`, and `pnpm run build`.
