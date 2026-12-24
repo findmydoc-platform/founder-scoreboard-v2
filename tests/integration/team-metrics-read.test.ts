@@ -12,19 +12,19 @@ test("Team aggregates retain complete association, open and high-priority counts
   const id = (index: number) => `${f.prefix}-metric-${String(index).padStart(4, "0")}`;
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
     select $1||'-metric-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Associated metric work '||n,'deliverable',$2,
-      'Offen','P2','not_required',$3,$3,case when n=1008 then 'board' else 'backlog' end
+      'Offen','P2','approved',$3,$3,case when n=1008 then 'board' else 'backlog' end
     from generate_series(1,1008) n`, [f.prefix, f.initiativeId, target]);
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
-    values($1||'-metric-priority','findmydoc-founder-execution','Associated priority','deliverable',$2,'Offen','P0','not_required',$3,$3,'board'),
-      ($1||'-metric-done','findmydoc-founder-execution','Completed associated work','deliverable',$2,'Erledigt','P1','not_required',$3,$3,'board'),
+    values($1||'-metric-priority','findmydoc-founder-execution','Associated priority','deliverable',$2,'Offen','P0','approved',$3,$3,'board'),
+      ($1||'-metric-done','findmydoc-founder-execution','Completed associated work','deliverable',$2,'Erledigt','P1','approved',$3,$3,'board'),
       ($1||'-metric-child','findmydoc-founder-execution','Associated Sub-Issue','sub_issue',$5,'Offen','P1',null,$3,$3,null),
-      ($1||'-metric-owner','findmydoc-founder-execution','Owner fallback','deliverable',$2,'Offen','P0','not_required',$3,null,'backlog'),
-      ($1||'-metric-foreign','findmydoc-founder-execution','Foreign assignee takes precedence','deliverable',$2,'Offen','P0','not_required',$3,$4,'board'),
-      ($1||'-metric-old-done','findmydoc-founder-execution','Completed backlog work','deliverable',$2,'Erledigt','P0','not_required',$3,$3,'backlog')`,
+      ($1||'-metric-owner','findmydoc-founder-execution','Owner fallback','deliverable',$2,'Offen','P0','approved',$3,null,'backlog'),
+      ($1||'-metric-foreign','findmydoc-founder-execution','Foreign assignee takes precedence','deliverable',$2,'Offen','P0','approved',$3,$4,'board'),
+      ($1||'-metric-old-done','findmydoc-founder-execution','Completed priority work','deliverable',$2,'Erledigt','P0','approved',$3,$3,'board')`,
   [f.prefix, f.initiativeId, target, foreign, id(1)]);
 
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
-    values($1,'findmydoc-founder-execution','No association','deliverable',$2,'Offen','P0','not_required',null,null,'backlog')`, [f.prefix+'-metric-unassigned',f.initiativeId]);
+    values($1,'findmydoc-founder-execution','No association','deliverable',$2,'Offen','P0','approved',null,null,'backlog')`, [f.prefix+'-metric-unassigned',f.initiativeId]);
 
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
