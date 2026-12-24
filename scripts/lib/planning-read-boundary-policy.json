@@ -82,8 +82,8 @@
     "DIGEST": {
       "consumer": "DIGEST",
       "owner": "Notification digest integration owner",
-      "reason": "Retain the established latest-200 digest source and bounded supporting reads.",
-      "evidence": "tests/integration/notification-delivery-credential.test.ts; docs/planning-item-read-contracts.md",
+      "reason": "Retain the latest-200 digest source and bounded supporting reads. Recheck the current approval state, revision and proposer for the claimed Initiative IDs before delivery.",
+      "evidence": "tests/integration/notification-delivery-credential.test.ts; tests/unit/notifications/notification-delivery-admin-contract.test.mjs; tests/unit/notifications/notification-background-admission.test.mjs; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove on accepted DIGEST migration #663."
     },
     "GITHUB": {
@@ -821,7 +821,7 @@
       "from": "src/lib/notification-resolution.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "07d414249da1de6a1384063f0e900f35bf0150e9477309eddadfdcfe291c6743",
+      "fingerprint": "37934a69affad7f8c07ccbcba70ae8f3ca84bb718b30dd315b8d54287f416d1c",
       "contract": "NOTIFICATIONS",
       "references": 1
     },
@@ -922,10 +922,18 @@
       "references": 1
     },
     {
+      "from": "src/lib/credentials/internal/notification-delivery.ts",
+      "kind": "from",
+      "target": "active_tasks",
+      "fingerprint": "a105149715a9e0e70b93bbbc099b023717ae0bd9796f8ec8c06b02d5f49c146c",
+      "contract": "DIGEST",
+      "references": 1
+    },
+    {
       "from": "src/lib/credentials/internal/notification-digest.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "6d3fa56e323d53f87df503e9e97ebd8d810b48f514d7dc4cef26152be7234611",
+      "fingerprint": "65ab98a60b4cf72b2e14167333cd8bf2621782d4e293538cb6ba2ca86f3b7a72",
       "contract": "DIGEST",
       "references": 1
     },
