@@ -88,17 +88,14 @@ function createSupabaseFixture(options = {}) {
         error: null,
       };
     }
-    if (call.table === "sprints") return { data: [{ id: "sprint" }], error: null };
     if (call.table === "task_relationship_edges") {
       return call.eq.some(([field]) => field === "task_id")
         ? { data: [{ id: 1, task_id: "target", related_task_id: "related", relation_type: "relates_to", created_at: "2026-08-12T12:00:00.000Z" }], error: null }
         : { data: [], error: null };
     }
     if (call.table === "task_comments") return { data: [{ id: 1, task_id: "target" }], error: null };
-    if (call.table === "task_external_comments") return { data: [], error: null };
+    if (call.table === "planning_visible_external_comments") return { data: [], error: null };
     if (call.table === "task_blockers") return { data: [], error: null };
-    if (call.table === "task_audit_timeline") return { data: options.activity || [], error: null };
-    if (call.table === "task_reviews") return { data: [], error: null };
     if (call.table === "task_links") {
       const ids = call.in.find(([field]) => field === "task_id")?.[1] || [];
       let data = (options.links || []).filter((link) => ids.includes(link.task_id));
@@ -114,8 +111,15 @@ function createSupabaseFixture(options = {}) {
   return {
     calls,
     rpc(name, args) {
-      assert.equal(name, "planning_detail_source");
       assert.equal(args.p_item_id, target.id);
+      if (name === "planning_task_timeline") {
+        assert.equal(args.p_limit, taskDetailReadLimits.activity);
+        calls.push({ table: name });
+        return options.failedTables?.includes(name)
+          ? { data: null, error: { message: "fixture failure" } }
+          : { data: { rows: options.activity || [], complete: true }, error: null };
+      }
+      assert.equal(name, "planning_detail_source");
       return { data: {
         source_revision: "source-1",
         observed_at: target.updated_at,
@@ -216,10 +220,7 @@ test("task detail read model returns complete targeted references in determinist
     supabase.calls.find(({ table }) => table === "task_comments").limits,
     [taskDetailReadLimits.comments],
   );
-  assert.deepEqual(
-    supabase.calls.find(({ table }) => table === "task_audit_timeline").orders,
-    [["created_at", { ascending: true }]],
-  );
+  assert.equal(supabase.calls.filter(({ table }) => table === "planning_task_timeline").length, 1);
 });
 
 test("task detail exposes placement only for active Deliverables", async () => {
@@ -273,7 +274,7 @@ test("task detail publishes the recorded completion evidence even when its sourc
 
 test("task detail read model exposes degraded areas instead of empty-domain ambiguity", async () => {
   const supabase = createSupabaseFixture({
-    failedTables: ["task_relationship_edges", "task_comments", "task_audit_timeline"],
+    failedTables: ["task_relationship_edges", "task_comments", "planning_task_timeline"],
   });
   const result = await createSupabaseTaskDetailReadModel(supabase).load(
     { itemId: "target" },

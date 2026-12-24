@@ -25,7 +25,7 @@ async function* frames(response: Response) {
 type QueryFixture = Parameters<Parameters<typeof withPlanningCredentialDatabase>[0]>[0];
 async function seedQueryCards({ db, prefix, initiativeId, actors }: QueryFixture, suffix: string) {
   const key = `${prefix}-${suffix}`, open = `${key}-open`, review = `${key}-review`;
-  for (const [id, status] of [[open, "Offen"], [review, "Review"]]) await db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,parent_task_id,owner,review_status,review_owner_profile_id,evidence_link,review_requested_at) values($1,'findmydoc-founder-execution',$2,'deliverable',$3,'P2','approved',$4,$5,case when $3='Review' then 'requested' else 'not_requested' end,case when $3='Review' then $6 else null end,case when $3='Review' then 'https://example.test/synthetic-review-evidence' else '' end,case when $3='Review' then now() else null end)", [id, key, status, initiativeId, actors.founder.profileId, actors.ceo.profileId]);
+  for (const [id, status] of [[open, "Offen"], [review, "Blockiert"]]) await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,owner) values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'P2','approved',$4,$5)", [id, key, status, initiativeId, actors.founder.profileId]);
   return { key, open, review };
 }
 
@@ -79,7 +79,7 @@ test.each(["ready", "source", "role", "deadline", "request-abort"] as const)("se
         expect(response.status).toBe(200);
         const received = frames(response), basis = (await received.next()).value;
         expect(basis.kind).toBe("basis"); expect(basis.model.items).toEqual([]);
-        for (const column of ["Offen", "Review"]) expect(basis.model.board.columns[column]).toMatchObject({ total: 1, loaded: 0, availability: "not-loaded" });
+        for (const column of ["Offen", "Blockiert"]) expect(basis.model.board.columns[column]).toMatchObject({ total: 1, loaded: 0, availability: "not-loaded" });
         releaseRows();
         const outcomes = [];
         for await (const frame of received) outcomes.push(frame);
@@ -107,8 +107,8 @@ test.each(["ready", "source", "role", "deadline", "request-abort"] as const)("se
 test("one real query plan selects bounded identities and complete discovery without hydrating card content", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, rpc }) => {
     const key = `${prefix}-query-plan`, offPage = `${prefix}-off-query`;
-    for (let index = 0; index < 21; index++) await db.query("insert into public.tasks(id,project_id,title,description,task_type,status,priority,approval_status,parent_task_id,owner,sort_order) values($1,'findmydoc-founder-execution',$2,'Synthetic private card brief','deliverable','Erledigt','P2','approved',$3,$4,$5)", [`${key}-${String(index).padStart(2, "0")}`, key, initiativeId, actors.founder.profileId, index]);
-    await db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,parent_task_id,owner,workstream) values($1,'findmydoc-founder-execution','Outside the current query','deliverable','Offen','P2','approved',$2,$3,'Independent off-query option')", [offPage, initiativeId, actors.founder.profileId]);
+    for (let index = 0; index < 21; index++) await db.query("insert into public.tasks(id,project_id,title,description,task_type,placement,status,priority,approval_status,parent_task_id,owner,sort_order) values($1,'findmydoc-founder-execution',$2,'Synthetic private card brief','deliverable','board','Erledigt','P2','approved',$3,$4,$5)", [`${key}-${String(index).padStart(2, "0")}`, key, initiativeId, actors.founder.profileId, index]);
+    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,owner,workstream) values($1,'findmydoc-founder-execution','Outside the current query','deliverable','board','Offen','P2','approved',$2,$3,'Independent off-query option')", [offPage, initiativeId, actors.founder.profileId]);
     await db.query("begin");
     try {
       await db.query("set local session_replication_role = replica");
@@ -121,7 +121,7 @@ test("one real query plan selects bounded identities and complete discovery with
     const plan = await result.json();
     expect(plan.status).toBe("ready");
     expect(plan.columns.Erledigt).toEqual({ total: 21, ids: Array.from({ length: 20 }, (_, index) => `${key}-${String(index).padStart(2, "0")}`) });
-    for (const status of ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Pausiert"]) expect(plan.columns[status]).toEqual({ total: 0, ids: [] });
+    for (const status of ["Offen", "In Arbeit", "Blockiert"]) expect(plan.columns[status]).toEqual({ total: 0, ids: [] });
     expect(plan).not.toHaveProperty("rows"); expect(plan).not.toHaveProperty("relationships");
     expect(JSON.stringify(plan)).not.toContain("Synthetic private card brief");
     expect(plan.workstreams).toContain("Independent off-query option");
@@ -153,10 +153,10 @@ test.each(["source", "authority", "column-failure", "column-failure-source", "co
     const directPlan = (await db.query("select public.planning_deliverable_query_plan($1,$2) as plan", [actors.founder.profileId, expectedQuery])).rows[0].plan;
     const persisted = (await db.query("select task_type,status,approval_status from public.tasks where id=any($1) order by status", [[open, review]])).rows.map(row => ({
       taskType: ["deliverable", "sub_issue", "initiative", "epic"].includes(row.task_type) ? row.task_type : "other",
-      status: ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"].includes(row.status) ? row.status : "other",
+      status: ["Offen", "In Arbeit", "Blockiert", "Erledigt"].includes(row.status) ? row.status : "other",
       approval: ["approved", "proposed", "rejected"].includes(row.approval_status) ? row.approval_status : "other",
     }));
-    expect(persisted).toEqual([{ taskType: "deliverable", status: "Offen", approval: "approved" }, { taskType: "deliverable", status: "Review", approval: "approved" }]);
+    expect(persisted).toEqual([{ taskType: "deliverable", status: "Blockiert", approval: "approved" }, { taskType: "deliverable", status: "Offen", approval: "approved" }]);
     const planFacts: Array<{ actorBinding: boolean; queryBinding: boolean; status: string; columns: ReturnType<typeof safeColumns> }> = [];
     const transport = globalThis.fetch;
     const selectedIds: string[][] = [];
@@ -207,13 +207,13 @@ test.each(["source", "authority", "column-failure", "column-failure-source", "co
           expect(frame.model.items).toEqual([]);
           const diagnostic = JSON.stringify({ persisted, direct: { status: directPlan.status, columns: safeColumns(directPlan.columns) }, dispatched: planFacts,
             basis: { queryBinding: JSON.stringify(frame.model.query) === JSON.stringify(expectedQuery), columns: safeColumns(frame.model.board.columns) } });
-          if (["Offen", "Review"].some(status => frame.model.board.columns[status].total !== 1 || frame.model.board.columns[status].availability !== "not-loaded")) throw new Error(`Safe query-basis mismatch: ${diagnostic}`);
+          if (["Offen", "Blockiert"].some(status => frame.model.board.columns[status].total !== 1 || frame.model.board.columns[status].availability !== "not-loaded")) throw new Error(`Safe query-basis mismatch: ${diagnostic}`);
           expect(frame.model.board.columns.Offen).toMatchObject({ total: 1, availability: "not-loaded" });
-          expect(frame.model.board.columns.Review).toMatchObject({ total: 1, availability: "not-loaded" });
+          expect(frame.model.board.columns.Blockiert).toMatchObject({ total: 1, availability: "not-loaded" });
           expect(frame.model.board.columns["In Arbeit"]).toMatchObject({ total: 0, availability: "ready", completeness: "complete" });
           expect(frame.readAuthority.userId).toBe(actors.founder.userId);
         }
-        if (frame.kind === "column" && frame.column === "Review") {
+        if (frame.kind === "column" && frame.column === "Blockiert") {
           expect(held).toBe(true);
           expect(received.some(value => value.kind === "column" && value.column === "Offen")).toBe(false);
           expect(frame.cardIds).toEqual([review]); expect(frame.items.some((item: { id: string }) => item.id === review)).toBe(true);
@@ -256,7 +256,7 @@ test.each(["source", "role", "deadline"] as const)("a settled SQL hydration must
     if (started.status !== "ready" || !started.delivery) throw new Error("Synthetic query delivery unavailable");
     const delivery = started.delivery;
     try {
-      const [firstDraft, laterDraft] = await Promise.all([delivery.columns.Review!, delivery.columns.Offen!]);
+      const [firstDraft, laterDraft] = await Promise.all([delivery.columns.Blockiert!, delivery.columns.Offen!]);
       expect(firstDraft.kind).toBe("column"); expect(laterDraft.kind).toBe("column");
       const beforePublish = observed.filter(value => value.path.endsWith("/planning_board_publication_context")).length;
       const first = await delivery.checkPublication(firstDraft);
@@ -287,15 +287,16 @@ test("the shared server publication guard rejects temporal expiry after real SQL
     const start = new Date(end); start.setUTCDate(start.getUTCDate() - 6);
     const sprint = `${prefix}-temporal-sprint`, card = `${prefix}-temporal-card`, evaluation = end.toISOString();
     await db.query("insert into public.sprints(id,project_id,name,status,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic publication interval','active',$2,$3)", [sprint, start.toISOString().slice(0, 10), evaluation.slice(0, 10)]);
-    await db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,parent_task_id,owner,sprint_id) values($1,'findmydoc-founder-execution',$1,'deliverable','Offen','P2','approved',$2,$3,$4)", [card, initiativeId, actors.founder.profileId, sprint]);
-    // The trusted provider seam supplies the already supported SQL evaluation
-    // argument. All result/time evidence still comes from the real SQL function;
-    // no public browser input or synthetic SQL result controls the clock.
+    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,owner,sprint_id) values($1,'findmydoc-founder-execution',$1,'deliverable','board','Offen','P2','approved',$2,$3,$4)", [card, initiativeId, actors.founder.profileId, sprint]);
+    // The trusted transport executes the retained temporal Table predicate so
+    // its actual SQL receipt can exercise the shared column publication guard.
     const client = createClient(local.API_URL, local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: async (input, init) => {
       const next = new Request(input, init);
       if (new URL(next.url).pathname.endsWith("/planning_deliverable_query_plan")) {
         const body = await next.clone().json();
-        return nativeFetch(new Request(next, { body: JSON.stringify({ ...body, p_evaluated_at: evaluation }) }));
+        return nativeFetch(new Request(next, { body: JSON.stringify({ ...body, p_evaluated_at: evaluation,
+          p_query: { ...body.p_query, view: "table", filters: { ...body.p_query.filters, quick: ["week"] } },
+        }) }));
       }
       return nativeFetch(next);
     } } });
@@ -303,7 +304,7 @@ test("the shared server publication guard rejects temporal expiry after real SQL
     let delivery: import("@/features/planning/model/planning-board-delivery").PlanningBoardDelivery | undefined;
     try {
       const { createSupabasePlanningBoardReadModel } = await importTestModule("src/features/planning/server/planning-board-read-model-supabase.ts", { "server-only": {} });
-      const result = await createSupabasePlanningBoardReadModel(client).startQuery({ authorized: true, actorProfileId: actors.founder.profileId, query: { view: "board", filters: { query: card, quick: ["week"] } } });
+      const result = await createSupabasePlanningBoardReadModel(client).startQuery({ authorized: true, actorProfileId: actors.founder.profileId, query: { view: "board", filters: { query: card } } });
       expect(result.status).toBe("ready");
       if (result.status !== "ready" || !result.delivery) throw new Error("Temporal query delivery unavailable");
       delivery = result.delivery;

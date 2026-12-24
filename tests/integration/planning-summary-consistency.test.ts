@@ -9,8 +9,8 @@ test("signed summaries reject same-count and supporting-source changes without c
     const endpoint = `${prefix}-endpoint`, replacement = `${prefix}-replacement`, sprint = `${prefix}-summary-sprint`;
     await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic source Sprint','2030-01-01','2030-01-14')", [sprint]);
     for (const [id, title] of [[parent, parent], [endpoint, "Synthetic supporting endpoint"], [replacement, "Synthetic replacement endpoint"]]) {
-      await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,evidence_link)
-        values($1,'findmydoc-founder-execution',$2,'deliverable',$3,'approved',$4,'P2',$5,'Synthetic AC','Synthetic DoD',$6,'https://example.test/evidence')`,
+      await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,evidence_link)
+        values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'approved',$4,'P2',$5,'Synthetic AC','Synthetic DoD',$6,'https://example.test/evidence')`,
       [id, title, initiativeId, id === parent ? "Blockiert" : "Offen", actors.other.profileId, id === parent ? sprint : null]);
     }
     for (const [id, status, owner] of [[child, "Offen", actors.founder.profileId], [done, "Erledigt", actors.other.profileId]]) await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,owner)
@@ -29,8 +29,23 @@ test("signed summaries reject same-count and supporting-source changes without c
       return body;
     };
     expect((await read()).model.board.viewerOpenSubIssueIdsByDeliverableId[parent]).toEqual([child]);
+    const { PATCH } = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
+    const { GET: detail } = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
+    const updateChild = async (actor: "founder" | "other", id: string, status: "Offen" | "Erledigt") => {
+      const params = { params: Promise.resolve({ id }) };
+      const target = await detail(request(actor, `/api/tasks/${id}/detail-data?area=target`), params);
+      expect(target.status).toBe(200);
+      const { taskDetail } = await target.json();
+      const saved = await PATCH(request(actor, `/api/tasks/${id}`, "PATCH", {
+        expectedUpdatedAt: taskDetail.item.updatedAt, status,
+      }), params);
+      expect(saved.status).toBe(200);
+    };
     const changes: Array<{ name: string; mutate(): Promise<unknown> }> = [
-      { name: "same-count child identity change", mutate: () => db.query("update public.tasks set status=case when id=$1 then 'Erledigt' else 'Offen' end where id=any($2)", [child, [child, done]]) },
+      { name: "same-count child identity change", mutate: async () => {
+        await updateChild("founder", child, "Erledigt");
+        await updateChild("other", done, "Offen");
+      } },
       { name: "same-count relationship replacement", mutate: () => db.query("update public.task_relationship_edges set related_task_id=$2 where task_id=$1", [parent, replacement]) },
       { name: "blocker resolution", mutate: () => db.query("update public.task_blockers set status='resolved',resolved_at=now() where task_id=$1", [parent]) },
       { name: "evidence links", mutate: () => db.query("insert into public.task_links(task_id,type,label,url) values($1,'evidence','Synthetic evidence','https:example.test/scoped-evidence')", [parent]) },
@@ -90,8 +105,8 @@ test("a valid empty streamed query proves zero totals without reading or inventi
 test("summary reads retain supported roles and direct RPC denial without leaking revoked or unmapped data", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, rpc }) => {
     const parent = `${prefix}-summary-grants`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`, [parent, initiativeId, actors.founder.profileId]);
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`, [parent, initiativeId, actors.founder.profileId]);
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
     const scope = { view: "board", column: "Offen", filters: { query: parent } };
     let founderToken = "";
@@ -137,20 +152,20 @@ test("summary temporal expiry without a source write does not become renewed aut
     const unsigned = `${header}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}`;
     actors.founder.token = `${unsigned}.${createHmac("sha256", local.JWT_SECRET).update(unsigned).digest("base64url")}`;
     await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic week boundary',$2,$3)", [sprint, today, tomorrow]);
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner,sprint_id,evidence_link)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3,$4,'https://example.test/evidence')`, [parent, initiativeId, actors.founder.profileId, sprint]);
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,sprint_id,evidence_link)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3,$4,'https://example.test/evidence')`, [parent, initiativeId, actors.founder.profileId, sprint]);
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
-    const query = { view: "board", column: "Offen", filters: { query: parent, quick: ["week"] } };
+    const query = { view: "table", filters: { query: parent, quick: ["week"] } };
     const initial = await GET(request("founder", `/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(query))}`));
     expect(initial.status).toBe(200);
-    const body = await initial.json(), token = body.model.board.summaryRequests[0].token, boundary = Date.parse(body.model.board.validUntil);
-    expect(body.model.board.cardIds).toEqual([parent]);
+    const body = await initial.json(), token = body.model.table.summaryRequests[0].token, boundary = Date.parse(body.model.table.validUntil);
+    expect(body.model.table.rowIds).toEqual([parent]);
     expect(boundary).toBeGreaterThan(Date.now());
     expect(boundary).toBeLessThan(body.readAuthority.deadline);
     const before = (await db.query("select public.planning_source_version() as revision")).rows[0].revision;
-    const expiredSql = (await db.query("select public.planning_deliverable_summaries($1,$2,$3,$4,statement_timestamp()-interval '1 millisecond') as summary", [actors.founder.profileId, [parent], before, body.model.board.observedAt])).rows[0].summary;
+    const expiredSql = (await db.query("select public.planning_deliverable_summaries($1,$2,$3,$4,statement_timestamp()-interval '1 millisecond') as summary", [actors.founder.profileId, [parent], before, body.model.table.observedAt])).rows[0].summary;
     expect(expiredSql).toEqual({ status: "staleContinuation" });
-    const reads = observed.filter(entry => entry.path.endsWith("/planning_deliverable_summaries")).length;
+    const reads = observed.filter(entry => entry.path.endsWith("/planning_table_risks")).length;
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(boundary);
@@ -160,7 +175,7 @@ test("summary temporal expiry without a source write does not become renewed aut
       const denied = await stale.json();
       expect(denied).not.toHaveProperty("summaries");
       expect(denied).not.toHaveProperty("readAuthority");
-      expect(observed.filter(entry => entry.path.endsWith("/planning_deliverable_summaries"))).toHaveLength(reads);
+      expect(observed.filter(entry => entry.path.endsWith("/planning_table_risks"))).toHaveLength(reads);
       expect((await db.query("select public.planning_source_version() as revision")).rows[0].revision).toBe(before);
     } finally { vi.useRealTimers(); }
   });
@@ -169,8 +184,8 @@ test("summary temporal expiry without a source write does not become renewed aut
 test.each(["source", "session"] as const)("a held completed summary cannot publish after its %s foundation changes", async change => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request }) => {
     const parent = `${prefix}-held-summary`, child = `${prefix}-held-child`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`, [parent, initiativeId, actors.founder.profileId]);
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`, [parent, initiativeId, actors.founder.profileId]);
     await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,owner)
       values($1,'findmydoc-founder-execution','Synthetic held child','sub_issue',$2,'Offen','P2',$3)`, [child, parent, actors.founder.profileId]);
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });

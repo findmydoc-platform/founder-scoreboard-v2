@@ -17,7 +17,7 @@ import type {
   DbTaskRelation,
   DbTaskBlocker,
 } from "@/lib/planning-row-types";
-import { taskRowColumns, taskRowSelect } from "@/lib/planning-row-types";
+import { activeTaskRowColumns, taskRowSelect } from "@/lib/planning-row-types";
 import { mapProfile, mapProfileUiPreference } from "@/lib/planning-profile-mappers";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import { mapSprint } from "@/lib/planning-sprint-mappers";
@@ -66,7 +66,7 @@ export function mapPlanningItemRows(rows: DbTask[], people: Profile[], links: Db
 // Description, DoD, AC, dependencies and strategy remain in the summary because
 // Planning uses them for search, structure and attention signals. Problem
 // statement stays in the DB projection for legacy Sub-Issue description fallback.
-const planningSummarySelect = `${taskRowColumns.filter((column) => ![
+const planningSummarySelect = `${activeTaskRowColumns.filter((column) => ![
   "intended_outcome", "scope_constraints", "evidence_required",
 ].includes(column)).join(",")}, task_dependencies(note)`;
 
