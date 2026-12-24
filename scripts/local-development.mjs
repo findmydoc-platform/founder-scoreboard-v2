@@ -105,7 +105,7 @@ function materializeTasks(source) {
       ...task,
       ownerId,
       assigneeId,
-      approvalStatus: task.taskType === "sub_issue" ? null : task.approvalStatus || "approved",
+      approvalStatus: null,
       approvalRevision: task.approvalRevision || 1,
     };
   });
@@ -242,8 +242,6 @@ function canonicalSeedEpics(source) {
     approval_status: null,
     approval_revision: 1,
     github_issue_sync_status: "not_applicable",
-    score_relevant: false,
-    review_status: "not_requested",
   }));
 }
 
@@ -269,8 +267,6 @@ function canonicalSeedInitiatives(source) {
     decided_at: nullable(item.decidedAt),
     decision_note: nullable(item.decisionNote),
     github_issue_sync_status: "not_applicable",
-    score_relevant: false,
-    review_status: "not_requested",
   }));
 }
 
@@ -344,14 +340,12 @@ async function seedPlanningDatabase(status) {
       "id",
       "name",
       "range_label",
-      "review_objection_window_hours",
       "github_project_owner",
       "github_project_number",
     ], [{
       id: source.project.id,
       name: source.project.name,
       range_label: source.project.range,
-      review_objection_window_hours: source.project.reviewObjectionWindowHours || 48,
       github_project_owner: source.project.githubProjectOwner,
       github_project_number: source.project.githubProjectNumber,
     }]);
@@ -424,16 +418,7 @@ async function seedPlanningDatabase(status) {
     for (const manifest of localPlatformReleaseManifests()) {
       await client.query("select public.ingest_platform_release_v1($1::jsonb)", [JSON.stringify(manifest)]);
     }
-    await upsertRows(client, "sprints", ["id", "project_id", "name", "status", "start_date", "end_date", "review_due_at", "score_locked"], source.sprints.map((sprint) => ({
-      id: sprint.id,
-      project_id: source.project.id,
-      name: sprint.name,
-      status: sprint.status,
-      start_date: nullable(sprint.startDate),
-      end_date: nullable(sprint.endDate),
-      review_due_at: nullable(sprint.reviewDueAt),
-      score_locked: Boolean(sprint.scoreLocked),
-    })));
+
     await upsertRows(client, "fmd_tools", ["id", "name", "category", "kind", "description", "url", "owner", "status", "is_curated", "preview_image_url", "preview_image_source", "sort_order"], source.fmdTools.map((tool) => ({
       id: tool.id,
       name: tool.name,
@@ -463,16 +448,10 @@ async function seedPlanningDatabase(status) {
       workstream: nullable(task.workstream),
       sort_order: task.order,
       fixed_date: task.taskType === "deliverable" ? nullable(task.fixedDate) : null,
-      estimate_hours: task.hours || null,
-      definition_of_done: nullable(task.definitionOfDone),
       evidence_link: nullable(task.evidenceLink),
       issue_number: nullable(task.issueNumber),
       issue_url: nullable(task.issueUrl),
       watched: Boolean(task.watched),
-      sprint_id: nullable(task.sprintId),
-      review_status: task.reviewStatus,
-      score_points: task.scorePoints,
-      score_final: Boolean(task.scoreFinal),
       github_repo: nullable(task.githubRepo),
       github_issue_number: task.githubIssueNumber || null,
       github_issue_url: nullable(task.githubIssueUrl),
@@ -480,26 +459,12 @@ async function seedPlanningDatabase(status) {
       github_issue_last_synced_at: nullable(task.githubIssueLastSyncedAt),
       github_issue_sync_error: nullable(task.githubIssueSyncError),
       task_type: task.taskType,
+      placement: task.taskType === "deliverable" ? task.placement || "backlog" : null,
       parent_task_id: nullable(task.parentTaskId),
-      score_relevant: Boolean(task.scoreRelevant),
-      review_owner_profile_id: nullable(task.reviewOwnerProfileId),
-      review_requested_at: nullable(task.reviewRequestedAt),
       problem_statement: nullable(task.problemStatement),
       intended_outcome: nullable(task.intendedOutcome),
       scope_constraints: nullable(task.scopeConstraints),
       acceptance_criteria: nullable(task.acceptanceCriteria),
-      evidence_required: nullable(task.evidenceRequired),
-      dod_template_version: task.dodTemplateVersion || "founder-deliverable-v2",
-      original_sprint_id: nullable(task.originalSprintId),
-      carried_from_task_id: nullable(task.carriedFromTaskId),
-      carried_from_sprint_id: nullable(task.carriedFromSprintId),
-      carryover_reason: nullable(task.carryoverReason),
-      carryover_count: task.carryoverCount || 0,
-      sprint_outcome: nullable(task.sprintOutcome),
-      self_dod_checked: Boolean(task.selfDodChecked),
-      self_evidence_checked: Boolean(task.selfEvidenceChecked),
-      self_documented_checked: Boolean(task.selfDocumentedChecked),
-      self_blockers_checked: Boolean(task.selfBlockersChecked),
       approval_status: task.approvalStatus,
       approval_revision: task.approvalRevision || 1,
     }));
@@ -517,18 +482,18 @@ async function seedPlanningDatabase(status) {
       ["sebastian-contact-mobile-smoke-test", "Bessere Übersicht in den Ergebnissen"],
     ];
     const releaseLinkedSubIssueIds = releaseLinkedSubIssues.map(([taskId]) => taskId);
-    await client.query("update tasks set title='Schnellere Arzttermin-Suche für Patient:innen',github_repo='findmydoc-platform/management',github_issue_number=210,github_issue_url='https://github.com/findmydoc-platform/management/issues/210' where id='GC1'");
-    await client.query("update tasks set title='Smart Match Release v0.52',github_repo='findmydoc-platform/management',github_issue_number=213,github_issue_url='https://github.com/findmydoc-platform/management/issues/213' where id='sebastian-contact-404-beheben-oder-links-umstellen'");
+    await client.query("update tasks set title='Schnellere Arzttermin-Suche für Patient:innen',github_repo='demo/workspace',github_issue_number=210,github_issue_url='https://github.com/demo/workspace/issues/210' where id='GC1'");
+    await client.query("update tasks set title='Smart Match Release v0.52',github_repo='demo/workspace',github_issue_number=213,github_issue_url='https://github.com/demo/workspace/issues/213' where id='sebastian-contact-404-beheben-oder-links-umstellen'");
     await client.query("delete from task_links where task_id = any($1::text[]) and type = 'github_pull_request'", [releaseLinkedSubIssueIds]);
     for (const [position, [taskId, taskTitle]] of releaseLinkedSubIssues.entries()) {
       await client.query("update tasks set title=$2 where id=$1", [taskId, taskTitle]);
       await client.query(
         "insert into task_links (task_id,type,label,url,position,metadata) values ($1,'github_pull_request',$2,$3,$4,$5::jsonb)",
-        [taskId, "Release v0.52.0: schnellere Arztsuche", "https://github.com/findmydoc-platform/website/pull/1842", position, JSON.stringify({ repository: "findmydoc-platform/website", number: 1842, status: "merged", mergedAt: "2026-08-10T15:00:00.000Z" })],
+        [taskId, "Release v0.52.0: schnellere Arztsuche", "https://github.com/demo/workspace/pull/1842", position, JSON.stringify({ repository: "demo/workspace", number: 1842, status: "merged", mergedAt: "2026-08-10T15:00:00.000Z" })],
       );
       await client.query(
         "update tasks set github_repo=$2,github_issue_number=$3,github_issue_url=$4 where id=$1",
-        [taskId, "findmydoc-platform/management", 214 + position, `https://github.com/findmydoc-platform/management/issues/${214 + position}`],
+        [taskId, "demo/workspace", 214 + position, `https://github.com/demo/workspace/issues/${214 + position}`],
       );
     }
     await upsertRows(client, "planning_item_strategy", ["task_id", "goal", "success_criteria", "scope_constraints"], source.initiatives.map((item) => ({
@@ -544,31 +509,7 @@ async function seedPlanningDatabase(status) {
     for (const task of tasks.filter((item) => nullable(item.dependsOn))) {
       await client.query("insert into task_dependencies (task_id,note) values ($1,$2)", [task.id, task.dependsOn.trim()]);
     }
-    for (const meeting of source.meetings) {
-      const existingMeeting = await client.query(
-        "select id from meetings where sprint_id=$1 and title=$2 order by id limit 1",
-        [meeting.sprintId, meeting.title],
-      );
-      const values = [
-        meeting.sprintId,
-        meeting.title,
-        meeting.meetingAt,
-        meeting.durationMinutes || 60,
-        meeting.status,
-        nullable(meeting.agenda),
-      ];
-      if (existingMeeting.rowCount) {
-        await client.query(
-          "update meetings set sprint_id=$1,title=$2,meeting_at=$3,duration_minutes=$4,status=$5,agenda=$6 where id=$7",
-          [...values, existingMeeting.rows[0].id],
-        );
-      } else {
-        await client.query(
-          "insert into meetings (sprint_id,title,meeting_at,duration_minutes,status,agenda) values ($1,$2,$3,$4,$5,$6)",
-          values,
-        );
-      }
-    }
+
     await client.query("commit");
     console.log(`Seeded local planning data: ${source.profiles.length} profiles, ${(source.epics || []).length} epics, ${source.initiatives.length} initiatives, ${tasks.length} delivery items, ${source.founderEvents.length} founder events.`);
   } catch (error) {
