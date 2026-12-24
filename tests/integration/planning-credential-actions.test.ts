@@ -58,14 +58,18 @@ it("creation keeps the bound actor, approval is Initiative-only, and trash retai
   expect((await approval.POST(f.request("founder", `/api/tasks/${id}/approval`, "POST", { action: "approve", expectedRevision: 1 }), context(id))).status).toBe(403);
   expect((await approval.POST(f.request("ceo", `/api/tasks/${id}/approval`, "POST", { action: "approve", expectedRevision: 1 }), context(id))).status).toBe(404);
 
-  await f.db.query("update public.tasks set approval_status='proposed' where id=$1", [f.initiativeId]);
-  const initiativeRevision = (await f.db.query("select approval_revision from public.tasks where id=$1", [f.initiativeId])).rows[0].approval_revision;
+  const initiativeId = `${f.prefix}-proposed-initiative`;
+  const epicId = (await f.db.query("select parent_task_id from public.tasks where id=$1", [f.initiativeId])).rows[0].parent_task_id;
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,parent_task_id,approval_status,approval_revision)
+    values($1,'findmydoc-founder-execution','Initiative proposal','initiative','Offen','P2',$2,'proposed',1)`, [initiativeId, epicId]);
+  await f.db.query(`insert into public.planning_item_raci_assignments(task_id,profile_id,role,sort_order)
+    values($1,$2,'accountable',0),($1,$3,'responsible',1)`, [initiativeId, f.actors.ceo.profileId, f.actors.founder.profileId]);
   const approve = (actor: "founder" | "ceo", payload: Record<string, unknown>) => approval.POST(
-    f.request(actor, `/api/tasks/${f.initiativeId}/approval`, "POST", payload), context(f.initiativeId),
+    f.request(actor, `/api/tasks/${initiativeId}/approval`, "POST", payload), context(initiativeId),
   );
-  expect((await approve("founder", { action: "approve", expectedRevision: initiativeRevision })).status).toBe(403);
-  expect((await approve("ceo", { action: "approve", expectedRevision: initiativeRevision })).status).toBe(200);
-  const initiative = (await f.db.query("select approval_status, approval_revision from public.tasks where id=$1", [f.initiativeId])).rows[0];
+  expect((await approve("founder", { action: "approve", expectedRevision: 1 })).status).toBe(403);
+  expect((await approve("ceo", { action: "approve", expectedRevision: 1 })).status).toBe(200);
+  const initiative = (await f.db.query("select approval_status, approval_revision from public.tasks where id=$1", [initiativeId])).rows[0];
   expect(initiative.approval_status).toBe("approved");
   expect((await approve("ceo", { action: "return_to_draft", expectedRevision: initiative.approval_revision, note: "An approved proposal cannot re-enter this decision transaction." })).status).toBe(409);
 
