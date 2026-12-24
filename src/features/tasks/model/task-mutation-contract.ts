@@ -1,151 +1,116 @@
-import { reviewOwnerForTask, taskAssigneePatch } from "@/features/planning/model/planning-app-model";
+import { taskAssigneePatch } from "@/features/planning/model/planning-app-model";
 import { slugify } from "@/lib/slug";
-import type { PlanningItemRaciAssignment, PlanningStrategy, Profile, Task } from "@/lib/types";
+import type { PlanningItemRaciAssignment, PlanningStrategy, Profile, Task, TaskPlacement } from "@/lib/types";
 
 export type TaskUpdatePayload = {
   expectedUpdatedAt?: string;
-  expectedSprintUpdatedAt?: string;
   title?: string;
   description?: string;
   status?: string;
+  placement?: TaskPlacement;
   ownerId?: string;
-  reviewOwnerProfileId?: string;
   priority?: string;
   problemStatement?: string;
   intendedOutcome?: string;
   scopeConstraints?: string;
   acceptanceCriteria?: string;
-  evidenceRequired?: string;
-  definitionOfDone?: string;
   fixedDate?: string;
   dependsOn?: string;
-  evidenceLink?: string;
+  evidenceLink?: string | null;
   evidenceLinks?: string[];
   note?: string;
-  reviewStatus?: string;
-  evidenceExceptionNote?: string;
-  scorePoints?: number;
-  scoreFinal?: boolean;
-  sprintId?: string;
   parentTaskId?: string;
   targetDate?: string | null;
   strategy?: Partial<PlanningStrategy>;
   raciAssignments?: PlanningItemRaciAssignment[];
-  selfDodChecked?: boolean;
-  selfEvidenceChecked?: boolean;
-  selfDocumentedChecked?: boolean;
-  selfBlockersChecked?: boolean;
 };
+
+const textFields = new Set([
+  "expectedUpdatedAt", "title", "description", "status", "ownerId", "priority",
+  "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria", "fixedDate",
+  "dependsOn", "note", "parentTaskId",
+]);
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function parseTaskUpdatePayload(raw: unknown): { ok: true; payload: TaskUpdatePayload } | { ok: false; error: string } {
+  if (!record(raw)) return { ok: false, error: "Aufgabenänderung ist ungültig." };
+  for (const [field, value] of Object.entries(raw)) {
+    let valid: boolean;
+    if (textFields.has(field)) valid = typeof value === "string";
+    else if (field === "placement") valid = value === "backlog" || value === "board";
+    else if (field === "evidenceLink" || field === "targetDate") valid = value === null || typeof value === "string";
+    else if (field === "evidenceLinks") valid = Array.isArray(value);
+    else if (field === "strategy") valid = record(value);
+    else if (field === "raciAssignments") {
+      valid = Array.isArray(value) && value.every((assignment) => record(assignment)
+        && typeof assignment.profileId === "string" && typeof assignment.role === "string");
+    }
+    else return { ok: false, error: `Unbekanntes Feld: ${field}.` };
+    if (!valid) return { ok: false, error: `Ungültiges Feld: ${field}.` };
+  }
+  if (Object.hasOwn(raw, "evidenceLink") && Object.hasOwn(raw, "evidenceLinks")) {
+    return { ok: false, error: "Übergib entweder einen Nachweis-Link oder eine Nachweis-Linkliste." };
+  }
+  return { ok: true, payload: raw };
+}
 
 export type CurrentTaskForActivity = {
   title?: string | null;
   description?: string | null;
   task_type?: string | null;
   status?: string | null;
-  review_status?: string | null;
-  review_owner_profile_id?: string | null;
-  review_requested_at?: string | null;
-  score_final?: boolean | null;
   assignee?: string | null;
   owner?: string | null;
   priority?: string | null;
-  sprint_id?: string | null;
   parent_task_id?: string | null;
   fixed_date?: string | null;
   evidence_link?: string | null;
 };
 
-type DbTaskUpdate = Record<string, unknown>;
-
-type NormalizedClientTaskPatch =
-  | { ok: true; patch: Partial<Task> }
-  | { ok: false; error: string };
-
 export function profileId(value?: string) {
   return slugify(value || "");
 }
 
-export function taskAssignedToProfile(task: { assignee?: string | null; owner?: string | null }, profile?: { id?: string; name?: string } | null) {
-  const assignee = task.assignee || task.owner || "";
-  if (!profile || !assignee) return false;
-  return assignee === profile.id || assignee === profile.name || assignee === profileId(profile.name);
+export function taskAssignedToProfile(task: { assignee?: string | null; owner?: string | null }, profile?: { id?: string } | null) {
+  const effectiveOwner = task.assignee?.trim() || task.owner?.trim();
+  return Boolean(profile?.id && profile.id === effectiveOwner);
 }
 
-export function buildClientTaskUpdatePatch(
-  task: Task,
-  patch: Partial<Task>,
-  profiles: Profile[],
-  items: Task[],
-  reviewRequestedAt = new Date().toISOString(),
-): NormalizedClientTaskPatch {
-  let normalizedPatch = patch.assignee !== undefined || patch.assigneeId !== undefined || patch.owner !== undefined || patch.ownerId !== undefined
-    ? { ...patch, ...taskAssigneePatch(patch.assigneeId || patch.assignee || patch.ownerId || patch.owner || "", profiles) }
-    : patch;
-
-  if (normalizedPatch.status === "Review" || normalizedPatch.reviewStatus === "requested") {
-    if (task.scoreFinal) {
-      return { ok: false, error: "Final bewertete Aufgaben können nicht erneut in Review gegeben werden." };
-    }
-    const nextTask = { ...task, ...normalizedPatch };
-    const reviewOwnerProfileId = reviewOwnerForTask(nextTask, items);
-    if (!reviewOwnerProfileId) {
-      return { ok: false, error: "Lege vor der Review-Anfrage eine Review-Verantwortung fest." };
-    }
-    normalizedPatch = {
-      ...normalizedPatch,
-      status: "Review",
-      reviewStatus: "requested",
-      scoreFinal: false,
-      reviewOwnerProfileId,
-      reviewRequestedAt,
-    };
-  }
-
-  return { ok: true, patch: normalizedPatch };
+export function buildClientTaskUpdatePatch(patch: Partial<Task>, profiles: Profile[]): Partial<Task> {
+  if (patch.assignee === undefined && patch.assigneeId === undefined && patch.owner === undefined && patch.ownerId === undefined) return patch;
+  return { ...patch, ...taskAssigneePatch(patch.assigneeId || patch.assignee || patch.ownerId || patch.owner || "", profiles) };
 }
 
 export function taskUpdateRequestPayload(patch: Partial<Task>, expectedUpdatedAt: string): TaskUpdatePayload {
-  const isReviewRequest = patch.status === "Review" || patch.reviewStatus === "requested";
-
   return {
     expectedUpdatedAt,
     title: patch.title,
     description: patch.description,
     status: patch.status,
+    placement: patch.placement,
     ownerId: patch.ownerId || patch.assigneeId || patch.owner || patch.assignee,
     priority: patch.priority,
     problemStatement: patch.problemStatement,
     intendedOutcome: patch.intendedOutcome,
     scopeConstraints: patch.scopeConstraints,
     acceptanceCriteria: patch.acceptanceCriteria,
-    evidenceRequired: patch.evidenceRequired,
-    definitionOfDone: patch.definitionOfDone,
     fixedDate: patch.fixedDate,
     note: patch.note,
-    reviewStatus: patch.reviewStatus,
-    evidenceExceptionNote: patch.reviewEvidenceExceptionNote,
-    reviewOwnerProfileId: isReviewRequest ? undefined : patch.reviewOwnerProfileId,
-    scorePoints: patch.scorePoints,
-    scoreFinal: isReviewRequest ? undefined : patch.scoreFinal,
-    sprintId: patch.sprintId,
     parentTaskId: patch.parentTaskId,
     targetDate: patch.targetDate,
     strategy: patch.strategy,
     raciAssignments: patch.raciAssignments,
     dependsOn: patch.dependsOn,
-    evidenceLink: patch.evidenceLink,
+    evidenceLink: patch.evidenceLinks === undefined ? patch.evidenceLink : undefined,
     evidenceLinks: patch.evidenceLinks,
-    selfDodChecked: patch.selfDodChecked,
-    selfEvidenceChecked: patch.selfEvidenceChecked,
-    selfDocumentedChecked: patch.selfDocumentedChecked,
-    selfBlockersChecked: patch.selfBlockersChecked,
   };
 }
 
-function formatChange(previous?: string | number | boolean | null, next?: string | number | boolean | null) {
-  const before = previous === undefined || previous === null || previous === "" ? "leer" : String(previous);
-  const after = next === undefined || next === null || next === "" ? "leer" : String(next);
-  return `${before} → ${after}`;
+function formatChange(previous?: string | null, next?: string | null) {
+  return `${previous || "leer"} → ${next || "leer"}`;
 }
 
 export function activityMessages(payload: TaskUpdatePayload, currentTask?: CurrentTaskForActivity | null) {
@@ -159,111 +124,41 @@ export function activityMessages(payload: TaskUpdatePayload, currentTask?: Curre
   if (payload.status && currentTask?.status && payload.status !== currentTask.status) {
     messages.push(`Status geändert: ${currentTask.status} → ${payload.status}`);
   }
-  if (payload.reviewStatus && currentTask?.review_status && payload.reviewStatus !== currentTask.review_status) {
-    messages.push(`Review geändert: ${currentTask.review_status} → ${payload.reviewStatus}`);
-  }
-  if (payload.reviewOwnerProfileId !== undefined && payload.reviewOwnerProfileId !== currentTask?.review_owner_profile_id) {
-    messages.push(`Review Owner geändert: ${formatChange(currentTask?.review_owner_profile_id, payload.reviewOwnerProfileId)}`);
-  }
-  if (payload.ownerId !== undefined && payload.ownerId !== (currentTask?.owner || currentTask?.assignee)) messages.push(`Zuständigkeit geändert: ${formatChange(currentTask?.owner || currentTask?.assignee, payload.ownerId)}`);
+  const effectiveOwner = currentTask?.assignee || currentTask?.owner;
+  if (payload.ownerId !== undefined && payload.ownerId !== effectiveOwner) messages.push(`Zuständigkeit geändert: ${formatChange(effectiveOwner, payload.ownerId)}`);
   if (payload.priority !== undefined && payload.priority !== currentTask?.priority) messages.push(`Priorität geändert: ${formatChange(currentTask?.priority, payload.priority)}`);
-  if (payload.sprintId !== undefined && payload.sprintId !== currentTask?.sprint_id) messages.push(`Sprint-Zuordnung geändert: ${formatChange(currentTask?.sprint_id, payload.sprintId)}`);
   if (payload.parentTaskId !== undefined && payload.parentTaskId !== currentTask?.parent_task_id) {
     messages.push(`${currentTask?.task_type === "sub_issue" ? "Parent-Deliverable" : "Übergeordnetes Planning Item"} geändert: ${formatChange(currentTask?.parent_task_id, payload.parentTaskId)}`);
   }
   if (payload.fixedDate !== undefined && payload.fixedDate !== currentTask?.fixed_date) {
     messages.push(`Fixtermin geändert: ${formatChange(currentTask?.fixed_date, payload.fixedDate)}`);
   }
-  if (payload.problemStatement !== undefined || payload.intendedOutcome !== undefined || payload.scopeConstraints !== undefined || payload.acceptanceCriteria !== undefined || payload.evidenceRequired !== undefined || payload.definitionOfDone !== undefined) messages.push("Aufgabenbrief aktualisiert");
+  if (payload.problemStatement !== undefined || payload.intendedOutcome !== undefined || payload.scopeConstraints !== undefined || payload.acceptanceCriteria !== undefined) messages.push("Aufgabenbrief aktualisiert");
   if (payload.evidenceLinks !== undefined) messages.push("Nachweis-Links geändert");
   else if (payload.evidenceLink !== undefined && payload.evidenceLink !== currentTask?.evidence_link) messages.push("Nachweis-Link geändert");
-  if (payload.selfDodChecked !== undefined || payload.selfEvidenceChecked !== undefined || payload.selfDocumentedChecked !== undefined || payload.selfBlockersChecked !== undefined) messages.push("Founder-Checkliste aktualisiert");
   if (payload.note !== undefined) messages.push("Notiz aktualisiert");
   if (payload.dependsOn !== undefined) messages.push("Abhängigkeit aktualisiert");
-  return [...new Set(messages)];
+  return messages;
 }
 
-export function buildTaskUpdateResponsePatch(
-  id: string,
-  update: DbTaskUpdate,
-  startsReviewRequest: boolean,
-  taskType: Task["taskType"] = "deliverable",
-): (Partial<Task> & { id: string }) | undefined {
-  const isSubIssue = taskType === "sub_issue";
-  const briefPatch = {
-    ...(update.problem_statement !== undefined ? {
-      problemStatement: typeof update.problem_statement === "string" ? update.problem_statement : "",
-    } : {}),
-    ...(update.intended_outcome !== undefined ? {
-      intendedOutcome: typeof update.intended_outcome === "string" ? update.intended_outcome : "",
-    } : {}),
-    ...(update.scope_constraints !== undefined ? {
-      scopeConstraints: typeof update.scope_constraints === "string" ? update.scope_constraints : "",
-    } : {}),
-    ...(update.acceptance_criteria !== undefined ? {
-      acceptanceCriteria: typeof update.acceptance_criteria === "string" ? update.acceptance_criteria : "",
-    } : {}),
-    ...(update.evidence_required !== undefined ? {
-      evidenceRequired: typeof update.evidence_required === "string" ? update.evidence_required : "",
-    } : {}),
-    ...(update.definition_of_done !== undefined ? {
-      definitionOfDone: typeof update.definition_of_done === "string" ? update.definition_of_done : "",
-    } : {}),
-  };
+export function buildTaskUpdateResponsePatch(id: string, update: Record<string, unknown>): Partial<Task> & { id: string } {
   const evidenceLinks = Array.isArray(update.evidence_links)
     ? update.evidence_links.filter((value): value is string => typeof value === "string")
     : undefined;
-  const evidencePatch = isSubIssue
-    ? {}
-    : evidenceLinks
-    ? { evidenceLinks, evidenceLink: evidenceLinks[0] || "" }
-    : update.evidence_link !== undefined
-      ? { evidenceLink: typeof update.evidence_link === "string" ? update.evidence_link : "" }
-      : {};
-
-  if (
-    (!isSubIssue && startsReviewRequest)
-    || (!isSubIssue && update.review_owner_profile_id !== undefined)
-    || (!isSubIssue && update.review_status !== undefined)
-    || (!isSubIssue && update.review_requested_at !== undefined)
-    || (!isSubIssue && update.score_final !== undefined)
-    || update.status !== undefined
-  ) {
-    return {
-      id,
-      ...(update.assignee ? { assigneeId: String(update.assignee), assignee: String(update.assignee) } : {}),
-      ...(update.owner ? { ownerId: String(update.owner), owner: String(update.owner) } : {}),
-      ...(update.title ? { title: String(update.title) } : {}),
-      ...(update.description !== undefined ? { description: typeof update.description === "string" ? update.description : "" } : {}),
-      ...(update.status ? { status: String(update.status) } : {}),
-      ...(!isSubIssue && update.review_status ? { reviewStatus: String(update.review_status) as Task["reviewStatus"] } : {}),
-      ...(!isSubIssue && update.score_final !== undefined ? { scoreFinal: Boolean(update.score_final) } : {}),
-      ...(!isSubIssue && update.review_owner_profile_id !== undefined ? {
-        reviewOwnerProfileId: typeof update.review_owner_profile_id === "string" ? update.review_owner_profile_id : "",
-      } : {}),
-      ...(!isSubIssue && update.review_requested_at !== undefined ? {
-        reviewRequestedAt: typeof update.review_requested_at === "string" ? update.review_requested_at : "",
-      } : {}),
-      ...(update.task_type ? { taskType: String(update.task_type) as Task["taskType"] } : {}),
-      ...(update.score_relevant !== undefined ? { scoreRelevant: Boolean(update.score_relevant) } : {}),
-      ...briefPatch,
-      ...evidencePatch,
-    };
-  }
-
-  if (Object.keys(update).length) {
-    return {
-      id,
-      ...(update.assignee ? { assigneeId: String(update.assignee), assignee: String(update.assignee) } : {}),
-      ...(update.owner ? { ownerId: String(update.owner), owner: String(update.owner) } : {}),
-      ...(update.title ? { title: String(update.title) } : {}),
-      ...(update.description !== undefined ? { description: typeof update.description === "string" ? update.description : "" } : {}),
-      ...(update.task_type ? { taskType: String(update.task_type) as Task["taskType"] } : {}),
-      ...(update.score_relevant !== undefined ? { scoreRelevant: Boolean(update.score_relevant) } : {}),
-      ...briefPatch,
-      ...evidencePatch,
-    };
-  }
-
-  return undefined;
+  return {
+    id,
+    ...(typeof update.assignee === "string" ? { assigneeId: update.assignee, assignee: update.assignee } : {}),
+    ...(typeof update.owner === "string" ? { ownerId: update.owner, owner: update.owner } : {}),
+    ...(typeof update.title === "string" ? { title: update.title } : {}),
+    ...(typeof update.status === "string" ? { status: update.status } : {}),
+    ...(update.placement === "backlog" || update.placement === "board" ? { placement: update.placement } : {}),
+    ...(typeof update.priority === "string" ? { priority: update.priority } : {}),
+    ...(update.description !== undefined ? { description: String(update.description ?? "") } : {}),
+    ...(update.problem_statement !== undefined ? { problemStatement: String(update.problem_statement ?? "") } : {}),
+    ...(update.intended_outcome !== undefined ? { intendedOutcome: String(update.intended_outcome ?? "") } : {}),
+    ...(update.scope_constraints !== undefined ? { scopeConstraints: String(update.scope_constraints ?? "") } : {}),
+    ...(update.acceptance_criteria !== undefined ? { acceptanceCriteria: String(update.acceptance_criteria ?? "") } : {}),
+    ...(update.fixed_date !== undefined ? { fixedDate: String(update.fixed_date ?? "") } : {}),
+    ...(evidenceLinks ? { evidenceLinks, evidenceLink: evidenceLinks[0] || "" } : {}),
+  };
 }

@@ -532,7 +532,7 @@
       "from": "src/features/planning-items/model/planning-item-revision.ts",
       "kind": "from",
       "target": "tasks",
-      "fingerprint": "a942d6c920337240278fac55567149af445c7b42da8b0173af622418f4e22914",
+      "fingerprint": "ad34daa7ee08a9c53b922e18b4f106b6ca3355f1d290fad0e40f8c2f4ed8a0e8",
       "contract": "OPERATION",
       "references": 1
     },
@@ -549,30 +549,6 @@
       "kind": "from",
       "target": "planning_item_raci_assignments",
       "fingerprint": "841425f1280f9fd1b8911fa6a759e915745c17b9424f4f12bc6b79df9b3fc703",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-item-revision.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "b7aba1c1f9f9fcc6ddde31a71403670c69e8a3caa163c474a1d78f8856812023",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-item-revision.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "3974da809ca252ce277aebfbda25449afd2d43466f6cb89713fef414ef5f7b77",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-item-revision.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "36bd84b50d3da2a1ffe08af9d5db9d5f04976ee35fbbce5e23bbaf6ad6ba6672",
       "contract": "OPERATION",
       "references": 1
     },
