@@ -692,13 +692,27 @@ export const PanelChildOpeningControls: Story = {
 
 export const ParkedOwnerCompletionShowsInlineRejection: Story = {
   args: {
-    task: { ...task, placement: "backlog", status: "In Arbeit", approvalStatus: "draft", assigneeId: "volkan" },
-    currentProfile: profiles[1],
+    task: taskDetailStoryTask({
+      id: "parked-contact-form",
+      title: "Kontaktformular nach dem Umbau prüfen",
+      problemStatement: "Die Weiterleitungen des Kontaktformulars wurden geändert.",
+      intendedOutcome: "Anfragen erreichen das zuständige Team.",
+      acceptanceCriteria: "Eine Testanfrage kommt über jeden Kontaktweg an.",
+      placement: "backlog",
+      status: "In Arbeit",
+      approvalStatus: "draft",
+      assigneeId: "alex",
+      assignee: "Alex Beispiel",
+    }),
+    currentProfile: { id: "alex", name: "Alex Beispiel", platformRole: "founder" },
+    teamProfiles: [],
+    allTasks: [],
+    githubInstallationAvailable: false,
     onUpdate: fn(async () => ({
       ok: false as const,
       status: 409,
-      code: "completion_evidence_required",
-      error: "Füge einen Nachweis-Link oder einen verknüpften Pull Request hinzu.",
+      code: "COMPLETION_EVIDENCE_REQUIRED",
+      error: "Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt.",
     })),
   },
   play: async ({ canvasElement, args }) => {
@@ -707,7 +721,7 @@ export const ParkedOwnerCompletionShowsInlineRejection: Story = {
     await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
     await userEvent.click(within(canvasElement.ownerDocument.body).getByRole("option", { name: "Erledigt" }));
     await expect(args.onUpdate).toHaveBeenCalledWith({ status: "Erledigt", placement: "board" });
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Füge einen Nachweis-Link oder einen verknüpften Pull Request hinzu.");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt.");
     await expect(canvas.getByRole("combobox", { name: "Status ändern" })).toHaveTextContent("In Arbeit");
     await expect(canvas.getByRole("button", { name: "Aufs Board" })).toBeVisible();
     await expect(canvas.queryByRole("dialog")).toBeNull();
@@ -716,14 +730,23 @@ export const ParkedOwnerCompletionShowsInlineRejection: Story = {
 
 export const RemovedPullRequestStaysInCompletionHistory: Story = {
   args: {
-    task: { ...task, status: "Erledigt", placement: "board", evidenceLinks: [], linkedPullRequests: [] },
-    subIssues: [taskDetailStoryTask({ id: "proof-sub-issue", title: "Messung prüfen", taskType: "sub_issue", parentTaskId: task.id })],
+    task: taskDetailStoryTask({
+      id: "closed-contact-form",
+      title: "Kontaktformular nach dem Umbau prüfen",
+      status: "Erledigt",
+      placement: "board",
+      assignee: "Alex Beispiel",
+    }),
+    subIssues: [taskDetailStoryTask({ id: "proof-sub-issue", title: "Messung prüfen", taskType: "sub_issue", parentTaskId: "closed-contact-form", status: "Erledigt" })],
+    currentProfile: { id: "viewer", name: "Lesende Person", platformRole: "viewer" },
+    teamProfiles: [{ id: "alex", name: "Alex Beispiel", platformRole: "founder", orgRole: "", githubLogin: "", weeklyCapacity: 40 }],
+    githubInstallationAvailable: false,
     comments: [],
     activities: [{
       id: 8,
-      taskId: task.id,
+      taskId: "closed-contact-form",
       action: "planning_item.completed",
-      actorProfileId: "sebastian",
+      actorProfileId: "alex",
       message: "",
       createdAt: "2026-12-24T10:15:00Z",
       afterData: { completionEvidence: { url: "https://github.com/example/project/pull/42", sourceTaskId: "proof-sub-issue" } },
@@ -734,10 +757,44 @@ export const RemovedPullRequestStaysInCompletionHistory: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("link", { name: "Verwendeten Nachweis öffnen" })).toBeNull();
     await userEvent.click(canvas.getByRole("tab", { name: /Aktivität/ }));
+    await expect(canvas.getByRole("tab", { name: /Aktivität/ })).toHaveAttribute("aria-selected", "true");
+    await expect(canvas.getByRole("tab", { name: "Übersicht" })).toHaveAttribute("aria-selected", "false");
     const historyEntry = canvas.getByText("Deliverable abgeschlossen").closest("article")!;
     const receipt = within(historyEntry);
     await expect(receipt.getByRole("link", { name: "Verwendeten Nachweis öffnen" })).toHaveAttribute("href", "https://github.com/example/project/pull/42");
     await expect(receipt.getByRole("link", { name: "Messung prüfen" })).toHaveAttribute("href", "/tasks/proof-sub-issue");
     await expect(historyEntry.querySelector("time")).toHaveAttribute("datetime", "2026-12-24T10:15:00Z");
+  },
+};
+
+function ReopenAndParkDetail(args: React.ComponentProps<typeof TaskDetailSurface>) {
+  const [current, setCurrent] = useState(args.task);
+  return (
+    <TaskDetailSurface {...args} task={current} onUpdate={async patch => {
+      args.onUpdate(patch);
+      setCurrent(value => ({ ...value, ...patch }));
+      return { ok: true, task: patch };
+    }} />
+  );
+}
+
+export const ReopenBeforeParking: Story = {
+  args: {
+    task: { ...task, placement: "board", status: "Erledigt", assigneeId: "volkan" },
+    currentProfile: profiles[1],
+    onUpdate: fn(),
+  },
+  render: args => <ReopenAndParkDetail {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(canvas.queryByRole("button", { name: "Ins Backlog" })).toBeNull();
+    await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
+    await userEvent.click(page.getByRole("option", { name: "Offen" }));
+    await expect(args.onUpdate).toHaveBeenNthCalledWith(1, { status: "Offen" });
+    await userEvent.click(canvas.getByRole("button", { name: "Ins Backlog" }));
+    await expect(args.onUpdate).toHaveBeenNthCalledWith(2, { placement: "backlog" });
+    await expect(canvas.getByRole("combobox", { name: "Status ändern" })).toHaveTextContent("Offen");
+    await expect(canvas.getByRole("button", { name: "Aufs Board" })).toBeVisible();
   },
 };

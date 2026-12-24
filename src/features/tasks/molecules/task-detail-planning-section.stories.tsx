@@ -67,10 +67,10 @@ export const DeliverableHierarchy: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText(parentInitiative.title)).toBeVisible();
+    await expect(canvas.getByText("Klinikpipeline")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Planung anzeigen" }));
     await expect(canvas.getByText("Arbeitsbereich")).toBeVisible();
-    await expect(canvas.getByText("Klinikpipeline")).toBeVisible();
+    await expect(canvas.getByText(parentInitiative.title)).toBeVisible();
   },
 };
 

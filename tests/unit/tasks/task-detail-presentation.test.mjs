@@ -227,11 +227,11 @@ test("activity counts include persisted completion receipts and exclude comment 
   assert.equal(
     visibleTaskActivityCount({
       activities: [
-        { action: "" },
-        { action: "task.status_changed" },
-        { action: "task.comment" },
+        { action: "", message: "" },
+        { action: "task.status_changed", message: "" },
+        { action: "task.comment", message: "" },
         { action: "task.review", message: "Review finalisiert" },
-        { action: "planning_item.completed" },
+        { action: "planning_item.completed", message: "" },
       ],
       comments: [{ id: 1 }],
       externalComments: [{ id: 2 }],

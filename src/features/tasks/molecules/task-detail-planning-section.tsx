@@ -121,12 +121,14 @@ export function TaskDetailPlanningSection({
     );
   }
 
+  if (!canManageTaskMeta && !view.currentInitiative && !task.workstream) return null;
+
   return (
     <section aria-label="Planung" className="border-b border-slate-200">
       <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2.5">
         <div className="flex min-w-0 items-center gap-3 text-sm">
           <GitBranch size={17} className="shrink-0 text-slate-400" aria-hidden="true" />
-          <span className="min-w-0 break-words font-semibold text-slate-900">{view.currentParent?.title || "Ohne Initiative"}</span>
+          <span className="min-w-0 break-words font-semibold text-slate-900">{task.workstream || "Einordnung"}</span>
         </div>
         <UiButton type="button" size="sm" variant="ghost" className="text-blue-700 hover:bg-blue-50" aria-expanded={open} aria-controls="task-detail-planning-controls" onClick={() => setOpen((current) => !current)}>
           <Pencil size={14} aria-hidden="true" />
