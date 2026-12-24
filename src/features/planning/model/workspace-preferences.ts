@@ -13,13 +13,12 @@ export const appWorkspaceIds = [
 ] as const;
 
 export type AppWorkspace = (typeof appWorkspaceIds)[number];
-export type VisibleAppWorkspace = Exclude<AppWorkspace, "profile" | "projects">;
+export type VisibleAppWorkspace = Exclude<AppWorkspace, "profile" | "projects" | "sprint">;
 
 export const persistedWorkspaceIds = [
   "planning",
   "backlog",
   "events",
-  "sprint",
   "projects",
   "tools",
   "team",
@@ -34,7 +33,7 @@ export function isPersistedWorkspace(
 }
 
 export function appWorkspaceFromValue(value: string | null | undefined): AppWorkspace | null {
-  if (value === "mine" || value === "execution" || value === "reviews") return "planning";
+  if (value === "mine" || value === "execution" || value === "reviews" || value === "sprint") return "planning";
   if (value === "projects") return "backlog";
   return appWorkspaceIds.find((id) => id === value) || null;
 }

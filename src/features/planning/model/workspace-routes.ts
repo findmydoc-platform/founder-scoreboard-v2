@@ -3,7 +3,6 @@ import {
   Bell,
   BookOpenCheck,
   CalendarClock,
-  GanttChart,
   LayoutDashboard,
   Link2,
   ListOrdered,
@@ -42,7 +41,7 @@ type WorkspaceRoute = {
 };
 
 export const appNavigationSections = [
-  { id: "planning", label: "Planung" },
+  { id: "planning", label: "Kanban" },
   { id: "steering", label: "Steuerung" },
   { id: "team-resources", label: "Team & Ressourcen" },
   { id: "system", label: "System" },
@@ -55,10 +54,9 @@ function isVisibleWorkspaceRoute(route: WorkspaceRoute): route is WorkspaceRoute
 }
 
 export const workspaceRoutes: readonly WorkspaceRoute[] = [
-  { id: "planning", label: "Planung", icon: LayoutDashboard, href: "/planning", navigationSection: "planning" },
+  { id: "planning", label: "Kanban", icon: LayoutDashboard, href: "/planning", navigationSection: "planning" },
   { id: "backlog", label: "Backlog", icon: ListOrdered, href: "/backlog", navigationSection: "planning" },
   { id: "projects", label: "Strategische Planung", icon: Archive, href: "/backlog?backlog.level=epic", navigationSection: "planning", hidden: true },
-  { id: "sprint", label: "Sprint & Score", icon: GanttChart, href: "/sprint", navigationSection: "steering" },
   { id: "decision-log", label: "Decision Log", icon: BookOpenCheck, href: "/decision-log", navigationSection: "steering" },
   { id: "events", label: "Termine & Erinnerungen", icon: CalendarClock, href: "/events", navigationSection: "steering" },
   { id: "team", label: "Team", icon: Users, href: "/team", navigationSection: "team-resources" },
