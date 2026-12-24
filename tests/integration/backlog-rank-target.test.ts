@@ -17,8 +17,7 @@ test("explicit Backlog rank actions resolve global neighbors and boundaries befo
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
   const reference = await loadPlanningWorkspaceModel(client, { authorized: true, actorProfileId: f.actors.ceo.profileId, complete: true });
   expect(reference.status).toBe("ready"); if (reference.status !== "ready") throw new Error("Complete rank reference unavailable");
-  const full = buildBacklogTableViewModel({ revision: reference.model.revision, items: reference.model.items, people: reference.model.people,
-    sprints: reference.model.sprints, commitments: [], coverage: { items: "complete" } }, DEFAULT_BACKLOG_FILTERS);
+  const full = buildBacklogTableViewModel({ revision: reference.model.revision, items: reference.model.items, people: reference.model.people, coverage: { items: "complete" } }, DEFAULT_BACKLOG_FILTERS);
   const expected = [`${f.prefix}-ä`, `${f.prefix}-z`, ...Array.from({ length: 1008 }, (_, i) => `${f.prefix}-rank-${String(i + 1).padStart(4, "0")}`)];
   expect(full.orderedTasks.filter(task => task.status !== "Erledigt").map(task => task.id)).toEqual(expected);
   expect(full.orderedTasks.at(-1)).toMatchObject({ id: `${f.prefix}-completed`, placement: "backlog", status: "Erledigt" });

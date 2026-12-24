@@ -33,8 +33,8 @@ export async function loadPlanningBacklogRankTarget(supabase: SupabaseClient, co
     if (context.signal?.aborted || deadline <= Date.now()) return { status: "unavailable" };
     return { status: "ready", authorityDeadline: deadline, model: {
       revision: basis.source_revision, taskOmittedFields: planningCardOmittedFields,
-      coverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial", strategies: "partial", raci: "partial", links: "partial" },
-      ...hydrated, commitments: [], rankTarget: { ...query, targetId: basis.target_id, placement: basis.placement, noop: basis.noop,
+      coverage: { items: "partial", people: "partial", strategies: "partial", raci: "partial", links: "partial" },
+      ...hydrated, rankTarget: { ...query, targetId: basis.target_id, placement: basis.placement, noop: basis.noop,
         scopeRevision: createHash("sha256").update(JSON.stringify([query, basis.source_revision])).digest("hex"),
         observedAt: basis.observed_at, validUntil: new Date(deadline).toISOString() },
     } };

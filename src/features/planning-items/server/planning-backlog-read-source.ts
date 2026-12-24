@@ -63,7 +63,7 @@ export async function loadPlanningBacklogSelection(supabase: SupabaseClient, con
       || row.task_notes !== null && (!row.task_notes || typeof row.task_notes.note !== "string"))) return { status: "unavailable" };
     const peopleIds = new Set(taskRows.flatMap(row=>[row.assignee,row.owner,row.created_by]).filter((id):id is string=>Boolean(id)));
     if (!boundedHydrationRows(selected.hydrated_people, profileSelect.split(","), peopleIds)
-      || !Array.isArray(selected.hydrated_sprints) || selected.hydrated_sprints.length !== 0) return { status: "unavailable" };
+      || selected.hydrated_sprints !== undefined && (!Array.isArray(selected.hydrated_sprints) || selected.hydrated_sprints.length > 0)) return { status: "unavailable" };
     const people = (selected.hydrated_people as DbProfile[]).map(mapProfile);
     const rowById = new Map(taskRows.map(row => [row.id, row]));
     const selectedType = query.section === "orphanInitiatives" ? "initiative" : query.section === "orphanDeliverables" ? "deliverable" : query.filters.level;
@@ -85,8 +85,8 @@ export async function loadPlanningBacklogSelection(supabase: SupabaseClient, con
     const next = { offset, source: selected.source_revision, observedAt: selected.observed_at, validUntil: selected.valid_until, deadline };
     return { status: "ready", authorityDeadline: deadline, model: {
       revision: selected.source_revision, taskOmittedFields: planningCardOmittedFields,
-      coverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial", strategies: "partial", raci: "partial", links: "partial" },
-      items, people, sprints: [], commitments: [],
+      coverage: { items: "partial", people: "partial", strategies: "partial", raci: "partial", links: "partial" },
+      items, people,
       selection: { query, parentProgressById: selected.parent_progress_by_id, itemIds: selected.item_ids, contextIds: selected.context_ids, rankById: selected.rank_by_id, total: selected.total,
         coverage: offset >= selected.total ? "complete" : "partial", continuation: offset >= selected.total ? null : Buffer.from(JSON.stringify({ ...next, binding: signature(context, query, next) })).toString("base64url"),
         sourceRevision: selected.source_revision, observedAt: selected.observed_at, validUntil: selected.valid_until,
@@ -123,5 +123,5 @@ export async function hydrateBacklogItems(supabase: SupabaseClient, context: Pla
   }
   const people = peopleRows.map(mapProfile), strategyById = new Map(strategies.map(row => [row.task_id, row]));
   const omitted = options.hierarchyRoots ? planningCardOmittedFields.filter(field => field !== "description" && field !== "strategy") : planningCardOmittedFields;
-  return { items: selectedIds.map(id => compactPlanningCard(mapTaskRow(rowById.get(id)!, people, { strategy: strategyById.get(id) }), omitted)), people, sprints: [] };
+  return { items: selectedIds.map(id => compactPlanningCard(mapTaskRow(rowById.get(id)!, people, { strategy: strategyById.get(id) }), omitted)), people };
 }

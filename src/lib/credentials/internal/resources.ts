@@ -24,7 +24,7 @@ import { createSupabaseEventsReadModel } from "@/features/events/server/events-r
 import { createSupabaseToolsReadModel } from "@/features/tools/server/tools-read-model-supabase";
 import { createSupabaseStrategicPlanningReadModel } from "@/features/projects/server/strategic-planning-read-model-supabase";
 import { planningPublicationSource, planningService } from "./planning-service";
-import { createSupabaseTeamReadModel, loadSupabaseTeamPeople } from "@/features/team/server/team-read-model-supabase";
+import { loadSupabaseTeamPeople } from "@/features/team/server/team-read-model-supabase";
 import { createSupabaseNotificationsReadModel, hydrateNotificationInbox, projectNotificationPreview } from "@/features/notifications/server/notifications-read-model-supabase";
 import { emptyPlanningHeaderData, loadPlanningHeaderData, maxHeaderNotifications } from "../../planning-header-data";
 import { planningHeaderSlotLoaders } from "./planning-header-cache";
@@ -340,7 +340,6 @@ export async function authorizeResource(input: ResourceCredentialInput) {
       if (action === "events.read") return load(createSupabaseEventsReadModel(service, options?.eventsRange), options?.headerSlots);
       if (action === "tools.read") return load(createSupabaseToolsReadModel(service), options?.headerSlots);
       if (action === "strategic.read") return load(createSupabaseStrategicPlanningReadModel(service), options?.headerSlots);
-      if (action === "team.read") return load(createSupabaseTeamReadModel(service), options?.headerSlots);
       if (action === "notifications.read") return load(createSupabaseNotificationsReadModel(service), options?.headerSlots);
       return Promise.resolve({ status: "forbidden" as const });
     },

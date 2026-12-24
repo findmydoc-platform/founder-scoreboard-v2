@@ -5,7 +5,7 @@ import type { Task } from "@/lib/types";
 export function supportingReadCoverage(workspace: SupportingWorkspace, model: SupportingWorkspaceModel): PlanningReadCoverage {
   const read = model.readCoverage as Partial<Record<string, "complete" | "partial">> | undefined;
   const coverage: PlanningReadCoverage = { profiles: read?.people || "partial" };
-  if (workspace === "team" || workspace === "notifications") coverage.tasks = read?.items || "partial";
+  if (workspace === "notifications") coverage.tasks = read?.items || "partial";
   if (workspace === "profile") Object.assign(coverage, { project: read?.project || "partial", tasks: read?.initiatives || "partial", notificationPreferences: read?.notificationPreferences || "partial", profileUiPreferences: read?.preferences || "partial" });
   return coverage;
 }

@@ -19,7 +19,7 @@ test("atomic selected hydration preserves current bounded fields and existing om
   expect(result.status).toBe("ready");expect(f.calls).toEqual(["planning_backlog_selection"]);
   expect(result.model.items).toHaveLength(1);expect(result.model.items[0]).toMatchObject({id:"bounded-item",title:"Bounded Item",assignee:"Known person",createdBy:"Known person",placement:"backlog",dependsOn:"Existing dependency",detailAvailability:"summary"});
   expect(result.model.items[0]).not.toHaveProperty("note");expect(result.model.items[0]).not.toHaveProperty("description");
-  expect(result.model.people.map(row=>row.id)).toEqual(["bounded-person"]);expect(result.model.sprints).toEqual([]);
+  expect(result.model.people.map(row=>row.id)).toEqual(["bounded-person"]);expect(result.model).not.toHaveProperty("sprints");expect(result.model).not.toHaveProperty("commitments");
   expect(result.authorityDeadline).toBe(f.context.authorityDeadline);
 });
 test("atomic selected hydration rejects missing fields and extra identities without a wider fallback",async()=>{

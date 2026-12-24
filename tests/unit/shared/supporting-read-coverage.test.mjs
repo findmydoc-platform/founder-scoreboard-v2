@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
-const { createSupabaseTeamReadModel } = await importTestModule("src/features/team/server/team-read-model-supabase.ts", { "server-only": {} });
+const { loadSupabaseTeamPeople } = await importTestModule("src/features/team/server/team-read-model-supabase.ts", { "server-only": {} });
 
 const { createSupabaseProfileReadModel } = await importTestModule("src/features/profile/server/profile-read-model-supabase.ts", { "server-only": {} });
 
@@ -28,25 +28,6 @@ function postgrest(tables = {}) {
 }
 const profile=id=>({id,name:`Person ${id}`,platform_role:"founder",weekly_capacity:20});
 const task=id=>({id,project_id:"findmydoc-founder-execution",title:`Task ${id}`,task_type:"initiative",status:"Offen",updated_at:"opaque/task"});
-const collectionRows={profiles:profile,active_tasks:task,planning_item_strategy:id=>({task_id:`task-${id}`,goal:"Goal"}),planning_item_raci_assignments:id=>({task_id:`task-${id}`,profile_id:"person",role:"accountable",sort_order:0}),task_links:id=>({id,task_id:`task-${id}`,type:"evidence",label:"Evidence",url:"https://example.test/evidence",position:0,metadata:{}})};
-const coverageKeys={profiles:"people",active_tasks:"items",planning_item_strategy:"strategies",planning_item_raci_assignments:"raci",task_links:"links"};
-
-test.each(Object.keys(collectionRows))("Team reports a truncated %s scope independently through actual PostgREST count metadata",async table=>{
- const db=postgrest({[table]:{rows:Array.from({length:1000},(_,id)=>collectionRows[table](id)),count:1001}});
- const result=await createSupabaseTeamReadModel(db.client).load({authorized:true,actorProfileId:null});
- expect(result.status).toBe("ready");expect(result.model.readCoverage).toEqual({...Object.fromEntries(Object.values(coverageKeys).map(key=>[key,"complete"])),[coverageKeys[table]]:"partial"});
- expect(db.calls).toHaveLength(5);expect(db.calls.every(call=>call.method==="GET")).toBe(true);
- expect(db.calls.find(call=>call.table===table).count).toContain("count=exact");
-});
-
-test("Team preserves authoritative empty scopes while missing counts remain partial",async()=>{
- const known=await createSupabaseTeamReadModel(postgrest().client).load({authorized:true,actorProfileId:null});
- expect(known.status).toBe("ready");expect(known.model.readCoverage).toEqual({people:"complete",items:"complete",strategies:"complete",raci:"complete",links:"complete"});expect(known.model.people).toEqual([]);expect(known.model.items).toEqual([]);
- const db=postgrest({profiles:{rows:[profile("visible")],count:null},active_tasks:{rows:[],count:null}});
- const partial=await createSupabaseTeamReadModel(db.client).load({authorized:true,actorProfileId:null});expect(partial.model.readCoverage).toMatchObject({people:"partial",items:"partial"});expect(partial.model.people[0].id).toBe("visible");
-});
-
-
 test("Profile keeps unloaded planning scopes partial while reporting preference coverage independently",async()=>{
  const db=postgrest({projects:{rows:[{id:"findmydoc-founder-execution",name:"Project",range_label:null,review_objection_window_hours:48}]},profiles:{rows:[profile("person")]},active_tasks:{rows:[task("initiative")],count:1001},notification_preferences:{rows:[],count:1},profile_ui_preferences:{rows:[{profile_id:"person",updated_at:"opaque/preference"}],count:1001}});
  const result=await createSupabaseProfileReadModel(db.client).load({authorized:true,actorProfileId:"person"});
@@ -79,9 +60,22 @@ test.each([[0,0,"complete","complete"],[499,99,"complete","complete"],[500,100,"
 });
 
 
-for(const [name,factory,failed] of [["Team",createSupabaseTeamReadModel,"planning_item_strategy"],["Profile",createSupabaseProfileReadModel,"profile_ui_preferences"],["Events",createSupabaseEventsReadModel,"profiles"],["Tools",createSupabaseToolsReadModel,"profiles"],["Notifications",createSupabaseNotificationsReadModel,"active_tasks"]]) {
+for(const [name,factory,failed] of [["Profile",createSupabaseProfileReadModel,"profile_ui_preferences"],["Events",createSupabaseEventsReadModel,"profiles"],["Tools",createSupabaseToolsReadModel,"profiles"],["Notifications",createSupabaseNotificationsReadModel,"active_tasks"]]) {
  test(`${name} retains denied-without-dispatch and unavailable-without-fabricated-coverage behavior`,async()=>{
   const denied=postgrest();expect(await factory(denied.client).load({authorized:false,actorProfileId:null})).toEqual({status:"forbidden"});expect(denied.calls).toEqual([]);
   const db=postgrest({projects:{rows:[{id:"findmydoc-founder-execution",name:"Project"}]},[failed]:{error:true}});expect(await factory(db.client).load({authorized:true,actorProfileId:null})).toEqual({status:"unavailable"});
  });
 }
+
+test("Team reads use only the authorized people directory and reject incomplete counts", async () => {
+  const basis = { authorized: true, actorProfileId: "person", authorityDeadline: Date.now() + 60_000,
+    publicationSource: { read: async () => ({ status: "ready", revision: "people-source" }) } };
+  const db = postgrest({ profiles: { rows: [profile("person")] } });
+  const result = await loadSupabaseTeamPeople(db.client, basis);
+  expect(result).toMatchObject({ status: "ready", model: { readCoverage: { people: "complete" }, people: [{ id: "person" }] } });
+  expect(db.calls.map(call => call.table)).toEqual(["profiles"]);
+  for (const count of [null, 2]) {
+    const partial = postgrest({ profiles: { rows: [profile("person")], count } });
+    expect(await loadSupabaseTeamPeople(partial.client, basis)).toEqual({ status: "unavailable" });
+  }
+});

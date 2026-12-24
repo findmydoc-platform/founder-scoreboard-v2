@@ -19,7 +19,7 @@ test("selected Backlog searches the full authorized description scope before pag
   const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete Backlog reference was unavailable");
   const filters = {...DEFAULT_BACKLOG_FILTERS,query};
-  const full = buildBacklogTableViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete",people:"complete",sprints:"complete",commitments:"complete"}},filters);
+  const full = buildBacklogTableViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,coverage:{items:"complete",people:"complete"}},filters);
   const expected=Array.from({length:1008},(_,i)=>`${f.prefix}-selected-deliverable-${String(i+1).padStart(4,"0")}`);
   expect(full.visibleItems.map(item=>item.task.id)).toEqual(expected);
   const ranks=Object.fromEntries(full.allItems.map(item=>[item.task.id,item.rank]));
@@ -157,7 +157,7 @@ test("selected Initiative Backlog searches beyond 1000 rows and includes complet
   const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete strategic Backlog reference was unavailable");
   const filters = {...DEFAULT_BACKLOG_FILTERS,level:"initiative" as const,query,epic:epicId};
-  const full = buildBacklogOverviewViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete",people:"complete",sprints:"complete",commitments:"complete"}},filters,false);
+  const full = buildBacklogOverviewViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,coverage:{items:"complete",people:"complete"}},filters,false);
   const expected=Array.from({length:1008},(_,i)=>`${f.prefix}-selected-initiative-${String(i+1).padStart(4,"0")}`);
   expect(full.visibleLevelTasks.map(item=>item.id)).toEqual(expected);
   const {GET}=await importTestModule("src/app/api/backlog-data/route.ts",{"server-only":{}});
@@ -228,8 +228,8 @@ test("selected Backlog hydrates bounded references with one fresh pre-RPC admiss
   expect(new Set(body.model.selection.contextIds)).toEqual(new Set([`${f.prefix}-epic`,f.initiativeId]));
   expect(body.model.items).toEqual(reference!.items);
   const byId=(rows:{id:string}[])=>[...rows].sort((left,right)=>left.id.localeCompare(right.id));
-  expect(byId(body.model.people)).toEqual(byId(reference!.people));expect(byId(body.model.sprints)).toEqual(byId(reference!.sprints));
-  expect(body.model.items).toHaveLength(22);expect(body.model.sprints).toEqual([]);
+  expect(byId(body.model.people)).toEqual(byId(reference!.people));
+  expect(body.model.items).toHaveLength(22);expect(body.model).not.toHaveProperty("sprints");expect(body.model).not.toHaveProperty("commitments");
   expect(body.readActor).toEqual({profileId:f.actors.founder.profileId,platformRole:"founder"});expect(body.readAuthority.deadline).toBeGreaterThan(Date.now());
   expect(body.model.selection.sourceRevision).toBeTruthy();expect(Date.parse(body.model.selection.validUntil)).toBeGreaterThan(Date.now());
   const next=await GET(f.request("founder",`/api/backlog-data?scope=${encodeURIComponent(JSON.stringify({...scope,continuation:body.model.selection.continuation}))}`));expect(next.status).toBe(200);const second=await next.json();
