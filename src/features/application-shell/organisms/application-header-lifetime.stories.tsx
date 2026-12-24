@@ -18,7 +18,7 @@ import type { Profile } from "@/lib/types";
 import { mockAccountLifecycle } from "../../../../tests/helpers/account-lifecycle-browser-fixture";
 
 const user = { id: "parity-user", email: "mara@example.test" } as User;
-const profile: Profile = { id: "parity-profile", name: "Mara", platformRole: "ceo", orgRole: "CEO", githubLogin: "mara", focus: "Accepted planning focus", notificationsEnabled: false, color: "#2563eb" };
+const profile: Profile = { id: "parity-profile", name: "Mara", platformRole: "ceo", orgRole: "Produktplanung", githubLogin: "mara", focus: "Accepted planning focus", notificationsEnabled: false, color: "#2563eb" };
 const calendarIdentity: Profile = { id: profile.id, name: profile.name, platformRole: "ceo", orgRole: "", githubLogin: "", color: profile.color };
 const headerData = { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([]), calendarEvents: readyHeaderSlot([]), notifications: readyHeaderSlot({ unreadCount: 0, items: [] }) };
 
@@ -67,7 +67,7 @@ const meta = {
       // A new response must not repair profile fields overwritten during the Release visit.
       if (path === "/api/team-data" && url.searchParams.get("area") === "people" && teamReads++ === 0) return Response.json({
         readAuthority: teamReadAuthority, currentProfile: { id: profile.id, name: profile.name, platformRole: profile.platformRole, githubLogin: profile.githubLogin },
-        model: { revision: "accepted-team", scopeRevision: "accepted-team", observedAt: teamObservedAt, people: [profile], items: [], readCoverage: { people: "complete", items: "partial" } },
+        model: { revision: "accepted-team", scopeRevision: "accepted-team", observedAt: teamObservedAt, people: [profile], readCoverage: { people: "complete" } },
       });
       if (path === "/api/team-data" || path === "/api/profile-data") return new Promise<Response>(() => {});
       if (path === "/api/team-workweek/team") {
@@ -83,15 +83,23 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+async function expectAcceptedTeamRole(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await userEvent.click(await canvas.findByRole("button", { name: "Mara bearbeiten" }, { timeout: 5_000 }));
+  const editor = within(await canvas.findByRole("dialog", { name: "Mara bearbeiten" }));
+  await expect(editor.getByRole("textbox", { name: "Rolle im Team" })).toHaveValue("Produktplanung");
+  await userEvent.click(editor.getByRole("button", { name: "Dialog schließen" }));
+}
+
 export const ReleaseCalendarPreservesAcceptedBusinessProfile: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const page = within(document.body);
-    await expect(canvas.getByRole("heading", { name: "Planung", level: 1 })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Kanban", level: 1 })).toBeVisible();
     await userEvent.click(canvas.getByRole("link", { name: "Team" }));
-    await expect(await canvas.findByText("27h", {}, { timeout: 5_000 })).toBeVisible();
-    await userEvent.click(canvas.getByRole("link", { name: "Planung" }));
-    await expect(await canvas.findByRole("heading", { name: "Planung", level: 1 })).toBeVisible();
+    await expectAcceptedTeamRole(canvasElement);
+    await userEvent.click(canvas.getByRole("link", { name: "Kanban" }));
+    await expect(await canvas.findByRole("heading", { name: "Kanban", level: 1 })).toBeVisible();
     await userEvent.click(canvas.getByRole("link", { name: /^Releases/ }));
     await expect(await canvas.findByRole("heading", { name: "Releases", level: 1 })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Kalender öffnen" }));
@@ -100,7 +108,7 @@ export const ReleaseCalendarPreservesAcceptedBusinessProfile: Story = {
     await expect(page.getAllByText("Mara")).not.toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "Im Team öffnen" }));
     await expect(await canvas.findByRole("heading", { name: "Team", level: 1 })).toBeVisible();
-    await expect(await canvas.findByText("27h", {}, { timeout: 5_000 })).toBeVisible();
+    await expectAcceptedTeamRole(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Account-Menü öffnen" }));
     await userEvent.click(canvas.getByRole("button", { name: "Mein Profil" }));
     await expect(await canvas.findByRole("textbox", { name: "Fokus" }, { timeout: 5_000 })).toHaveValue("Accepted planning focus");

@@ -8,19 +8,22 @@ test("explicit Backlog rank actions resolve global neighbors and boundaries befo
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,sort_order,approval_status,owner)
     select $1||'-rank-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Rank source '||n,'deliverable',$2,'Offen','P2',n,'approved',$3
     from generate_series(1,1008)n`, [f.prefix, f.initiativeId, f.actors.founder.profileId]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,sort_order,approval_status,owner)
-    values($1,'findmydoc-founder-execution','Zero tie Z','deliverable',$3,'Offen','P2',0,'proposed',$4),
-    ($2,'findmydoc-founder-execution','Zero tie umlaut','deliverable',$3,'Offen','P2',0,'approved',$4),
-    ($5,'findmydoc-founder-execution','Completed excluded','deliverable',$3,'Erledigt','P2',-1,'approved',$4)`,
-    [`${f.prefix}-z`, `${f.prefix}-ä`, f.initiativeId, f.actors.founder.profileId, `${f.prefix}-completed`]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,placement)
+    values($1,'findmydoc-founder-execution','Zero tie Z','deliverable',$3,'Offen','P2',0,'proposed',$4,'backlog'),
+    ($2,'findmydoc-founder-execution','Zero tie umlaut','deliverable',$3,'Offen','P2',0,'approved',$4,'backlog'),
+    ($5,'findmydoc-founder-execution','Completed in the Backlog','deliverable',$3,'Erledigt','P2',-1,'approved',$4,'backlog'),
+    ($6,'findmydoc-founder-execution','Completed on the Board','deliverable',$3,'Erledigt','P2',-2,'approved',$4,'board')`,
+    [`${f.prefix}-z`, `${f.prefix}-ä`, f.initiativeId, f.actors.founder.profileId, `${f.prefix}-completed`, `${f.prefix}-board-completed`]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
   const reference = await loadPlanningWorkspaceModel(client, { authorized: true, actorProfileId: f.actors.ceo.profileId, complete: true });
   expect(reference.status).toBe("ready"); if (reference.status !== "ready") throw new Error("Complete rank reference unavailable");
   const full = buildBacklogTableViewModel({ revision: reference.model.revision, items: reference.model.items, people: reference.model.people, coverage: { items: "complete" } }, DEFAULT_BACKLOG_FILTERS);
   const expected = [`${f.prefix}-ä`, `${f.prefix}-z`, ...Array.from({ length: 1008 }, (_, i) => `${f.prefix}-rank-${String(i + 1).padStart(4, "0")}`)];
-  expect(full.orderedTasks.filter(task => task.status !== "Erledigt").map(task => task.id)).toEqual(expected);
-  expect(full.orderedTasks.at(-1)).toMatchObject({ id: `${f.prefix}-completed`, placement: "backlog", status: "Erledigt" });
+  expect(full.orderedTasks.map(task => task.id)).toEqual(expected);
+  expect(full.allItems.map(item => item.task.id)).toEqual([...expected, `${f.prefix}-completed`]);
+  expect(full.visibleItems.map(item => item.task.id)).toEqual([...expected, `${f.prefix}-completed`]);
+  expect(full.allItems.at(-1)).toMatchObject({ rank: 0, task: { id: `${f.prefix}-completed`, placement: "backlog", status: "Erledigt" } });
   const { GET: versionGET } = await importTestModule("src/app/api/planning-source-version/route.ts", { "server-only": {} });
   const version = async () => { const response = await versionGET(f.request("ceo", "/api/planning-source-version")); expect(response.status).toBe(200); return (await response.json()).version; };
   const sourceRevision = await version();

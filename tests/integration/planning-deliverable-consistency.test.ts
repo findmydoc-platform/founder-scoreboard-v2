@@ -11,7 +11,7 @@ test("the actual selected API preserves saved personal defaults and discovers op
     await db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,parent_task_id,owner) values($1,'findmydoc-founder-execution','Synthetic personal child','sub_issue','Offen','P0',$2,$3)", [child, root, actors.founder.profileId]);
     await db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,parent_task_id,owner) values($1,'findmydoc-founder-execution','Off-page Initiative','initiative','Offen','P2','approved',$2,$3)", [otherInitiative, epic, actors.other.profileId]);
     await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Off-page Sprint','2030-01-01','2030-01-14')", [sprint]);
-    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,assignee,owner,workstream,sprint_id) values($1,'findmydoc-founder-execution',$2,'deliverable','board','Erledigt','P4','approved',$3,$4,$4,'Off-page workstream',$5)", [hidden, `${prefix} hidden completed`, otherInitiative, actors.other.profileId, sprint]);
+    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,assignee,owner,workstream,sprint_id,score_relevant) values($1,'findmydoc-founder-execution',$2,'deliverable','board','Erledigt','P4','approved',$3,$4,$4,'Off-page workstream',$5,true)", [hidden, `${prefix} hidden completed`, otherInitiative, actors.other.profileId, sprint]);
     await db.query("insert into public.profile_ui_preferences(profile_id,default_workspace,default_task_view,planning_filters) values($1,'planning','board',$2)", [actors.founder.profileId, { ...DEFAULT_PLANNING_FILTERS, query: prefix, priority: "P1", quick: ["mine"] }]);
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
     const read = (scope: unknown) => GET(request("founder", `/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(scope))}`));
@@ -41,6 +41,73 @@ test("the actual selected API preserves saved personal defaults and discovers op
     expect(savedModel.board.columns.Offen).toMatchObject({ total: 1, loaded: 1, completeness: "complete", continuation: null });
     expect(savedModel.coverage.items).toBe("partial");
     expect(observed.slice(beforeLegacy).some(value => /\/(active_tasks|tasks)$/.test(value.path))).toBe(false);
+  });
+}, 120_000);
+
+test("an owner can move, edit, complete and reopen a migrated Deliverable without changing its Sprint history or evidence", async () => {
+  await withPlanningCredentialDatabase(async ({ db, prefix, actors, initiativeId, request }) => {
+    const id = `${prefix}-migrated`, sprint = `${prefix}-historical-sprint`;
+    const evidence = "https://example.test/retained-proof";
+    await db.query(`insert into public.sprints(id,project_id,name,status,start_date,end_date)
+      values($1,'findmydoc-founder-execution','Historical Sprint','closed','2026-01-01','2026-01-14')`, [sprint]);
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,status,priority,
+        owner,assignee,approval_status,sprint_id,score_relevant,score_points,score_final,review_status,evidence_link)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'Erledigt','P2',
+        $3,$3,'approved',$4,true,10,true,'accepted',$5)`, [id, initiativeId, actors.founder.profileId, sprint, evidence]);
+
+    const { PATCH } = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
+    const { GET } = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
+    const detail = async () => {
+      const response = await GET(request("founder", `/api/tasks/${id}/detail-data?area=target`), { params: Promise.resolve({ id }) });
+      expect(response.status).toBe(200);
+      const { taskDetail } = await response.json();
+      expect(taskDetail.item).not.toHaveProperty("sprintId");
+      expect(taskDetail.item).not.toHaveProperty("scorePoints");
+      return taskDetail.item;
+    };
+    const patch = (actor: "founder" | "other", expectedUpdatedAt: string, change: object) =>
+      PATCH(request(actor, `/api/tasks/${id}`, "PATCH", { expectedUpdatedAt, ...change }), { params: Promise.resolve({ id }) });
+    const initial = await detail();
+    expect(initial).toMatchObject({ placement: "board", status: "Erledigt" });
+    expect((await patch("other", initial.updatedAt, { status: "Offen" })).status).toBe(403);
+    expect((await patch("founder", initial.updatedAt, { sprintId: null })).status).toBe(400);
+    expect((await patch("founder", initial.updatedAt, { placement: "backlog" })).status).toBe(409);
+
+    let revision = initial.updatedAt;
+    const save = async (change: object) => {
+      const saved = await patch("founder", revision, change);
+      expect(saved.status).toBe(200);
+      const current = await detail();
+      expect(current).toMatchObject(change);
+      revision = current.updatedAt;
+    };
+    await save({ status: "Offen" });
+    await save({ placement: "backlog" });
+    expect((await patch("founder", initial.updatedAt, { title: "Stale edit" })).status).toBe(409);
+    const title = "Edited in the Backlog";
+    await save({ title });
+    await save({ status: "Erledigt" });
+
+    const backlog = await importTestModule("src/app/api/backlog-data/route.ts", { "server-only": {} });
+    const search = async () => {
+      const scope = { view: "backlog", filters: { query: title, status: "Erledigt" } };
+      const response = await backlog.GET(request("founder", `/api/backlog-data?scope=${encodeURIComponent(JSON.stringify(scope))}`));
+      expect(response.status).toBe(200);
+      return (await response.json()).model.selection.itemIds;
+    };
+    expect(await search()).toEqual([id]);
+    await save({ status: "Offen" });
+    expect(await search()).toEqual([]);
+    await save({ placement: "board" });
+    expect(await detail()).toMatchObject({ title, placement: "board", status: "Offen" });
+
+    const history = await db.query(`select sprint_id,score_relevant,score_points,score_final,review_status,evidence_link
+      from public.tasks where id=$1`, [id]);
+    expect(history.rows).toEqual([{ sprint_id: sprint, score_relevant: true, score_points: 10, score_final: true,
+      review_status: "accepted", evidence_link: evidence }]);
+    const receipts = await db.query(`select after_data->'completionEvidence' as proof from public.audit_log
+      where entity_id=$1 and action='planning_item.completed'`, [id]);
+    expect(receipts.rows).toEqual([{ proof: { url: evidence, sourceTaskId: id, sourceKind: "deliverable" } }]);
   });
 }, 120_000);
 
