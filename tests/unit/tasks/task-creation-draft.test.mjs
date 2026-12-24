@@ -80,9 +80,11 @@ test("compact Sub-Issue creation keeps optional work brief fields for the edit f
     priority: "P0",
     status: "Review",
     sprintId: "sprint-one",
-    acceptanceCriteria: "Legacy acceptance",
-    evidenceRequired: "Legacy evidence",
-    definitionOfDone: "Legacy quality",
+    problemStatement: "The source is missing.",
+    intendedOutcome: "The source is linked.",
+    scopeConstraints: "One source.",
+    acceptanceCriteria: "The link opens.",
+    evidenceLinks: ["https://example.test/child"],
   });
 
   assert.deepEqual(payload, {
@@ -92,6 +94,11 @@ test("compact Sub-Issue creation keeps optional work brief fields for the edit f
     taskType: "sub_issue",
     parentTaskId: "deliverable-one",
     ownerId: "founder-one",
+    problemStatement: "The source is missing.",
+    intendedOutcome: "The source is linked.",
+    scopeConstraints: "One source.",
+    acceptanceCriteria: "The link opens.",
+    evidenceLinks: ["https://example.test/child"],
     githubRepo: "findmydoc-platform/management",
     relationType: "blocked_by",
     relatedTaskId: "dependency-one",
@@ -108,7 +115,7 @@ test("manual Deliverable creation excludes the client-only GitHub flag from the 
     intendedOutcome: "The policy is approved.",
     scopeConstraints: "Website content only.",
     acceptanceCriteria: "Labels are documented.",
-    evidenceRequired: "Link the approved policy.",
+    evidenceLinks: ["https://example.test/policy", "https://example.test/labels"],
     taskType: "deliverable",
     parentTaskId: "initiative-one",
     assignee: "founder-one",
@@ -135,18 +142,13 @@ test("manual Deliverable creation excludes the client-only GitHub flag from the 
     intendedOutcome: "The policy is approved.",
     scopeConstraints: "Website content only.",
     acceptanceCriteria: "Labels are documented.",
-    evidenceRequired: "Link the approved policy.",
+    evidenceLinks: ["https://example.test/policy", "https://example.test/labels"],
     taskType: "deliverable",
     parentTaskId: "initiative-one",
     ownerId: "founder-one",
     priority: "P2",
-    status: "Offen",
     workstream: "Legal",
     fixedDate: "2026-09-06",
-    targetDate: "",
-    hours: 4,
-    definitionOfDone: "The policy is published.",
-    approveNow: false,
     githubRepo: "findmydoc-platform/management",
     relationType: "blocked_by",
     relatedTaskId: "",
@@ -173,11 +175,10 @@ test("standard task API accepts optional Sub-Issue work brief fields but rejects
     intendedOutcome: "Outcome",
     scopeConstraints: "Scope",
     acceptanceCriteria: "Acceptance",
-    evidenceRequired: "Evidence context",
-    definitionOfDone: "Quality standard",
+    evidenceLinks: ["https://example.test/proof"],
   };
   assert.equal(unsupportedSubIssueCreateField(withBrief), "");
-  for (const field of ["status", "priority", "evidenceLinks", "reviewStatus", "scorePoints", "assignee", "owner"]) {
+  for (const field of ["status", "priority", "evidenceRequired", "definitionOfDone", "approveNow", "reviewStatus", "scorePoints", "assignee", "owner"]) {
     assert.equal(unsupportedSubIssueCreateField({ ...withBrief, [field]: "forbidden" }), field);
   }
 });

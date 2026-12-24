@@ -14,8 +14,6 @@ import {
   TEAM_PLANNING_ITEM_CREATE_FIELDS,
   TEAM_PLANNING_ITEM_TYPES,
   TEAM_PLANNING_STRATEGIC_STATUSES,
-  TEAM_PLANNING_SUB_ISSUE_STATUSES,
-  TEAM_PLANNING_TASK_STATUSES,
   isStrategicPlanningItemType,
   parsePlanningItemGitHubSyncCommand,
   parsePlanningItemGitHubSyncMode,
@@ -26,10 +24,10 @@ import {
 } from "@/features/planning-items/model/planning-items-contract";
 import { previewPlanningItemGitHubSync } from "@/features/planning-items/model/planning-items-github-sync-preview";
 import { normalizeFixedDate } from "@/features/planning-items/model/deliverable-schedule";
-import { isReviewStateLocked, reviewStateLockMessage, TASK_COMPLETED_LOCKED_MESSAGE } from "@/features/reviews/model/task-review-state";
+import { COMPLETED_ITEM_LOCKED_MESSAGE } from "./planning-item-domain";
+import { normalizeEvidenceLinkList } from "@/features/tasks/model/task-evidence-links";
 import {
   intakeDate,
-  intakeHours,
   intakePriority,
   intakeStringList,
   intakeText,
@@ -46,9 +44,6 @@ type ParentRow = {
   task_type: TeamPlanningItemType;
   approval_status: string | null;
   status: string | null;
-  review_status: string | null;
-  score_final: boolean | null;
-  trashed_at: string | null;
 };
 
 export type PlanningItemCreateInput = {
@@ -59,8 +54,7 @@ export type PlanningItemCreateInput = {
   intendedOutcome?: unknown;
   scopeConstraints?: unknown;
   acceptanceCriteria?: unknown;
-  evidenceRequired?: unknown;
-  definitionOfDone?: unknown;
+  evidenceLinks?: unknown;
   parentTaskId?: unknown;
   ownerId?: unknown;
   accountableProfileId?: unknown;
@@ -70,7 +64,6 @@ export type PlanningItemCreateInput = {
   priority?: unknown;
   workstream?: unknown;
   fixedDate?: unknown;
-  hours?: unknown;
   githubRepo?: unknown;
   targetDate?: unknown;
   status?: unknown;
@@ -88,8 +81,7 @@ export type PlanningItemCreatePreviewItem = {
   intendedOutcome?: string;
   scopeConstraints?: string;
   acceptanceCriteria?: string;
-  evidenceRequired?: string;
-  definitionOfDone?: string;
+  evidenceLinks?: string[];
   parentTaskId?: string;
   ownerId?: string;
   accountableProfileId?: string;
@@ -99,12 +91,11 @@ export type PlanningItemCreatePreviewItem = {
   priority?: string;
   workstream?: string;
   fixedDate?: string;
-  hours?: number;
   githubRepo?: string;
   targetDate?: string;
   status?: string;
-  approvalStatus: "proposed" | null;
-  scoreRelevant?: false;
+  approvalStatus?: "proposed";
+  placement?: "backlog";
   githubSync?: PlanningItemGitHubSyncResult;
   errors: string[];
   warnings: string[];
@@ -116,8 +107,6 @@ const inputKeys = new Set<string>([
   "githubSync",
 ]);
 const strategicStatuses = new Set<string>(TEAM_PLANNING_STRATEGIC_STATUSES);
-const deliveryStatuses = new Set<string>(TEAM_PLANNING_TASK_STATUSES);
-const subIssueStatuses = new Set<string>(TEAM_PLANNING_SUB_ISSUE_STATUSES);
 const fieldsByType: Record<TeamPlanningItemType, Set<string>> = {
   epic: new Set(["itemType", "title", "description", "ownerId", "targetDate", "status"]),
   initiative: new Set([
@@ -127,12 +116,12 @@ const fieldsByType: Record<TeamPlanningItemType, Set<string>> = {
   ]),
   deliverable: new Set([
     "itemType", "title", "description", "problemStatement", "intendedOutcome", "scopeConstraints",
-    "acceptanceCriteria", "evidenceRequired", "definitionOfDone", "parentTaskId", "ownerId",
-    "priority", "workstream", "fixedDate", "hours", "githubRepo", "status", "githubSync",
+    "acceptanceCriteria", "evidenceLinks", "parentTaskId", "ownerId",
+    "priority", "workstream", "fixedDate", "githubRepo", "status", "githubSync",
   ]),
   sub_issue: new Set([
     "itemType", "title", "description", "problemStatement", "intendedOutcome", "scopeConstraints",
-    "acceptanceCriteria", "evidenceRequired", "definitionOfDone", "parentTaskId", "ownerId", "githubRepo", "status", "githubSync",
+    "acceptanceCriteria", "evidenceLinks", "parentTaskId", "ownerId", "githubRepo", "status", "githubSync",
   ]),
 };
 
@@ -140,12 +129,7 @@ function normalizedStatus(itemType: TeamPlanningItemType, value: unknown, errors
   const status = intakeText(value, 40);
   const fallback = "Offen";
   const result = status || fallback;
-  const allowed = itemType === "epic" || itemType === "initiative"
-    ? strategicStatuses
-    : itemType === "sub_issue"
-      ? subIssueStatuses
-      : deliveryStatuses;
-  if (!allowed.has(result)) {
+  if (isStrategicPlanningItemType(itemType) ? !strategicStatuses.has(result) : result !== "Offen") {
     errors.push(`status ist für ${itemType} nicht zulässig.`);
   }
   return result;
@@ -166,7 +150,10 @@ function itemTypeForInput(value: unknown) {
 }
 
 export function planningItemCreateRequiresOperationalLead(items: PlanningItemCreateInput[]) {
-  return items.some((item) => intakeText(item.itemType, 40) === "epic");
+  return items.some((item) => {
+    const { itemType } = itemTypeForInput(item.itemType);
+    return itemType === "epic" || itemType === "initiative";
+  });
 }
 
 export function parsePlanningItemCreatePayload(payload: unknown) {
@@ -226,7 +213,7 @@ export async function buildPlanningItemCreatePreview(
     supabase.from("profiles").select("id,name"),
     supabase
       .from(ACTIVE_TASKS_TABLE)
-      .select("id,task_type,approval_status,status,review_status,score_final,trashed_at")
+      .select("id,task_type,approval_status,status")
       .eq("project_id", FOUNDEROPS_PLANNING_PROJECT_ID),
   ]);
   if (profilesResult.error || parentsResult.error) {
@@ -255,7 +242,7 @@ export async function buildPlanningItemCreatePreview(
     const title = planningText(raw.title);
     if (codepointLength(title) < 3) errors.push("Titel ist erforderlich.");
     const description = planningText(raw.description);
-    const ownerId = intakeText(raw.ownerId, 120) || (itemType === "sub_issue" ? actor.id : "");
+    const ownerId = intakeText(raw.ownerId, 120) || (isStrategicPlanningItemType(itemType) ? "" : actor.id);
     if ((itemType === "epic" || itemType === "initiative") && !ownerId) {
       errors.push(`${itemType === "epic" ? "Epic" : "Initiative"} braucht einen Owner.`);
     }
@@ -279,10 +266,7 @@ export async function buildPlanningItemCreatePreview(
     }
     if (itemType === "sub_issue") {
       if (!parent || parent.task_type !== "deliverable") errors.push("Sub-Issue braucht ein gültiges Parent-Deliverable.");
-      else if (parent.approval_status !== "approved") errors.push("Sub-Issue braucht ein freigegebenes Parent-Deliverable.");
-      else if (isReviewStateLocked(parent.review_status, Boolean(parent.score_final))) {
-        errors.push(reviewStateLockMessage(parent.review_status, Boolean(parent.score_final)));
-      } else if (parent.status === "Erledigt") errors.push(TASK_COMPLETED_LOCKED_MESSAGE);
+      else if (parent.status === "Erledigt") errors.push(COMPLETED_ITEM_LOCKED_MESSAGE);
     }
 
     const targetDate = intakeDate(raw.targetDate);
@@ -293,6 +277,12 @@ export async function buildPlanningItemCreatePreview(
       errors.push(`targetDate ist für ${itemType} nicht zulässig.`);
     }
     const status = normalizedStatus(itemType, raw.status, errors);
+    const evidence = normalizeEvidenceLinkList(Object.hasOwn(raw, "evidenceLinks") ? raw.evidenceLinks : []);
+    if (!evidence.ok) errors.push(evidence.error);
+    const priority = intakePriority(raw.priority);
+    if (itemType === "deliverable" && actor.platformRole === "founder" && priority !== "P2") {
+      errors.push("Nur CEO oder Deputy können die Priorität festlegen.");
+    }
     const fixedDate = normalizeFixedDate(raw.fixedDate);
     if (raw.fixedDate !== undefined && raw.fixedDate !== null && intakeText(raw.fixedDate, 20) && !fixedDate) {
       errors.push("fixedDate muss ein gültiges Datum im Format YYYY-MM-DD sein.");
@@ -325,7 +315,8 @@ export async function buildPlanningItemCreatePreview(
       parentTaskId,
       ownerId,
       status,
-      approvalStatus: itemType === "initiative" || itemType === "deliverable" ? "proposed" : null,
+      ...(itemType === "initiative" ? { approvalStatus: "proposed" as const } : {}),
+      ...(itemType === "deliverable" ? { placement: "backlog" as const } : {}),
       errors,
       warnings,
     };
@@ -337,7 +328,7 @@ export async function buildPlanningItemCreatePreview(
         intendedOutcome: planningText(raw.intendedOutcome) || description,
         scopeConstraints: planningText(raw.scopeConstraints),
         acceptanceCriteria: planningCriteria(raw.acceptanceCriteria),
-        priority: intakePriority(raw.priority),
+        priority,
         accountableProfileId,
         responsibleProfileIds,
         consultedProfileIds,
@@ -350,17 +341,14 @@ export async function buildPlanningItemCreatePreview(
         intendedOutcome: planningText(raw.intendedOutcome),
         scopeConstraints: planningText(raw.scopeConstraints),
         acceptanceCriteria: planningCriteria(raw.acceptanceCriteria),
-        evidenceRequired: planningText(raw.evidenceRequired),
-        definitionOfDone: planningText(raw.definitionOfDone),
+        evidenceLinks: evidence.ok ? evidence.links : [],
         githubRepo,
-        scoreRelevant: false,
       });
       if (itemType === "deliverable") {
         Object.assign(preview, {
-          priority: intakePriority(raw.priority),
+          priority,
           workstream: intakeText(raw.workstream, 120),
           fixedDate: fixedDate || undefined,
-          hours: intakeHours(raw.hours),
         });
       }
     }
@@ -379,6 +367,8 @@ export function planningItemCreateCommitItem(item: PlanningItemCreatePreviewItem
   delete result.lengthErrors;
   delete result.warnings;
   delete result.githubSync;
+  delete result.approvalStatus;
+  delete result.placement;
   return result;
 }
 
@@ -462,8 +452,6 @@ function createBrief(raw: PlanningItemCreateInput) {
     intendedOutcome: planningText(raw.intendedOutcome),
     scopeConstraints: planningText(raw.scopeConstraints),
     acceptanceCriteria: planningCriteria(raw.acceptanceCriteria),
-    evidenceRequired: planningText(raw.evidenceRequired),
-    definitionOfDone: planningText(raw.definitionOfDone),
   };
 }
 
@@ -475,7 +463,7 @@ export function planningItemCreateCommand(items: readonly PlanningItemCreateInpu
       const type = itemTypeForInput(raw.itemType);
       const kind = type.itemType || "deliverable";
       const title = planningText(raw.title);
-      const ownerId = intakeText(raw.ownerId, 120) || (kind === "sub_issue" ? actorProfileId : "") || null;
+      const ownerId = intakeText(raw.ownerId, 120) || (isStrategicPlanningItemType(kind) ? null : actorProfileId);
       const statusErrors: string[] = [];
       const status = normalizedStatus(kind, raw.status, statusErrors);
       if (kind === "epic") return {
@@ -507,6 +495,8 @@ export function planningItemCreateCommand(items: readonly PlanningItemCreateInpu
         priority: intakePriority(raw.priority),
         targetDate: intakeDate(raw.targetDate) || null,
       };
+      const evidence = normalizeEvidenceLinkList(raw.evidenceLinks ?? []);
+      const evidenceLinks = evidence.ok ? evidence.links : [];
       if (kind === "sub_issue") return {
         kind,
         title,
@@ -514,6 +504,7 @@ export function planningItemCreateCommand(items: readonly PlanningItemCreateInpu
         brief: createBrief(raw),
         status: status as Extract<NewPlanningItem, { kind: "sub_issue" }>["status"],
         parentId: intakeText(raw.parentTaskId, 120),
+        evidenceLinks,
         githubRepository: intakeText(raw.githubRepo, 120) || defaultGitHubRepository,
       };
       return {
@@ -526,7 +517,7 @@ export function planningItemCreateCommand(items: readonly PlanningItemCreateInpu
         priority: intakePriority(raw.priority),
         workstream: intakeText(raw.workstream, 120),
         fixedDate: normalizeFixedDate(raw.fixedDate),
-        hours: intakeHours(raw.hours),
+        evidenceLinks,
         githubRepository: intakeText(raw.githubRepo, 120) || defaultGitHubRepository,
       };
     }),
@@ -643,10 +634,10 @@ async function prepareTeamCreate(
 function createProviderError(error: unknown): PlanningError {
   const code = error && typeof error === "object" && "code" in error ? String(error.code || "") : "";
   if (code === "P0003") return { code: "conflict", reason: "idempotency" };
-  if (["P0014", "P0015"].includes(code)) return { code: "conflict", reason: "state" };
+  if (["P0014", "P0015", "P0016"].includes(code)) return { code: "conflict", reason: "state" };
   if (code === "P0004") return { code: "forbidden", reason: "planningTokenInactive" };
   if (["P0005", "P0006", "P0007"].includes(code)) return { code: "forbidden", reason: "planningTokenRejected" };
-  if (code === "22023") return invalidCreate("persistenceValidation");
+  if (["22023", "23514", "23503"].includes(code)) return invalidCreate("persistenceValidation");
   if (["PGRST202", "42P01", "42703", "42883"].includes(code)) return { code: "dependencyUnavailable", dependency: "database", retryable: false };
   return { code: "dependencyUnavailable", dependency: "database", retryable: true };
 }
@@ -802,7 +793,6 @@ export type BrowserCreateWriter =
       activityMessage: string;
       relationActivityMessage: string | null;
       notifications: readonly Record<string, unknown>[];
-      approveNow: boolean;
     }>;
   }>;
 
@@ -821,7 +811,8 @@ function previewFromCommand(command: CreateItems): PlanningItemCreatePreviewItem
     ownerId: item.ownerId || "",
     parentTaskId: "parentId" in item ? item.parentId || "" : "",
     status: item.status,
-    approvalStatus: item.kind === "initiative" || item.kind === "deliverable" ? "proposed" : null,
+    ...(item.kind === "initiative" ? { approvalStatus: "proposed" as const } : {}),
+    ...(item.kind === "deliverable" ? { placement: "backlog" as const } : {}),
     errors: [],
     warnings: [],
   }));
@@ -870,7 +861,7 @@ export function createBrowserCreatePlanningItems(dependencies: BrowserCreateDepe
           p_actor_profile_id: invocation.actor.profileId,
           p_request_ip: metadata?.requestIp || null,
           p_user_agent: metadata?.userAgent || null,
-          p_approve_now: writer.params.approveNow,
+          p_approve_now: false,
         });
       if (result.error) {
         const provider = result.error as { code?: string };
@@ -880,7 +871,8 @@ export function createBrowserCreatePlanningItems(dependencies: BrowserCreateDepe
         if (provider.code === "23505" && providerMessage.includes("RACI")) return { ok: false, error: invalidCreate("raciAssignmentDuplicated") };
         if (provider.code === "P0003" || provider.code === "23505") return { ok: false, error: { code: "conflict", reason: provider.code === "P0003" ? "idempotency" : "state" } };
         if (provider.code === "P0002") return { ok: false, error: { code: "notFound", entity: { kind: "relationship", id: writer.kind === "delivery" ? writer.params.relatedTaskId || "" : "" } } };
-        if (provider.code === "22023" || provider.code === "23514") return { ok: false, error: invalidCreate("persistenceValidation") };
+        if (provider.code === "P0016") return { ok: false, error: { code: "conflict", reason: "state" } };
+        if (["22023", "23503", "23514"].includes(provider.code || "")) return { ok: false, error: invalidCreate("persistenceValidation") };
         return { ok: false, error: { code: "dependencyUnavailable", dependency: "database", retryable: true } };
       }
       return {

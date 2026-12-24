@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { codepointLength } from "@/lib/github-issue-content";
-import { planningContentFromRow } from "./planning-item-content";
+import { preserveBriefLinks, planningContentFromRow } from "./planning-item-content";
 import { validateStoredPlanningContent } from "./planning-item-content-server";
 import type { AuthzResult } from "@/lib/credentials/auth-types";
 import { activityMessages, buildTaskUpdateResponsePatch, profileId, type TaskUpdatePayload } from "@/features/tasks/model/task-mutation-contract";
@@ -419,6 +419,9 @@ async function commitBrowserRevision(
     update.owner = nextAssignee;
   }
   applyTaskBriefUpdateFields(update, payload);
+  for (const field of ["description", "problem_statement", "intended_outcome", "scope_constraints", "acceptance_criteria"] as const) {
+    if (Object.hasOwn(update, field)) update[field] = preserveBriefLinks(currentTask[field], update[field]);
+  }
 
   if (payload.evidenceLinks !== undefined || payload.evidenceLink !== undefined) {
     if (payload.evidenceLinks !== undefined && payload.evidenceLink !== undefined) {
@@ -455,7 +458,7 @@ async function commitBrowserRevision(
   const changedMentionFields = mentionFieldDefinitions.flatMap((field) => payload[field.payloadKey] === undefined ? [] : [{
     key: field.fieldKey,
     previous: String(currentTask[field.databaseKey] || ""),
-    current: String(payload[field.payloadKey] || "").trim(),
+    current: String(update[field.databaseKey] || ""),
   }]);
   let mentionNotifications: ReturnType<typeof createNotificationPayload>[] = [];
   if (changedMentionFields.length) {

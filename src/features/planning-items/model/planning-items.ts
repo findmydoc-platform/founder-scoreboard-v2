@@ -54,7 +54,7 @@ export type NewDeliverable = NewPlanningItemBase<"deliverable"> & Readonly<{
   priority: string;
   workstream: string;
   fixedDate: string | null;
-  hours: number;
+  evidenceLinks: readonly string[];
   githubRepository: string;
 }>;
 
@@ -62,6 +62,7 @@ export type NewSubIssue = NewPlanningItemBase<"sub_issue"> & Readonly<{
   brief: PlanningBrief;
   status: SubIssueStatus;
   parentId: PlanningItemId;
+  evidenceLinks: readonly string[];
   githubRepository: string;
 }>;
 
@@ -102,7 +103,6 @@ export type DeliverableChanges = Readonly<{
   priority?: string;
   workstream?: string;
   fixedDate?: string | null;
-  hours?: number;
   evidenceLink?: string | null;
 }>;
 

@@ -59,6 +59,7 @@ async function loadTeamCreateRoute({
         actorContextFromPlanningTokenAuth: () => ({ ok: true, actor: tokenActor }),
       },
       "@/features/planning-items/model/planning-items-contract": { isUuid: () => true },
+      "./planning-item-update": { mapPlanningItemDatabaseRow: (_type, row) => row },
       "@/features/planning-items/model/planning-items-create": {
         createTeamCreatePlanningItems: (dependencies) => ({
           run: async (invocation) => {
@@ -111,7 +112,7 @@ test("CreateItems maps all four canonical transport item types", async () => {
   const command = create.planningItemCreateCommand([
     { itemType: "epic", title: "Epic", description: "Direction", ownerId: "ceo-1", status: "Offen" },
     { itemType: "initiative", title: "Initiative", ownerId: "ceo-1", parentTaskId: "epic-1", accountableProfileId: "ceo-1", responsibleProfileIds: ["founder-1"] },
-    { itemType: "deliverable", title: "Deliverable", parentTaskId: "initiative-1", ownerId: "founder-1", definitionOfDone: "Done", fixedDate: "2026-09-10" },
+    { itemType: "deliverable", title: "Deliverable", parentTaskId: "initiative-1", ownerId: "founder-1", acceptanceCriteria: "Done", fixedDate: "2026-09-10" },
     { itemType: "sub_issue", title: "Sub-Issue", parentTaskId: "deliverable-1", githubRepo: "findmydoc-platform/website" },
   ], "ceo-1");
 
@@ -129,9 +130,9 @@ test("Team create accepts fixedDate and rejects legacy deliverable schedule fiel
   });
   assert.equal(valid.ok, true);
 
-  for (const field of ["startDate", "endDate", "deadline"]) {
+  for (const [field, value] of Object.entries({ startDate: "2026-09-10", endDate: "2026-09-10", deadline: "2026-09-10", hours: 0, approveNow: false, evidenceRequired: "", definitionOfDone: null, sprintId: "" })) {
     const result = create.parsePlanningItemCreatePayload({
-      items: [{ itemType: "deliverable", title: "Legacy", [field]: "2026-09-10" }],
+      items: [{ itemType: "deliverable", title: "Legacy", [field]: value }],
     });
     assert.equal(result.ok, false);
     assert.match(result.error, new RegExp(`unbekannte Feld ${field}`));
@@ -473,7 +474,7 @@ test("create preview links full GitHub references without changing authored fiel
   assert.deepEqual(items[0].linkedBrief, {
     description: "Änderung in [other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)",
     problemStatement: "Änderung in [other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)",
-    intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "", evidenceRequired: "", definitionOfDone: "",
+    intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "",
   });
   assert.equal(items[0].description, text);
   assert.equal(items[0].problemStatement, text);

@@ -1,7 +1,8 @@
 import type { PlanningPromptTemplate } from "./planning-prompt-templates";
 import { normalizeStatus, normalizeSubIssueStatus } from "@/lib/status";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AuthenticatedProfile } from "@/lib/types";
+import type { AuthenticatedProfile, LinkedPullRequest } from "@/lib/types";
+import { isDeliverablePlacement } from "./planning-item-domain";
 import {
   FOUNDEROPS_PLANNING_PROJECT_ID,
   TEAM_PLANNING_ITEMS_FORBIDDEN_WRITES,
@@ -11,7 +12,7 @@ import {
 import { loadAllSupabaseRows } from "@/features/planning-items/model/supabase-pagination";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import { canonicalPlanningDependency } from "@/features/planning-items/model/planning-items-team-dependency-contract";
-import { storedTaskEvidenceIsValid } from "@/features/tasks/model/task-evidence-links";
+import { parseEvidenceUrl } from "@/features/tasks/model/task-evidence-links";
 
 type SupabaseServer = SupabaseClient;
 
@@ -23,22 +24,17 @@ type TaskContextRow = {
   intended_outcome: string | null;
   scope_constraints: string | null;
   acceptance_criteria: string | null;
-  evidence_required: string | null;
-  definition_of_done: string | null;
   task_type: "epic" | "initiative" | "deliverable" | "sub_issue" | null;
   parent_task_id: string | null;
   status: string | null;
   priority: string | null;
+  placement: string | null;
   owner: string | null;
   assignee: string | null;
   created_by: string | null;
-  sprint_id: string | null;
   workstream: string | null;
   fixed_date: string | null;
-  estimate_hours: number | null;
   evidence_link: string | null;
-  github_issue_url: string | null;
-  issue_url: string | null;
   github_repo: string | null;
   github_issue_sync_status: string | null;
   approval_status: string | null;
@@ -74,8 +70,41 @@ type TaskEvidenceLinkRow = {
   task_id: string;
   type: string;
   url: string;
-  metadata: unknown;
+  label: string;
+  metadata: Record<string, unknown> | null;
 };
+
+function readTaskEvidence(task: TaskContextRow, links: TaskEvidenceLinkRow[]) {
+  const manual = new Map<string, string>();
+  const pullRequests: LinkedPullRequest[] = [];
+  for (const link of links) {
+    if (link.type === "evidence") {
+      const key = link.url.toLowerCase();
+      if (!manual.has(key)) manual.set(key, link.url);
+    } else if (link.type === "github_pull_request" && link.metadata && parseEvidenceUrl(link.url)) {
+      const { repository, number, status, mergedAt } = link.metadata;
+      const pullNumber = typeof number === "number" || typeof number === "string" ? Number(number) : NaN;
+      if (typeof repository !== "string" || !repository.trim() || !Number.isInteger(pullNumber) || pullNumber <= 0) continue;
+      if (status !== "open" && status !== "merged" && status !== "closed") continue;
+      pullRequests.push({
+        url: link.url,
+        title: link.label,
+        repository,
+        number: pullNumber,
+        status,
+        ...(typeof mergedAt === "string" && mergedAt ? { mergedAt } : {}),
+      });
+    }
+  }
+  const legacy = task.evidence_link?.trim();
+  const evidenceLinks = manual.size ? [...manual.values()] : legacy ? [legacy] : [];
+  return {
+    evidenceLinks,
+    evidenceLink: evidenceLinks[0] || "",
+    linkedPullRequests: pullRequests,
+    valid: evidenceLinks.some(parseEvidenceUrl) || pullRequests.length > 0,
+  };
+}
 
 function countByTask(rows: Array<{ task_id: string }>) {
   const counts = new Map<string, number>();
@@ -140,12 +169,11 @@ async function readPromptTemplates(supabase: SupabaseServer, profileId: string) 
 }
 
 export async function buildPlanningItemsContext(supabase: SupabaseServer, actor: AuthenticatedProfile) {
-  const [profiles, sprints, tasks, strategies, raciAssignments, blockers, relations, comments, externalComments, evidenceLinks, promptTemplates] = await Promise.all([
+  const [profiles, tasks, strategies, raciAssignments, blockers, relations, comments, externalComments, evidenceLinks, promptTemplates] = await Promise.all([
     loadAllSupabaseRows((from, to) => supabase.from("profiles").select("id,name").order("name").order("id").range(from, to)),
-    loadAllSupabaseRows((from, to) => supabase.from("sprints").select("id,name,status,start_date,end_date").order("start_date").order("id").range(from, to)),
     loadAllSupabaseRows<TaskContextRow>((from, to) => supabase
       .from(ACTIVE_TASKS_TABLE)
-      .select("id,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,evidence_required,definition_of_done,task_type,parent_task_id,status,priority,owner,assignee,created_by,sprint_id,workstream,fixed_date,estimate_hours,evidence_link,github_issue_url,issue_url,github_repo,github_issue_sync_status,approval_status,approval_revision,target_date,sort_order,updated_at")
+      .select("id,title,description,problem_statement,intended_outcome,scope_constraints,acceptance_criteria,task_type,parent_task_id,status,placement,priority,owner,assignee,created_by,workstream,fixed_date,evidence_link,github_repo,github_issue_sync_status,approval_status,approval_revision,target_date,sort_order,updated_at")
       .eq("project_id", FOUNDEROPS_PLANNING_PROJECT_ID)
       .order("sort_order")
       .order("id")
@@ -167,9 +195,10 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
     loadAllSupabaseRows((from, to) => supabase.from("task_external_comments").select("task_id").order("id").range(from, to)),
     loadAllSupabaseRows<TaskEvidenceLinkRow>((from, to) => supabase
       .from("task_links")
-      .select("task_id,type,url,metadata")
+      .select("task_id,type,url,label,metadata")
       .in("type", ["evidence", "github_pull_request"])
       .order("task_id")
+      .order("position")
       .order("id")
       .range(from, to)),
     readPromptTemplates(supabase, actor.id),
@@ -179,12 +208,9 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
   const strategiesByTaskId = new Map(strategies.map((strategy) => [strategy.task_id, strategy]));
   const raciByTaskId = groupByTask(raciAssignments);
   const evidenceLinksByTaskId = groupByTask(evidenceLinks);
-  const evidenceByTaskId = new Map(tasks.map((task) => [task.id, storedTaskEvidenceIsValid(
-    task.evidence_link,
-    evidenceLinksByTaskId.get(task.id) || [],
-  )]));
+  const evidenceByTaskId = new Map(tasks.map((task) => [task.id, readTaskEvidence(task, evidenceLinksByTaskId.get(task.id) || [])]));
   const parentsWithChildEvidence = new Set(tasks
-    .filter((task) => task.task_type === "sub_issue" && evidenceByTaskId.get(task.id))
+    .filter((task) => task.task_type === "sub_issue" && evidenceByTaskId.get(task.id)?.valid)
     .map((task) => task.parent_task_id));
   const relationStats = relationStatsByTask(relations);
   const planningItemIds = new Set(tasks.map((task) => task.id));
@@ -213,6 +239,8 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
     const taskRelationStats = relationStats.get(task.id) || { count: 0, blocks: 0, blockedBy: 0 };
     const strategy = strategyFor(task, strategiesByTaskId.get(task.id));
     const raciAssignmentsForItem = raciFor(raciByTaskId.get(task.id));
+    const evidence = evidenceByTaskId.get(task.id)!;
+    const status = isStrategic ? normalizeStatus(task.status || "") : normalizeSubIssueStatus(task.status || "");
 
     return {
       id: task.id,
@@ -220,7 +248,8 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
       title: task.title,
       description,
       parentTaskId: task.parent_task_id || "",
-      status: isSubIssue ? normalizeSubIssueStatus(task.status || "") : normalizeStatus(task.status || ""),
+      status,
+      ...(itemType === "deliverable" && isDeliverablePlacement(task.placement) ? { placement: task.placement } : {}),
       priority: itemType === "epic" ? "" : task.priority || "P2",
       ownerId: task.owner || "",
       assigneeId: task.assignee || "",
@@ -229,23 +258,26 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
       sortOrder: task.sort_order || 0,
       strategy,
       raciAssignments: raciAssignmentsForItem,
-      approvalStatus: isStrategic || itemType === "deliverable" ? task.approval_status || null : null,
-      approvalRevision: Number(task.approval_revision || 1),
-      sprintId: itemType === "deliverable" ? task.sprint_id || "" : "",
+      ...(itemType === "initiative" ? {
+        approvalStatus: task.approval_status || "proposed",
+        approvalRevision: Number(task.approval_revision || 1),
+      } : {}),
       workstream: isStrategic || isSubIssue ? "" : task.workstream || "",
       fixedDate: itemType === "deliverable" ? task.fixed_date || "" : "",
-      hours: isStrategic || isSubIssue ? 0 : task.estimate_hours || 0,
       problemStatement: task.problem_statement || (isSubIssue ? "" : task.description || ""),
       intendedOutcome: task.intended_outcome || "",
       scopeConstraints: task.scope_constraints || "",
       acceptanceCriteria: task.acceptance_criteria || "",
-      evidenceRequired: task.evidence_required || "",
-      definitionOfDone: task.definition_of_done || "",
+      ...(!isStrategic ? {
+        evidenceLinks: evidence.evidenceLinks,
+        evidenceLink: evidence.evidenceLink,
+        linkedPullRequests: evidence.linkedPullRequests,
+      } : {}),
       githubRepo: isStrategic ? "" : task.github_repo || "",
       githubIssueSyncStatus: isStrategic ? "not_applicable" : task.github_issue_sync_status || "not_synced",
       updatedAt: task.updated_at || "",
-      evidencePresent: itemType === "deliverable" && Boolean(evidenceByTaskId.get(task.id) || parentsWithChildEvidence.has(task.id)),
-      canCreateSubIssue: itemType === "deliverable",
+      evidencePresent: itemType === "deliverable" && Boolean(evidence.valid || parentsWithChildEvidence.has(task.id)),
+      canCreateSubIssue: itemType === "deliverable" && status !== "Erledigt",
       blockers: {
         openCount: openBlockers.length,
         latestReason: openBlockers[0]?.reason || "",
@@ -268,10 +300,10 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
     constraints: {
       allowedItemTypes: ["ceo", "deputy"].includes(actor.platformRole)
         ? TEAM_PLANNING_ITEM_TYPES
-        : TEAM_PLANNING_ITEM_TYPES.filter((itemType) => itemType !== "epic"),
+        : TEAM_PLANNING_ITEM_TYPES.filter((itemType) => itemType === "deliverable" || itemType === "sub_issue"),
       maxBatchSize: TEAM_PLANNING_ITEMS_MAX_BATCH_SIZE,
       forbiddenWrites: TEAM_PLANNING_ITEMS_FORBIDDEN_WRITES,
-      subIssuePolicy: "approved-deliverable",
+      subIssuePolicy: "open-deliverable",
     },
     profiles: profiles.map((profile) => ({ id: profile.id, name: profile.name })),
     dependencies,
@@ -280,12 +312,5 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
     epics,
     initiatives,
     tasks: deliveryItems,
-    sprints: sprints.map((sprint) => ({
-      id: sprint.id,
-      name: sprint.name,
-      status: sprint.status,
-      startDate: sprint.start_date || "",
-      endDate: sprint.end_date || "",
-    })),
   };
 }
