@@ -138,6 +138,8 @@ export async function verifyAuthorizationSecurity(client, failures) {
     ["public.update_administrator_planning_task_transaction_v2(text,timestamptz,jsonb,boolean,text,boolean,text,text[],jsonb)", true, false],
     ["public.update_team_planning_item_with_projection_transaction(uuid,text,text,text,timestamptz,uuid,text,jsonb,jsonb,jsonb,jsonb,text,text)", false, true],
     ["public.preview_planning_delivery_evidence(text,jsonb)", false, true],
+    ["public.fail_github_issue_sync_transaction_cas(text,timestamptz,text,text)", false, true],
+    ["public.finalize_claimed_github_issue_sync_v1(text,timestamptz,text,integer,text,timestamptz,text,jsonb,uuid,uuid,timestamptz,jsonb)", false, true],
   ]) {
     const revision = (await client.query(`select procedure.prosecdef, procedure.proconfig,
       has_function_privilege('anon',procedure.oid,'EXECUTE') as anon_execute,
@@ -167,6 +169,7 @@ export async function verifyAuthorizationSecurity(client, failures) {
     "update_administrator_planning_task_transaction", "update_team_planning_item_transaction",
     "update_team_planning_item_with_review_evidence_transaction_v1", "replace_task_evidence_links",
     "create_task_transaction", "reparent_planning_item_transaction", "update_backlog_order_transaction",
+    "fail_github_issue_sync_transaction",
   ]]);
   for (const { signature } of legacyPlanningWriters.rows) failures.push(`Legacy planning writer remains executable: ${signature}`);
   const completionBoundary = (await client.query(`select
