@@ -1,5 +1,5 @@
 import type { Task } from "@/lib/types";
-import { taskStatuses } from "@/lib/status";
+import { isDeliveryStatus } from "@/lib/status";
 import { DEFAULT_BACKLOG_FILTERS, type BacklogTableFilters } from "./backlog-view-model";
 
 export type BacklogOrphanSection = "orphanInitiatives" | "orphanDeliverables";
@@ -57,6 +57,12 @@ export function normalizeBacklogSelection(input: unknown): BacklogSelectionQuery
     || ["query", "status", "priority", "epic", "initiative", "assignee"].some(key => typeof filters[key as keyof BacklogTableFilters] !== "string" || String(filters[key as keyof BacklogTableFilters]).length > 2048)
     || value.limit !== undefined && (!Number.isSafeInteger(value.limit) || (value.limit as number) < 1 || (value.limit as number) > 100)
     || value.continuation !== undefined && (typeof value.continuation !== "string" || !value.continuation || value.continuation.length > 4096)) return null;
+  if (filters.level === "deliverable") {
+    filters.scope = "all";
+    filters.readiness = "all";
+    if (["approval", "readiness"].includes(String(filters.sort))) filters.sort = "rank";
+    if (filters.status !== "Alle" && !isDeliveryStatus(String(filters.status))) filters.status = "Alle";
+  }
   return { view: "backlog", filters: {
     level: filters.level as BacklogTableFilters["level"], query: String(filters.query).trim().toLowerCase(), scope: filters.scope as BacklogTableFilters["scope"],
     status: String(filters.status), readiness: filters.readiness as BacklogTableFilters["readiness"], priority: String(filters.priority),
@@ -74,7 +80,7 @@ export function completeBacklogParentMembership(selection: BacklogSelection | un
   if (!candidates.length) return [];
   const members = selection.itemIds.map(id => task(id));
   if (members.some((row,index) => !row || row.id !== selection.itemIds[index] || row.taskType !== "deliverable" || !row.updatedAt
-    || ![...taskStatuses,"Pausiert"].includes(row.status) || row.status === "Erledigt" || !row.parentTaskId)) return [];
+    || row.placement !== "backlog" || !isDeliveryStatus(row.status) || row.status === "Erledigt" || !row.parentTaskId)) return [];
   return candidates.flatMap(([id, progress]) => {
     const parent = task(id), children = members.filter(row => row!.parentTaskId === id);
     return parent?.id === id && parent.taskType === "initiative" && parent.updatedAt && !blocked(id) && children.every(row => !blocked(row!.id))

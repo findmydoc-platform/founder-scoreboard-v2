@@ -1,3 +1,4 @@
+import { isDeliveryStatus } from "@/lib/status";
 import type { PlanningFilterPreferences, TaskStatus } from "@/lib/types";
 import type { PlanningLevel } from "./planning-level";
 
@@ -10,7 +11,7 @@ export type PlanningBoardQuery = Readonly<{
   level: PlanningLevel;
   parentId: string;
   filters: PlanningFilterPreferences;
-  ordering: "priority-order-id-and-completed-updated-desc-order-id" | "table-sort-direction-order-priority-id";
+  ordering: "priority-order-id-and-completion-desc-order-id" | "table-sort-direction-order-priority-id";
 }>;
 export type PlanningBoardQueryInput = Partial<Omit<PlanningBoardQuery, "filters" | "ordering">> & {
   filters?: Partial<PlanningFilterPreferences>;
@@ -60,7 +61,16 @@ export function normalizePlanningBoardQuery(input: PlanningBoardQueryInput = {})
   filters.quick = Array.isArray(candidate.quick) ? [...new Set(candidate.quick.filter(value => ["mine", "my-reviews", "open", "critical", "blocked", "week", "high", "evidence"].includes(value)))].sort() : [];
   filters.direction = candidate.direction === "desc" ? "desc" : "asc";
   const view = input.view === "complete" ? "complete" : input.view === "table" ? "table" : "board";
-  return { view, level: view !== "table" && (input.level === "epic" || input.level === "initiative") ? input.level : "deliverable", parentId: view !== "table" && typeof input.parentId === "string" ? input.parentId.slice(0, 512) : "all", filters, ordering: view === "table" ? "table-sort-direction-order-priority-id" : "priority-order-id-and-completed-updated-desc-order-id" };
+  if (view === "board" && input.level !== "epic" && input.level !== "initiative") {
+    filters.review = "Alle";
+    filters.sprintId = "Alle";
+    if (filters.status !== "Alle" && !isDeliveryStatus(filters.status)) filters.status = "Alle";
+    if (filters.risk === "evidence") filters.risk = "Alle";
+    filters.quick = filters.quick.filter(value => value !== "my-reviews" && value !== "week" && value !== "evidence");
+    filters.sort = "priority";
+    filters.direction = "asc";
+  }
+  return { view, level: view !== "table" && (input.level === "epic" || input.level === "initiative") ? input.level : "deliverable", parentId: view !== "table" && typeof input.parentId === "string" ? input.parentId.slice(0, 512) : "all", filters, ordering: view === "table" ? "table-sort-direction-order-priority-id" : "priority-order-id-and-completion-desc-order-id" };
 }
 export function planningBoardQueryKey(query: PlanningBoardQueryInput = {}) {
   const normalized = normalizePlanningBoardQuery(query);

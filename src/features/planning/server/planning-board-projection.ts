@@ -9,7 +9,6 @@ import { buildPlanningTaskTableViewModel } from "../model/planning-task-table-vi
 import { groupDirectChildrenByParent, taskChildProgress } from "@/features/tasks/model/task-card-presentation";
 import { taskPlanningAttentionSignals } from "@/features/tasks/model/task-attention-signals";
 import { strategicPlanningStatuses } from "@/features/tasks/model/planning-item-capabilities";
-import { isTaskPlanningActive } from "../model/approval-domain";
 import { hasOpenWaitingRelation } from "@/lib/platform";
 import { normalizeStatus, taskStatuses } from "@/lib/status";
 import type { Task, TaskStatus } from "@/lib/types";
@@ -29,9 +28,9 @@ export function projectPlanningBoard(model: PlanningWorkspaceModel, context: Pla
   const query = normalizePlanningBoardQuery({ ...input, view: input.view || (preference?.defaultTaskView && preference.defaultTaskView !== "board" ? "complete" : "board"), filters: input.filters || preferredFilters });
   const queryKey = planningBoardQueryKey(query);
   const revision = digest([model.items, model.relationships, model.blockers, model.people, model.sprints]);
-  const statuses = [...taskStatuses, "Pausiert" as TaskStatus];
+  const statuses = query.level === "deliverable" ? taskStatuses : strategicPlanningStatuses;
   const column = input.column || (input.continuation ? "Erledigt" : undefined);
-  if (column && !(query.level === "deliverable" ? statuses : strategicPlanningStatuses).includes(column)) return { status: "staleContinuation" };
+  if (column && !statuses.includes(column)) return { status: "staleContinuation" };
   const binding = (status: TaskStatus, offset: number) => createHmac("sha256", context.authorityKey || context.actorProfileId || "local-planning").update(JSON.stringify([context.actorProfileId, queryKey, status, revision, offset])).digest("hex");
   const limit = Math.min(20, Math.max(1, Math.trunc(Number(input.limit) || 20)));
   let offset = 0;
@@ -48,8 +47,10 @@ export function projectPlanningBoard(model: PlanningWorkspaceModel, context: Pla
   }
   const data = planningWorkspaceModelToPlanningShellState(model);
   const filtered = buildPlanningTaskTableViewModel({ currentProfile: model.people.find(person => person.id === context.actorProfileId) || null, data, filters: query.filters, includeAssignedSubIssueParents: true });
-  const matches = filtered.visibleTasks.filter(task => task.taskType === query.level && (query.level !== "deliverable" || isTaskPlanningActive(task)) && (query.parentId === "all" || task.parentTaskId === query.parentId));
-  const completed = matches.filter(task => normalizeStatus(task.status) === "Erledigt").sort(compareCompletedPlanningCards);
+  const matches = filtered.visibleTasks.filter(task => task.taskType === query.level && (query.level !== "deliverable" || task.placement === "board") && (query.parentId === "all" || task.parentTaskId === query.parentId));
+  const completed = matches.filter(task => normalizeStatus(task.status) === "Erledigt").sort(query.level === "deliverable"
+    ? (left, right) => left.order - right.order || left.id.localeCompare(right.id, "en")
+    : compareCompletedPlanningCards);
   const orderedByStatus = new Map(statuses.map(status => [status, status === "Erledigt" ? completed : sortTasks(matches.filter(task => normalizeStatus(task.status) === status).sort((left, right) => left.id.localeCompare(right.id, "en")))]));
   if (column && offset > orderedByStatus.get(column)!.length) return { status: "staleContinuation" };
   const cards = statuses.flatMap(status => !column || status === column ? orderedByStatus.get(status)!.slice(offset, offset + limit) : []);
@@ -83,7 +84,7 @@ export function projectPlanningBoard(model: PlanningWorkspaceModel, context: Pla
     board: { query, column, queryKey, revision, observedAt: new Date().toISOString(), cardIds: [...cardIds], childProgressById, columns,
       workstreams: [...new Set(model.items.map(item => item.workstream).filter(Boolean))].sort((left, right) => left.localeCompare(right, "de")),
       attentionById: Object.fromEntries(cards.map(card => [card.id, taskPlanningAttentionSignals(card, data)])),
-      levelTotals: { epic: model.items.filter(task => task.taskType === "epic").length, initiative: model.items.filter(task => task.taskType === "initiative").length, deliverable: model.items.filter(task => task.taskType === "deliverable").length },
+      levelTotals: { epic: model.items.filter(task => task.taskType === "epic").length, initiative: model.items.filter(task => task.taskType === "initiative").length, deliverable: model.items.filter(task => task.taskType === "deliverable" && (query.level !== "deliverable" || task.placement === "board")).length },
       metrics: { total: matches.length, open: matches.length - completed.length, done: completed.length, blocked: matches.filter(task => normalizeStatus(task.status) === "Blockiert" || task.dependsOn || hasOpenWaitingRelation(task.id, data.tasks, data.taskRelations)).length },
       viewerOpenSubIssueIdsByDeliverableId: Object.fromEntries(Object.entries(filtered.viewerOpenSubIssueIdsByDeliverableId).filter(([id]) => cardIds.has(id))),
       workspaceRevision: { activeTaskCount: model.items.length, latestUpdatedAt: model.revision },

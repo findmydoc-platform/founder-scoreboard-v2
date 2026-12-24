@@ -93,8 +93,8 @@ export function planningCollaborationOperations({ action, targetId, profile, ser
     },
     async readImportedComments() {
       if (action !== "planning.github-comments.import" || !targetId || await current()) return { ...denied(), count: null };
-      return await service.from("task_external_comments").select("id,task_id,source,external_id,author_login,author_avatar_url,body,html_url,created_at,imported_at", { count: "exact" })
-        .eq("task_id", targetId).eq("source", "github").order("created_at", { ascending: true });
+      return await service.from("planning_visible_external_comments").select("id,task_id,source,external_id,author_login,author_avatar_url,body,html_url,created_at,imported_at", { count: "exact" })
+        .eq("task_id", targetId).eq("source", "github").order("created_at", { ascending: true }).order("id");
     },
     async updateImportedEvidence(evidence: string) {
       if (action !== "planning.github-comments.import" || !profile) return denied();

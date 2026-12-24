@@ -26,7 +26,7 @@ export async function loadPlanningBacklogRankTarget(supabase: SupabaseClient, co
       || basis.noop && basis.placement !== null) return { status: "unavailable" };
     const deadline = Math.min(context.authorityDeadline, Date.parse(basis.valid_until));
     const hydrated = await hydrateBacklogItems(supabase, context, basis.noop ? [] : [basis.target_id]);
-    if (!hydrated || hydrated.items.some(item => item.taskType !== "deliverable")) return { status: "unavailable" };
+    if (!hydrated || hydrated.items.some(item => item.taskType !== "deliverable" || item.placement !== "backlog" || item.status === "Erledigt")) return { status: "unavailable" };
     const publication = await context.publicationSource.read(context.signal);
     if (publication.status !== "ready") return { status: publication.status };
     if (publication.revision !== basis.source_revision) return { status: "staleContinuation" };

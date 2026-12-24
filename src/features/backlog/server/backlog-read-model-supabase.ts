@@ -54,7 +54,7 @@ export function createSupabaseBacklogReadModel(supabase: SupabaseClient): Backlo
       if (!context.authorized) return { status: "forbidden" };
       const [profileResult, itemResult, strategyResult, raciResult, linkResult, sprintResult, commitmentResult] = await Promise.all([
         supabase.from("profiles").select(profileSelect, { count: "exact" }).order("name").limit(1000),
-        supabase.from(ACTIVE_TASKS_TABLE).select(taskRowSelect, { count: "exact" }).limit(1000).eq("project_id", projectId).order("sort_order").order("id"),
+        supabase.from(ACTIVE_TASKS_TABLE).select(taskRowSelect, { count: "exact" }).limit(1000).eq("project_id", projectId).or("task_type.neq.deliverable,placement.eq.backlog").order("sort_order").order("id"),
         supabase.from("planning_item_strategy").select("task_id,goal,success_criteria,scope_constraints", { count: "exact" }).limit(1000),
         supabase.from("planning_item_raci_assignments").select("task_id,profile_id,role,sort_order", { count: "exact" }).limit(1000).order("task_id").order("sort_order"),
         supabase.from("task_links").select("id,task_id,type,label,url,position,metadata", { count: "exact" }).limit(1000).order("position").order("id"),

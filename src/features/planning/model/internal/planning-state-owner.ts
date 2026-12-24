@@ -77,10 +77,6 @@ export type PlanningWorkspaceProgress =
   | { kind: "failure"; readId: string; column?: TaskStatus; error: { status: number; code?: string } }
   | { kind: "outcome"; outcome: PlanningBoardOutcome };
 type PlanningWeekBasis = { observedAt: number; sprints: import("@/lib/types").Sprint[] };
-function legacyBoardStatuses(level: PlanningBoardQuery["level"] | undefined) {
-  return !level || level === "deliverable" ? taskStatuses : allowedPlanningItemStatuses(level);
-}
-
 function planningWeekBasis(board: Pick<PlanningBoardResult, "observedAt"> | undefined, coverage: PlanningReadCoverage | undefined, sprints: readonly import("@/lib/types").Sprint[]): PlanningWeekBasis | undefined {
   const observedAt = Date.parse(board?.observedAt || "");
   if (coverage?.sprints !== "complete" || !Number.isFinite(observedAt)) return undefined;
@@ -2345,7 +2341,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (event.kind === "basis") {
         if (!readIsCurrent(workspace, token) || streamAccepted || heldBasis || !event.read.board || !event.read.query
           || query && planningBoardQueryKey(event.read.query) !== planningBoardQueryKey(query)) return;
-        const visibleStatuses = legacyBoardStatuses(event.read.query.level);
+        const visibleStatuses = allowedPlanningItemStatuses(event.read.query.level ?? "deliverable");
         const pending = visibleStatuses.filter(column => event.read.board!.columns[column].availability === "not-loaded" && (event.read.board!.columns[column].total || 0) > 0);
         const basis = { ...event.read, board: { ...event.read.board, delivery: { id: event.readId, columns: pending } } };
         streamId = event.readId;
@@ -2440,7 +2436,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   function reserveBoardDelivery(id: string, basis: PlanningWorkspaceRead) {
     if (!basis.board || !basis.query || boardDeliveries.has(id)) return;
     const pending = new Set(basis.board.delivery?.columns || []);
-    const visibleStatuses = legacyBoardStatuses(basis.query.level);
+    const visibleStatuses = allowedPlanningItemStatuses(basis.query.level ?? "deliverable");
     const tokens = new Map<TaskStatus, ReturnType<typeof beginWorkspaceRead>>();
     for (const column of pending) {
       if (!visibleStatuses.includes(column) || basis.board.columns[column].availability !== "not-loaded" || !(basis.board.columns[column].total! > 0)) continue;

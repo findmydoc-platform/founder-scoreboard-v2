@@ -517,3 +517,19 @@ test.each(["management", "unknown/repository", "findmydoc-platform/website"])("u
   assert.deepEqual(result.preview.errors, []);
   assert.deepEqual(result.preview.warnings, []);
 });
+
+test("replacing a planning brief preserves removed links in the proposed text and keeps manual evidence", async () => {
+  const target = taskRow({ description: "Old [result](https://example.test/report) and https://example.test/design." });
+  const parsed = updates.parsePlanningItemPatchPayload({ expectedUpdatedAt: updatedAt, description: "New brief with [design](https://example.test/design)." });
+  assert.equal(parsed.ok, true);
+  const result = await updates.buildPlanningItemUpdatePreview({
+    actor: { id: "owner", platformRole: "founder" }, itemId: target.id, parsed,
+    supabase: supabaseFor(target),
+  });
+  assert.equal(result.ok, true);
+  const text = "New brief with [design](https://example.test/design).\n\n<https://example.test/report>";
+  assert.equal(result.preview.normalizedPatch.description, text);
+  assert.equal(result.preview.resultingItem.description, text);
+  assert.deepEqual(result.preview.resultingItem.evidenceLinks, ["https://example.com/evidence"]);
+  assert.deepEqual(result.preview.dbPatch, { description: text });
+});

@@ -17,14 +17,12 @@ import {
   mapTaskComment,
   mapTaskExternalComment,
   mapTaskRelation,
-  mapTaskReview,
 } from "@/lib/planning-row-mappers";
 import {
   taskRowSelect,
   type DbPlanningItemRaciAssignment,
   type DbPlanningItemStrategy,
   type DbProfile,
-  type DbSprint,
   type DbTask,
   type DbTaskAuditActivity,
   type DbTaskBlocker,
@@ -32,10 +30,8 @@ import {
   type DbTaskExternalComment,
   type DbTaskLink,
   type DbTaskRelation,
-  type DbTaskReview,
 } from "@/lib/planning-row-types";
 import { mapProfile } from "@/lib/planning-profile-mappers";
-import { mapSprint } from "@/lib/planning-sprint-mappers";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
 import { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS } from "@/lib/sprint-review-window";
@@ -44,7 +40,6 @@ import type { Profile, Project, Task } from "@/lib/types";
 const projectId = "findmydoc-founder-execution";
 const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,weekly_capacity,profile_color";
 const projectSelect = "id,name,range_label,review_objection_window_hours";
-const sprintSelect = "id,name,status,start_date,end_date,review_due_at,score_locked,updated_at";
 const relationSelect = "id,task_id,related_task_id,relation_type,note,created_by,created_at";
 
 type ProjectRow = {
@@ -138,6 +133,13 @@ function byIds(tasks: readonly Task[]) {
   return new Map(tasks.map((task) => [task.id, task]));
 }
 
+async function loadTimeline(supabase: SupabaseClient, itemId: string) {
+  const { data, error } = await supabase.rpc("planning_task_timeline", { p_item_id: itemId, p_limit: taskDetailReadLimits.activity });
+  if (error || typeof data?.complete !== "boolean" || !Array.isArray(data.rows) || data.rows.length > taskDetailReadLimits.activity
+    || data.rows.some((row: DbTaskAuditActivity) => !row || row.task_id !== itemId)) return null;
+  return { activity: (data.rows as DbTaskAuditActivity[]).map(mapTaskAuditActivity), complete: data.complete };
+}
+
 export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): TaskDetailReadModel {
   return {
     async load({ itemId, area = "complete" }, context): Promise<TaskDetailLoadResult> {
@@ -177,16 +179,15 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
           } };
         } catch { return { status: "unavailable" }; }
       }
-      const [targetResult, profileResult, projectResult, sprintResult] = await Promise.all([
+      const [targetResult, profileResult, projectResult] = await Promise.all([
         scopedIds ? scopedIds.length
           ? supabase.from(ACTIVE_TASKS_TABLE).select(taskRowSelect).eq("project_id", projectId).in("id", scopedIds).returns<DbTask[]>()
           : Promise.resolve({ data: [] as DbTask[], error: null })
           : supabase.from(ACTIVE_TASKS_TABLE).select(taskRowSelect).eq("id", normalizedItemId).maybeSingle<DbTask>(),
         supabase.from("profiles").select(profileSelect).order("name"),
         supabase.from("projects").select(projectSelect).eq("id", projectId).single<ProjectRow>(),
-        supabase.from("sprints").select(sprintSelect).order("start_date"),
       ]);
-      if (targetResult.error || profileResult.error || projectResult.error || sprintResult.error || !projectResult.data) {
+      if (targetResult.error || profileResult.error || projectResult.error || !projectResult.data) {
         return { status: "unavailable" };
       }
       const people = ((profileResult.data || []) as DbProfile[]).map(mapProfile);
@@ -209,14 +210,14 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
           project: project(projectResult.data), item,
           ancestors: ancestors.flatMap(row => tasks.get(row.id) || []),
           children: [], relatedItems: [], people,
-          sprints: ((sprintResult.data || []) as DbSprint[]).map(mapSprint),
+          sprints: [],
           discussion: { comments: [], externalComments: [] },
           blockers: [], relationships: [], activity: [], reviews: [],
         };
         if (area === "discussion") {
           const [comments, externalComments] = await Promise.all([
             supabase.from("task_comments").select("id,task_id,profile_id,comment,created_at,github_delivery_applicable,task_comment_submissions(id,submitted_at),task_comment_github_deliveries(status,github_comment_url)").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).limit(taskDetailReadLimits.comments),
-            supabase.from("task_external_comments").select("id,task_id,source,external_id,author_login,author_avatar_url,body,html_url,created_at,imported_at").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).limit(taskDetailReadLimits.externalComments),
+            supabase.from("planning_visible_external_comments").select("id,task_id,source,external_id,author_login,author_avatar_url,body,html_url,created_at,imported_at").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(taskDetailReadLimits.externalComments),
           ]);
           if (comments.error || externalComments.error) return { status: "degraded", model, unavailable: ["discussion"] };
           return { status: "ready", model: { ...model,
@@ -225,14 +226,10 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
           } };
         }
         if (area === "timeline") {
-          const [activity, reviews] = await Promise.all([
-            supabase.from("task_audit_timeline").select("id,task_id,action,actor_profile_id,message,payload,created_at").eq("task_id", normalizedItemId).order("created_at", { ascending: true }).limit(taskDetailReadLimits.activity),
-            supabase.from("task_reviews").select("id,task_id,sprint_id,reviewer_profile_id,decision,points,comment,checklist,created_at,task_review_github_deliveries(status,github_comment_url)").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).limit(taskDetailReadLimits.reviews),
-          ]);
-          if (activity.error || reviews.error) return { status: "degraded", model, unavailable: ["timeline"] };
+          const timeline = await loadTimeline(supabase, normalizedItemId);
+          if (!timeline) return { status: "degraded", model, unavailable: ["timeline"] };
           return { status: "ready", model: { ...model,
-            activity: ((activity.data || []) as DbTaskAuditActivity[]).map(mapTaskAuditActivity), reviews: ((reviews.data || []) as DbTaskReview[]).map(mapTaskReview),
-            coverage: { timeline: (activity.data?.length || 0) < taskDetailReadLimits.activity && (reviews.data?.length || 0) < taskDetailReadLimits.reviews ? "complete" : "partial" },
+            activity: timeline.activity, coverage: { timeline: timeline.complete ? "complete" : "partial" },
           } };
         }
         return { status: "ready", model };
@@ -278,17 +275,16 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
       const item = tasksById.get(normalizedItemId);
       if (!item) return { status: "unavailable" };
 
-      const [comments, externalComments, blockers, activity, reviews] = await Promise.all([
+      const [comments, externalComments, blockers, timeline] = await Promise.all([
         supabase.from("task_comments").select("id,task_id,profile_id,comment,created_at,github_delivery_applicable,task_comment_submissions(id,submitted_at),task_comment_github_deliveries(status,github_comment_url)").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).limit(taskDetailReadLimits.comments),
-        supabase.from("task_external_comments").select("id,task_id,source,external_id,author_login,author_avatar_url,body,html_url,created_at,imported_at").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).limit(taskDetailReadLimits.externalComments),
+        supabase.from("planning_visible_external_comments").select("id,task_id,source,external_id,author_login,author_avatar_url,body,html_url,created_at,imported_at").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(taskDetailReadLimits.externalComments),
         supabase.from("task_blockers").select("id,task_id,profile_id,reason,impact,needs_help_from,status,created_at,resolved_at").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).limit(taskDetailReadLimits.blockers),
-        supabase.from("task_audit_timeline").select("id,task_id,action,actor_profile_id,message,payload,created_at").eq("task_id", normalizedItemId).order("created_at", { ascending: true }).limit(taskDetailReadLimits.activity),
-        supabase.from("task_reviews").select("id,task_id,sprint_id,reviewer_profile_id,decision,points,comment,checklist,created_at,task_review_github_deliveries(status,github_comment_url)").eq("task_id", normalizedItemId).order("created_at", { ascending: false }).limit(taskDetailReadLimits.reviews),
+        loadTimeline(supabase, normalizedItemId),
       ]);
 
       const discussionUnavailable = Boolean(comments.error || externalComments.error);
       if (discussionUnavailable) unavailable.push("discussion");
-      const timelineUnavailable = Boolean(activity.error || reviews.error);
+      const timelineUnavailable = !timeline;
       if (timelineUnavailable) unavailable.push("timeline");
       if (blockers.error && !unavailable.includes("relationships")) unavailable.push("relationships");
 
@@ -297,7 +293,7 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
         coverage: {
           discussion: (comments.data?.length || 0) < taskDetailReadLimits.comments && (externalComments.data?.length || 0) < taskDetailReadLimits.externalComments ? "complete" : "partial",
           relationships: (outgoingResult.data?.length || 0) < taskDetailReadLimits.relationships && (incomingResult.data?.length || 0) < taskDetailReadLimits.relationships && (blockers.data?.length || 0) < taskDetailReadLimits.blockers ? "complete" : "partial",
-          timeline: (activity.data?.length || 0) < taskDetailReadLimits.activity && (reviews.data?.length || 0) < taskDetailReadLimits.reviews ? "complete" : "partial",
+          timeline: timeline?.complete ? "complete" : "partial",
         },
         project: project(projectResult.data),
         item,
@@ -307,15 +303,15 @@ export function createSupabaseTaskDetailReadModel(supabase: SupabaseClient): Tas
           ? []
           : relatedIds.flatMap((id) => tasksById.get(id) || []),
         people,
-        sprints: ((sprintResult.data || []) as DbSprint[]).map(mapSprint),
+        sprints: [],
         discussion: {
           comments: discussionUnavailable ? [] : ((comments.data || []) as DbTaskComment[]).map(mapTaskComment),
           externalComments: discussionUnavailable ? [] : ((externalComments.data || []) as DbTaskExternalComment[]).map(mapTaskExternalComment),
         },
         blockers: blockers.error ? [] : ((blockers.data || []) as DbTaskBlocker[]).map(mapTaskBlocker),
         relationships: relationshipsUnavailable ? [] : relationRows.map(mapTaskRelation),
-        activity: timelineUnavailable ? [] : ((activity.data || []) as DbTaskAuditActivity[]).map(mapTaskAuditActivity),
-        reviews: timelineUnavailable ? [] : ((reviews.data || []) as DbTaskReview[]).map(mapTaskReview),
+        activity: timeline?.activity ?? [],
+        reviews: [],
       };
       return unavailable.length
         ? { status: "degraded", model, unavailable }

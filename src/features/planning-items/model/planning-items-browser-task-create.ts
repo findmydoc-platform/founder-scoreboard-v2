@@ -4,7 +4,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auditRequestMetadata, cleanText } from "@/lib/api-input";
 import { mapTaskRow, type TaskRowForMapping } from "@/lib/planning-task-mappers";
 import { slugify } from "@/lib/slug";
-import { taskStatuses } from "@/lib/status";
 import { buildTaskInsertRow } from "@/lib/task-insert-row";
 import type { PlanningItemRaciAssignment, Task, TaskRelation, TaskRelationType, TaskType } from "@/lib/types";
 import { apiError } from "@/lib/api-response";
@@ -12,8 +11,9 @@ import { requirePlanningJsonContext } from "@/features/planning/server/planning-
 import { createNotificationPayload } from "@/lib/notification-catalog";
 import { newlyMentionedProfilesByField } from "@/lib/mentions";
 import { resolveTaskGitHubRepository } from "@/lib/github-repositories";
-import { TASK_COMPLETED_LOCKED_MESSAGE } from "@/features/reviews/model/task-review-state";
+import { COMPLETED_ITEM_LOCKED_MESSAGE } from "./planning-item-domain";
 import { unsupportedSubIssueCreateField } from "@/features/tasks/model/task-creation-draft";
+import { normalizeEvidenceLinkList } from "@/features/tasks/model/task-evidence-links";
 import { normalizeFixedDate } from "@/features/planning-items/model/deliverable-schedule";
 import { isOperationalLeadRole } from "@/lib/platform";
 import { allowedPlanningItemStatuses } from "@/features/tasks/model/planning-item-capabilities";
@@ -34,7 +34,7 @@ type CreateTaskPayload = {
   intendedOutcome?: string;
   scopeConstraints?: string;
   acceptanceCriteria?: string;
-  evidenceRequired?: string;
+  evidenceLinks?: unknown;
   taskType?: TaskType;
   parentTaskId?: string;
   ownerId?: string;
@@ -42,8 +42,6 @@ type CreateTaskPayload = {
   status?: string;
   workstream?: string;
   fixedDate?: string;
-  hours?: number;
-  definitionOfDone?: string;
   creationRequestId?: string;
   relationType?: TaskRelationType;
   relatedTaskId?: string;
@@ -65,9 +63,9 @@ type CreateTaskPayload = {
 
 const createTaskPayloadFields = new Set<keyof CreateTaskPayload>([
   "title", "description", "problemStatement", "intendedOutcome", "scopeConstraints",
-  "acceptanceCriteria", "evidenceRequired", "taskType", "parentTaskId",
+  "acceptanceCriteria", "evidenceLinks", "taskType", "parentTaskId",
   "ownerId", "priority", "status", "workstream", "fixedDate",
-  "hours", "definitionOfDone", "creationRequestId", "relationType", "relatedTaskId",
+  "creationRequestId", "relationType", "relatedTaskId",
   "relationNote", "approveNow", "githubRepo", "targetDate", "strategy", "raciAssignments",
 ]);
 
@@ -75,7 +73,7 @@ const taskTypes = new Set<TaskType>(["epic", "initiative", "deliverable", "sub_i
 const priorities = new Set(["P0", "P1", "P2", "P3", "P4"]);
 const relationTypes = new Set<TaskRelationType>(["blocked_by", "blocks", "relates_to"]);
 type CreateTaskTransactionResult = {
-  task?: TaskRowForMapping;
+  task?: TaskRowForMapping & { evidence_links?: string[] };
   relatedTask?: Partial<Task> & { id: string };
   relation?: {
     id: number;
@@ -146,6 +144,12 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
   if (!taskTypes.has(requestedType)) return apiError("Ungültiger Aufgabentyp.", 400);
   const isStrategic = requestedType === "epic" || requestedType === "initiative";
   const isCeo = permission.profile?.platformRole === "ceo";
+  if (Object.hasOwn(payload, "approveNow") && requestedType !== "initiative") {
+    return apiError("Das Feld approveNow ist nur für Initiativen zulässig.", 400);
+  }
+  if (Object.hasOwn(payload, "approveNow") && typeof payload.approveNow !== "boolean") {
+    return apiError("approveNow muss ein Wahrheitswert sein.", 400);
+  }
   if (isStrategic && !isOperationalLeadRole(permission.profile?.platformRole)) {
     return apiError(requestedType === "epic" ? "Epics können nur von CEO oder Deputy erstellt werden." : "Initiativen können nur von CEO oder Deputy erstellt werden.", 403);
   }
@@ -156,9 +160,7 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
     return apiError("Erstellungsanfrage ist ungültig. Bitte Dialog neu öffnen.", 400);
   }
   if (isStrategic) {
-    if (payload.approveNow && requestedType !== "initiative") {
-      return apiError("Epics haben keinen Freigabestatus.", 400);
-    }
+    if (Object.hasOwn(payload, "evidenceLinks")) return apiError("Nachweis-Links sind nur für Aufgaben zulässig.", 400);
     if (payload.approveNow && !isCeo) return apiError("Nur der CEO kann beim Erstellen direkt freigeben.", 403);
     const status = payload.status && allowedPlanningItemStatuses(requestedType).includes(payload.status as never)
       ? payload.status
@@ -314,19 +316,20 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
   const githubRepository = resolveTaskGitHubRepository(requestedType, payload.githubRepo);
   if (!githubRepository.ok) return apiError(githubRepository.error, 400);
 
-  if (payload.approveNow) return apiError("Dieses Planungselement unterstützt keine Freigabe.", 400);
+  if (Object.hasOwn(payload, "status") && payload.status !== "Offen") {
+    return apiError("Neue Aufgaben haben den Status Offen.", 400);
+  }
+  const evidence = normalizeEvidenceLinkList(Object.hasOwn(payload, "evidenceLinks") ? payload.evidenceLinks : []);
+  if (!evidence.ok) return apiError(evidence.error, 400);
   let parentApprovalStatus: Task["parentApprovalStatus"] = null;
   const fixedDate = normalizeFixedDate(payload.fixedDate);
   if (payload.fixedDate && !fixedDate) return apiError("Fixtermin ist ungültig.", 400);
 
-  const taskType: TaskType = requestedType;
-  const scoreRelevant = false;
-  const status = taskType === "sub_issue"
-    ? "Offen"
-    : payload.status && taskStatuses.includes(payload.status as (typeof taskStatuses)[number]) ? payload.status : "Offen";
-  const priority = taskType === "sub_issue"
-    ? "P2"
-    : payload.priority && priorities.has(payload.priority) ? payload.priority : "P2";
+  const taskType = requestedType;
+  const priority = payload.priority && priorities.has(payload.priority) ? payload.priority : "P2";
+  if (priority !== "P2" && !isOperationalLeadRole(permission.profile?.platformRole)) {
+    return apiError("Nur CEO oder Deputy können die Priorität festlegen.", 403);
+  }
   const assignee = profileId(payload.ownerId) || permission.profile?.id || null;
   const parentTaskId = taskType === "sub_issue" || taskType === "deliverable" ? payload.parentTaskId || "" : "";
 
@@ -347,8 +350,7 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
   if (taskType === "sub_issue") {
     const { data: parent, error: parentError } = await planning.readCreateParent(parentTaskId);
     if (parentError || !parent || parent.task_type !== "deliverable") return apiError("Deliverable wurde nicht gefunden.", 404);
-    if (parent.status === "Erledigt") return apiError(TASK_COMPLETED_LOCKED_MESSAGE, 409);
-    parentApprovalStatus = (parent.approval_status as Task["parentApprovalStatus"]) || null;
+    if (parent.status === "Erledigt") return apiError(COMPLETED_ITEM_LOCKED_MESSAGE, 409);
   }
 
   const relatedTaskId = cleanText(payload.relatedTaskId, 240);
@@ -374,21 +376,15 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
     intendedOutcome: planningText(payload.intendedOutcome),
     scopeConstraints: planningText(payload.scopeConstraints),
     acceptanceCriteria: planningText(payload.acceptanceCriteria),
-    evidenceRequired: planningText(payload.evidenceRequired),
-    status,
+    evidenceLinks: evidence.links,
     priority,
     owner: assignee,
     assignee,
     createdBy: permission.profile?.id || null,
     workstream: taskType === "sub_issue" ? "" : cleanText(payload.workstream, 120),
-    sortOrder: 0,
     fixedDate: taskType === "deliverable" ? fixedDate : null,
-    hours: taskType === "sub_issue" ? 0 : Math.max(0, Math.min(200, Math.round(Number(payload.hours || 0)))),
-    definitionOfDone: planningText(payload.definitionOfDone),
-    sprintId: null,
     taskType,
     parentTaskId,
-    scoreRelevant,
     githubRepo: githubRepository.repository,
   });
   const lengthErrors = await planning.validateContent(planningContentFromRow(insert));
@@ -402,8 +398,6 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
     { key: "outcome", current: String(insert.intended_outcome || "") },
     { key: "scope", current: String(insert.scope_constraints || "") },
     { key: "acceptance", current: String(insert.acceptance_criteria || "") },
-    { key: "evidence-required", current: String(insert.evidence_required || "") },
-    { key: "definition-of-done", current: String(insert.definition_of_done || "") },
   ];
   if (createMentionFields.some((field) => field.current.includes("@"))) {
     const { data: mentionProfiles, error: mentionProfilesError } = await planning.readMentionProfiles();
@@ -431,7 +425,6 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
         activityMessage,
         relationActivityMessage: relatedTaskId && relationType ? `Abhängigkeit hinzugefügt: ${relationActionLabel(relationType)}` : null,
         notifications,
-        approveNow: false,
       },
     };
   const createResult = await planning.runCreate(writer, {
@@ -443,20 +436,18 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
       intendedOutcome: payload.intendedOutcome,
       scopeConstraints: payload.scopeConstraints,
       acceptanceCriteria: payload.acceptanceCriteria,
-      evidenceRequired: payload.evidenceRequired,
-      definitionOfDone: payload.definitionOfDone,
+      evidenceLinks: evidence.links,
       parentTaskId,
       ownerId: assignee,
       priority,
       workstream: payload.workstream,
       fixedDate,
-      hours: payload.hours,
       githubRepo: payload.githubRepo,
-      status,
     }], permission.profile.id),
     requestMetadata: { requestIp: requestMetadata.request_ip || undefined, userAgent: requestMetadata.user_agent || undefined },
   });
   if (!createResult.ok) {
+    if (createResult.error.code === "forbidden") return apiError("Aufgabe darf nicht erstellt werden.", 403);
     if (createResult.error.code === "notFound") return apiError("Verknüpfte Aufgabe wurde nicht gefunden.", 404);
     if (createResult.error.code === "conflict" && createResult.error.reason === "idempotency") {
       return apiError("Erstellungsanfrage wurde mit geänderten Daten wiederholt. Bitte Dialog neu öffnen.", 409);
@@ -477,7 +468,11 @@ export async function handleBrowserTaskCreate(request: NextRequest) {
   const profileNameById = new Map((profileRows || []).map((profile: { id: string; name: string }) => [profile.id, profile.name]));
 
   const task: Task = mapTaskRow(created as TaskRowForMapping, profileNameById);
-  if (task.parentTaskId) task.parentApprovalStatus = parentApprovalStatus;
+  if (created.evidence_links) {
+    task.evidenceLinks = created.evidence_links;
+    task.evidenceLink = created.evidence_links[0] || "";
+  }
+  if (taskType === "deliverable" && task.parentTaskId) task.parentApprovalStatus = parentApprovalStatus;
   const relation: TaskRelation | null = transaction?.relation
     ? {
         id: transaction.relation.id,

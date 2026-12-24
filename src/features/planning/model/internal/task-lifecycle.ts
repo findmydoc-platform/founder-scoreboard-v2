@@ -22,14 +22,15 @@ function temporaryTask(input: PlanningTaskCreationInput, data: PlanningShellStat
     id: `pending:${input.creationRequestId}`, order: 0, title: input.title, description: input.description,
     status: input.status || "Offen", priority: input.priority || "P2", assignee: owner?.name || input.ownerId, assigneeId: input.ownerId,
     owner: owner?.name || input.ownerId, ownerId: input.ownerId, workstream: input.workstream || "", fixedDate: input.fixedDate || "",
-    definitionOfDone: input.definitionOfDone || "", dependsOn: "", evidenceLink: "", evidenceLinks: [], linkedPullRequests: [], issueNumber: "", issueUrl: "", note: "", watched: false,
-    hours: input.hours || 0, sprintId: "", reviewStatus: "not_requested", scorePoints: 0, scoreFinal: false,
+    definitionOfDone: "", dependsOn: "", evidenceLink: input.evidenceLinks?.[0] || "", evidenceLinks: input.evidenceLinks || [], linkedPullRequests: [], issueNumber: "", issueUrl: "", note: "", watched: false,
+    hours: 0, sprintId: "", reviewStatus: "not_requested", scorePoints: 0, scoreFinal: false,
     githubRepo: input.githubRepo || "", githubIssueNumber: null, githubIssueUrl: "", githubIssueSyncStatus: "not_synced", githubIssueLastSyncedAt: "", githubIssueSyncError: "",
     taskType: input.taskType, parentTaskId: input.parentTaskId, targetDate: input.targetDate, strategy: input.strategy, raciAssignments: input.raciAssignments,
-    approvalStatus: input.taskType === "deliverable" || input.taskType === "initiative" ? "proposed" : null,
+    ...(input.taskType === "deliverable" ? { placement: "backlog" as const } : {}),
+    approvalStatus: input.taskType === "initiative" ? "proposed" : null,
     approvalRevision: 1, parentApprovalStatus: data.tasks.find(task => task.id === input.parentTaskId)?.approvalStatus || null,
     scoreRelevant: false, problemStatement: input.problemStatement, intendedOutcome: input.intendedOutcome,
-    scopeConstraints: input.scopeConstraints, acceptanceCriteria: input.acceptanceCriteria, evidenceRequired: input.evidenceRequired,
+    scopeConstraints: input.scopeConstraints, acceptanceCriteria: input.acceptanceCriteria,
   };
 }
 function subtreeIds(data: PlanningShellState, roots: ReadonlySet<string>) {

@@ -46,7 +46,7 @@ export function createHierarchyCommands(options: { planning(): PlanningState; cu
       retained.set(id, { view, check: () => api.checkOutcome() });
       options.changed();
       if (!editor) {
-        const result = await options.planning().createTask({ ...patch, taskType: kind, title: draft.title, description: kind === "epic" ? (draft as EpicDraft).description : (draft as InitiativeDraft).goal, parentTaskId: kind === "initiative" ? (draft as InitiativeDraft).parentTaskId : "", ownerId: kind === "initiative" ? (draft as InitiativeDraft).ownerId : "", creationRequestId: creationId, approveNow: kind === "initiative" && (draft as InitiativeDraft).approveNow });
+        const result = await options.planning().createTask({ ...patch, taskType: kind, title: draft.title, description: kind === "epic" ? (draft as EpicDraft).description : (draft as InitiativeDraft).goal, parentTaskId: kind === "initiative" ? (draft as InitiativeDraft).parentTaskId : "", ownerId: kind === "initiative" ? (draft as InitiativeDraft).ownerId : "", creationRequestId: creationId, ...(kind === "initiative" ? { approveNow: (draft as InitiativeDraft).approveNow } : {}) });
         if (result.ok) retained.delete(id);
         options.changed(); return result;
       }

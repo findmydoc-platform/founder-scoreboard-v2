@@ -269,7 +269,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       const row = writer.kind === "strategic" ? writer.params.item : writer.params.taskInsert;
       if (row.task_type !== item.kind || (writer.kind === "strategic") !== ["epic", "initiative"].includes(item.kind)) return rejected();
       const boundWriter: BrowserCreateWriter = writer.kind === "delivery"
-        ? { ...writer, params: { ...writer.params, taskInsert: { ...writer.params.taskInsert, created_by: profile!.id }, approveNow: false } }
+        ? { ...writer, params: { ...writer.params, taskInsert: { ...writer.params.taskInsert, created_by: profile!.id } } }
         : writer;
       const result = await createBrowserCreatePlanningItems({ supabase: service, actor: actor.actor, writer: boundWriter }).run({ ...call, actor: actor.actor, mode: "commit" });
       if (item.kind === "initiative" && result.ok && result.status === "committed") {
