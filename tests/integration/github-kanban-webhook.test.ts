@@ -165,8 +165,8 @@ test("an old Review delivery without text never reappears or deletes its retaine
   const url = `https://github.com/${repository}/issues/${issueNumber}#issuecomment-${commentId}`;
   const time = "2026-10-17T10:00:00Z";
   const deliveryId = randomUUID();
-  await fixture.db.query(`insert into public.tasks (id, project_id, title, task_type, status, owner, github_repo, github_issue_number)
-    values ($1,'findmydoc-founder-execution','Synthetic retained history','deliverable','Offen',$2,$3,$4)`,
+  await fixture.db.query(`insert into public.tasks (id, project_id, title, task_type, status, priority, owner, github_repo, github_issue_number)
+    values ($1,'findmydoc-founder-execution','Synthetic retained history','deliverable','Offen','P2',$2,$3,$4)`,
   [taskId, fixture.actors.founder.profileId, repository, issueNumber]);
   await fixture.db.query(`insert into public.task_review_comment_imports (task_review_id,task_id,github_issue_number,github_comment_id,github_comment_url)
     values ($1,$2,$3,$4,$5)`, [oldReviewId, taskId, issueNumber, commentId, url]);
