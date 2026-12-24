@@ -5,6 +5,7 @@ import { PlanningItemCandidateSelect } from "../molecules/planning-item-candidat
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { createBrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
+import type { PlanningTaskCreationInput } from "@/features/planning/model/planning-task-lifecycle";
 import { PlanningBusinessStateContext } from "@/features/planning/hooks/use-planning-business-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
@@ -17,7 +18,7 @@ const profile = { id: "ceo", name: "CEO", platformRole: "ceo" as const, orgRole:
 const parent = taskDetailStoryTask({ id: "initiative", title: "Freigegebene Initiative", taskType: "initiative", approvalStatus: "approved", updatedAt: "opaque/parent" });
 const initial = { ...emptyPlanningShellState, profiles: [profile], tasks: [parent] };
 function CreateStory({ saved = false }: { saved?: boolean }) {
-  const [writes, setWrites] = useState(0);
+  const [writes, setWrites] = useState<{ path: string; evidenceLinks?: string[] }[]>([]);
   const [reads, setReads] = useState(0);
   const [open, setOpen] = useState(true);
   const [, setError] = useState("");
@@ -25,11 +26,22 @@ function CreateStory({ saved = false }: { saved?: boolean }) {
     const state = createBrowserPlanningState({ initialData: initial, initialHeaderData: emptyPlanningHeaderData, initialCurrentProfile: profile, initialUserId: "story-user", initialWorkspace: "planning" });
     const readAuthority = { userId: state.runtime.userId, deadline: Date.now() + 60_000 };
     const client: BrowserApiClient = {
-      async requestJson<T>(_: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
+      async requestJson<T>(input: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
         if (options?.method === "POST") {
-          setWrites(count => count + 1);
+          const draft = options.json as PlanningTaskCreationInput;
+          setWrites(previous => [...previous, { path: String(input), evidenceLinks: draft.evidenceLinks }]);
           if (!saved) throw new Error("Antwort verloren");
-          return { response: new Response(null), body: { task: taskDetailStoryTask({ id: "created", title: "Mein neuer Vorschlag", placement: "backlog", evidenceLinks: ["https://example.test/first", "https://example.test/second"], updatedAt: "opaque/created" }) } as T };
+          const task = taskDetailStoryTask({
+            id: "created",
+            title: draft.title,
+            taskType: draft.taskType,
+            parentTaskId: draft.parentTaskId,
+            placement: "backlog",
+            evidenceLink: draft.evidenceLinks?.[0] || "",
+            evidenceLinks: draft.evidenceLinks,
+            updatedAt: "opaque/created",
+          });
+          return { response: new Response(null), body: { task } as T };
         }
         setReads(count => count + 1);
         return { response: new Response(null), body: { readAuthority, model: { revision: "workspace", project: initial.project, items: [parent], people: [profile], relationships: [], preferences: [] } } as T };
@@ -41,9 +53,15 @@ function CreateStory({ saved = false }: { saved?: boolean }) {
   });
   const data = useSyncExternalStore(bundle.owner.planning.subscribe, bundle.owner.internal.getSnapshot, bundle.owner.internal.getSnapshot);
   const { createTask } = useTaskCreateCommand({ planningState: bundle.owner.planning, currentProfile: profile, data, setSaveError: setError, startTransition: action => action(), setTaskDialogDefaults: value => { if (value === null) setOpen(false); }, syncTaskToGitHub: () => {} });
+  const confirmed = bundle.owner.planning.protectedCache()?.tasks;
+  const created = confirmed?.find(task => task.id === "created");
   return <>
-    <output aria-label="Create requests">{writes}</output><output aria-label="Check reads">{reads}</output>
-    <output aria-label="Confirmed task count">{bundle.owner.planning.protectedCache()?.tasks.length}</output>
+    <output aria-label="Create requests">{writes.length}</output><output aria-label="Check reads">{reads}</output>
+    <output aria-label="Confirmed task count">{confirmed?.length}</output>
+    {saved && <>
+      <output aria-label="Submitted tasks">{JSON.stringify(writes)}</output>
+      <output aria-label="Confirmed deliverable">{JSON.stringify(created, ["id", "title", "taskType", "parentTaskId", "placement", "evidenceLinks", "updatedAt"])}</output>
+    </>}
     {open ? <NewTaskDialog defaults={{ creationRequestId: "11111111-1111-4111-8111-111111111111", title: "Mein neuer Vorschlag", parentTaskId: saved ? "" : parent.id }} data={data} pending={false} currentProfileId={profile.id} onClose={() => setOpen(false)} onCreate={createTask} taskLifecycle={bundle.owner.planning.taskLifecycle()} onCheckTaskLifecycle={id => bundle.owner.planning.checkTaskLifecycle(id)} /> : null}
   </>;
 }
@@ -244,12 +262,28 @@ export const CreationInBacklogWithEvidence: Story = {
   args: { saved: true },
   play: async () => {
     const canvas = within(document.body);
-    await userEvent.type(canvas.getByRole("textbox", { name: "Nachweis-Link 1" }), "https://example.test/first");
-    await userEvent.type(canvas.getByRole("textbox", { name: "Nachweis-Link 2" }), "https://example.test/second");
+    const evidenceLinks = ["https://example.test/first", "https://example.test/second"];
+    const first = canvas.getByRole("textbox", { name: "Nachweis-Link 1" });
+    await userEvent.type(first, evidenceLinks[0]);
+    const second = canvas.getByRole("textbox", { name: "Nachweis-Link 2" });
+    await userEvent.type(second, evidenceLinks[1]);
+    await expect(first).toHaveValue(evidenceLinks[0]);
+    await expect(second).toHaveValue(evidenceLinks[1]);
+    await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Mein neuer Vorschlag");
     await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await waitFor(() => expect(canvas.queryByRole("dialog", { name: "Neues Deliverable" })).toBeNull());
-    await expect(canvas.getByLabelText("Create requests")).toHaveTextContent("1");
-    await expect(canvas.getByLabelText("Confirmed task count")).toHaveTextContent("2");
+    await expect(JSON.parse(canvas.getByLabelText("Submitted tasks").textContent || "[]")).toEqual([{ path: "/api/tasks", evidenceLinks }]);
+    await expect(canvas.getByLabelText("Create requests")).toHaveTextContent(/^1$/);
+    await expect(canvas.getByLabelText("Confirmed task count")).toHaveTextContent(/^2$/);
+    await expect(JSON.parse(canvas.getByLabelText("Confirmed deliverable").textContent || "null")).toEqual({
+      id: "created",
+      title: "Mein neuer Vorschlag",
+      taskType: "deliverable",
+      parentTaskId: "",
+      placement: "backlog",
+      evidenceLinks,
+      updatedAt: "opaque/created",
+    });
   },
 };
 
