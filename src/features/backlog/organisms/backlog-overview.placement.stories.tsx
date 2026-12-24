@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
+import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { createBrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
@@ -10,7 +11,11 @@ import type { AuthenticatedProfile } from "@/lib/types";
 import type { BacklogModel } from "../model/backlog-read-model";
 import { BacklogOverview } from "./backlog-overview";
 
-const founder: AuthenticatedProfile = { id: "founder", name: "Founder", platformRole: "founder", githubLogin: "" };
+const founder: AuthenticatedProfile = { id: "founder", name: "Mara Weber", platformRole: "founder", githubLogin: "" };
+const people = [
+  { ...founder, orgRole: "Founder", weeklyCapacity: 40 },
+  { ...founder, id: "other", name: "Noah Fischer", orgRole: "Founder", weeklyCapacity: 40 },
+];
 const tasks = [
   taskDetailStoryTask({ id: "open", title: "Offen ohne Initiative", placement: "backlog", approvalStatus: "proposed", ownerId: founder.id, updatedAt: "open-r1", order: 10 }),
   taskDetailStoryTask({ id: "blocked", title: "Zurückgestellt und blockiert", placement: "backlog", status: "Blockiert", parentTaskId: "initiative", approvalStatus: "proposed", assigneeId: founder.id, ownerId: "other", updatedAt: "blocked-r2", priority: "P1", order: 20 }),
@@ -24,7 +29,7 @@ function BacklogPlacementStory({ role = "founder", rejected = false }: { role?: 
   const [lastWrite, setLastWrite] = useState("");
   const [browser] = useState(() => {
     const browser = createBrowserPlanningState({
-      initialData: { ...emptyPlanningShellState, tasks },
+      initialData: { ...emptyPlanningShellState, tasks, profiles: people },
       initialWorkspace: "backlog",
       initialUserId: "placement-story",
       initialHeaderData: emptyPlanningHeaderData,
@@ -32,7 +37,7 @@ function BacklogPlacementStory({ role = "founder", rejected = false }: { role?: 
     });
     browser.runtime.session = { userId: "placement-story", revision: "story-session", expiresAt: 4102444800, user: { id: "placement-story" } };
     const model: BacklogModel = {
-      revision: "placement-story-revision", items: tasks, people: [], sprints: [], commitments: [],
+      revision: "placement-story-revision", items: tasks, people, sprints: [], commitments: [],
       coverage: { items: "complete", people: "complete", sprints: "complete", commitments: "complete", strategies: "complete", raci: "complete", links: "complete" },
     };
     const client: BrowserApiClient = {
@@ -90,6 +95,10 @@ export const DeputyCanPrioritizeAndPlaceAnotherFoundersTask: Story = {
     const canvas = within(canvasElement);
     const group = within(await canvas.findByRole("region", { name: "Vorgeschlagene Initiative" }));
     const row = within(group.getByRole("link", { name: "Fremde Aufgabe" }).closest("li")!);
+    await expect(row.getByText("Noah Fischer")).toBeVisible();
+    const orphanGroup = within(canvas.getByRole("region", { name: "Ohne Initiative" }));
+    const ownerOnlyRow = within(orphanGroup.getByRole("link", { name: "Offen ohne Initiative" }).closest("li")!);
+    await expect(ownerOnlyRow.getByText("Mara Weber")).toBeVisible();
     await userEvent.click(row.getByRole("combobox", { name: "Priorität ändern für Fremde Aufgabe" }));
     await userEvent.click(await within(document.body).findByRole("option", { name: "P0" }));
     await expect(canvas.getByLabelText("Letzte Aufgabenänderung")).toHaveTextContent('{"revision":"assigned-r3","status":"Offen","rank":30,"priority":"P2","patch":{"priority":"P0"}}');
@@ -97,6 +106,9 @@ export const DeputyCanPrioritizeAndPlaceAnotherFoundersTask: Story = {
     await expect(canvas.getByLabelText("Letzte Aufgabenänderung")).toHaveTextContent('{"revision":"assigned-r3","status":"Offen","rank":30,"priority":"P2","patch":{"placement":"board"}}');
     await userEvent.click(canvas.getByText("Deliverable-Rangfolge"));
     await expect(canvas.getAllByRole("button", { name: "Backlog-Aktionen für Fremde Aufgabe" }).some(button => button.getClientRects().length > 0)).toBe(true);
+    const rank = within(canvas.getByText("Deliverable-Rangfolge").closest("details")!);
+    const ownerOnlyRankRow = rank.getAllByRole("link", { name: "Offen ohne Initiative" }).find(link => link.getClientRects().length)?.closest<HTMLElement>("article, tr");
+    await expect(within(ownerOnlyRankRow!).getByText(/Mara Weber/)).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Backlog-Aktionen für Erledigt im Backlog" })).not.toBeInTheDocument();
   },
 };
@@ -124,5 +136,46 @@ export const ViewerCannotChangePlacementPriorityOrRanking: Story = {
     await expect(canvas.queryByRole("combobox", { name: /Priorität ändern/ })).not.toBeInTheDocument();
     await userEvent.click(canvas.getByText("Deliverable-Rangfolge"));
     await expect(canvas.queryByRole("button", { name: /Backlog-Aktionen/ })).not.toBeInTheDocument();
+  },
+};
+
+function UnconfirmedPlacementStory() {
+  const [writes, setWrites] = useState(0);
+  const [checks, setChecks] = useState(0);
+  const profile: AuthenticatedProfile = { ...founder, platformRole: "ceo" };
+  const task = tasks[0];
+  const [owner] = useState(() => {
+    const data = { ...emptyPlanningShellState, tasks: [task] };
+    return createPlanningState({ userId: "unconfirmed-backlog", initialData: data, initialWorkspace: "backlog", adapter: {
+      readWorkspace: async () => ({ data, coverage: { tasks: "complete" } }),
+      readTaskDetail: async () => {
+        setChecks(count => count + 1);
+        return { model: { revision: "detail", project: data.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } };
+      },
+      saveTask: async () => { setWrites(count => count + 1); throw new Error("Antwort verloren"); },
+    } });
+  });
+  useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
+  return <main>
+    <output aria-label="Schreibversuche">{writes}</output>
+    <output aria-label="Prüfversuche">{checks}</output>
+    <BacklogOverview readMode="legacy" planningState={owner.planning} currentProfile={profile}
+      updateTask={(item, patch) => owner.planning.beginTaskEdit(item).save(patch)} onOpenTask={() => {}} onCreatePlanningItem={() => {}} />
+  </main>;
+}
+
+export const UnconfirmedWriteBlocksPlacementAndPriorityUntilChecked: Story = {
+  render: () => <UnconfirmedPlacementStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const placement = await canvas.findByRole("button", { name: "Aufs Board: Offen ohne Initiative" });
+    await userEvent.click(placement);
+    await expect(canvas.getByLabelText("Schreibversuche")).toHaveTextContent("1");
+    await expect(placement).toBeDisabled();
+    await expect(canvas.getByRole("combobox", { name: "Priorität ändern für Offen ohne Initiative" })).toBeDisabled();
+    await userEvent.click(canvas.getByRole("button", { name: "Speicherung prüfen" }));
+    await expect(canvas.getByLabelText("Prüfversuche")).toHaveTextContent("1");
+    await expect(canvas.getByLabelText("Schreibversuche")).toHaveTextContent("1");
+    await expect(placement).toBeDisabled();
   },
 };
