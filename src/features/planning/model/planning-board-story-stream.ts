@@ -18,7 +18,7 @@ export function planningBoardStoryResponse(input: RequestInfo | URL, init: Reque
   if (!headers.get("accept")?.includes("application/x-ndjson")) return Response.json(body);
   const requested = JSON.parse(new URL(input instanceof Request ? input.url : String(input), "http://localhost:3000").searchParams.get("scope") || "{}");
   const model = body.model, query = model.query || normalizePlanningBoardQuery(requested);
-  const statuses: TaskStatus[] = [...taskStatuses, "Pausiert"];
+  const statuses: TaskStatus[] = [...taskStatuses];
   const cardIds = model.board?.cardIds || model.items.filter(item => item.taskType === "deliverable").map(item => item.id);
   const columns = model.board?.columns || Object.fromEntries(statuses.map(column => {
     const total = model.items.filter(item => cardIds.includes(item.id) && item.status === column).length;

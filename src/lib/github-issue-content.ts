@@ -1,10 +1,11 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { linkedTaskBrief } from "./github-brief-references";
 import type { Task } from "./types";
 import { canonicalizeProfileMentionsForGitHub, type MentionProfile, type MentionTeam } from "./mentions";
 
 export type IssueContentTask = Pick<Task, "id" | "title" | "taskType"> & Partial<Pick<Task,
   "description" | "problemStatement" | "intendedOutcome" | "scopeConstraints" | "acceptanceCriteria" |
-  "evidenceRequired" | "definitionOfDone" | "evidenceLink" | "githubRepo">>;
+  "evidenceLink" | "evidenceLinks" | "githubRepo">>;
 export type IssueContentContext = { appUrl?: string; mentionProfiles?: MentionProfile[]; mentionTeam?: MentionTeam };
 export const GITHUB_ISSUE_BODY_LIMIT = 65_536;
 export const GITHUB_ISSUE_TITLE_LIMIT = 256;
@@ -66,8 +67,7 @@ export function assertGitHubIssueContent(content: { title: string; body: string 
 
 function compactSection(title: string, rows: string[]) {
   const content = rows.filter(Boolean);
-  if (!content.length) return [`## ${title}`, "_Nicht gesetzt._"];
-  return [`## ${title}`, ...content];
+  return [briefSectionMarker(title), `## ${title}`, ...(content.length ? content : ["_Nicht gesetzt._"])];
 }
 
 function lines(value?: string) {
@@ -116,15 +116,20 @@ export function taskIssueMarker(taskId: string) {
   return `<!-- founderops-task-id:${taskId} -->`;
 }
 
-function subIssueBriefSections(task: IssueContentTask) {
+export const githubIssueBriefStart = "<!-- founderops-managed-brief -->";
+export const githubIssueBriefHeadings = ["Context", "Problem Statement", "Intended Outcome", "Scope & Constraints", "Acceptance Criteria", "Evidence"] as const;
+const briefSectionMarker = (heading: string) => `<!-- founderops-section:${heading} -->`;
+const retiredBriefHeadings = new Set(["Evidence Required", "Definition of Done"]);
+
+function optionalBriefSections(task: IssueContentTask) {
   const sections: string[] = [];
   const textSection = (title: string, value?: string) => {
     const content = value?.trim();
-    if (content) sections.push(`## ${title}\n${content}`);
+    if (content) sections.push(compactSection(title, [content]).join("\n"));
   };
   const listSection = (title: string, value?: string) => {
     const content = lines(value);
-    if (content.length) sections.push([`## ${title}`, ...content].join("\n"));
+    if (content.length) sections.push(compactSection(title, content).join("\n"));
   };
 
   textSection("Context", task.description);
@@ -132,15 +137,20 @@ function subIssueBriefSections(task: IssueContentTask) {
   textSection("Intended Outcome", task.intendedOutcome);
   listSection("Scope & Constraints", task.scopeConstraints);
   listSection("Acceptance Criteria", task.acceptanceCriteria);
-  textSection("Evidence Required", task.evidenceRequired);
-  listSection("Definition of Done", task.definitionOfDone);
+  listSection("Evidence", evidenceLinks(task).join("\n"));
   return sections;
+}
+
+function evidenceLinks(task: IssueContentTask) {
+  return task.evidenceLinks?.length ? task.evidenceLinks : task.evidenceLink ? [task.evidenceLink] : [];
 }
 
 function taskIssueBody(task: IssueContentTask, appUrl?: string) {
   if (task.taskType === "sub_issue") {
-    const sections = subIssueBriefSections(task);
+    const sections = optionalBriefSections(task);
     return [
+      githubIssueBriefStart,
+      "",
       ...(sections.length ? [sections.join("\n\n"), ""] : []),
       "---",
       subIssueSourceLine(task, appUrl),
@@ -148,20 +158,18 @@ function taskIssueBody(task: IssueContentTask, appUrl?: string) {
     ].join("\n");
   }
   return [
-    "## Problem Statement",
-    task.problemStatement || task.description || "_Nicht gesetzt._",
+    githubIssueBriefStart,
     "",
-    "## Intended Outcome",
-    task.intendedOutcome || "_Nicht gesetzt._",
+    ...(task.description?.trim() ? [...compactSection("Context", [task.description.trim()]), ""] : []),
+    ...compactSection("Problem Statement", [task.problemStatement || ""]),
+    "",
+    ...compactSection("Intended Outcome", [task.intendedOutcome || ""]),
     "",
     ...compactSection("Scope & Constraints", lines(task.scopeConstraints)),
     "",
     ...compactSection("Acceptance Criteria", lines(task.acceptanceCriteria)),
     "",
-    "## Evidence Required",
-    task.evidenceRequired || task.evidenceLink || "_Nicht gesetzt._",
-    "",
-    ...compactSection("Definition of Done", lines(task.definitionOfDone)),
+    ...compactSection("Evidence", [...evidenceLinks(task)].map((url) => `- ${url}`)),
     "",
     "---",
     sourceLine(task, appUrl),
@@ -169,14 +177,87 @@ function taskIssueBody(task: IssueContentTask, appUrl?: string) {
   ].join("\n");
 }
 
-export function taskIssueUpdateBody(task: IssueContentTask, existingBody?: string | null, desiredBody = taskIssueBody(task)) {
-  if (task.taskType !== "sub_issue" || !existingBody?.trim()) return desiredBody;
-
-  const marker = taskIssueMarker(task.id);
-  if (!subIssueBriefSections(task).length) {
-    if (existingBody.includes(marker)) return desiredBody;
-    return `${existingBody.trimEnd()}\n\n${marker}`;
-  }
-  return desiredBody;
+export function hasExactTaskIssueMarker(body: string, taskId: string) {
+  const markers = body.match(/<!--\s*founderops-task-id:[^>]+?\s*-->/gi) || [];
+  return markers.length === 1 && markers[0] === taskIssueMarker(taskId);
 }
 
+export function githubIssueManagedBody(body: string, taskId: string) {
+  if (!hasExactTaskIssueMarker(body, taskId)) return null;
+  const marker = taskIssueMarker(taskId);
+  const end = body.indexOf(marker);
+  const beforeMarker = body.slice(0, end);
+  const footer = /(?:^|\n)---\r?\n(?:Planning context:|Source:)[^\r\n]*\r?\n$/u.exec(beforeMarker);
+  if (!footer) return null;
+  const start = body.indexOf(githubIssueBriefStart);
+  if (start >= 0 && (start > footer.index || body.lastIndexOf(githubIssueBriefStart) !== start)) return null;
+  const legacy = start < 0;
+  return {
+    legacy,
+    before: legacy ? "" : body.slice(0, start).trim(),
+    sections: body.slice(legacy ? 0 : start + githubIssueBriefStart.length, footer.index).trim(),
+    after: body.slice(end + marker.length).trim(),
+  };
+}
+
+export function githubIssueBriefSections(body: string, legacy = true) {
+  const nodes = fromMarkdown(body).children;
+  const boundaries = nodes.flatMap((node) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) return [];
+    if (!legacy && node.type === "html") {
+      const marker = /^<!-- founderops-section:([^>]+?) -->$/u.exec(node.value);
+      return marker ? [{ name: marker[1], start, end }] : [];
+    }
+    if (legacy && node.type === "heading" && node.depth === 2) {
+      return [{ name: body.slice(start, end).replace(/^##[ \t]+/u, "").trim(), start, end }];
+    }
+    return [];
+  });
+  return {
+    prefix: body.slice(0, boundaries[0]?.start ?? body.length).trim(),
+    sections: boundaries.map(({ name, start, end }, index) => {
+      const next = boundaries[index + 1]?.start ?? body.length;
+      const content = body.slice(end, next).trim();
+      const heading = `## ${name}`;
+      const hasHeading = legacy || content === heading || content.startsWith(`${heading}\n`) || content.startsWith(`${heading}\r\n`);
+      return {
+        name,
+        hasHeading,
+        value: legacy ? content : content.slice(heading.length).trim(),
+        markdown: body.slice(start, next).trim(),
+      };
+    }),
+  };
+}
+
+export function taskIssueUpdateBody(task: IssueContentTask, existingBody?: string | null, desiredBody = taskIssueBody(task)) {
+  if (!existingBody?.trim()) return desiredBody;
+  const marker = taskIssueMarker(task.id);
+  const managed = githubIssueManagedBody(existingBody, task.id);
+  if (!managed) {
+    const start = existingBody.indexOf(githubIssueBriefStart);
+    if (start >= 0) {
+      const end = existingBody.indexOf(marker);
+      if (end < start || existingBody.lastIndexOf(githubIssueBriefStart) !== start || !hasExactTaskIssueMarker(existingBody, task.id)) {
+        throw new Error("Der verwaltete Abschnitt des GitHub Issues konnte nicht eindeutig abgegrenzt werden.");
+      }
+      return [existingBody.slice(0, start).trim(), desiredBody, existingBody.slice(end + marker.length).trim()].filter(Boolean).join("\n\n");
+    }
+    if (task.taskType === "sub_issue" && !optionalBriefSections(task).length) {
+      return existingBody.includes(marker) ? existingBody : `${existingBody.trimEnd()}\n\n${marker}`;
+    }
+    return [existingBody.replace(marker, "").trim(), desiredBody].filter(Boolean).join("\n\n");
+  }
+  if (!managed.legacy) return [managed.before, desiredBody, managed.after].filter(Boolean).join("\n\n");
+
+  const brief = githubIssueBriefSections(managed.sections);
+  const currentHeadings = new Set<string>(githubIssueBriefHeadings);
+  const unmanaged = brief.sections.flatMap((section) => {
+    if (currentHeadings.has(section.name)) return [];
+    if (!retiredBriefHeadings.has(section.name)) return [section.markdown];
+    return (section.value.match(/https?:\/\/[^\s)<>]+/gu) || []).filter((url) => !desiredBody.includes(url));
+  });
+  return [brief.prefix, desiredBody, ...new Set(unmanaged), managed.after].filter(Boolean).join("\n\n");
+}

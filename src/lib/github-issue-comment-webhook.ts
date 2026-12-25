@@ -3,7 +3,8 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { githubCommentMarkerId, githubReviewMarkerId } from "@/features/tasks/model/github-comment-delivery-policy";
+import { githubCommentMarkerId } from "@/features/tasks/model/github-comment-delivery-policy";
+import { isRetiredReviewMirror, loadRetiredReviewComments, type RetiredReviewComment } from "./github-retired-review-comments";
 import { resolveGitHubCommentMentionSnapshot } from "@/lib/github-comment-mention-snapshot";
 import { loadGitHubMentionTeam } from "@/lib/github-mention-team-config";
 import { authorizeCredentialAction } from "./credentials";
@@ -69,7 +70,7 @@ export type GitHubIssueCommentWebhookStore = {
   claim(deliveryId: string, lockToken: string): Promise<ClaimedGitHubIssueCommentDelivery | null>;
   resolveTask(repository: string, issueNumber: number): Promise<TaskMapping>;
   hasLocalComment(taskId: string, commentId: number): Promise<boolean>;
-  hasLocalReview(taskId: string, reviewId: number): Promise<boolean>;
+  loadRetiredReviewComments(taskId: string): Promise<RetiredReviewComment[]>;
   applyProjection(
     deliveryId: string,
     lockToken: string,
@@ -172,16 +173,7 @@ export function createSupabaseGitHubIssueCommentWebhookStore(
       return Boolean(data);
     },
 
-    async hasLocalReview(taskId, reviewId) {
-      const { data, error } = await supabase
-        .from("task_reviews")
-        .select("id")
-        .eq("task_id", taskId)
-        .eq("id", reviewId)
-        .maybeSingle<{ id: number }>();
-      if (error) throw new Error(`FounderOps review marker could not be reconciled: ${error.message}`);
-      return Boolean(data);
-    },
+    loadRetiredReviewComments: (taskId) => loadRetiredReviewComments(supabase, taskId),
 
     async applyProjection(deliveryId, lockToken, input) {
       const comment = input.comment;
@@ -381,6 +373,16 @@ export async function processGitHubIssueCommentWebhookDelivery({
       return { kind: "ignored", reason: "task_not_found" };
     }
 
+    const reviews = await store.loadRetiredReviewComments(task.taskId);
+    const ignoreReviewMirror = async () => {
+      await finalizeOrThrow(store, delivery.deliveryId, lockToken, {
+        status: "ignored",
+        statusReason: "app_mirrored_comment",
+      });
+      return { kind: "ignored", reason: "app_mirrored_comment" } as const;
+    };
+    if (isRetiredReviewMirror(reviews, delivery, { id: delivery.commentId })) return await ignoreReviewMirror();
+
     if (delivery.action === "deleted") {
       const projection = await store.applyProjection(delivery.deliveryId, lockToken, {
         operation: "delete",
@@ -403,11 +405,9 @@ export async function processGitHubIssueCommentWebhookDelivery({
 
     const comment = await loadComment(delivery);
     const normalized = normalizedComment(comment, delivery);
+    if (isRetiredReviewMirror(reviews, delivery, comment)) return await ignoreReviewMirror();
     const markerId = githubCommentMarkerId(normalized.body);
-    const reviewMarkerId = githubReviewMarkerId(normalized.body);
-    const mirrored = markerId
-      ? await store.hasLocalComment(task.taskId, markerId)
-      : reviewMarkerId ? await store.hasLocalReview(task.taskId, reviewMarkerId) : false;
+    const mirrored = markerId ? await store.hasLocalComment(task.taskId, markerId) : false;
     if (mirrored) {
       const projection = await store.applyProjection(delivery.deliveryId, lockToken, {
         operation: "suppress",

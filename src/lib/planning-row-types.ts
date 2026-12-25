@@ -1,4 +1,4 @@
-import type { FmdTool, FounderEvent, Meeting, MeetingAttendance, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, ScoreObjection, Sprint, SprintCommitment, StrikeEvent, Task, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation, TaskReview } from "./types";
+import type { FmdTool, FounderEvent, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, Task, TaskActivityPayload, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation } from "./types";
 
 export type DbProfile = {
   id: string;
@@ -10,7 +10,6 @@ export type DbProfile = {
   deputy_active_from: string | null;
   deputy_active_until: string | null;
   focus: string | null;
-  weekly_capacity: number;
   profile_color: string | null;
   google_chat_user_id?: string | null;
   google_chat_dm_space?: string | null;
@@ -34,21 +33,10 @@ export type DbTask = {
   intended_outcome: string | null;
   scope_constraints: string | null;
   acceptance_criteria: string | null;
-  evidence_required: string | null;
-  dod_template_version: string | null;
-  definition_of_done: string | null;
   evidence_link: string | null;
   issue_number: string | null;
   issue_url: string | null;
   watched: boolean | null;
-  estimate_hours: number | null;
-  sprint_id: string | null;
-  review_status: Task["reviewStatus"] | null;
-  review_owner_profile_id: string | null;
-  review_requested_at: string | null;
-  review_evidence_exception_note: string | null;
-  score_points: number | null;
-  score_final: boolean | null;
   github_repo: string | null;
   github_issue_number: number | null;
   github_issue_url: string | null;
@@ -56,6 +44,7 @@ export type DbTask = {
   github_issue_last_synced_at: string | null;
   github_issue_sync_error: string | null;
   task_type: Task["taskType"] | null;
+  placement?: Task["placement"] | null;
   parent_task_id: string | null;
   approval_status: Task["approvalStatus"];
   approval_revision: number | null;
@@ -72,17 +61,6 @@ export type DbTask = {
   trash_root_type: Task["trashRootType"] | null;
   trash_root_id: string | null;
   trash_revision: number;
-  score_relevant: boolean | null;
-  original_sprint_id: string | null;
-  carried_from_task_id: string | null;
-  carried_from_sprint_id: string | null;
-  carryover_reason: string | null;
-  carryover_count: number | null;
-  sprint_outcome: Task["sprintOutcome"] | null;
-  self_dod_checked: boolean | null;
-  self_evidence_checked: boolean | null;
-  self_documented_checked: boolean | null;
-  self_blockers_checked: boolean | null;
   updated_at: string;
   created_at: string | null;
   task_dependencies?: { note: string }[];
@@ -99,21 +77,9 @@ export type DbTaskLink = {
   metadata: Record<string, unknown> | null;
 };
 
-export type DbTaskReview = {
-  id: number;
-  task_id: string;
-  sprint_id: string | null;
-  reviewer_profile_id: string | null;
-  decision: TaskReview["decision"];
-  points: number;
-  comment: string | null;
-  checklist: TaskReview["checklist"] | null;
-  created_at: string;
-  task_review_github_deliveries?: { status: string; github_comment_url: string | null }[] | { status: string; github_comment_url: string | null } | null;
-};
-
 type DbTaskScalarColumn = Exclude<keyof DbTask, "task_dependencies" | "task_notes">;
 
+// The existing Backlog hydration RPC returns this fixed scalar projection.
 export const taskRowColumns = [
   "id",
   "sort_order",
@@ -131,21 +97,10 @@ export const taskRowColumns = [
   "intended_outcome",
   "scope_constraints",
   "acceptance_criteria",
-  "evidence_required",
-  "dod_template_version",
-  "definition_of_done",
   "evidence_link",
   "issue_number",
   "issue_url",
   "watched",
-  "estimate_hours",
-  "sprint_id",
-  "review_status",
-  "review_owner_profile_id",
-  "review_requested_at",
-  "review_evidence_exception_note",
-  "score_points",
-  "score_final",
   "github_repo",
   "github_issue_number",
   "github_issue_url",
@@ -153,6 +108,7 @@ export const taskRowColumns = [
   "github_issue_last_synced_at",
   "github_issue_sync_error",
   "task_type",
+  "placement",
   "parent_task_id",
   "approval_status",
   "approval_revision",
@@ -169,17 +125,6 @@ export const taskRowColumns = [
   "trash_root_type",
   "trash_root_id",
   "trash_revision",
-  "score_relevant",
-  "original_sprint_id",
-  "carried_from_task_id",
-  "carried_from_sprint_id",
-  "carryover_reason",
-  "carryover_count",
-  "sprint_outcome",
-  "self_dod_checked",
-  "self_evidence_checked",
-  "self_documented_checked",
-  "self_blockers_checked",
   "updated_at",
   "created_at",
 ] as const satisfies readonly DbTaskScalarColumn[];
@@ -201,82 +146,6 @@ export type DbPlanningItemRaciAssignment = {
   sort_order: number;
 };
 
-export type DbSprint = {
-  updated_at?: string;
-  id: string;
-  name: string;
-  status: Sprint["status"];
-  start_date: string | null;
-  end_date: string | null;
-  review_due_at: string | null;
-  score_locked: boolean;
-};
-
-export type DbSprintCommitment = {
-  updated_at?: string;
-  id: number;
-  sprint_id: string;
-  profile_id: string;
-  commitment_level: SprintCommitment["commitmentLevel"];
-  weekly_hours: number;
-  note: string | null;
-};
-
-export type DbFounderSprintScore = {
-  id: number;
-  sprint_id: string;
-  profile_id: string;
-  delivery_points: number;
-  form_points: number;
-  weekly_points: number;
-  total_points: number;
-  fulfilled: boolean;
-  away_neutral: boolean;
-  finalized_at: string;
-  finalized_by: string | null;
-  reason_summary: string | null;
-};
-
-export type DbFounderStrikeState = {
-  id: number;
-  profile_id: string;
-  strike_level: number;
-  fulfilled_reset_streak: number;
-  last_evaluated_sprint_id: string | null;
-  updated_at: string;
-};
-
-export type DbStrikeEvent = {
-  id: number;
-  profile_id: string;
-  sprint_id: string;
-  event_type: StrikeEvent["eventType"];
-  previous_strike_level: number;
-  next_strike_level: number;
-  reason: string | null;
-  created_at: string;
-  created_by: string | null;
-};
-
-export type DbScoreObjection = {
-  id: number;
-  sprint_id: string;
-  profile_id: string;
-  founder_sprint_score_id: number | null;
-  status: ScoreObjection["status"];
-  comment: string;
-  resolution_comment: string | null;
-  reviewed_by: string | null;
-  reviewed_at: string | null;
-  resolved_delivery_points: number | null;
-  resolved_form_points: number | null;
-  resolved_weekly_points: number | null;
-  second_reviewer_profile_id: string | null;
-  second_review_decision: string | null;
-  second_reviewed_at: string | null;
-  created_at: string;
-};
-
 export type DbAuditEntry = {
   id: number;
   entity_type: string;
@@ -294,7 +163,7 @@ export type DbTaskAuditActivity = {
   action: string;
   actor_profile_id: string | null;
   message: string;
-  payload: Record<string, unknown> | null;
+  payload: TaskActivityPayload | null;
   created_at: string;
 };
 
@@ -408,7 +277,7 @@ export type DbNotificationPreference = {
 export type DbProfileUiPreference = {
   profile_id: string;
   default_workspace: string | null;
-  default_task_view: ProfileUiPreference["defaultTaskView"] | null;
+  default_task_view: string | null;
   planning_filters: Partial<PlanningFilterPreferences> | null;
   expanded_item_ids: string[] | null;
   created_at: string;
@@ -451,29 +320,6 @@ export type DbFounderEvent = {
   reminder_generated_at: string | null;
   status: FounderEvent["status"];
   created_by: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-export type DbMeeting = {
-  id: number;
-  sprint_id: string;
-  title: string;
-  meeting_at: string;
-  duration_minutes: number | null;
-  status: Meeting["status"];
-  agenda: string | null;
-};
-
-export type DbMeetingAttendance = {
-  id: number;
-  meeting_id: number;
-  profile_id: string;
-  status: MeetingAttendance["status"];
-  absence_reason: string | null;
-  reason_accepted: boolean;
-  written_update: string | null;
-  points: number;
   created_at: string;
   updated_at: string;
 };

@@ -5,7 +5,6 @@ export const runtimeRoutes = {
   "planning.board": { scope: "planning", method: "GET", route: "/api/planning-board-data" },
   "planning.source-version": { scope: "planning", method: "GET", route: "/api/planning-source-version" },
   "planning.revision": { scope: "planning", method: "GET", route: "/api/planning-revision" },
-  "planning.sprint": { scope: "planning", method: "GET", route: "/api/sprint-data" },
   "planning.strategic": { scope: "planning", method: "GET", route: "/api/strategic-planning-data" },
   "decision-log.read": { scope: "planning", method: "GET", route: "/api/decision-log" },
   "task.detail": { scope: "planning", method: "GET", route: "/api/tasks/[id]/detail-data" },

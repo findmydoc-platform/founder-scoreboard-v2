@@ -22,7 +22,7 @@ const apiClient = { requestJson: async (input: string) => {
 const meta = {
   component: GoogleWorkspaceConnectionCard,
   title: "Team Workweek/Molecules/GoogleWorkspaceConnectionCard",
-  args: { apiClient, compact: true, profile: { id: "owner", name: "Owner", platformRole: "founder", orgRole: "Founder", githubLogin: "owner", weeklyCapacity: 40, color: "#2563eb" } },
+  args: { apiClient, compact: true, profile: { id: "owner", name: "Owner", platformRole: "founder", orgRole: "Founder", githubLogin: "owner", color: "#2563eb" } },
 } satisfies Meta<typeof GoogleWorkspaceConnectionCard>;
 export default meta;
 type Story = StoryObj<typeof meta>;

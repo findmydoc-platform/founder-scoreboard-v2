@@ -18,12 +18,12 @@ let pendingChildrenAborted=()=>false;
 function EpicSectionsFixture(){
  const [counts,setCounts]=useState({level:0,orphanInitiatives:0,orphanDeliverables:0,legacy:0,children:0});
  const [bundle]=useState(()=>{
-  const userId="epic-section-reader",deadline=Date.now()+300_000,profile={id:"epic-section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"",weeklyCapacity:40};
+  const userId="epic-section-reader",deadline=Date.now()+300_000,profile={id:"epic-section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:""};
   const sections=["level","orphanInitiatives","orphanDeliverables"] as const;
-  const rows=Object.fromEntries(sections.map(section=>[section,Array.from({length:21},(_,index)=>taskDetailStoryTask({id:`${section}-${index+1}`,title:section==="level"?`Epic ${index+1}`:section==="orphanInitiatives"?`Initiative ohne Epic ${index+1}`:`Deliverable ohne Initiative ${index+1}`,taskType:section==="level"?"epic":section==="orphanInitiatives"?"initiative":"deliverable",parentTaskId:"",status:section!=="level"&&index===20?"Erledigt":"Offen",description:"Epic search",order:index+1,updatedAt:"2026-11-01T12:00:00Z"}))]));
+  const rows=Object.fromEntries(sections.map(section=>[section,Array.from({length:21},(_,index)=>taskDetailStoryTask({id:`${section}-${index+1}`,title:section==="level"?`Epic ${index+1}`:section==="orphanInitiatives"?`Initiative ohne Epic ${index+1}`:`Deliverable ohne Initiative ${index+1}`,taskType:section==="level"?"epic":section==="orphanInitiatives"?"initiative":"deliverable",parentTaskId:"",placement:section==="orphanDeliverables"?"backlog":undefined,status:section!=="level"&&index===20?"Erledigt":"Offen",description:"Epic search",order:index+1,updatedAt:"2026-11-01T12:00:00Z"}))]));
   const omitted:(keyof Task)[]=["description","note","strategy","raciAssignments","evidenceLinks","linkedPullRequests"];
   const compact=(task:Task)=>{const row={...task,detailAvailability:"summary" as const};omitted.forEach(field=>{delete row[field];});return row;};
-  const empty:BacklogModel={revision:"epic-section-source",items:[],people:[],sprints:[],commitments:[],coverage:{items:"partial",people:"partial",sprints:"partial",commitments:"partial",strategies:"partial",raci:"partial",links:"partial"}};
+  const empty:BacklogModel={revision:"epic-section-source",items:[],people:[],coverage:{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial"}};
   const receipt=(scopeRevision:string)=>({scopeRevision,sourceRevision:"epic-section-source",observedAt:"2026-11-01T12:00:00Z",validUntil:new Date(deadline).toISOString()});
   const response=(model:BacklogModel)=>({response:new Response(null),body:{model,readAuthority:{userId,deadline},readActor:{profileId:profile.id,platformRole:profile.platformRole}}});
   let initiativeAttempts=0,childAttempts=0;
@@ -58,7 +58,7 @@ function EpicSectionsFixture(){
  });
  useEffect(()=>{const disconnect=bundle.lifetime.connect();return()=>{rejectHeldInitiatives();rejectHeldChildren();completeObsoleteChildren();disconnect();bundle.browser.owner.internal.dispose();};},[bundle]);
  useSyncExternalStore(bundle.browser.owner.planning.subscribe,bundle.browser.owner.internal.getSnapshot,bundle.browser.owner.internal.getSnapshot);
- return <main>{Object.entries(counts).map(([section,count])=><output key={section} aria-label={`Abfragen ${section}`}>{count}</output>)}<BacklogOverview readMode="selected" planningState={bundle.browser.owner.planning} canManageBacklog={false} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}} onProposeDeliverable={()=>{}}/></main>;
+ return <main>{Object.entries(counts).map(([section,count])=><output key={section} aria-label={`Abfragen ${section}`}>{count}</output>)}<BacklogOverview readMode="selected" planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={async ()=> { throw new Error("Unexpected task update"); }} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
 }
 const meta={title:"Planning/Backlog/IndependentEpicSections",component:EpicSectionsFixture,parameters:{nextjs:{appDirectory:true,navigation:{pathname:"/backlog",query:{"backlog.level":"epic","backlog.query":"Epic search"}}}}} satisfies Meta<typeof EpicSectionsFixture>;
 export default meta;type Story=StoryObj<typeof meta>;

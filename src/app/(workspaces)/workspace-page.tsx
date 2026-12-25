@@ -14,9 +14,6 @@ import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
 import { backlogModelToPlanningShellState } from "@/features/backlog/model/backlog-planning-shell-projection";
 import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-items/model/planning-shell-projection";
 import { supportingWorkspaceModelToPlanningShellState, type SupportingWorkspace } from "@/features/planning/model/supporting-planning-shell-projection";
-import { parseSprintScopedQuery } from "@/features/sprint/model/sprint-scoped-read";
-import { sprintModelCoverage } from "@/features/planning/model/internal/sprint-read-coverage";
-import { sprintWorkspaceModelToPlanningShellState } from "@/features/sprint/model/sprint-planning-shell-projection";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import { loadNotionDecisionLog } from "@/lib/notion-decision-log";
@@ -103,30 +100,6 @@ async function loadSupportingWorkspacePageData(
   if (!permission.ok || (profile !== undefined && (permission.profile?.id !== profile?.id || permission.profile?.platformRole !== profile?.platformRole))) return { status: "unavailable" as const };
   if (workspace === "team") return permission.resource.loadTeamPeoplePage();
   return permission.resource.loadWorkspace({ headerSlots: ["quickLinks", "calendarEvents"] });
-}
-
-async function loadSprintPageData(profile?: AuthenticatedProfile | null, session?: import("@/lib/credentials/session-types").ServerSessionView, params?: URLSearchParams) {
-  const permission = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.sprint.read" });
-  if (!permission.ok || (profile !== undefined && (permission.profile?.id !== profile?.id || permission.profile?.platformRole !== profile?.platformRole))) return { status: "unavailable" as const };
-  if (!session && profile === undefined) {
-    const [sprint, header] = await Promise.all([permission.planning.loadSprint(), permission.planning.loadHeader(["quickLinks", "calendarEvents"])]);
-    return sprint.status === "ready" && header.ok ? { status: "ready" as const, model: sprint.model, headerData: header.headerData } : { status: "unavailable" as const };
-  }
-  const readSession = permission.readSession;
-  if (!profile || !session || !readSession || readSession.userId !== session.userId || readSession.revision !== session.revision
-    || readSession.expiresAt !== session.expiresAt) return { status: "unavailable" as const };
-  const query = parseSprintScopedQuery(params || new URLSearchParams({ scope: "selected" }));
-  if (!query) return { status: "unavailable" as const };
-  const [sprint, header] = await Promise.all([permission.planning.loadSprintScope(query), permission.planning.loadHeader(["quickLinks", "calendarEvents"])]);
-  if (sprint.status !== "ready" || !sprint.model || !header.ok || sprint.readActor.profileId !== profile?.id
-    || sprint.readActor.platformRole !== profile.platformRole || sprint.readAuthority.userId !== session.userId
-    || sprint.readAuthority.deadline <= Date.now() || sprint.readAuthority.deadline > session.expiresAt * 1_000) return { status: "unavailable" as const };
-  const scopedRead: import("@/features/planning/model/planning-workspace-hydration").PlanningWorkspaceHydration = {
-    workspace: "sprint", queryKey: "workspace", session, revision: sprint.model.revision, readAuthority: sprint.readAuthority,
-    scopeRevision: sprint.page.sourceRevision, coverage: sprintModelCoverage(sprint.model), taskOmittedFields: [],
-    sprintScope: { query: { ...query, sprintId: sprint.page.sprintId }, page: sprint.page, readActor: sprint.readActor, selectionBasis: sprint.selectionBasis },
-  };
-  return { status: "ready" as const, model: sprint.model, headerData: header.headerData, scopedRead };
 }
 
 async function loadDecisionLogPageData(profile?: AuthenticatedProfile | null) {
@@ -279,26 +252,6 @@ export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planni
       );
     }
 
-    if (initialWorkspace === "sprint") {
-      const sprint = await loadSprintPageData(auth.profile, auth.session, workspaceParams);
-      if (sprint.status !== "ready") return <WorkspaceDataUnavailablePage workspace="sprint" authUserEmail={auth.user?.email || ""} />;
-      return (
-        <PlanningApp
-          initialData={sprintWorkspaceModelToPlanningShellState(sprint.model)}
-          initialHeaderData={sprint.headerData}
-          initialWorkspace="sprint"
-          initialSprintModel={sprint.model}
-          initialWorkspaceRead={sprint.scopedRead}
-          source="supabase"
-          authRequired
-          initialAuthUser={auth.user}
-          initialCurrentProfile={auth.profile}
-          initialAdministratorAccess={auth.authority?.administratorAccess}
-          initialProtectedDataLoaded
-        />
-      );
-    }
-
     const decisionLog = await loadDecisionLogPageData(auth.profile);
     if (decisionLog.status !== "ready") {
       return <WorkspaceDataUnavailablePage workspace={initialWorkspace} authUserEmail={auth.user?.email || ""} />;
@@ -360,21 +313,6 @@ export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planni
         initialData={supportingWorkspaceModelToPlanningShellState(initialWorkspace, supportingWorkspace.model)}
         initialHeaderData={supportingWorkspace.headerData}
         initialWorkspace={initialWorkspace}
-        source="supabase"
-        authRequired={false}
-      />
-    );
-  }
-
-  if (initialWorkspace === "sprint") {
-    const sprint = await loadSprintPageData();
-    if (sprint.status !== "ready") return <WorkspaceDataUnavailablePage workspace="sprint" />;
-    return (
-      <PlanningApp
-        initialData={sprintWorkspaceModelToPlanningShellState(sprint.model)}
-        initialHeaderData={sprint.headerData}
-        initialWorkspace="sprint"
-        initialSprintModel={sprint.model}
         source="supabase"
         authRequired={false}
       />

@@ -72,9 +72,11 @@ export function FilterToolbar({
   const resolvedPanelId = panelId || `${generatedId}-filters`;
   const toolbarGrid = leadingControls && contextControls
     ? "md:grid-cols-2 xl:grid-cols-[minmax(190px,auto)_minmax(240px,1fr)_minmax(220px,auto)_auto_auto]"
-    : leadingControls || contextControls
+    : leadingControls
       ? "md:grid-cols-2 lg:grid-cols-[minmax(190px,auto)_minmax(260px,1fr)_auto_auto]"
-      : "lg:grid-cols-[minmax(260px,1fr)_auto_auto]";
+      : contextControls
+        ? "md:grid-cols-2 lg:grid-cols-[minmax(260px,2fr)_minmax(190px,1fr)_auto_auto]"
+        : "lg:grid-cols-[minmax(260px,1fr)_auto_auto]";
   const content = (
     <>
       {primaryControls && (

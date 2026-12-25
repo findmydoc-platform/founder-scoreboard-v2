@@ -18,14 +18,14 @@ it("publishes bounded authorized content independently of the count and retains 
     [f.initiativeId, f.actors.other.profileId, time]);
   await f.db.query(`insert into public.notification_events(type,entity_type,entity_id,title,recipient_profile_id,actor_profile_id,status,created_at)
     values ('task.mention','task',$1,'Global notice',null,$2,'pending',$3),
-      ('planning_item.rejected','task',$4,'Missing reference',$2,$2,'pending',$3)`,
+      ('task.mention','task',$4,'Missing reference',$2,$2,'dismissed',$3)`,
     [f.initiativeId, actor.profileId, time, f.prefix + "-missing"]);
   const missing = Number((await f.db.query("select id from public.notification_events where recipient_profile_id=$1 and title='Missing reference'", [actor.profileId])).rows[0].id);
 
   const preview = await GET(f.request("founder", "/api/notifications-data?area=preview"));
   expect(preview.status).toBe(200);
   const previewBody = await preview.json();
-  expect(previewBody.items.map((item: { id: number }) => item.id)).toEqual([missing, ...own.slice(0, 42).reverse().slice(0, 11)]);
+  expect(previewBody.items.map((item: { id: number }) => item.id)).toEqual(own.slice(0, 42).reverse().slice(0, 12));
   expect(previewBody).not.toHaveProperty("unreadCount");
 
   const inbox = await GET(f.request("founder", "/api/notifications-data?area=inbox"));

@@ -8,7 +8,7 @@ import type { BacklogRankQuery, BacklogRankTarget } from "@/features/backlog/mod
 import type { BacklogOrderPatch, BacklogOrderResult, BacklogMoveAction } from "@/features/backlog/model/backlog-ordering";
 import type { Task } from "@/lib/types";
 const userId = "relative-backlog-user";
-const actor = { id: "relative-backlog-ceo", name: "Synthetic CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+const actor = { id: "relative-backlog-ceo", name: "Synthetic CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "" };
 const originalVersion = "2026-11-01T12:00:00.000Z", savedVersion = "2026-11-01T12:00:01.000Z", newerVersion = "2026-11-01T12:00:02.000Z";
 const source = taskDetailStoryTask({ id: "rank-source", title: "Source at rank 1000", order: 10000, note: "Retained source note", updatedAt: originalVersion });
 const target = taskDetailStoryTask({ id: "rank-offpage-target", title: "Off-page first target", order: 10, updatedAt: originalVersion });
@@ -20,7 +20,7 @@ type RelativePort = { moveBacklogRelative?(shown: Task, action: BacklogMoveActio
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 function envelope(): PlanningWorkspaceRead {
   return { data: emptyPlanningShellState, readAuthority: { userId, deadline: Date.now() + 60_000 }, readActor: { profileId: actor.id, platformRole: actor.platformRole },
-    coverage: { tasks: "partial" }, taskCoverage: "partial", taskOmittedFields: ["note", "evidenceLinks"], backlogCoverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial" } };
+    coverage: { tasks: "partial" }, taskCoverage: "partial", taskOmittedFields: ["note", "evidenceLinks"], backlogCoverage: { items: "partial", people: "partial" } };
 }
 function selectedRead(saved = false): PlanningWorkspaceRead {
   const base = envelope(), revision = saved ? "rank-source-two" : "rank-source-one";

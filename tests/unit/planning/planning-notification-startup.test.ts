@@ -31,10 +31,10 @@ function planningProtocol(notificationsUnavailable = true) {
       const plan = url.pathname.endsWith("planning_deliverable_query_plan");
       if (plan) queryPlanRead();
       return Response.json({
-      status: "ready", source_revision: "42", evaluated_at: new Date().toISOString(), temporal_key: "stable", valid_until: null,
-      project: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], sprints: [], preferences: [],
+      status: "ready", source_revision: "42", evaluated_at: new Date().toISOString(), temporal_key: "steady", valid_until: null,
+      project: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [], preferences: [],
       ...(!plan ? { rows: [], card_ids: [], context_ids: [], relationships: [] } : {}),
-      columns: Object.fromEntries(["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"].map(status => [status, { total: 0, ...(plan ? { ids: [] } : {}) }])),
+      columns: Object.fromEntries(["Offen", "In Arbeit", "Blockiert", "Erledigt"].map(status => [status, { total: 0, ...(plan ? { ids: [] } : {}) }])),
       metrics: { total: 0, open: 0, done: 0, blocked: 0 }, level_totals: { epic: 0, initiative: 0, deliverable: 0 }, personal_children: {}, workstreams: [], initiative_options: [], workspace_revision: { activeTaskCount: 0, latestUpdatedAt: "" },
       });
     }
@@ -204,7 +204,7 @@ test("Backlog SSR admits the shell without enumerating capped domain rows or cer
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/") && url.searchParams.get("limit") === "1000") broadReads.push(url.pathname);
     if (url.pathname === "/rest/v1/profiles" && url.searchParams.has("auth_user_id")) {
       selfBindings.push(url.searchParams.get("auth_user_id")!);
-      return Response.json({ id: "synthetic-profile", auth_user_id: "synthetic-user", name: "Synthetic Founder", platform_role: protocol.state.role, org_role: "Founder", github_login: "", weekly_capacity: 6 });
+      return Response.json({ id: "synthetic-profile", auth_user_id: "synthetic-user", name: "Synthetic Founder", platform_role: protocol.state.role, org_role: "Founder", github_login: "" });
     }
     return original(request);
   });
@@ -214,8 +214,8 @@ test("Backlog SSR admits the shell without enumerating capped domain rows or cer
   expect(page.props.initialCurrentProfile.platformRole).toBe("founder");
   expect(page.props.initialData.tasks).toEqual([]);
   expect(selfBindings).toEqual(["eq.synthetic-user"]);
-  expect(page.props.initialData.profiles).toEqual([{ id: "synthetic-profile", name: "Synthetic Founder", platformRole: "founder", orgRole: "Founder", githubLogin: "", weeklyCapacity: 6 }]);
-  expect(page.props.initialBacklogModel).toMatchObject({ items: [], coverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial" } });
+  expect(page.props.initialData.profiles).toEqual([{ id: "synthetic-profile", name: "Synthetic Founder", platformRole: "founder", orgRole: "Founder", githubLogin: "" }]);
+  expect(page.props.initialBacklogModel).toMatchObject({ items: [], coverage: { items: "partial", people: "partial" } });
   expect(page.props.initialBacklogModel.selection).toBeUndefined();
   expect(page.props.initialHeaderData.notifications.state).toBe("idle");
   expect(notificationRead).not.toHaveBeenCalled();
@@ -235,12 +235,12 @@ test.each<{ name: string; headers: Record<string, string>; expected: number }>([
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), url = new URL(request.url);
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/") && url.searchParams.get("limit") === "1000") broadReads.push(url.pathname);
-    if (url.pathname === "/rest/v1/profiles" && url.searchParams.has("auth_user_id")) return Response.json({ id: "synthetic-profile", auth_user_id: "synthetic-user", name: "Synthetic Founder", platform_role: protocol.state.role, org_role: "Founder", github_login: "", weekly_capacity: 6 });
+    if (url.pathname === "/rest/v1/profiles" && url.searchParams.has("auth_user_id")) return Response.json({ id: "synthetic-profile", auth_user_id: "synthetic-user", name: "Synthetic Founder", platform_role: protocol.state.role, org_role: "Founder", github_login: "" });
     if (url.pathname === "/rest/v1/rpc/planning_backlog_selection") {
       selections.push(await request.json());
       return Response.json({ status: "ready", item_ids: [], context_ids: [], total: 0, parent_progress_by_id: {}, rank_by_id: {},
         source_revision: "42", observed_at: selectedObservedAt, valid_until: selectedValidUntil,
-        hydrated_items: [], hydrated_people: [], hydrated_sprints: [] });
+        hydrated_items: [], hydrated_people: [] });
     }
     return original(request);
   });
@@ -249,7 +249,7 @@ test.each<{ name: string; headers: Record<string, string>; expected: number }>([
   expect(selections).toHaveLength(expected);
   expect(broadReads).toEqual([]);
   expect(page.props.initialData.tasks).toEqual([]);
-  expect(page.props.initialBacklogModel.coverage).toMatchObject({ items: "partial", people: "partial", sprints: "partial" });
+  expect(page.props.initialBacklogModel.coverage).toMatchObject({ items: "partial", people: "partial" });
   if (expected) {
     expect(selections[0]).toMatchObject({ p_filters: { level: "initiative", query: "literal%", sort: "title", direction: "desc", scope: "all" }, p_limit: 20 });
     expect(page.props.initialBacklogRead).toMatchObject({ session: { userId: "synthetic-user" }, read: {

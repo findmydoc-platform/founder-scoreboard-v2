@@ -1,7 +1,6 @@
-import type { BacklogSprintBucket } from "./backlog-view-model";
 import type { PlanningLevel } from "@/features/planning/model/planning-level";
 
-export type BacklogSupportQuery = Readonly<{ view: "backlog-support"; area: "controls" | "sprints"; day: string }>;
+export type BacklogSupportQuery = Readonly<{ view: "backlog-support"; area: "controls"; day: string }>;
 type Receipt = Readonly<{ coverage: "complete"; sourceRevision: string; scopeRevision: string; observedAt: string; validUntil: string }>;
 type Option = Readonly<{ value: string; label: string }>;
 export type BacklogControls = Receipt & Readonly<{
@@ -13,12 +12,10 @@ export type BacklogControls = Receipt & Readonly<{
   epics: readonly Option[];
   initiatives: readonly Option[];
 }>;
-export type BacklogSprintBasis = Receipt & Readonly<{ day: string; buckets: readonly BacklogSprintBucket[] }>;
-
 export function normalizeBacklogSupport(input: unknown): BacklogSupportQuery | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const value = input as Record<string, unknown>;
-  if (value.view !== "backlog-support" || value.area !== "controls" && value.area !== "sprints"
+  if (value.view !== "backlog-support" || value.area !== "controls"
     || typeof value.day !== "string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value.day)
     || !Number.isFinite(Date.parse(`${value.day}T00:00:00Z`)) || new Date(`${value.day}T00:00:00Z`).toISOString().slice(0, 10) !== value.day) return null;
   return { view: "backlog-support", area: value.area, day: value.day };
@@ -43,16 +40,4 @@ export function validBacklogControls(value: BacklogControls | undefined) {
         && progress.completed + progress.unfinished === progress.total
         && progress.total <= value.levelTotals[section === "orphanInitiatives" ? "initiative" : "deliverable"];
     }));
-}
-export function validBacklogBuckets(value: unknown): value is BacklogSprintBasis["buckets"] {
-  return Array.isArray(value) && value.length <= 5 && new Set(value.map(bucket => bucket?.sprint?.id)).size === value.length
-    && value.every(bucket => bucket?.sprint && typeof bucket.sprint.id === "string" && typeof bucket.sprint.name === "string"
-      && ["planning", "active", "review"].includes(bucket.sprint.status) && typeof bucket.sprint.startDate === "string" && typeof bucket.sprint.endDate === "string"
-      && typeof bucket.sprint.scoreLocked === "boolean" && typeof bucket.sprint.updatedAt === "string"
-      && typeof bucket.isCurrent === "boolean" && bucket.locked === bucket.sprint.scoreLocked
-      && Number.isFinite(bucket.plannedHours) && bucket.plannedHours >= 0 && bucket.plannedHoursComplete === true
-      && (bucket.capacityHours === null || Number.isFinite(bucket.capacityHours) && bucket.capacityHours >= 0)
-      && bucket.capacityUnavailable === (bucket.capacityHours === null)
-      && Number.isFinite(bucket.overCapacityHours) && bucket.overCapacityHours >= 0 && typeof bucket.overCapacity === "boolean"
-      && Number.isFinite(bucket.utilization) && bucket.utilization >= 0);
 }

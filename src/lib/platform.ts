@@ -23,17 +23,6 @@ export function isActiveDeputy(profile?: Pick<Profile, "platformRole" | "deputyF
   return true;
 }
 
-export function reviewLabel(status: Task["reviewStatus"]) {
-  const labels: Record<Task["reviewStatus"], string> = {
-    not_requested: "Nicht angefragt",
-    requested: "Review angefragt",
-    accepted: "Akzeptiert",
-    partial: "Kleine Nacharbeit",
-    changes_requested: "Grundlegend überarbeiten",
-  };
-  return labels[status];
-}
-
 export function syncLabel(status: Task["githubIssueSyncStatus"]) {
   const labels: Record<Task["githubIssueSyncStatus"], string> = {
     not_applicable: "Nicht anwendbar",
@@ -114,26 +103,10 @@ export function roleLabel(profile: Profile) {
   return "Founder";
 }
 
-export function calculateTaskScore(task: Task) {
-  if (task.scoreFinal && task.reviewStatus === "accepted") return task.scorePoints;
-  return 0;
-}
-
 export function taskBelongsToProfile(task: Pick<Task, "assignee" | "assigneeId" | "owner" | "ownerId">, profile?: Pick<Profile, "id" | "name"> | null) {
   if (!profile) return false;
   if (task.assigneeId) return task.assigneeId === profile.id;
   if (task.assignee) return task.assignee === profile.name || task.assignee === profile.id;
   if (task.ownerId) return task.ownerId === profile.id;
   return task.owner === profile.name || task.owner === profile.id;
-}
-
-export function founderScore(tasks: Task[], profile: Profile) {
-  const assigned = tasks.filter((task) => taskBelongsToProfile(task, profile));
-  return {
-    profile,
-    committed: assigned.length,
-    reviewReady: assigned.filter((task) => task.reviewStatus === "requested").length,
-    finalPoints: assigned.reduce((sum, task) => sum + calculateTaskScore(task), 0),
-    openScore: assigned.filter((task) => !task.scoreFinal).length,
-  };
 }

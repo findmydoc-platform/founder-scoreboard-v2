@@ -18,12 +18,12 @@ import type { Profile, TaskStatus } from "@/lib/types";
 import { taskStatuses } from "@/lib/status";
 import { mockAccountLifecycle } from "../../../tests/helpers/account-lifecycle-browser-fixture";
 
-const profile: Profile = { id: "summary-reader", name: "Synthetic reader", platformRole: "ceo", orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+const profile: Profile = { id: "summary-reader", name: "Synthetic reader", platformRole: "ceo", orgRole: "CEO", githubLogin: "" };
 const user = { id: "summary-user", email: "summary@example.test" } as User;
 const session = { user, userId: user.id, revision: "summary-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 const cards = [
-  taskDetailStoryTask({ id: "summary-outgoing", title: "Outgoing waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
-  taskDetailStoryTask({ id: "summary-incoming", title: "Incoming waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
+  taskDetailStoryTask({ id: "summary-outgoing", placement: "board", title: "Outgoing waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
+  taskDetailStoryTask({ id: "summary-incoming", placement: "board", title: "Incoming waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
 ];
 const query = normalizePlanningBoardQuery({ view: "board", filters: {} });
 const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, {
@@ -31,8 +31,8 @@ const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [
 } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
 const model: PlanningWorkspaceModel = {
   revision: "summary-source", scopeRevision: "42", query, project: emptyPlanningShellState.project, items: cards,
-  people: [profile], sprints: [], relationships: [], blockers: [], preferences: [],
-  coverage: { items: "partial", people: "complete", sprints: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
+  people: [profile], relationships: [], blockers: [], preferences: [],
+  coverage: { items: "partial", people: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
   board: { query, queryKey: planningBoardQueryKey(query), revision: "summary-query", observedAt: "2026-11-13T12:00:00Z", validUntil: null,
     cardIds: cards.map(card => card.id), columns, metrics: { total: 2, open: 2, done: 0, blocked: 2 },
     childProgressById: Object.fromEntries(cards.map(card => [card.id, null])), attentionById: Object.fromEntries(cards.map(card => [card.id, null])),

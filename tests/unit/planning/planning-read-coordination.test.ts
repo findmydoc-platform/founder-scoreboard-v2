@@ -210,7 +210,7 @@ test("leaving the final observer cancels version transport without accepting a l
   const response = deferred<string>();
   let signal: AbortSignal | undefined;
   const session = { userId: "reader", revision: "session", expiresAt: Date.now() / 1000 + 3600, user: { id: "reader" } };
-  const hydration = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: "reader", deadline: session.expiresAt * 1000 });
+  const hydration = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: "reader", deadline: session.expiresAt * 1000 });
   const { planning } = createPlanningState({ userId: "reader", initialData: data, initialSession: session, initialWorkspaceRead: hydration, adapter: {
     saveTask: async () => ({ task }), readWorkspace: async () => { throw new Error("No fallback permitted"); },
     readPlanningSourceVersion: async options => { signal = options?.signal; return response.promise; },
@@ -286,7 +286,7 @@ test("the final search starts at 250 ms and related filter changes normalize int
   const final = planning.scheduleBoardQuery({ filters: { query: "german ä", status: "Offen", quick: ["week", "mine", "week"] } });
   await vi.advanceTimersByTimeAsync(0);
   await expect(Promise.all([intermediate, final])).resolves.toEqual([false, true]);
-  expect(queries).toMatchObject([{ filters: { query: "german ä" } }, { filters: { status: "Offen", quick: ["mine", "week"] } }]);
+  expect(queries).toMatchObject([{ filters: { query: "german ä" } }, { filters: { status: "Offen", quick: ["mine"] } }]);
 });
 
 test("failed automatic replacement keeps confirmed fields and waits for explicit targeted retry", async () => {

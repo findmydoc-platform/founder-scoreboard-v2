@@ -43,36 +43,68 @@ it.each(["legacy", "linking"] as const)("Planning %s reads and corrections retai
   expect((await update("founder", own, await revision(own), "Revoked overwrite")).status).toBe(401);
 }, mode), 30_000);
 
-it("ordinary creation, approval and trash retain contributor proposals, CEO approval and lead-only restoration", () => withPlanningCredentialDatabase(async f => {
+it("creation keeps the bound actor, approval is Initiative-only, and trash retains ownership checks", () => withPlanningCredentialDatabase(async f => {
   const create = await importTestModule("src/app/api/tasks/route.ts", { "server-only": {} });
   const payload = { creationRequestId: randomUUID(), taskType: "deliverable", title: "Synthetic ordinary proposal", parentTaskId: f.initiativeId, ownerId: f.actors.founder.profileId,
-    problemStatement: "A testable planning boundary needs evidence.", intendedOutcome: "The approved owner can propose work.", scopeConstraints: "Synthetic acceptance fixture only.", acceptanceCriteria: "The stored actor and approval remain authoritative.", evidenceRequired: "An isolated transaction assertion.", definitionOfDone: "The owner and role controls pass." };
+    description: "A synthetic brief with retained free text.", problemStatement: "A testable planning boundary needs evidence.", intendedOutcome: "The assigned founder can create work.", scopeConstraints: "Synthetic acceptance fixture only.", acceptanceCriteria: "The stored actor remains authoritative.", fixedDate: "2027-01-15" };
   expect((await create.POST(f.request("viewer", "/api/tasks", "POST", payload))).status).toBe(403);
+  for (const retiredFields of [
+    { evidenceRequired: "An isolated transaction assertion.", definitionOfDone: "The owner and role controls pass." },
+    { hours: 0 },
+    { approveNow: false },
+    { sprintId: "" },
+  ]) {
+    expect((await create.POST(f.request("founder", "/api/tasks", "POST", { ...payload, ...retiredFields }))).status).toBe(400);
+    expect((await f.db.query("select id from public.tasks where creation_request_id=$1", [payload.creationRequestId])).rows).toEqual([]);
+  }
   const response = await create.POST(f.request("founder", "/api/tasks", "POST", payload));
   const body = await response.json();
   expect(response.status, body.error).toBe(200);
-  let id = body.task.id as string;
+  const id = body.task.id as string;
   expect(id.startsWith(f.prefix)).toBe(true);
-  expect((await f.db.query("select created_by,approval_status from public.tasks where id=$1", [id])).rows[0]).toMatchObject({ created_by: f.actors.founder.profileId, approval_status: "proposed" });
+  expect(body.task).toMatchObject({ status: "Offen", placement: "backlog", parentTaskId: f.initiativeId, fixedDate: payload.fixedDate });
+  expect((await f.db.query("select created_by, description, acceptance_criteria from public.tasks where id=$1", [id])).rows[0]).toEqual({
+    created_by: f.actors.founder.profileId, description: payload.description, acceptance_criteria: payload.acceptanceCriteria,
+  });
   const approval = await importTestModule("src/app/api/tasks/[id]/approval/route.ts", { "server-only": {} });
   expect((await approval.POST(f.request("founder", `/api/tasks/${id}/approval`, "POST", { action: "approve", expectedRevision: 1 }), context(id))).status).toBe(403);
-  expect((await approval.POST(f.request("ceo", `/api/tasks/${id}/approval`, "POST", { action: "approve", expectedRevision: 1 }), context(id))).status).toBe(200);
-  const approvedRevision = (await f.db.query("select approval_revision from public.tasks where id=$1", [id])).rows[0].approval_revision;
-  expect((await approval.POST(f.request("ceo", `/api/tasks/${id}/approval`, "POST", { action: "return_to_draft", expectedRevision: approvedRevision, note: "An approved proposal cannot re-enter this decision transaction." }), context(id))).status).toBe(409);
-  expect((await f.db.query("select approval_status from public.tasks where id=$1", [id])).rows[0].approval_status).toBe("approved");
-  const withdrawable = await create.POST(f.request("founder", "/api/tasks", "POST", { ...payload, creationRequestId: randomUUID(), title: "Synthetic withdrawable proposal" }));
-  expect(withdrawable.status).toBe(200);
-  id = (await withdrawable.json()).task.id;
+  expect((await approval.POST(f.request("ceo", `/api/tasks/${id}/approval`, "POST", { action: "approve", expectedRevision: 1 }), context(id))).status).toBe(404);
+
+  const initiativeId = `${f.prefix}-proposed-initiative`;
+  const epicId = (await f.db.query("select parent_task_id from public.tasks where id=$1", [f.initiativeId])).rows[0].parent_task_id;
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,parent_task_id,approval_status,approval_revision)
+    values($1,'findmydoc-founder-execution','Initiative proposal','initiative','Offen','P2',$2,'proposed',1)`, [initiativeId, epicId]);
+  await f.db.query(`insert into public.planning_item_raci_assignments(task_id,profile_id,role,sort_order)
+    values($1,$2,'accountable',0),($1,$3,'responsible',1)`, [initiativeId, f.actors.ceo.profileId, f.actors.founder.profileId]);
+  const approve = (actor: "founder" | "ceo", payload: Record<string, unknown>) => approval.POST(
+    f.request(actor, `/api/tasks/${initiativeId}/approval`, "POST", payload), context(initiativeId),
+  );
+  expect((await approve("founder", { action: "approve", expectedRevision: 1 })).status).toBe(403);
+  expect((await approve("ceo", { action: "approve", expectedRevision: 1 })).status).toBe(200);
+  const initiative = (await f.db.query("select approval_status, approval_revision from public.tasks where id=$1", [initiativeId])).rows[0];
+  expect(initiative.approval_status).toBe("approved");
+  expect((await approve("ceo", { action: "return_to_draft", expectedRevision: initiative.approval_revision, note: "An approved proposal cannot re-enter this decision transaction." })).status).toBe(409);
+
+  const withdrawableId = `${f.prefix}-withdrawable`;
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,parent_task_id,approval_status,proposed_by,approval_revision)
+    values($1,'findmydoc-founder-execution','Historical withdrawal candidate','initiative','Offen','P2',$2,'proposed',$3,1)`, [withdrawableId, epicId, f.actors.founder.profileId]);
   const withdraw = await importTestModule("src/app/api/tasks/[id]/withdraw/route.ts", { "server-only": {} });
-  const approved = (await f.db.query("select approval_revision from public.tasks where id=$1", [id])).rows[0].approval_revision;
-  expect((await withdraw.POST(f.request("other", `/api/tasks/${id}/withdraw`, "POST", { expectedRevision: approved, reason: "Foreign owner must not withdraw this proposal." }), context(id))).status).toBe(403);
-  expect((await withdraw.POST(f.request("founder", `/api/tasks/${id}/withdraw`, "POST", { expectedRevision: approved, reason: "Withdraw the isolated test proposal." }), context(id))).status).toBe(200);
-  const trashed = (await f.db.query("select trashed_at,trash_revision from public.tasks where id=$1", [id])).rows[0];
+  for (const actor of ["founder", "ceo"] as const) {
+    const retired = await withdraw.POST(f.request(actor, '/api/tasks/' + id + '/withdraw', "POST", {
+      expectedRevision: 1, reason: "A historical proposal must remain active.",
+    }), context(id));
+    expect(retired.status).toBe(409);
+  }
+  expect((await f.db.query("select trashed_at from public.tasks where id=$1", [id])).rows[0].trashed_at).toBeNull();
+  const approved = (await f.db.query("select approval_revision from public.tasks where id=$1", [withdrawableId])).rows[0].approval_revision;
+  expect((await withdraw.POST(f.request("other", `/api/tasks/${withdrawableId}/withdraw`, "POST", { expectedRevision: approved, reason: "Foreign owner must not withdraw this proposal." }), context(withdrawableId))).status).toBe(403);
+  expect((await withdraw.POST(f.request("founder", `/api/tasks/${withdrawableId}/withdraw`, "POST", { expectedRevision: approved, reason: "Withdraw the isolated test proposal." }), context(withdrawableId))).status).toBe(200);
+  const trashed = (await f.db.query("select trashed_at,trash_revision from public.tasks where id=$1", [withdrawableId])).rows[0];
   expect(trashed.trashed_at).not.toBeNull();
   const restore = await importTestModule("src/app/api/tasks/[id]/restore/route.ts", { "server-only": {} });
-  expect((await restore.POST(f.request("founder", `/api/tasks/${id}/restore`, "POST", { expectedTrashRevision: trashed.trash_revision }), context(id))).status).toBe(403);
-  expect((await restore.POST(f.request("deputy", `/api/tasks/${id}/restore`, "POST", { expectedTrashRevision: trashed.trash_revision }), context(id))).status).toBe(200);
-  expect((await f.db.query("select trashed_at from public.tasks where id=$1", [id])).rows[0].trashed_at).toBeNull();
+  expect((await restore.POST(f.request("founder", `/api/tasks/${withdrawableId}/restore`, "POST", { expectedTrashRevision: trashed.trash_revision }), context(withdrawableId))).status).toBe(403);
+  expect((await restore.POST(f.request("deputy", `/api/tasks/${withdrawableId}/restore`, "POST", { expectedTrashRevision: trashed.trash_revision }), context(withdrawableId))).status).toBe(200);
+  expect((await f.db.query("select trashed_at from public.tasks where id=$1", [withdrawableId])).rows[0].trashed_at).toBeNull();
   const epicPayload = { creationRequestId: randomUUID(), taskType: "epic", title: "Synthetic strategic Epic" };
   expect((await create.POST(f.request("founder", "/api/tasks", "POST", epicPayload))).status).toBe(403);
   const epicResponse = await create.POST(f.request("deputy", "/api/tasks", "POST", epicPayload));
@@ -85,7 +117,7 @@ it("ordinary creation, approval and trash retain contributor proposals, CEO appr
   expect((await f.db.query("select count(*)::int as count from public.tasks where id=$1", [epic.id])).rows[0].count).toBe(0);
 }), 30_000);
 
-it("review, relationship and human comment operations preserve the observed actor and task ownership", () => withPlanningCredentialDatabase(async f => {
+it("relationships and comments preserve actor and item binding while old Review payloads fail", () => withPlanningCredentialDatabase(async f => {
   const own = `${f.prefix}-review`, related = `${f.prefix}-related`;
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,assignee,owner,review_owner_profile_id,evidence_link,parent_task_id)
     values($1,'findmydoc-founder-execution','Owner review','deliverable','In Arbeit','P2','approved',$3,$3,$4,'https://example.test/evidence',$5),
@@ -95,13 +127,10 @@ it("review, relationship and human comment operations preserve the observed acto
   const relationPayload = { relationType: "blocked_by", relatedTaskId: related, note: "Owned dependency", expectedUpdatedAt: await revision() };
   expect((await relationships.POST(f.request("other", `/api/tasks/${own}/relationships`, "POST", relationPayload), context(own))).status).toBe(403);
   expect((await relationships.POST(f.request("founder", `/api/tasks/${own}/relationships`, "POST", relationPayload), context(own))).status).toBe(200);
-  const review = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
+  const update = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
   const reviewPayload = { expectedUpdatedAt: await revision(), status: "Review", reviewStatus: "requested", evidenceLinks: ["https://example.test/evidence"] };
-  expect((await review.PATCH(f.request("other", `/api/tasks/${own}`, "PATCH", reviewPayload), context(own))).status).toBe(403);
-  expect((await review.PATCH(f.request("founder", `/api/tasks/${own}`, "PATCH", reviewPayload), context(own))).status).toBe(200);
-  expect((await f.db.query("select review_status from public.tasks where id=$1", [own])).rows[0].review_status).toBe("requested");
-  const withdraw = await importTestModule("src/app/api/tasks/[id]/review/withdraw/route.ts", { "server-only": {} });
-  expect((await withdraw.POST(f.request("founder", `/api/tasks/${own}/review/withdraw`, "POST", { expectedUpdatedAt: await revision(), reason: "Add the missing isolated evidence." }), context(own))).status).toBe(200);
+  expect((await update.PATCH(f.request("founder", `/api/tasks/${own}`, "PATCH", reviewPayload), context(own))).status).toBe(400);
+  expect((await f.db.query("select status,review_status from public.tasks where id=$1", [own])).rows[0]).toEqual({ status: "In Arbeit", review_status: "not_requested" });
   const next = await import("next/server");
   const comments = await importTestModule("src/app/api/tasks/[id]/comments/route.ts", { "server-only": {}, "next/server": { ...next, after: () => undefined } });
   expect((await comments.POST(f.request("viewer", `/api/tasks/${own}/comments`, "POST", { comment: "Viewer must not publish a comment." }), context(own))).status).toBe(403);
@@ -111,26 +140,9 @@ it("review, relationship and human comment operations preserve the observed acto
   expect(stored).toEqual({ task_id: own, profile_id: f.actors.founder.profileId, comment: "Synthetic owner collaboration evidence." });
 }), 30_000);
 
-it("sprint, governance, Focus and Weekly operations preserve lead and owner distinctions", () => withPlanningCredentialDatabase(async f => {
-  const sprint = `${f.prefix}-sprint`, task = `${f.prefix}-focus`;
-  await f.db.query("insert into public.sprints(id,project_id,name,start_date,end_date,review_due_at,status) values($1,'findmydoc-founder-execution','Synthetic acceptance sprint',current_date-28,current_date-15,now()-interval '2 days','review')", [sprint]);
+it("legacy Focus operations preserve effective ownership", () => withPlanningCredentialDatabase(async f => {
+  const task = `${f.prefix}-focus`;
   await f.db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,assignee,owner,parent_task_id) values($1,'findmydoc-founder-execution','Owner focus','deliverable','In Arbeit','P2','approved',$2,$2,$3)", [task, f.actors.founder.profileId, f.initiativeId]);
-  const meeting = (await f.db.query("insert into public.meetings(sprint_id,title,meeting_at,status) values($1,'Synthetic weekly',now()+interval '1 day','planned') returning id", [sprint])).rows[0].id;
-  const destination = `${f.prefix}-destination`;
-  await f.db.query("insert into public.sprints(id,project_id,name,start_date,end_date,status) values($1,'findmydoc-founder-execution','Synthetic destination',current_date+7,current_date+20,'planning')", [destination]);
-  const assignmentRoute = await importTestModule("src/app/api/tasks/bulk-sprint-assignment/route.ts", { "server-only": {} });
-  const assignment = { sprintId: destination, assignments: [{ taskId: task, expectedUpdatedAt: (await f.db.query("select to_jsonb(updated_at)#>>'{}' as updated_at from public.tasks where id=$1", [task])).rows[0].updated_at }] };
-  expect((await assignmentRoute.PATCH(f.request("founder", "/api/tasks/bulk-sprint-assignment", "PATCH", assignment))).status).toBe(403);
-  expect((await assignmentRoute.PATCH(f.request("deputy", "/api/tasks/bulk-sprint-assignment", "PATCH", assignment))).status).toBe(200);
-  expect((await f.db.query("select sprint_id from public.tasks where id=$1", [task])).rows[0].sprint_id).toBe(destination);
-  expect((await assignmentRoute.PATCH(f.request("deputy", "/api/tasks/bulk-sprint-assignment", "PATCH", assignment))).status).toBe(409);
-  const commitments = await importTestModule("src/app/api/sprint-commitments/route.ts", { "server-only": {} });
-  const commitment = { sprintId: sprint, profileId: f.actors.founder.profileId, commitmentLevel: "Standard", weeklyHours: 12, expectedUpdatedAt: null };
-  expect((await commitments.PUT(f.request("founder", "/api/sprint-commitments", "PUT", commitment))).status).toBe(200);
-  expect((await commitments.PUT(f.request("other", "/api/sprint-commitments", "PUT", commitment))).status).toBe(403);
-  const commitmentVersion = (await f.db.query("select to_jsonb(updated_at)#>>'{}' as updated_at from public.sprint_commitments where sprint_id=$1 and profile_id=$2", [sprint, f.actors.founder.profileId])).rows[0].updated_at;
-  expect((await commitments.PUT(f.request("deputy", "/api/sprint-commitments", "PUT", { ...commitment, weeklyHours: 16, expectedUpdatedAt: commitmentVersion }))).status).toBe(200);
-  expect((await f.db.query("select weekly_hours from public.sprint_commitments where sprint_id=$1 and profile_id=$2", [sprint, f.actors.founder.profileId])).rows[0].weekly_hours).toBe(16);
   const focus = await importTestModule("src/app/api/focus/route.ts", { "server-only": {} });
   expect((await focus.POST(f.request("other", "/api/focus", "POST", { taskId: task }))).status).toBe(403);
   const focused = await focus.POST(f.request("founder", "/api/focus", "POST", { taskId: task, position: 1 }));
@@ -138,26 +150,40 @@ it("sprint, governance, Focus and Weekly operations preserve lead and owner dist
   const focusId = (await focused.json()).focusItem.id;
   expect((await focus.DELETE(f.request("other", `/api/focus?id=${focusId}`, "DELETE"))).status).toBe(403);
   expect((await focus.DELETE(f.request("founder", `/api/focus?id=${focusId}`, "DELETE"))).status).toBe(200);
-  const attendance = await importTestModule("src/app/api/meetings/[id]/attendance/route.ts", { "server-only": {} });
-  expect((await attendance.POST(f.request("founder", `/api/meetings/${meeting}/attendance`, "POST", { status: "present" }), context(String(meeting)))).status).toBe(403);
-  const selfReport = await attendance.POST(f.request("founder", `/api/meetings/${meeting}/attendance`, "POST", { expectedUpdatedAt: null, status: "excused", absenceReason: "Synthetic acceptance appointment." }), context(String(meeting)));
-  expect(selfReport.status).toBe(200);
-  const attendanceBasis = (await selfReport.json()).attendance.updatedAt;
-  expect((await attendance.POST(f.request("deputy", `/api/meetings/${meeting}/attendance`, "POST", { expectedUpdatedAt: attendanceBasis, profileId: f.actors.founder.profileId, status: "present" }), context(String(meeting)))).status).toBe(200);
-  expect((await f.db.query("select profile_id,points from public.meeting_attendance where meeting_id=$1", [meeting])).rows).toEqual([{ profile_id: f.actors.founder.profileId, points: 2 }]);
-  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
-  for (const actor of ["deputy", "administrator"] as const) expect(await authorizeCredentialAction({ credential: { kind: "session-request", request: f.request(actor, "/api/sprints/lock") }, action: "planning.sprint.lock", targetId: sprint })).toMatchObject({ ok: false, status: 403 });
-  const lock = await authorizeCredentialAction({ credential: { kind: "session-request", request: f.request("ceo", "/api/sprints/lock") }, action: "planning.sprint.lock", targetId: sprint });
-  if (!lock.ok) throw new Error("Expected CEO sprint lock capability");
-  const observed = await lock.planning.readSprintLock();
-  expect(observed.error).toBeNull();
-  const values = { expectedUpdatedAt: observed.data.updated_at, expectedTasks: [], taskUpdates: [], acceptedBlockerTaskIds: [], carryoverInserts: [], notifications: [], scoreRows: [], strikeStateRows: [], strikeEvents: [], resultData: { source: "synthetic acceptance" } };
-  expect((await lock.planning.prepareSprintCompletion()).status).toBe("ready");
-  expect((await lock.planning.commitSprintLock({ ...values, taskUpdates: [{ id: task }] }, {})).error?.code).toBe("42501");
-  const route = await importTestModule("src/app/api/sprints/[id]/lock/route.ts", { "server-only": {} });
-  const result = await route.POST(f.request("ceo", `/api/sprints/${sprint}/lock`, "POST", {
-    expectedUpdatedAt: observed.data.updated_at, expectedTasks: [],
-  }), { params: Promise.resolve({ id: sprint }) });
-  expect(result.status).toBe(200);
-  expect((await f.db.query("select score_locked from public.sprints where id=$1", [sprint])).rows[0].score_locked).toBe(true);
+}), 30_000);
+
+it("browser creation returns and persists ordered evidence through retry and brief edits", () => withPlanningCredentialDatabase(async fixture => {
+  const create = await importTestModule("src/app/api/tasks/route.ts", { "server-only": {} });
+  const detail = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
+  const update = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
+  const evidenceLinks = ["https://example.test/second", "https://example.test/first"];
+  const payload = {
+    creationRequestId: randomUUID(), taskType: "deliverable", title: "Synthetic backlog task with evidence",
+    description: "See the [source](https://example.test/source).", evidenceLinks,
+  };
+  const post = (body: typeof payload) => create.POST(fixture.request("founder", "/api/tasks", "POST", body));
+  const response = await post(payload);
+  const body = await response.json();
+  expect(response.status, body.error).toBe(200);
+  const { id } = body.task;
+  const savedFields = { id, status: "Offen", placement: "backlog", evidenceLinks, evidenceLink: evidenceLinks[0] };
+  expect(body.task).toMatchObject(savedFields);
+  const replay = await post(payload);
+  expect(replay.status).toBe(200);
+  expect((await replay.json()).task).toMatchObject(savedFields);
+  const changedRequest = await post({ ...payload, evidenceLinks: [evidenceLinks[1], evidenceLinks[0]] });
+  expect(changedRequest.status).toBe(409);
+
+  const read = async () => {
+    const response = await detail.GET(fixture.request("founder", `/api/tasks/${id}/detail-data?area=target`), context(id));
+    expect(response.status).toBe(200);
+    return (await response.json()).taskDetail.item;
+  };
+  const current = await read();
+  expect(current).toMatchObject({ ...savedFields, description: payload.description });
+  const relabeled = await update.PATCH(fixture.request("founder", `/api/tasks/${id}`, "PATCH", {
+    expectedUpdatedAt: current.updatedAt, description: "Revised brief.",
+  }), context(id));
+  expect(relabeled.status).toBe(200);
+  expect(await read()).toMatchObject({ ...savedFields, description: "Revised brief.\n\n<https://example.test/source>" });
 }), 30_000);

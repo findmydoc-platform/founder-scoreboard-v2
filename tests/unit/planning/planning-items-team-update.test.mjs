@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
+import * as contract from "../../../src/features/planning-items/model/planning-items-contract";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
+import { persistTeamPlanningItemRevision, teamRevisionConflict } from "../../../src/features/planning-items/model/planning-item-update";
 
 const expectedUpdatedAt = "2026-09-12T10:00:00.000Z";
 const idempotencyKey = "00000000-0000-4000-8000-000000000302";
@@ -39,7 +41,7 @@ function receipt(overrides = {}) {
   return { request_hash: updateHash, contract_version: 3, response: transaction(), ...overrides };
 }
 
-async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ceo", previewError, receiptAfterPreview, commitError, projectionFailures = 0 } = {}) {
+async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ceo", previewError, receiptAfterPreview, commitError, replayError, projectionFailures = 0 } = {}) {
   vi.resetModules();
   const calls = [];
   const writes = [];
@@ -56,14 +58,22 @@ async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ce
     eq() { return query; },
     async maybeSingle() { return { data: currentReceipt, error: null }; },
   };
-  const supabase = { from: () => query };
+  const supabase = {
+    from: () => query,
+    async rpc(name, parameters) {
+      assert.equal(name, "update_team_planning_item_with_projection_transaction");
+      assert.deepEqual(parameters.p_patch, {});
+      if (replayError) return { data: null, error: { code: replayError } };
+      return { data: { ...currentReceipt.response, replayed: true, projectionOperationId: operationId }, error: null };
+    },
+  };
   const mocks = {
     "next/server": { after: (callback) => scheduled.push(callback) },
     "@/lib/api-input": { auditRequestMetadata: () => ({ user_agent: "test-agent" }) },
     "@/features/planning-items/model/planning-actor-context-server": {
       actorContextFromPlanningTokenAuth: () => ({ ok: true, actor }),
     },
-    "@/features/planning-items/model/planning-items-contract": { isUuid: () => true },
+    "@/features/planning-items/model/planning-items-contract": { ...contract, isUuid: () => true },
     "@/features/planning-items/model/planning-items-route": {
       handlePlanningItemsRequest: async (_request, _access, _message, handler) => {
         try {
@@ -78,6 +88,8 @@ async function fixture({ stored = receipt(), parsed = parsedUpdate(), role = "ce
     },
     "@/features/planning-items/model/planning-item-update": {
       parsePlanningItemPatchPayload: () => parsed,
+      persistTeamPlanningItemRevision,
+      teamRevisionConflict,
       planningItemUpdateHash: () => updateHash,
       mapPlanningItemDatabaseRow: (_type, item) => item,
       prepareTeamPlanningItemRevision: async () => {
@@ -164,6 +176,14 @@ for (const [name, stored, role, status] of [
   });
 }
 
+test.each([["P0001", 409], ["P0004", 401], ["P0006", 403]])("a saved receipt cannot bypass the current decision %s", async (replayError, status) => {
+  const current = await fixture({ replayError });
+  const response = await current.request();
+  assert.equal(response.status, status);
+  assert.deepEqual(current.calls, []);
+  assert.deepEqual(current.writes, []);
+});
+
 test("valid wait replay returns the stored item with refreshed projection status", async () => {
   const current = await fixture();
   const response = await current.request();
@@ -190,6 +210,39 @@ test("version 2 parent-change receipts remain replayable without another commit"
   assert.equal(response.body.replayed, true);
   assert.deepEqual(current.calls, [["dispatch", operationId]]);
   assert.deepEqual(current.writes, []);
+});
+
+test("old delivery receipts omit retired changes and effects and return recorded sync state", async () => {
+  const saved = transaction({
+    item: { id: "item-one", task_type: "deliverable", sprint_id: null, status: "Offen" },
+    changedFields: ["title", "hours"],
+    systemEffects: [{ field: "reviewStatus", before: "requested" }, { field: "githubIssueSyncStatus" }],
+  });
+  const current = await fixture({ stored: receipt({ response: saved }) });
+  const response = await current.request();
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.changedFields, ["title"]);
+  assert.deepEqual(response.body.systemEffects, [{ field: "githubIssueSyncStatus" }]);
+  assert.deepEqual(response.body.githubSync, saved.githubSync);
+  assert.deepEqual(current.calls, []);
+  assert.deepEqual(current.writes, []);
+  assert.deepEqual(current.scheduled, []);
+});
+
+test("v2 parent-change retries reject an additional patch before projection", async () => {
+  const parsed = parsedUpdate({
+    raw: { expectedUpdatedAt, parentTaskId: "parent-one", title: "different" },
+    presentFields: ["parentTaskId", "title"],
+  });
+  const current = await fixture({
+    parsed,
+    stored: receipt({ contract_version: 2, request_hash: parentHash, response: transaction({ commandKind: "changeParent" }) }),
+  });
+  const response = await current.request();
+  assert.equal(response.status, 409);
+  assert.deepEqual(current.calls, []);
+  assert.deepEqual(current.writes, []);
+  assert.deepEqual(current.scheduled, []);
 });
 
 test("async replay returns its receipt without scheduling another projection", async () => {

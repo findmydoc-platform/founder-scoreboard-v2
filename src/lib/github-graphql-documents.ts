@@ -3,6 +3,9 @@ import { githubIssueFieldsSelection, githubIssueFieldValuesSelection, githubProj
 // Domain orchestration and response interpretation remain in their resource modules.
 export const projectValidationQuery = `query FounderOpsProjectValidation($owner: String!, $number: Int!) {
   organization(login: $owner) {
+    issueFields(first: 100) {
+      nodes { ... on IssueFieldCommon { name dataType } }
+    }
     projectV2(number: $number) {
       id
       number
@@ -16,6 +19,7 @@ export const projectValidationQuery = `query FounderOpsProjectValidation($owner:
       fields(first: 100) {
         nodes {
           ... on ProjectV2FieldCommon { name dataType }
+          ... on ProjectV2SingleSelectField { options { name } }
         }
       }
     }

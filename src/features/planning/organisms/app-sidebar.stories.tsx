@@ -72,7 +72,10 @@ export const RemembersBothUserChoices: Story = {
     try {
       await userEvent.click(canvas.getByRole("button", { name: "Navigation ausklappen" }));
       await waitFor(() => expect(getComputedStyle(sidebar).width).toBe("256px"));
-      await expect(getComputedStyle(canvas.getByRole("link", { name: "Planung" }).querySelector("span")!).clipPath).toBe("none");
+      const navigation = within(canvas.getByRole("navigation", { name: "Hauptnavigation" }));
+      await expect(navigation.getByText("Planung")).toBeVisible();
+      await expect(navigation.getByRole("link", { name: "Backlog" })).toBeVisible();
+      await expect(getComputedStyle(canvas.getByRole("link", { name: "Kanban" }).querySelector("span")!).clipPath).toBe("none");
       await expect(widthTransitions).toEqual(reducedMotion ? [] : ["0.2s"]);
       await expect(paddingTransitions).toEqual(reducedMotion ? [] : ["0.2s"]);
       await expect(getComputedStyle(main).paddingLeft).toBe("256px");

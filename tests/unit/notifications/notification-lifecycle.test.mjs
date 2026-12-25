@@ -22,12 +22,9 @@ const lifecycle = await importTestModule("src/lib/notification-lifecycle.ts", {
 const now = new Date("2026-07-11T10:00:00.000Z");
 const baseTask = {
   id: "task-1",
-  status: "Review",
+  status: "In Arbeit",
   assignee: "founder-1",
   owner: "founder-1",
-  reviewOwnerProfileId: "reviewer-1",
-  reviewStatus: "requested",
-  scoreFinal: false,
   taskType: "deliverable",
   fixedDate: "2026-07-10",
 };
@@ -41,12 +38,12 @@ const baseEvent = {
 };
 const baseNotification = {
   id: 1,
-  type: "task.review_requested",
+  type: "task.deadline_overdue",
   actorProfileId: "ceo-1",
-  recipientProfileId: "reviewer-1",
+  recipientProfileId: "founder-1",
   entityType: "task",
   entityId: "task-1",
-  title: "Review",
+  title: "Deadline",
   body: "",
   status: "pending",
   seenAt: "",
@@ -60,65 +57,57 @@ function context(patch = {}) {
   return {
     tasks: new Map([[baseTask.id, baseTask]]),
     blockers: new Map([[baseTask.id, [{ id: 1, taskId: baseTask.id, status: "open" }]]]),
-    sprints: new Map([["sprint-1", { id: "sprint-1", status: "review", scoreLocked: false, reviewDueAt: "2026-07-11" }]]),
     events: new Map([["7", baseEvent]]),
-    meetings: new Set(["9"]),
     profileRoles: new Map([
       ["ceo-1", "ceo"],
       ["deputy-1", "deputy"],
       ["founder-1", "founder"],
-      ["reviewer-1", "founder"],
     ]),
     ...patch,
   };
 }
 
 test("notification catalog centralizes lifecycle display and delivery rules", () => {
-  assert.equal(catalog.notificationDefinition("task.review_requested").lifecycle, "actionable");
-  assert.equal(catalog.notificationDefinition("task.review_reopened").lifecycle, "informational");
+  assert.equal(catalog.notificationDefinition("initiative.proposed").lifecycle, "actionable");
+  assert.equal(catalog.notificationDefinition("task.comment").lifecycle, "informational");
   assert.equal(catalog.notificationTypeLabel("task.blocker_reported"), "Blocker");
   assert.equal(catalog.shouldSendToGoogleChatDm("task.comment"), false);
   assert.equal(catalog.shouldSendToGoogleChatDigest("event.upcoming"), true);
 });
 
-test("review and assignee changes resolve actionable notifications", () => {
-  assert.equal(resolution.notificationResolution(baseNotification, context(), now), null);
-  assert.equal(
-    resolution.notificationResolution(baseNotification, context({ tasks: new Map([[baseTask.id, { ...baseTask, reviewStatus: "accepted" }]]) }), now).reason,
-    "review_completed",
-  );
-  assert.equal(
-    resolution.notificationResolution(baseNotification, context({ tasks: new Map([[baseTask.id, { ...baseTask, reviewOwnerProfileId: "other" }]]) }), now).reason,
-    "recipient_changed",
-  );
-
-  const rework = { ...baseNotification, type: "task.review_rework", recipientProfileId: "founder-1" };
-  assert.equal(
-    resolution.notificationResolution(rework, context({ tasks: new Map([[baseTask.id, { ...baseTask, reviewStatus: "changes_requested", status: "Nacharbeit" }]]) }), now),
-    null,
-  );
-  assert.equal(
-    resolution.notificationResolution(rework, context({ tasks: new Map([[baseTask.id, { ...baseTask, assignee: "other", owner: "other", reviewStatus: "changes_requested", status: "Nacharbeit" }]]) }), now).reason,
-    "recipient_changed",
-  );
+test.each([
+  ["task.review_requested", "task"], ["task.review_rework", "task"], ["task.review_reopened", "task"],
+  ["task.review_completed", "task"], ["sprint.task_carried_over", "task"],
+  ["sprint.review_due", "sprint"], ["meeting.attendance_updated", "meeting"], ["task.proposed", "task"],
+  ["planning_item.returned", "task"], ["planning_item.rejected", "task"],
+])("%s for %s retires without source reads and preserves completed history", (type, entityType) => {
+  const event = { ...baseNotification, type, entityType };
+  assert.deepEqual(resolution.notificationResolution(event, {}, now), { reason: "notification_retired" });
+  assert.equal(resolution.notificationResolution({ ...event, status: "sent" }, {}, now), null);
+  assert.equal(catalog.canDeliverNotificationInGoogleChat(type, entityType), false);
+  assert.equal(catalog.isVisibleNotification(type, entityType), false);
 });
 
-test("proposal notifications resolve from approval state instead of task work status", () => {
-  const proposal = { ...baseNotification, type: "task.proposed", recipientProfileId: "ceo-1" };
-  const proposedTask = { ...baseTask, approvalStatus: "proposed", status: "Offen" };
-  const approvedTaskWithLegacyStatus = { ...baseTask, approvalStatus: "approved", status: "Vorschlag" };
-
-  assert.equal(
-    resolution.notificationResolution(proposal, context({ tasks: new Map([[baseTask.id, proposedTask]]) }), now),
-    null,
-  );
-  assert.equal(
-    resolution.notificationResolution(proposal, context({ tasks: new Map([[baseTask.id, approvedTaskWithLegacyStatus]]) }), now).reason,
-    "proposal_closed",
-  );
+test("only proposed initiatives need a lead decision and returned initiatives stay actionable while in draft", () => {
+  const proposal = { ...baseNotification, type: "initiative.proposed", entityType: "initiative", recipientProfileId: "ceo-1" };
+  const initiative = { ...baseTask, taskType: "initiative", approvalStatus: "proposed", approvalRevision: 7, proposedById: "founder-1" };
+  const basis = patch => context({ tasks: new Map([[baseTask.id, { ...initiative, ...patch }]]) });
+  assert.equal(resolution.notificationResolution(proposal, basis({}), now), null);
+  assert.equal(resolution.notificationResolution({ ...proposal, recipientProfileId: "founder-1" }, basis({}), now).reason, "recipient_changed");
+  assert.equal(resolution.notificationResolution(proposal, basis({ approvalStatus: "approved" }), now).reason, "proposal_closed");
+  assert.equal(resolution.notificationResolution(proposal, basis({ taskType: "deliverable" }), now).reason, "source_deleted");
+  const returned = { ...proposal, type: "planning_item.returned", recipientProfileId: "founder-1" };
+  assert.equal(resolution.notificationResolution(returned, basis({ approvalStatus: "draft" }), now), null);
+  assert.equal(resolution.notificationResolution(returned, basis({}), now).reason, "proposal_closed");
+  assert.equal(resolution.notificationResolution({ ...returned, recipientProfileId: "" }, basis({ approvalStatus: "draft" }), now).reason, "recipient_changed");
+  assert.equal(resolution.notificationResolution({ ...proposal, dedupeKey: "initiative.proposed:initiative:task-1:revision:6" }, basis({}), now).reason, "proposal_closed");
+  const approved = { ...returned, type: "planning_item.approved", dedupeKey: "planning_item.approved:initiative:task-1:revision:7" };
+  assert.equal(resolution.notificationResolution(approved, basis({ approvalStatus: "approved" }), now), null);
+  assert.equal(resolution.notificationResolution(approved, basis({ approvalStatus: "approved", approvalRevision: undefined }), now).reason, "proposal_closed");
+  assert.equal(resolution.notificationResolution(approved, basis({ approvalStatus: "approved", proposedById: "other" }), now).reason, "recipient_changed");
 });
 
-test("deadlines blockers sprints events and deleted targets reconcile by source truth", () => {
+test("deadlines blockers events and deleted targets reconcile by source truth", () => {
   const deadline = { ...baseNotification, type: "task.deadline_overdue", recipientProfileId: "founder-1" };
   assert.equal(resolution.notificationResolution(deadline, context(), now), null);
   assert.equal(
@@ -130,12 +119,8 @@ test("deadlines blockers sprints events and deleted targets reconcile by source 
   assert.equal(resolution.notificationResolution(blocker, context(), now), null);
   assert.equal(resolution.notificationResolution(blocker, context({ blockers: new Map([[baseTask.id, []]]) }), now).reason, "blocker_resolved");
 
-  const sprint = { ...baseNotification, type: "sprint.review_due", recipientProfileId: "", entityType: "sprint", entityId: "sprint-1" };
-  assert.equal(resolution.notificationResolution(sprint, context(), now), null);
-  assert.equal(
-    resolution.notificationResolution(sprint, context({ sprints: new Map([["sprint-1", { id: "sprint-1", status: "closed", scoreLocked: true, reviewDueAt: "2026-07-11" }]]) }), now).reason,
-    "sprint_closed",
-  );
+  assert.equal(resolution.notificationResolution(deadline, context({ tasks: new Map([[baseTask.id, { ...baseTask, status: "Erledigt" }]]) }), now).reason, "deadline_completed");
+  assert.equal(resolution.notificationResolution(deadline, context({ tasks: new Map([[baseTask.id, { ...baseTask, owner: "other", assignee: "other" }]]) }), now).reason, "recipient_changed");
 
   const event = { ...baseNotification, type: "event.upcoming", recipientProfileId: "founder-1", entityType: "founder_event", entityId: "7" };
   assert.equal(resolution.notificationResolution(event, context(), now), null);
@@ -255,12 +240,12 @@ test("reconciliation only reads blocker and role basis for notification types th
   assert.equal(result.ok, true);
   assert.equal(reads.includes("task_blockers"), false);
   assert.equal(reads.includes("profiles"), false);
-  assert.ok(reads.includes("active_tasks"));
-  assert.ok(reads.includes("meetings"));
+  assert.deepEqual(reads, ["active_tasks"]);
+  assert.deepEqual(database.updated, [1, 2]);
 });
 
-test.each(["task.review_requested", "task.blocker_reported", "task.proposed", "event.upcoming"])("%s requires its recipient role basis", async type => {
-  const row = { id: 1, type, entity_type: type === "event.upcoming" ? "founder_event" : "task", entity_id: "7", recipient_profile_id: "recipient", actor_profile_id: null, title: type, body: null, status: "pending", seen_at: null, dismissed_at: null, resolved_at: null, resolution_reason: null, created_at: now.toISOString() };
+test.each(["task.blocker_reported", "initiative.proposed", "event.upcoming"])("%s requires its recipient role basis", async type => {
+  const row = { id: 1, type, entity_type: type === "event.upcoming" ? "founder_event" : type === "initiative.proposed" ? "initiative" : "task", entity_id: "7", recipient_profile_id: "recipient", actor_profile_id: null, title: type, body: null, status: "pending", seen_at: null, dismissed_at: null, resolved_at: null, resolution_reason: null, created_at: now.toISOString() };
   const reads = [];
   const database = fakeReconciliationSupabase([row], { onRead: table => reads.push(table), failingTables: ["profiles"] });
   const result = await resolution.reconcileNotificationEvents(database, { now, requireCompleteBasis: true });

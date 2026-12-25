@@ -2,6 +2,7 @@ import { taskChildProgress } from "@/features/tasks/model/task-card-presentation
 import { createBrowserSessionAdapter } from "@/lib/credentials/browser";
 import { inactiveAdministratorAccess } from "@/features/administrator-access/model/administrator-access";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
+import { planningBoardStoryResponse } from "@/features/planning/model/planning-board-story-stream";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { readyHeaderSlot } from "@/lib/planning-header-data";
 import type { PlanningHeaderData, Profile, Task } from "@/lib/types";
@@ -11,7 +12,7 @@ import { mockAccountLifecycle } from "./account-lifecycle-browser-fixture";
 import { releaseStoryFixture } from "@/features/platform-releases/organisms/platform-release-story-fixture";
 
 export const itemPageUser: User & { displayName: string } = { id: "item-page-user", email: "mara@example.com", displayName: "Mara", aud: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "2026-11-01T12:00:00Z" };
-export const itemPageProfile: Profile = { id: "item-page-profile", name: "Mara", platformRole: "ceo", githubLogin: "mara", orgRole: "", weeklyCapacity: 40 };
+export const itemPageProfile: Profile = { id: "item-page-profile", name: "Mara", platformRole: "ceo", githubLogin: "mara", orgRole: "" };
 export const itemPageHeaderData: PlanningHeaderData = {
   quickLinks: readyHeaderSlot([{ id: "guide", name: "Team guide", category: "knowledge", url: "https://example.com/guide", previewImageUrl: "" }]),
   calendarEvents: readyHeaderSlot([]),
@@ -22,9 +23,21 @@ export function itemPageModel(taskType: Task["taskType"] = "deliverable"): Hydra
   return {
     revision: "item-page-r1", project: emptyPlanningShellState.project,
     item: taskDetailStoryTask({ id: "item-page-task", taskType, title: "Reliable planning", assignee: itemPageProfile.id, assigneeId: itemPageProfile.id, owner: itemPageProfile.id, problemStatement: "Keep the planning context.", description: "Strategic context", updatedAt: "2026-11-01T12:00:00Z" }),
-    people: [itemPageProfile], ancestors: [], children: [], relatedItems: [], sprints: [],
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+    people: [itemPageProfile], ancestors: [], children: [], relatedItems: [],
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
   };
+}
+
+export function itemPageBoardResponse(input: RequestInfo | URL, init: RequestInit | undefined, items: readonly Task[]) {
+  return planningBoardStoryResponse(input, init, {
+    currentProfile: itemPageProfile,
+    readAuthority: { userId: itemPageUser.id, deadline: Date.now() + 60_000 },
+    model: {
+      revision: "item-page-board", scopeRevision: "item-page-board", project: emptyPlanningShellState.project,
+      items, people: [itemPageProfile], relationships: [], preferences: [],
+      coverage: { items: "partial", people: "complete", relationships: "complete", preferences: "complete" },
+    },
+  });
 }
 
 export async function mockItemPageBrowser({ administrator = false, headerData = itemPageHeaderData, detailModel = itemPageModel(), respond }: {
@@ -52,7 +65,7 @@ export async function mockItemPageBrowser({ administrator = false, headerData = 
         authorityDeadline: deadline, readActor: { profileId: actor.id, platformRole: actor.platformRole }, coverage,
         children: area === "children" ? model.children : [], ...(area === "children" ? { childProgress: taskChildProgress(model.children) } : {}), relatedItems: [], blockers: [], relationships: [],
         discussion: area === "discussion" ? model.discussion : { comments: [], externalComments: [] },
-        activity: area === "timeline" ? model.activity : [], reviews: area === "timeline" ? model.reviews : [],
+        activity: area === "timeline" ? model.activity : [],
       } });
     };
     const response = respond?.(input, init);

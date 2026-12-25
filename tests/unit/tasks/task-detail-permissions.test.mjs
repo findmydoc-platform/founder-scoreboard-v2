@@ -1,28 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { importTestModule } from "../../helpers/vitest-module.mjs";
-
-const { taskDetailPermissions, taskStatusOptionsForPermissions } = await importTestModule(
-  "src/features/tasks/model/task-detail-permissions.ts",
-  {
-    "@/lib/platform": {
-      isOperationalLeadRole: (role) => role === "ceo" || role === "deputy",
-    },
-    "@/features/tasks/model/planning-item-capabilities": {
-      strategicPlanningStatuses: ["Offen", "In Arbeit", "Pausiert", "Blockiert", "Erledigt"],
-    },
-    "@/lib/status": {
-      normalizeStatus: (status) => status,
-      normalizeSubIssueStatus: (status) => status === "Review" || status === "Nacharbeit" ? "In Arbeit" : status,
-      SUB_ISSUE_STATUSES: ["Offen", "In Arbeit", "Blockiert", "Erledigt"],
-      taskStatuses: ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt"],
-    },
-    "@/features/reviews/model/task-review-state": {
-      isTaskReviewFinal: (task) => task.scoreFinal && task.reviewStatus === "accepted",
-      isTaskReviewLocked: (task) => task.reviewStatus === "requested" || Boolean(task.scoreFinal && task.reviewStatus === "accepted"),
-    },
-  },
-);
+import { taskDetailPermissions, taskStatusOptionsForPermissions } from "@/features/tasks/model/task-detail-permissions";
 
 const task = {
   assignee: "founder-1",
@@ -38,24 +16,23 @@ const task = {
 
 const deliverableTask = { ...task, taskType: "deliverable" };
 
-test("CEO keeps operational Sub-Issue rights without review, evidence, or nesting controls", () => {
+test("CEO can record evidence without requiring it to complete a Sub-Issue", () => {
   const permissions = taskDetailPermissions({ task, profile: { id: "ceo", name: "CEO", platformRole: "ceo" } });
   assert.equal(permissions.canEditBrief, true);
   assert.equal(permissions.canCompleteSubIssue, true);
   assert.equal(permissions.canReopenSubIssue, true);
   assert.equal(permissions.canCreateSubIssue, false);
-  assert.equal(permissions.canEditChecklist, false);
-  assert.equal(permissions.canEditEvidence, false);
-  assert.equal(permissions.canOpenReview, false);
-  assert.equal(permissions.canManageReviewOwner, false);
+  assert.equal(permissions.canEditEvidence, true);
+  assert.equal("canOpenReview" in permissions, false);
+  assert.equal("canManageReviewOwner" in permissions, false);
 });
 
 test("Deputy keeps operational rights but not CEO-only controls", () => {
   const permissions = taskDetailPermissions({ task, profile: { id: "deputy", name: "Deputy", platformRole: "deputy" } });
   assert.equal(permissions.canManageTaskMeta, true);
-  assert.equal(permissions.canOpenReview, false);
+  assert.equal("canOpenReview" in permissions, false);
   assert.equal(permissions.canManageFinalStatus, false);
-  assert.equal(permissions.canManageReviewOwner, false);
+  assert.equal("canManageReviewOwner" in permissions, false);
   assert.equal(permissions.canCompleteSubIssue, true);
   assert.equal(permissions.canReopenSubIssue, true);
   assert.equal(permissions.canUpdateWorkingStatus, true);
@@ -64,7 +41,7 @@ test("Deputy keeps operational rights but not CEO-only controls", () => {
 test("assigned Founder can work on own task but cannot change planning metadata", () => {
   const permissions = taskDetailPermissions({ task, profile: { id: "founder-1", name: "Founder One", platformRole: "founder" } });
   assert.equal(permissions.canEditBrief, true);
-  assert.equal(permissions.canEditEvidence, false);
+  assert.equal(permissions.canEditEvidence, true);
   assert.equal(permissions.canEditNotes, false);
   assert.equal(permissions.canReportBlocker, true);
   assert.equal(permissions.canUpdateStatus, true);
@@ -80,16 +57,16 @@ test("assigned Founder cannot reparent a Deliverable", () => {
   assert.equal(permissions.canReparentSubIssue, false);
 });
 
-test("unrelated Founder can only close or reopen a Sub-Issue", () => {
+test("unrelated Founder may comment but cannot edit or change a Sub-Issue", () => {
   const permissions = taskDetailPermissions({ task, profile: { id: "founder-2", name: "Founder Two", platformRole: "founder" } });
   assert.equal(permissions.canComment, true);
   assert.equal(permissions.canEditBrief, false);
   assert.equal(permissions.canEditEvidence, false);
   assert.equal(permissions.canEditNotes, false);
   assert.equal(permissions.canReportBlocker, false);
-  assert.equal(permissions.canCompleteSubIssue, true);
-  assert.equal(permissions.canReopenSubIssue, true);
-  assert.equal(permissions.canUpdateStatus, true);
+  assert.equal(permissions.canCompleteSubIssue, false);
+  assert.equal(permissions.canReopenSubIssue, false);
+  assert.equal(permissions.canUpdateStatus, false);
   assert.equal(permissions.canUpdateWorkingStatus, false);
   assert.equal(permissions.canReparentSubIssue, false);
 });
@@ -104,25 +81,25 @@ test("unrelated Founder receives no status right for a Deliverable", () => {
   assert.equal(permissions.canUpdateStatus, false);
 });
 
-test("review owner can perform an active review without receiving task edit rights", () => {
+test("historical review ownership grants no task permissions", () => {
   const permissions = taskDetailPermissions({
     task: { ...deliverableTask, status: "Review", reviewStatus: "requested", scoreFinal: false },
     profile: { id: "reviewer-1", name: "Reviewer", platformRole: "founder" },
   });
-  assert.equal(permissions.canOpenReview, true);
+  assert.equal("canOpenReview" in permissions, false);
   assert.equal(permissions.canEditBrief, false);
 });
 
-test("active and final reviews keep comments open while locking business mutations", () => {
+test("historical reviews do not lock active work", () => {
   for (const reviewTask of [
     { ...task, reviewStatus: "requested", scoreFinal: false },
     { ...task, reviewStatus: "accepted", scoreFinal: true },
   ]) {
     const permissions = taskDetailPermissions({ task: { ...reviewTask, taskType: "deliverable" }, profile: { id: "founder-1", name: "Founder One", platformRole: "founder" } });
     assert.equal(permissions.canComment, true);
-    assert.equal(permissions.canEditBrief, false);
-    assert.equal(permissions.canCreateSubIssue, false);
-    assert.equal(permissions.canUpdateStatus, false);
+    assert.equal(permissions.canEditBrief, true);
+    assert.equal(permissions.canCreateSubIssue, true);
+    assert.equal(permissions.canUpdateStatus, true);
   }
 });
 
@@ -165,22 +142,55 @@ test("active administrator can correct open work without final, review, or creat
 
   assert.equal(permissions.canEditBrief, true);
   assert.equal(permissions.canManageTaskMeta, true);
-  assert.equal(permissions.canUpdateWorkingStatus, true);
+  assert.equal(permissions.canUpdateWorkingStatus, false);
   assert.equal(permissions.canCreateSubIssue, false);
   assert.equal(permissions.canManageFinalStatus, false);
-  assert.equal(permissions.canManageReviewOwner, false);
-  assert.equal(permissions.canOpenReview, false);
+  assert.equal("canManageReviewOwner" in permissions, false);
+  assert.equal("canOpenReview" in permissions, false);
   assert.equal(permissions.canReopenSubIssue, false);
 });
 
 test("status options expose only the role-allowed Sub-Issue transitions", () => {
   const foreignFounder = taskDetailPermissions({ task, profile: { id: "founder-2", name: "Founder Two", platformRole: "founder" } });
-  assert.deepEqual(taskStatusOptionsForPermissions("In Arbeit", foreignFounder, "sub_issue"), ["In Arbeit", "Erledigt"]);
-  assert.deepEqual(taskStatusOptionsForPermissions("Erledigt", foreignFounder, "sub_issue"), ["Erledigt", "Offen"]);
+  assert.deepEqual(taskStatusOptionsForPermissions("In Arbeit", foreignFounder, "sub_issue"), ["In Arbeit"]);
+  assert.deepEqual(taskStatusOptionsForPermissions("Erledigt", foreignFounder, "sub_issue"), ["Erledigt"]);
 
   const ownFounder = taskDetailPermissions({ task, profile: { id: "founder-1", name: "Founder One", platformRole: "founder" } });
   assert.deepEqual(taskStatusOptionsForPermissions("Nacharbeit", ownFounder, "sub_issue"), ["Offen", "In Arbeit", "Blockiert", "Erledigt"]);
 
   const viewer = taskDetailPermissions({ task, profile: { id: "viewer", name: "Viewer", platformRole: "viewer" } });
   assert.deepEqual(taskStatusOptionsForPermissions("Offen", viewer, "sub_issue"), ["Offen"]);
+});
+
+test("assigned Founder can schedule and close own Deliverable despite historical Review fields", () => {
+  const permissions = taskDetailPermissions({
+    task: { ...deliverableTask, status: "Review", reviewStatus: "requested", scoreFinal: true, placement: "backlog" },
+    profile: { id: "founder-1", name: "Founder One", platformRole: "founder" },
+  });
+  assert.equal(permissions.canChangePlacement, true);
+  assert.equal(permissions.canManageFinalStatus, true);
+  assert.equal(permissions.canEditBrief, true);
+  assert.equal(permissions.canPrioritize, false);
+  assert.deepEqual(taskStatusOptionsForPermissions("Review", permissions, "deliverable"), ["Offen", "In Arbeit", "Blockiert", "Erledigt"]);
+});
+
+test("effective Owner rights use profile IDs and fall back only when the assignee is absent", () => {
+  const profile = { id: "founder-2", name: "Founder Two", platformRole: "founder" };
+  const owned = { ...deliverableTask, ownerId: profile.id, placement: "backlog" };
+  assert.equal(taskDetailPermissions({ task: owned, profile }).canChangePlacement, false);
+  assert.equal(taskDetailPermissions({ task: { ...owned, assigneeId: " " }, profile }).canChangePlacement, true);
+  assert.equal(taskDetailPermissions({ task: { ...owned, assigneeId: "", ownerId: "", assignee: profile.name }, profile }).canChangePlacement, false);
+});
+
+test("a completed Deliverable locks updates on its Sub-Issues while discussion stays open", () => {
+  const permissions = taskDetailPermissions({
+    task,
+    parentStatus: "Erledigt",
+    profile: { id: "founder-1", platformRole: "founder" },
+  });
+  assert.equal(permissions.canComment, true);
+  assert.equal(permissions.canEditEvidence, false);
+  assert.equal(permissions.canCompleteSubIssue, false);
+  assert.equal(permissions.canReopenSubIssue, false);
+  assert.deepEqual(taskStatusOptionsForPermissions(task.status, permissions, "sub_issue"), ["In Arbeit"]);
 });

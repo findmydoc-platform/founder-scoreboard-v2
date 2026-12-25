@@ -17,6 +17,7 @@ it("notification delivery keeps real reservations, foreign claims, expiry and ex
   const marker = `synthetic-delivery-${randomUUID()}`;
   const ids: number[] = [];
   const sends: unknown[] = [];
+  let eventId: string | undefined;
   try {
     for (const [name,value] of Object.entries({NEXT_PUBLIC_SUPABASE_URL:local.API_URL,SUPABASE_URL:local.API_URL,
       NEXT_PUBLIC_SUPABASE_ANON_KEY:local.ANON_KEY,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:local.ANON_KEY,SUPABASE_ANON_KEY:local.ANON_KEY,SUPABASE_PUBLISHABLE_KEY:local.ANON_KEY,
@@ -29,8 +30,11 @@ it("notification delivery keeps real reservations, foreign claims, expiry and ex
       if (url.origin !== new URL(local.API_URL).origin) throw new Error("Unexpected external provider in notification parity test");
       return originalFetch(request);
     });
+    const regularEvent = await database.query(`insert into public.founder_events(title,starts_at,audience_mode,reminder_days_before)
+      values($1, now() + interval '1 hour','all',1) returning id`, [marker]);
+    eventId = String(regularEvent.rows[0].id);
     for(let n=0;n<5;n++) {
-      const inserted = await database.query("insert into public.notification_events(type,entity_type,entity_id,title,status) values ('planning_item.rejected','task',$1,'Synthetic notification','pending') returning id",[marker]);
+      const inserted = await database.query("insert into public.notification_events(type,entity_type,entity_id,title,status) values ('event.upcoming','founder_event',$1,'Synthetic reminder','pending') returning id",[eventId]);
       ids.push(Number(inserted.rows[0].id));
     }
     const {authorizeCredentialAction} = await importTestModule("src/lib/credentials/index.ts",{"server-only":{}});
@@ -59,6 +63,7 @@ it("notification delivery keeps real reservations, foreign claims, expiry and ex
   } finally {
     vi.unstubAllGlobals();vi.unstubAllEnvs();
     if(ids.length) {await database.query("delete from public.notification_deliveries where event_id=any($1)",[ids]);await database.query("delete from public.notification_delivery_claims where event_id=any($1)",[ids]);await database.query("delete from public.notification_events where id=any($1)",[ids]);}
+    if (eventId) await database.query("delete from public.founder_events where id=$1", [eventId]);
     await database.end();
   }
 },30000);

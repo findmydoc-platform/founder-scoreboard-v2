@@ -1,3 +1,4 @@
+import { emptyBoardSelection } from "../../helpers/empty-board-selection.mjs";
 import { generateKeyPairSync } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, expect, test, vi } from "vitest";
@@ -205,55 +206,50 @@ test("completed measurements retain late operation aggregates and slow spans aft
 });
 
 
-test("the public Board response distinguishes content reads, avatars, mapping and serialization independently of the header", async () => {
-  const protocol = administratorProtocol({ role: "viewer" }); const records = capture();
+test("the public Board response measures bounded selection independently of the header", async () => {
+  const protocol = administratorProtocol({ role: "viewer" });
+  const records = capture();
   vi.stubEnv("RUNTIME_LOG_DETAIL_PERCENT", "100");
-  const { performance } = await import("node:perf_hooks"); let clock = 0;
+  const { performance } = await import("node:perf_hooks");
+  let clock = 0;
   vi.spyOn(performance, "now").mockImplementation(() => clock);
-  let itemsEntered!: () => void, releaseItems!: () => void;
-  const itemsStarted = new Promise<void>(resolve => { itemsEntered = resolve; });
-  const itemsGate = new Promise<void>(resolve => { releaseItems = resolve; });
-  let projectReadFinished = false, strategyReadFinished = false;
+  let selectionEntered!: () => void, releaseSelection!: () => void;
+  const selectionStarted = new Promise<void>(resolve => { selectionEntered = resolve; });
+  const selectionGate = new Promise<void>(resolve => { releaseSelection = resolve; });
   const authFetch = globalThis.fetch;
   const reads: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), path = new URL(request.url).pathname;
-    if (path === "/rest/v1/rpc/planning_workspace_snapshot") { reads.push(path); projectReadFinished = true; return Response.json({ id: "findmydoc-founder-execution", name: "Synthetic board", scope_revision: "42" }); }
-    if (path === "/rest/v1/active_tasks") { reads.push(path); itemsEntered(); await itemsGate; return Response.json([], { headers: { "content-range": "*/0" } }); }
-    if (path === "/rest/v1/planning_item_strategy") { reads.push(path); strategyReadFinished = true; return Response.json([], { headers: { "content-range": "*/0" } }); }
+    reads.push(path);
+    if (path === "/rest/v1/rpc/planning_board_publication_context") return Response.json({ profile_id: "synthetic-profile", platform_role: "viewer", source_revision: "42" });
+    if (path === "/rest/v1/rpc/planning_deliverable_selection") {
+      selectionEntered();
+      await selectionGate;
+      return Response.json(emptyBoardSelection("Synthetic board"));
+    }
     if (path === "/auth/v1/user" && clock === 0) clock = 25;
-    if (path === "/rest/v1/profiles") { reads.push(path); return Response.json([{ id: "synthetic-profile", name: "Seeded private name", platform_role: "viewer" }], { headers: { "content-range": "0-0/1" } }); }
-    if (path === "/rest/v1/rpc/workspace_access_contexts") return Response.json([{ profileId: "synthetic-profile", linked: false }]);
-    if (path.startsWith("/rest/v1/") && !path.includes("/rpc/")) { reads.push(path); return Response.json([], { headers: { "content-range": "*/0" } }); }
     return authFetch(request);
   });
-  const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {}, "next/cache": { unstable_cache: (load: () => unknown) => load } });
-  const pending = GET(protocol.request("/api/planning-board-data?private=seeded-private"));
-  await itemsStarted;
-  // Drain the other reads' promise continuations while the item response stays held.
-  await new Promise<void>(resolve => setImmediate(resolve));
-  try {
-    expect(projectReadFinished).toBe(true);
-    expect(strategyReadFinished).toBe(true);
-  } finally {
-    clock = 225;
-    releaseItems();
-  }
+  const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
+  const scope = encodeURIComponent(JSON.stringify({ filters: {} }));
+  const pending = GET(protocol.request(`/api/planning-board-data?scope=${scope}&private=seeded-private`));
+  await Promise.race([selectionStarted, pending.then(() => { throw new Error("Kanban returned before the selected read"); })]);
+  clock = 225;
+  releaseSelection();
   const response = await pending;
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ model: { project: { name: "Synthetic board" } }, headerData: { quickLinks: { state: "idle" } }, currentProfile: { platformRole: "viewer" } });
+  expect(await response.json()).toMatchObject({ model: { project: { name: "Synthetic board" }, board: { cardIds: [] } }, headerData: { quickLinks: { state: "idle" } }, currentProfile: { platformRole: "viewer" } });
   const completion = records().find(record => record.event === "request.completed");
-  for (const operation of ["board.authorization", "board.load", "board.profiles", "board.items", "board.strategy", "board.raci", "board.links", "board.sprints", "board.relationships", "board.preferences", "board.avatars", "board.map", "response.prepare"]) {
+  for (const operation of ["board.authorization", "board.load", "board.selection", "response.prepare"]) {
     expect(completion.phaseAggregates[operation]?.operation?.[0], operation).toBe(1);
   }
   expect(completion.phaseAggregates["board.header"]).toBeUndefined();
-  expect(completion.phaseAggregates["board.items"].operation).toEqual([1, 200, 200]);
-  expect(completion.phaseAggregates["board.project"].operation).toEqual([2, 0, 0]);
-  expect(completion.phaseAggregates["board.strategy"].operation).toEqual([1, 0, 0]);
-  expect([...completion.phases, ...completion.slowestPhases]).toContainEqual(expect.objectContaining({ operation: "board.items", offsetMs: 25, durationMs: 200 }));
-  expect(reads.filter(path => path === "/rest/v1/active_tasks")).toHaveLength(1);
-  expect(reads.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot")).toHaveLength(2);
-  expect(JSON.stringify(records())).not.toMatch(/seeded-private|Seeded private name|synthetic-profile/);
+  expect(completion.phaseAggregates["board.selection"].operation).toEqual([1, 200, 200]);
+  expect([...completion.phases, ...completion.slowestPhases]).toContainEqual(expect.objectContaining({ operation: "board.selection", offsetMs: 25, durationMs: 200 }));
+  expect(reads.filter(path => path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(1);
+  expect(reads).not.toContain("/rest/v1/active_tasks");
+  expect(reads).not.toContain("/rest/v1/rpc/planning_workspace_snapshot");
+  expect(JSON.stringify(records())).not.toMatch(/seeded-private|synthetic-profile/);
 });
 
 
@@ -334,7 +330,7 @@ test("late slow HTTP observations retain their completed ancestor chain in compa
   const { observeRuntimeRoute, observeRuntimePhase, observeProviderHttp } = await importTestModule("src/lib/runtime-logging/index.ts", { "server-only": {} });
   await observeRuntimeRoute("planning.board", new Request("https://example.test/"), async () => {
     for (let index = 0; index < 80; index++) await observeRuntimePhase("supabase.user", async () => { clock++; });
-    await observeRuntimePhase("board.load", () => observeRuntimePhase("board.sprints", () =>
+    await observeRuntimePhase("board.load", () => observeRuntimePhase("board.links", () =>
       observeRuntimePhase("supabase.db.planning.read", async () => {
         await observeProviderHttp("workspace.dispatch.prepare", async () => { clock += 400; return Response.json({}); });
         await observeProviderHttp("supabase.db.planning.read", async () => { clock += 30; return Response.json({}); });
@@ -350,9 +346,9 @@ test("late slow HTTP observations retain their completed ancestor chain in compa
   const prepare = chain.find((phase: { operation: string }) => phase.operation === "workspace.dispatch.prepare");
   const sdk = chain.find((phase: { id: string }) => phase.id === prepare.parentId);
   expect(sdk).toMatchObject({ operation: "supabase.db.planning.read", kind: "operation", offsetMs: 80, durationMs: 450 });
-  const sprint = chain.find((phase: { id: string }) => phase.id === sdk.parentId);
-  expect(sprint).toMatchObject({ operation: "board.sprints", offsetMs: 80, durationMs: 450 });
-  expect(chain.find((phase: { id: string }) => phase.id === sprint.parentId)).toMatchObject({ operation: "board.load", durationMs: 450 });
+  const links = chain.find((phase: { id: string }) => phase.id === sdk.parentId);
+  expect(links).toMatchObject({ operation: "board.links", offsetMs: 80, durationMs: 450 });
+  expect(chain.find((phase: { id: string }) => phase.id === links.parentId)).toMatchObject({ operation: "board.load", durationMs: 450 });
   expect(record.completeness).toMatchObject({ slowChainsComplete: true, slowChainsTruncated: true });
   expect(chain.length).toBeLessThanOrEqual(32);
 });

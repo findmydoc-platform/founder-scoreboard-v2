@@ -8,7 +8,7 @@ import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { itemPageHeaderData, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../tests/helpers/task-detail-page-browser-fixture";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 
-const teammate = { ...itemPageProfile, id: "independent-team-member", name: "Bea Team", platformRole: "founder" as const, weeklyCapacity: 37, persistenceBasis: { platform_role: "founder", org_role: "", weekly_capacity: 37 } };
+const teammate = { ...itemPageProfile, id: "independent-team-member", name: "Bea Team", platformRole: "founder" as const, orgRole: "Operations", persistenceBasis: { platform_role: "founder", org_role: "Operations" } };
 
 function ReceiptProbe() {
   const state = usePlanningBusinessState();
@@ -74,10 +74,10 @@ export const PeopleAndCeoEditingRemainAvailableWhenMetricsFail: Story = {
     const card = canvas.getByRole("heading", { name: "Bea Team" }).closest("article");
     if (!card) throw new Error("Team member card is missing");
     await expect(within(card).queryByText("0", { exact: true })).not.toBeInTheDocument();
-    await expect(within(card).queryByText("0h", { exact: true })).not.toBeInTheDocument();
+    await expect(within(card).getAllByText("–", { exact: true })).toHaveLength(2);
     await userEvent.click(within(card).getByRole("button", { name: "Bea Team bearbeiten" }));
     const dialog = within(await canvas.findByRole("dialog", { name: "Bea Team bearbeiten" }));
-    await expect(dialog.getByRole("spinbutton", { name: "Kapazität" })).toHaveValue(37);
+    await expect(dialog.getByRole("textbox", { name: "Rolle im Team" })).toHaveValue("Operations");
     await expect(canvas.getByLabelText("Broad Team reads")).toHaveTextContent(/^0$/);
   },
 };

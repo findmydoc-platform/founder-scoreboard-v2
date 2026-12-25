@@ -2,7 +2,7 @@ import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import type { Task } from "@/lib/types";
 import type { PlanningReadCoverage } from "./planning-read-scopes";
 export function backlogModelCoverage(model: BacklogModel): PlanningReadCoverage {
-  return { tasks: model.coverage?.items || "partial", profiles: model.coverage?.people || "partial", sprints: model.coverage?.sprints || "partial", sprintCommitments: model.coverage?.commitments || "partial" };
+  return { tasks: model.coverage?.items || "partial", profiles: model.coverage?.people || "partial" };
 }
 export function backlogOmittedFields(model: BacklogModel): (keyof Task)[] {
   const omitted: (keyof Task)[] = ["dependsOn"];

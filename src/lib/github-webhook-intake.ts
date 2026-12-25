@@ -6,6 +6,10 @@ import { normalizeGitHubRepository } from "./github-repositories";
 export const githubWebhookMaxPayloadBytes = 2 * 1024 * 1024;
 
 const deliveryIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+export function validGitHubDeliveryId(id: unknown): id is string {
+  return typeof id === "string" && deliveryIdPattern.test(id);
+}
+
 const issueCommentActions = new Set(["created", "edited", "deleted"]);
 const planningEventNames = new Set(["issues", "sub_issues", "issue_dependencies", "projects_v2_item"]);
 const issuePlanningActions = new Set([
@@ -155,6 +159,12 @@ function allowedRepository(repository: NormalizedRepository | null) {
   return Boolean(repository && normalizeGitHubRepository(repository.fullName));
 }
 
+function projectOptionId(value: unknown) {
+  const option = isJsonObject(value) ? value : null;
+  const id = boundedText(option?.id, 100);
+  return id && /^[A-Za-z0-9_-]+$/u.test(id) ? id : null;
+}
+
 function planningChangedFields(payload: JsonObject, eventName: string, action: string) {
   const changes = changedFieldNames(payload.changes);
   if (eventName === "issues") {
@@ -167,6 +177,14 @@ function planningChangedFields(payload: JsonObject, eventName: string, action: s
     if (action === "field_added" || action === "field_removed") {
       const field = isJsonObject(payload.field) ? boundedText(payload.field.name, 120) : null;
       return field ? [`issue_field:${field}`] : [];
+    }
+  }
+  if (eventName === "projects_v2_item" && action === "edited" && isJsonObject(payload.changes)) {
+    const field = payload.changes.field_value;
+    if (isJsonObject(field) && field.field_type === "single_select") {
+      const from = projectOptionId(field.from);
+      const to = projectOptionId(field.to);
+      if (from && to && from !== to) return ["field_value", `select_from:${from}`, `select_to:${to}`];
     }
   }
   if (eventName === "sub_issues") return ["parentTaskId"];
@@ -198,7 +216,7 @@ export function normalizeGitHubIssueWebhook({
 
   const deliveryId = boundedText(headers.deliveryId, 128);
   const eventName = boundedText(headers.eventName, 64)?.toLowerCase() || null;
-  if (!deliveryId || !deliveryIdPattern.test(deliveryId) || !eventName) {
+  if (!validGitHubDeliveryId(deliveryId) || !eventName) {
     return rejected(400, "github_webhook_invalid_headers", "GitHub webhook headers are invalid.");
   }
 

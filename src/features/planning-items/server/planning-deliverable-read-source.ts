@@ -1,44 +1,48 @@
 import "server-only";
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "@/features/planning/model/planning-board-query";
-import { loadPlanningWorkspaceModel, mapPlanningItemRows, mapPlanningProject, planningProjectId, planningProfileSelect } from "./planning-workspace-read-source";
+import { mapPlanningItemRows, mapPlanningProject } from "./planning-workspace-read-source";
 import { compactPlanningCard, planningCardOmittedFields } from "./planning-card-summary";
 import { withWorkspaceProfileAvatars } from "./workspace-profile-avatars";
 import { mapProfile, mapProfileUiPreference } from "@/lib/planning-profile-mappers";
-import { mapSprint } from "@/lib/planning-sprint-mappers";
 import { mapTaskRelation } from "@/lib/planning-row-mappers";
-import type { DbProfile, DbProfileUiPreference, DbSprint, DbTask, DbTaskRelation } from "@/lib/planning-row-types";
-import { taskStatuses } from "@/lib/status";
-import { strategicPlanningStatuses } from "@/features/tasks/model/planning-item-capabilities";
-import type { Task, TaskStatus } from "@/lib/types";
+import type { DbProfile, DbProfileUiPreference, DbTask, DbTaskRelation } from "@/lib/planning-row-types";
+import { DELIVERY_STATUSES, normalizeDeliveryStatus } from "@/lib/status";
+import type { Profile, Task, TaskStatus } from "@/lib/types";
 import type { PlanningWorkspaceLoadContext, PlanningWorkspaceLoadResult } from "../model/planning-workspace-model";
 import { observeRuntimePhase } from "@/lib/runtime-logging";
 import type { PlanningBoardColumnOutcome, PlanningBoardOutcome, PlanningBoardFailureFrame, PlanningBoardQueryLoadResult, PlanningBoardSummaryOutcome } from "@/features/planning/model/planning-board-delivery";
 import type { PlanningBoardSummaryFrame, PlanningBoardSummaryLoadResult, PlanningBoardSummaryRequest } from "@/features/planning/model/planning-board-summaries";
-import { isHttpUrl } from "@/lib/planning-task-mappers";
 import { planningAttentionSignalsFromIds, type TaskAttentionSignal } from "@/features/tasks/model/task-attention-signals";
 
 type Selection = {
   status: "ready" | "forbidden" | "staleContinuation";
   source_revision: string; evaluated_at: string; temporal_key: string; valid_until: string | null;
   project: Parameters<typeof mapPlanningProject>[0]; rows: DbTask[]; card_ids: string[]; context_ids: string[];
-  profiles: DbProfile[]; sprints: DbSprint[]; preferences: DbProfileUiPreference[]; relationships: DbTaskRelation[];
+  profiles: DbProfile[]; preferences: DbProfileUiPreference[]; relationships: DbTaskRelation[];
   columns: Record<TaskStatus, { total: number }>;
   metrics: { total: number; open: number; done: number; blocked: number };
-  level_totals: { epic: number; initiative: number; deliverable: number };
+  level_totals: { deliverable: number };
   personal_children: Record<string, string[]>;
   workstreams: string[]; initiative_options: Array<{ id: string; title: string }>;
-  epic_options?: Array<{ id: string; title: string }>;
-  status_options?: TaskStatus[];
   workspace_revision: { activeTaskCount: number; latestUpdatedAt: string };
 };
 type Cursor = { offset: number; source: string; evaluatedAt: string; temporalKey: string; validUntil: string | null; authorityDeadline: number | null; binding: string };
 type ChildProgress = NonNullable<import("@/features/planning/model/planning-board-query").PlanningBoardResult["childProgressById"][string]>;
 type SummaryBasis = { readId: string; query: ReturnType<typeof normalizePlanningBoardQuery>; cardIds: string[]; source: string; evaluatedAt: string; temporalKey: string; validUntil: string | null; authorityDeadline: number | null };
-const statuses: TaskStatus[] = [...taskStatuses, "Pausiert"];
 const selectedOmittedFields: readonly (keyof Task)[] = [...planningCardOmittedFields, "dependsOn", "evidenceLink"];
+
+function mapSelectedCards(rows: DbTask[], people: Profile[]) {
+  return mapPlanningItemRows(rows, people, [], [], []).map(task => compactPlanningCard(
+    task.taskType === "deliverable"
+      ? { ...task, status: normalizeDeliveryStatus(task.status) }
+      : task,
+    selectedOmittedFields,
+  ));
+}
 
 async function readSourceRevision(supabase: SupabaseClient, context: PlanningWorkspaceLoadContext) {
   if (context.publicationSource) {
@@ -64,7 +68,7 @@ async function loadSelectedSummaries(supabase: SupabaseClient, context: Planning
   const result = await observeRuntimePhase("board.summaries", () => context.signal ? read.abortSignal(context.signal) : read);
   if (result.error || !result.data) return { status: result.status === 401 || result.status === 403 ? "forbidden" as const : "unavailable" as const };
   const summary = result.data as { status: string; source_revision: string; evaluated_at: string; child_progress: Record<string, ChildProgress>;
-    attention_inputs: Record<string, { signal_ids: string[]; evidence_required: boolean; evidence_urls: string[] }> };
+    attention_inputs: Record<string, { signal_ids: string[] }> };
   if (summary.status === "forbidden" || summary.status === "staleContinuation") return { status: summary.status };
   if (summary.status !== "ready" || summary.source_revision !== selected.source_revision
     || Date.parse(summary.evaluated_at) !== Date.parse(selected.evaluated_at)
@@ -78,11 +82,8 @@ async function loadSelectedSummaries(supabase: SupabaseClient, context: Planning
   for (const id of selected.card_ids) {
     const input = summary.attention_inputs?.[id];
     if (!input || !Array.isArray(input.signal_ids) || input.signal_ids.some(value => typeof value !== "string")
-      || new Set(input.signal_ids).size !== input.signal_ids.length || typeof input.evidence_required !== "boolean"
-      || !Array.isArray(input.evidence_urls) || input.evidence_urls.some(value => typeof value !== "string")) return { status: "unavailable" };
-    const ids = [...input.signal_ids];
-    if (input.evidence_required && !input.evidence_urls.some(isHttpUrl)) ids.push("evidence-missing");
-    const signals = planningAttentionSignalsFromIds(ids);
+      || new Set(input.signal_ids).size !== input.signal_ids.length) return { status: "unavailable" };
+    const signals = planningAttentionSignalsFromIds(input.signal_ids);
     if (!signals) return { status: "unavailable" };
     attention[id] = signals;
   }
@@ -101,43 +102,14 @@ function summaryRequest(context: PlanningWorkspaceLoadContext, basis: SummaryBas
   return { token: Buffer.from(JSON.stringify({ ...basis, binding: signSummary(context, basis) })).toString("base64url"), cardIds: basis.cardIds, status: "loading" };
 }
 
-async function loadSelectedTableRisks(supabase: SupabaseClient, context: PlanningWorkspaceLoadContext, basis: SummaryBasis): Promise<
-  | { status: "ready"; risks: import("@/features/planning/model/planning-table-result").PlanningTableRiskFrame["risksById"] }
-  | { status: "forbidden" | "staleContinuation" | "unavailable" }
-> {
-  const read = supabase.rpc("planning_table_risks", { p_actor_profile_id: context.actorProfileId, p_selected_ids: basis.cardIds,
-    p_source_revision: basis.source, p_evaluated_at: basis.evaluatedAt, p_valid_until: basis.validUntil });
-  const result = await observeRuntimePhase("table.risks", () => context.signal ? read.abortSignal(context.signal) : read);
-  if (result.error || !result.data) return { status: result.status === 401 || result.status === 403 ? "forbidden" : "unavailable" };
-  const value = result.data as { status: string; source_revision: string; evaluated_at: string;
-    relations: Record<string, { waitsOn: number; blocks: number; hasOpenWait: boolean }>;
-    attention_inputs: Record<string, { signal_ids: string[]; evidence_required: boolean; evidence_urls: string[] }> };
-  if (value.status === "forbidden" || value.status === "staleContinuation") return { status: value.status };
-  if (value.status !== "ready" || value.source_revision !== basis.source || Date.parse(value.evaluated_at) !== Date.parse(basis.evaluatedAt)) return { status: "unavailable" };
-  const risks: import("@/features/planning/model/planning-table-result").PlanningTableRiskFrame["risksById"] = {};
-  for (const id of basis.cardIds) {
-    const input = value.attention_inputs?.[id], relations = value.relations?.[id];
-    if (!input || !relations || ![relations.waitsOn, relations.blocks].every(count => Number.isSafeInteger(count) && count >= 0)
-      || typeof relations.hasOpenWait !== "boolean" || relations.hasOpenWait && relations.waitsOn === 0
-      || !Array.isArray(input.signal_ids) || input.signal_ids.some(signal => typeof signal !== "string") || new Set(input.signal_ids).size !== input.signal_ids.length
-      || typeof input.evidence_required !== "boolean" || !Array.isArray(input.evidence_urls) || input.evidence_urls.some(url => typeof url !== "string")) return { status: "unavailable" };
-    const ids = [...input.signal_ids];
-    if (input.evidence_required && !input.evidence_urls.some(isHttpUrl)) ids.push("evidence-missing");
-    const attention = planningAttentionSignalsFromIds(ids);
-    if (!attention || attention.some(signal => signal.id === "waiting") !== relations.hasOpenWait) return { status: "unavailable" };
-    risks[id] = { attention, ...relations };
-  }
-  return { status: "ready", risks };
-}
-
 export async function loadPlanningDeliverableSummaries(supabase: SupabaseClient, context: PlanningWorkspaceLoadContext, token: string): Promise<PlanningBoardSummaryLoadResult> {
   if (!context.authorized) return { status: "forbidden" };
   let basis: SummaryBasis;
   try {
     if (token.length > 90000) return { status: "staleContinuation" };
     const { binding, ...parsed } = JSON.parse(Buffer.from(token, "base64url").toString("utf8"));
-    if (typeof parsed.readId !== "string" || !parsed.readId || !parsed.query || !Array.isArray(parsed.cardIds)
-      || parsed.cardIds.length > taskStatuses.length * 20 || parsed.cardIds.some((id: unknown) => typeof id !== "string" || !id || id.length > 512)
+    if (typeof parsed.readId !== "string" || !parsed.readId || parsed.query?.view !== "board" || parsed.query?.level !== "deliverable" || parsed.query?.parentId !== "all" || !Array.isArray(parsed.cardIds)
+      || parsed.cardIds.length > DELIVERY_STATUSES.length * 20 || parsed.cardIds.some((id: unknown) => typeof id !== "string" || !id || id.length > 512)
       || new Set(parsed.cardIds).size !== parsed.cardIds.length || typeof parsed.source !== "string" || typeof parsed.temporalKey !== "string"
       || !Number.isFinite(Date.parse(parsed.evaluatedAt)) || !(parsed.validUntil === null || typeof parsed.validUntil === "string" && Number.isFinite(Date.parse(parsed.validUntil)))
       || !(parsed.authorityDeadline === null || typeof parsed.authorityDeadline === "number" && Number.isFinite(parsed.authorityDeadline))
@@ -148,17 +120,6 @@ export async function loadPlanningDeliverableSummaries(supabase: SupabaseClient,
   if (basis.authorityDeadline !== null && basis.authorityDeadline <= Date.now()) return { status: "forbidden" };
   if (basis.validUntil && Date.parse(basis.validUntil) <= Date.now()) return { status: "staleContinuation" };
   try {
-    if (basis.query.view === "table") {
-      const result = await loadSelectedTableRisks(supabase, context, basis);
-      if (result.status !== "ready") return result;
-      const fence = await readSourceRevision(supabase, context);
-      if (fence.error || typeof fence.data !== "string") return { status: fence.status === 401 || fence.status === 403 ? "forbidden" : "unavailable" };
-      if (basis.authorityDeadline !== null && basis.authorityDeadline <= Date.now()) return { status: "forbidden" };
-      if (fence.data !== basis.source || basis.validUntil && Date.parse(basis.validUntil) <= Date.now()) return { status: "staleContinuation" };
-      return { status: "ready", summaries: { kind: "table-risks", readId: basis.readId, token, cardIds: basis.cardIds,
-        scopeRevision: basis.source, queryRevision: createHash("sha256").update(JSON.stringify([basis.source, basis.temporalKey])).digest("hex"),
-        observedAt: basis.evaluatedAt, validUntil: basis.validUntil, authorityDeadline: basis.authorityDeadline, risksById: result.risks } };
-    }
     const result = await loadSelectedSummaries(supabase, context, { card_ids: basis.cardIds, source_revision: basis.source, evaluated_at: basis.evaluatedAt, valid_until: basis.validUntil });
     if (result.status !== "ready") return result;
     const fence = await readSourceRevision(supabase, context);
@@ -177,7 +138,7 @@ async function resolveQuery(supabase: SupabaseClient, context: PlanningWorkspace
   const input = context.query || {};
   let query = normalizePlanningBoardQuery(input);
   let preferenceRevision: string | undefined;
-  if (!input.continuation && (!input.filters || !input.view)) {
+  if (!input.continuation && !input.filters) {
     const version = await readSourceRevision(supabase, context);
     if (version.error || typeof version.data !== "string") return { status: version.status === 401 || version.status === 403 ? "forbidden" : "unavailable" };
     preferenceRevision = version.data;
@@ -185,32 +146,8 @@ async function resolveQuery(supabase: SupabaseClient, context: PlanningWorkspace
     const preferenceResult = await (context.signal ? preferenceRead.abortSignal(context.signal) : preferenceRead).maybeSingle();
     if (preferenceResult.error) return { status: "unavailable" };
     const preference = preferenceResult.data ? mapProfileUiPreference(preferenceResult.data as DbProfileUiPreference) : undefined;
-    const filters = preference && { ...preference.planningFilters, ...(preference.defaultWorkspace === "mine" ? { assignee: "Alle", quick: [...preference.planningFilters.quick, "mine"] } : {}) };
-    if (!input.view && preference?.defaultTaskView === "gantt") {
-      if (preference.profileId !== context.actorProfileId) return { status: "unavailable" };
-      // This is only the admitted mount context; selected Gantt data starts in its visible client owner.
-      const projectRead = supabase.from("projects").select("id,name,range_label,review_objection_window_hours").eq("id", planningProjectId);
-      const selfRead = supabase.from("profiles").select(planningProfileSelect).eq("id", context.actorProfileId || "");
-      const [project, self] = await Promise.all([
-        (context.signal ? projectRead.abortSignal(context.signal) : projectRead).single<Parameters<typeof mapPlanningProject>[0]>(),
-        (context.signal ? selfRead.abortSignal(context.signal) : selfRead).single<DbProfile>(),
-      ]);
-      if (project.error || !project.data || project.data.id !== planningProjectId || typeof project.data.name !== "string"
-        || self.error || !self.data || self.data.id !== context.actorProfileId || typeof self.data.name !== "string") return { status: "unavailable" };
-      const publication = await readSourceRevision(supabase, context);
-      if (publication.error || publication.data !== preferenceRevision || context.signal?.aborted) return { status: "unavailable" };
-      if (context.authorityDeadline !== undefined && context.authorityDeadline <= Date.now()) return { status: "forbidden" };
-      return { status: "ready", authorityDeadline: context.authorityDeadline, model: {
-        revision: preferenceRevision, scopeRevision: preferenceRevision, project: mapPlanningProject(project.data),
-        items: [], people: [mapProfile(self.data)], sprints: [], relationships: [], preferences: [{ ...preference, planningFilters: normalizePlanningBoardQuery({ ...input, filters: input.filters || filters }).filters }],
-        coverage: { items: "partial", people: "partial", sprints: "partial", relationships: "partial", preferences: "partial", strategies: "partial", raci: "partial", links: "partial", blockers: "partial" },
-      } };
-    }
-    query = normalizePlanningBoardQuery({ ...input, view: input.view || (preference?.defaultTaskView === "table" ? "table" : preference?.defaultTaskView && preference.defaultTaskView !== "board" ? "complete" : "board"), filters: input.filters || filters });
-    if (query.view === "complete") {
-      const complete = await loadPlanningWorkspaceModel(supabase, { ...context, query });
-      return complete.status === "ready" && complete.model.scopeRevision !== preferenceRevision ? { status: "unavailable" as const } : complete;
-    }
+    if (preference && preference.profileId !== context.actorProfileId) return { status: "unavailable" };
+    query = normalizePlanningBoardQuery({ ...input, filters: preference?.planningFilters });
   }
   return { status: "query" as const, query, preferenceRevision };
 }
@@ -230,10 +167,9 @@ async function loadSelectedPlanningPage(supabase: SupabaseClient, context: Plann
   const input = context.query || {};
   const { query, preferenceRevision } = resolved;
   const queryKey = planningBoardQueryKey(query);
-  const tableView = query.view === "table";
-  const allowedStatuses: readonly TaskStatus[] = query.level === "deliverable" ? statuses : strategicPlanningStatuses;
-  const column = tableView ? undefined : input.column || (input.continuation ? "Erledigt" : query.filters.status !== "Alle" && statuses.includes(query.filters.status as TaskStatus) ? query.filters.status as TaskStatus : "Offen");
-  if (tableView ? Boolean(input.column) : !column || !allowedStatuses.includes(column)) return { status: "staleContinuation" };
+  const column = input.column || (input.continuation ? "Erledigt"
+    : DELIVERY_STATUSES.find(status => status === query.filters.status) || "Offen");
+  if (!DELIVERY_STATUSES.some(status => status === column)) return { status: "staleContinuation" };
   const sign = cursorSigner(context, query, column);
   let cursor: Cursor | undefined;
   if (input.continuation) {
@@ -255,7 +191,7 @@ async function loadSelectedPlanningPage(supabase: SupabaseClient, context: Plann
   context = { ...context, authorityDeadline: authorityDeadline ?? undefined,
     signal: context.signal && deadlineSignal ? AbortSignal.any([context.signal, deadlineSignal]) : context.signal || deadlineSignal };
   const read = supabase.rpc("planning_deliverable_selection", {
-    p_actor_profile_id: context.actorProfileId, p_query: { ...query, ...(context.structureParentId ? { structureParentId: context.structureParentId } : {}) }, p_column: column ?? null, p_offset: cursor?.offset || 0,
+    p_actor_profile_id: context.actorProfileId, p_query: query, p_column: column ?? null, p_offset: cursor?.offset || 0,
     p_limit: Math.min(20, Math.max(1, Math.trunc(Number(input.limit) || 20))), p_source_revision: cursor?.source || null, p_evaluated_at: cursor?.evaluatedAt || null,
   });
   const result = await observeRuntimePhase("board.selection", () => context.signal ? read.abortSignal(context.signal) : read);
@@ -268,16 +204,13 @@ async function loadSelectedPlanningPage(supabase: SupabaseClient, context: Plann
     || !(selected.valid_until === null || typeof selected.valid_until === "string" && Number.isFinite(Date.parse(selected.valid_until)))
     || !Array.isArray(selected.workstreams) || selected.workstreams.some(value => typeof value !== "string")
     || !Array.isArray(selected.initiative_options) || selected.initiative_options.some(value => !value || typeof value.id !== "string" || typeof value.title !== "string")
-    || query.level === "initiative" && (!Array.isArray(selected.epic_options) || selected.epic_options.some(value => !value || typeof value.id !== "string" || typeof value.title !== "string"))
     || !selected.columns || !selected.metrics) return { status: "unavailable" };
   if (cursor && (cursor.source !== selected.source_revision || cursor.temporalKey !== selected.temporal_key)) return { status: "staleContinuation" };
   if (preferenceRevision && preferenceRevision !== selected.source_revision) return { status: "unavailable" };
-  if (tableView && (!Array.isArray(selected.status_options) || new Set(selected.status_options).size !== selected.status_options.length
-    || selected.status_options.some(status => !statuses.includes(status)))) return { status: "unavailable" };
   const avatarController = new AbortController();
   const avatarSignal = context.signal ? AbortSignal.any([context.signal, avatarController.signal]) : avatarController.signal;
   const peopleRead = withWorkspaceProfileAvatars(selected.profiles.map(mapProfile), supabase, avatarSignal);
-  const summaries = tableView ? null : await loadSelectedSummaries(supabase, context, selected);
+  const summaries = await loadSelectedSummaries(supabase, context, selected);
   if (authorityDeadline !== null && authorityDeadline <= Date.now() || summaries?.status === "forbidden") {
     avatarController.abort();
     return { status: "forbidden" };
@@ -302,26 +235,12 @@ async function loadSelectedPlanningPage(supabase: SupabaseClient, context: Plann
   const content = {
     revision: selected.workspace_revision.latestUpdatedAt, scopeRevision: selected.source_revision, query, queryRevision: revision,
     project: mapPlanningProject(selected.project),
-    items: mapPlanningItemRows(selected.rows, people, [], [], []).map(task => compactPlanningCard(task, selectedOmittedFields)),
-    people, sprints: selected.sprints.map(mapSprint), preferences: selected.preferences.map(mapProfileUiPreference),
+    items: mapSelectedCards(selected.rows, people),
+    people, preferences: selected.preferences.map(mapProfileUiPreference),
     relationships: selected.relationships.map(mapTaskRelation), blockers: [], taskOmittedFields: selectedOmittedFields,
-    coverage: { items: "partial", people: "complete", sprints: "complete", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
+    coverage: { items: "partial", people: "complete", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
   } satisfies import("../model/planning-workspace-model").PlanningWorkspaceModel;
-  if (tableView) {
-    const next = (cursor?.offset || 0) + selected.card_ids.length, total = selected.metrics.total;
-    const basis = { offset: next, source: selected.source_revision, evaluatedAt: selected.evaluated_at, temporalKey: selected.temporal_key, validUntil: selected.valid_until, authorityDeadline };
-    return { status: "ready", authorityDeadline: authorityDeadline ?? undefined, model: { ...content,
-      table: { query, queryKey, revision, observedAt: selected.evaluated_at, validUntil: selected.valid_until,
-        rowIds: selected.card_ids, statusOptions: selected.status_options, page: { total, loaded: selected.card_ids.length, completeness: next >= total ? "complete" : "partial",
-          continuation: next < total ? Buffer.from(JSON.stringify({ ...basis, binding: sign(basis) })).toString("base64url") : null },
-        metrics: selected.metrics, workstreams: selected.workstreams, initiativeOptions: selected.initiative_options,
-        summaryRequests: selected.card_ids.length ? [request] : [],
-        risksById: Object.fromEntries(selected.card_ids.map(id => [id, null])),
-        workspaceRevision: selected.workspace_revision },
-    } };
-  }
-  if (!summaries) return { status: "unavailable" };
-  const columns = Object.fromEntries(statuses.map(status => {
+  const columns = Object.fromEntries(DELIVERY_STATUSES.map(status => {
     const total = selected.columns[status]?.total;
     const loaded = status === column ? selected.card_ids.length : 0;
     const next = (cursor?.offset || 0) + loaded;
@@ -332,10 +251,9 @@ async function loadSelectedPlanningPage(supabase: SupabaseClient, context: Plann
   return { status: "ready", authorityDeadline: authorityDeadline ?? undefined, model: {
     ...content,
     board: { query, column, queryKey, revision, observedAt: selected.evaluated_at, validUntil: selected.valid_until,
-      cardIds: selected.card_ids, columns, metrics: selected.metrics, levelTotals: selected.level_totals,
+      cardIds: selected.card_ids, columns, metrics: selected.metrics, levelTotals: { deliverable: selected.level_totals.deliverable },
       summaryRequests: selected.card_ids.length ? [{ ...request, status: summaries.status === "ready" ? "current" : "unavailable" }] : [],
       workstreams: selected.workstreams, initiativeOptions: selected.initiative_options,
-      epicOptions: query.level === "initiative" ? selected.epic_options : undefined,
       childProgressById: summaries.status === "ready" ? summaries.progress : Object.fromEntries(selected.card_ids.map(id => [id, null])),
       attentionById: summaries.status === "ready" ? summaries.attention : Object.fromEntries(selected.card_ids.map(id => [id, null])),
       viewerOpenSubIssueIdsByDeliverableId: selected.personal_children, workspaceRevision: selected.workspace_revision },
@@ -359,11 +277,6 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
     const resolved = await resolveQuery(supabase, bound);
     if (resolved.status !== "query") { cleanup(); return resolved; }
     const { query, preferenceRevision } = resolved;
-    if (query.view === "table") {
-      const result = await loadSelectedPlanningPage(supabase, bound, resolved);
-      cleanup(); return result;
-    }
-    const visibleStatuses: readonly TaskStatus[] = query.level === "deliverable" ? taskStatuses : strategicPlanningStatuses;
     const limit = Math.min(20, Math.max(1, Math.trunc(Number(context.query?.limit) || 20)));
     const planRead = supabase.rpc("planning_deliverable_query_plan", { p_actor_profile_id: context.actorProfileId, p_query: query, p_limit: limit });
     const result = await observeRuntimePhase("board.selection", () => planRead.abortSignal(controller.signal));
@@ -372,16 +285,15 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
     if (plan.status === "forbidden") { cleanup(); return { status: "forbidden" }; }
     if (plan.status !== "ready" || !plan.project?.id || typeof plan.source_revision !== "string" || !Number.isFinite(Date.parse(plan.evaluated_at))
       || typeof plan.temporal_key !== "string" || !(plan.valid_until === null || Number.isFinite(Date.parse(plan.valid_until)))
-      || !Array.isArray(plan.profiles) || !Array.isArray(plan.sprints) || !Array.isArray(plan.preferences)
+      || !Array.isArray(plan.profiles) || !Array.isArray(plan.preferences)
       || !Array.isArray(plan.workstreams) || plan.workstreams.some(value => typeof value !== "string")
       || !Array.isArray(plan.initiative_options) || plan.initiative_options.some(value => !value || typeof value.id !== "string" || typeof value.title !== "string")
-      || query.level === "initiative" && (!Array.isArray(plan.epic_options) || plan.epic_options.some(value => !value || typeof value.id !== "string" || typeof value.title !== "string"))
-      || statuses.some(status => !Number.isSafeInteger(plan.columns?.[status]?.total) || plan.columns[status].total < 0 || !Array.isArray(plan.columns[status].ids)
+      || DELIVERY_STATUSES.some(status => !Number.isSafeInteger(plan.columns?.[status]?.total) || plan.columns[status].total < 0 || !Array.isArray(plan.columns[status].ids)
         || plan.columns[status].ids.some(id => typeof id !== "string") || new Set(plan.columns[status].ids).size !== plan.columns[status].ids.length
-        || plan.columns[status].ids.length !== (visibleStatuses.includes(status) ? Math.min(limit, plan.columns[status].total) : 0))
-      || !plan.metrics || !plan.level_totals || !plan.workspace_revision || !plan.personal_children) { cleanup(); return { status: "unavailable" }; }
+        || plan.columns[status].ids.length !== Math.min(limit, plan.columns[status].total))
+      || !plan.metrics || !Number.isSafeInteger(plan.level_totals?.deliverable) || !plan.workspace_revision || !plan.personal_children) { cleanup(); return { status: "unavailable" }; }
     if (preferenceRevision && plan.source_revision !== preferenceRevision) { cleanup(); return { status: "unavailable" }; }
-    const pending = visibleStatuses.filter(status => plan.columns[status].ids.length > 0);
+    const pending = DELIVERY_STATUSES.filter(status => plan.columns[status].ids.length > 0);
     const id = randomUUID(), summaryIds = pending.flatMap(column => plan.columns[column].ids);
     const request = summaryRequest(context, { readId: id, query, cardIds: summaryIds, source: plan.source_revision,
       evaluatedAt: plan.evaluated_at, temporalKey: plan.temporal_key, validUntil: plan.valid_until, authorityDeadline: context.authorityDeadline ?? null });
@@ -403,17 +315,17 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
     if (initialFence.error) { abort(); return { status: initialFence.status === 401 || initialFence.status === 403 ? "forbidden" : "unavailable" }; }
     if (initialFence.data !== plan.source_revision || plan.valid_until && Date.parse(plan.valid_until) <= Date.now()) { abort(); return { status: "unavailable" }; }
     const revision = createHash("sha256").update(JSON.stringify([plan.source_revision, plan.temporal_key])).digest("hex");
-    const columns = Object.fromEntries(statuses.map(status => [status, { total: plan.columns[status].total, loaded: 0,
+    const columns = Object.fromEntries(DELIVERY_STATUSES.map(status => [status, { total: plan.columns[status].total, loaded: 0,
       availability: plan.columns[status].total === 0 ? "ready" : "not-loaded", completeness: plan.columns[status].total === 0 ? "complete" : "partial", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
     const model = {
       revision: plan.workspace_revision.latestUpdatedAt, scopeRevision: plan.source_revision, query, queryRevision: revision,
-      project: mapPlanningProject(plan.project), items: [], people, sprints: plan.sprints.map(mapSprint), preferences: plan.preferences.map(mapProfileUiPreference),
+      project: mapPlanningProject(plan.project), items: [], people, preferences: plan.preferences.map(mapProfileUiPreference),
       relationships: [], blockers: [], taskOmittedFields: selectedOmittedFields,
-      coverage: { items: "partial", people: "complete", sprints: "complete", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
+      coverage: { items: "partial", people: "complete", preferences: "complete", strategies: "partial", raci: "partial", links: "partial", relationships: "partial", blockers: "partial" },
       board: { query, queryKey: planningBoardQueryKey(query), revision, observedAt: plan.evaluated_at, validUntil: plan.valid_until, delivery: { id, columns: pending },
         summaryRequests: summaryIds.length ? [request] : [],
-        cardIds: [], columns, metrics: plan.metrics, levelTotals: plan.level_totals,
-        workstreams: plan.workstreams, initiativeOptions: plan.initiative_options, epicOptions: query.level === "initiative" ? plan.epic_options : undefined,
+        cardIds: [], columns, metrics: plan.metrics, levelTotals: { deliverable: plan.level_totals.deliverable },
+        workstreams: plan.workstreams, initiativeOptions: plan.initiative_options,
         childProgressById: {}, attentionById: {}, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: plan.workspace_revision },
     } satisfies import("../model/planning-workspace-model").PlanningWorkspaceModel;
     let terminal: PlanningBoardFailureFrame | undefined;
@@ -431,10 +343,9 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
       if (summary.status !== "ready") return failure(undefined, summary.status === "forbidden" ? 403 : summary.status === "staleContinuation" ? 409 : 503, "summaries");
       const outcome: PlanningBoardSummaryFrame = { kind: "summaries", readId: id, token: request.token, scopeRevision: plan.source_revision, queryRevision: revision,
         observedAt: plan.evaluated_at, validUntil: plan.valid_until, authorityDeadline: context.authorityDeadline ?? null, cardIds: summaryIds, childProgressById: summary.progress, attentionById: summary.attention };
-      if (query.level === "epic") { summaryReservation.outcome = outcome; summaryReservation.digest = payloadDigest(outcome); }
       return outcome;
     }
-    async function hydrate(column: TaskStatus): Promise<PlanningBoardColumnOutcome> {
+    async function hydrate(column: (typeof DELIVERY_STATUSES)[number]): Promise<PlanningBoardColumnOutcome> {
       try {
         const ids = plan.columns[column].ids;
         const raw = await rawReads.get(column)!;
@@ -450,65 +361,61 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
         const basis = { offset: ids.length, source: plan.source_revision, evaluatedAt: plan.evaluated_at, temporalKey: plan.temporal_key, validUntil: plan.valid_until, authorityDeadline: context.authorityDeadline ?? null };
         const total = plan.columns[column].total;
         const outcome: Extract<PlanningBoardColumnOutcome, { kind: "column" }> = { kind: "column", readId: id, column, scopeRevision: plan.source_revision, queryRevision: revision, observedAt: plan.evaluated_at, validUntil: plan.valid_until,
-          cardIds: ids, items: mapPlanningItemRows(selected.rows, people, [], [], []).map(task => compactPlanningCard(task, selectedOmittedFields)),
+          cardIds: ids, items: mapSelectedCards(selected.rows, people),
           relationships: selected.relationships.map(mapTaskRelation), taskOmittedFields: selectedOmittedFields,
           personalChildren: Object.fromEntries(ids.filter(cardId => plan.personal_children[cardId]?.length).map(cardId => [cardId, plan.personal_children[cardId]])),
           columnState: { total, loaded: ids.length, availability: "ready", completeness: ids.length >= total ? "complete" : "partial",
             continuation: ids.length < total ? Buffer.from(JSON.stringify({ ...basis, binding: cursorSigner(context, query, column)(basis) })).toString("base64url") : null },
         };
-        if (query.level === "epic") unpublished.set(column, { outcome, digest: payloadDigest(outcome) });
         return outcome;
       } catch (error) {
         const status = typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403) ? 403 : 503;
         return terminal || failure(column, status);
       }
     }
-    const unpublished = new Map<TaskStatus, { outcome: PlanningBoardColumnOutcome; digest: string } | undefined>(pending.map(column => [column, undefined]));
-    const summaryReservation = { pending: Boolean(rawSummaries), outcome: undefined as PlanningBoardSummaryFrame | undefined, digest: "" };
-    function payloadDigest(outcome: PlanningBoardOutcome) { return createHash("sha256").update(JSON.stringify(outcome)).digest("hex"); }
-    async function checkPublication<T extends PlanningBoardOutcome>(outcome: T, initialSummary?: PlanningBoardSummaryFrame): Promise<T | PlanningBoardFailureFrame> {
+    // SSR and HTTP publish columns and summaries independently. Keep each
+    // issued payload private so a caller cannot change it during the live read.
+    const rejected = (): PlanningBoardFailureFrame => ({
+      kind: "failure", readId: id, status: 403, error: "Planung darf nicht geladen werden.",
+    });
+    const issued = new WeakMap<PlanningBoardOutcome, PlanningBoardOutcome>();
+    function issue<T extends PlanningBoardOutcome>(outcome: T): T {
+      const draft = structuredClone(outcome);
+      issued.set(draft, outcome);
+      return draft;
+    }
+    const unpublished = new Set<TaskStatus>(pending);
+    let summaryPending = Boolean(rawSummaries);
+    async function checkPublication<T extends PlanningBoardOutcome>(outcome: T): Promise<T | PlanningBoardFailureFrame> {
       if (terminal) return terminal;
-      const column = outcome.kind === "summaries" ? undefined : outcome.column;
-      const area = outcome.kind === "summaries" || outcome.kind === "failure" && outcome.area === "summaries" ? "summaries" : undefined;
-      if (initialSummary) {
-        const columnReservation = column ? unpublished.get(column) : undefined;
-        if (query.level !== "epic" || outcome.kind !== "column" || !columnReservation || columnReservation.outcome !== outcome
-          || columnReservation.digest !== payloadDigest(outcome) || !summaryReservation.pending
-          || summaryReservation.outcome !== initialSummary || summaryReservation.digest !== payloadDigest(initialSummary)
-          || initialSummary.readId !== id || initialSummary.token !== request.token || initialSummary.scopeRevision !== plan.source_revision
-          || initialSummary.queryRevision !== revision || initialSummary.observedAt !== plan.evaluated_at
-          || initialSummary.validUntil !== plan.valid_until || (initialSummary.authorityDeadline ?? null) !== (context.authorityDeadline ?? null)
-          || JSON.stringify(initialSummary.cardIds) !== JSON.stringify(summaryIds)
-          || JSON.stringify(initialSummary.cardIds) !== JSON.stringify(outcome.cardIds)) return failure(column, 503, "summaries");
-        // Claim both existing reservations synchronously, before the live check.
-        // A competing or late caller cannot reuse either admitted payload.
-        unpublished.delete(outcome.column);
-        summaryReservation.pending = false;
-      } else if (query.level === "epic" && (column && !unpublished.has(column) || area && !summaryReservation.pending)) {
-        return failure(column, 503, area);
-      }
+      const original = issued.get(outcome);
+      if (!original || !isDeepStrictEqual(original, outcome)) return rejected();
+      issued.delete(outcome);
+      const column = original.kind === "summaries" ? undefined : original.column;
+      const area = original.kind === "summaries" || original.kind === "failure" && original.area === "summaries" ? "summaries" : undefined;
       try {
-        if (outcome.kind === "failure" && outcome.status !== 503) return outcome;
+        if (original.kind === "failure" && original.status !== 503) return original;
         // Run at the actual HTTP/SSR publication boundary, even if hydration
         // settled earlier. The guarded client rechecks original JWT/live access.
         const fence = await readSourceRevision(supabase, bound);
         if (terminal) return terminal;
         if (fence.error || typeof fence.data !== "string") return failure(column, fence.status === 401 || fence.status === 403 ? 403 : 503, area);
         if (fence.data !== plan.source_revision || plan.valid_until && Date.parse(plan.valid_until) <= Date.now()) return failure(column, 409, area);
-        return outcome;
+        if (!isDeepStrictEqual(original, outcome)) return rejected();
+        return original as T;
       } catch (error) {
         const status = typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403) ? 403 : 503;
         return terminal || failure(column, status, area);
       } finally {
         if (column) unpublished.delete(column);
-        if (area) summaryReservation.pending = false;
-        if (!unpublished.size && !summaryReservation.pending) cleanup();
+        if (area) summaryPending = false;
+        if (!unpublished.size && !summaryPending) cleanup();
       }
     }
     // Start every nonempty column now. No column waits for Offen or a sibling.
-    const results = Object.fromEntries(pending.map(column => [column, hydrate(column)])) as Partial<Record<TaskStatus, Promise<PlanningBoardColumnOutcome>>>;
+    const results = Object.fromEntries(pending.map(column => [column, hydrate(column).then(issue)])) as Partial<Record<TaskStatus, Promise<PlanningBoardColumnOutcome>>>;
     if (!pending.length) cleanup();
-    return { status: "ready", model, delivery: { id, columns: results, summaries: rawSummaries ? summarize() : undefined, abort, checkPublication } };
+    return { status: "ready", model, delivery: { id, columns: results, summaries: rawSummaries ? summarize().then(issue) : undefined, abort, checkPublication } };
   } catch (error) {
     cleanup(); abort();
     return { status: typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403) ? "forbidden" : "unavailable" };

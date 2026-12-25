@@ -4,7 +4,9 @@ import { authorizeCredentialAction } from "@/lib/credentials";
 import { matchRuntimeRoute } from "@/lib/runtime-logging/routes";
 
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname === "/api/github/webhooks") {
+  const path = request.nextUrl.pathname;
+  if ((path === "/api/github/webhooks" && request.method === "POST")
+    || (path === "/api/health" && ["GET", "HEAD"].includes(request.method))) {
     return NextResponse.next();
   }
   if (matchRuntimeRoute(request.method, request.nextUrl.pathname)) {
@@ -16,6 +18,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/api/:path*",
+    "/auth/:path*",
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

@@ -1,24 +1,27 @@
 import { observeRuntimeHandler, observeRuntimePreparation } from "@/lib/runtime-logging";
-import { defaultGitHubRepository } from "@/lib/github-repositories";
+import { resolveTaskGitHubRepository } from "@/lib/github-repositories";
 import { NextResponse, type NextRequest } from "next/server";
 import { requirePlanningContext } from "@/features/planning/server/planning-api-context";
-import { getGitHubIssue, listGitHubIssueComments } from "@/lib/github";
+import { getGitHubIssue, isGitHubIssueApiUrl, listGitHubIssueComments } from "@/lib/github";
 import { authorizeCredentialAction, type GitHubInstallationCapability } from "@/lib/credentials";
-import { resolveGitHubIssueNumber } from "@/lib/github-issue-reference";
+import { parseGitHubIssueUrl, resolveGitHubIssueNumber } from "@/lib/github-issue-reference";
 import { resolveGitHubCommentMentionSnapshot } from "@/lib/github-comment-mention-snapshot";
 import { apiError } from "@/lib/api-response";
 import { taskDetailPermissions } from "@/features/tasks/model/task-detail-permissions";
-
-function isAppMirroredComment(body: string) {
-  return /<!--\s*fmd-(?:comment|review)-id:\d+\s*-->/.test(body);
-}
+import { isRetiredReviewMirror } from "@/lib/github-retired-review-comments";
+import { githubCommentMarkerId } from "@/features/tasks/model/github-comment-delivery-policy";
 
 function extractEvidenceFromIssueBody(body: string) {
   const match = body.match(/##\s*Evidence Link[^\n]*\n([\s\S]*?)(?=\n##\s+|$)/i);
   if (!match) return "";
   const evidence = match[1].trim();
   if (!evidence || /^_?No response\.?_?$/i.test(evidence)) return "";
-  return evidence.slice(0, 4000);
+  try {
+    const url = new URL(evidence);
+    return evidence.length <= 2048 && !/\s/u.test(evidence) && (url.protocol === "https:" || url.protocol === "http:") ? evidence : "";
+  } catch {
+    return "";
+  }
 }
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -38,28 +41,40 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     return apiError("Strategische Planungselemente haben keine GitHub-Kommentare.", 400);
   }
 
+  const target = resolveTaskGitHubRepository(task.task_type, task.github_repo);
+  if (!target.ok) return apiError(target.error, 409);
+  const repositoryFullName = target.repository;
+  let issueNumber: number | null;
+  try {
+    issueNumber = resolveGitHubIssueNumber(task, { repository: repositoryFullName, requireConsistent: true });
+  } catch {
+    return apiError("GitHub-Issue-Verknüpfung ist widersprüchlich.", 409);
+  }
+  if (!issueNumber) return apiError("Diese Aufgabe hat noch kein GitHub Issue.", 409);
+
   let githubInstallationToken: GitHubInstallationCapability;
   try {
-    githubInstallationToken = (await authorizeCredentialAction({ credential: { kind: "github-installation" }, action: "github.issue.read", target: { repositories: [task.github_repo || defaultGitHubRepository] } })).github;
+    githubInstallationToken = (await authorizeCredentialAction({ credential: { kind: "github-installation" }, action: "github.issue.read", target: { repositories: [repositoryFullName] } })).github;
   } catch (tokenError) {
     const message = tokenError instanceof Error ? tokenError.message : "GitHub-Verbindung konnte nicht geprüft werden.";
     return apiError(message, 401);
-  }
-
-  const issueNumber = resolveGitHubIssueNumber(task, { repository: task.github_repo });
-  if (issueNumber === null || !Number.isInteger(issueNumber) || issueNumber <= 0) {
-    return apiError("Diese Aufgabe hat noch kein GitHub Issue.", 409);
   }
 
   let githubComments: Awaited<ReturnType<typeof listGitHubIssueComments>>;
   let importedEvidenceLink = "";
   try {
     const [issue, comments] = await Promise.all([
-      getGitHubIssue(issueNumber, githubInstallationToken, task.github_repo),
-      listGitHubIssueComments(issueNumber, githubInstallationToken, task.github_repo),
+      getGitHubIssue(issueNumber, githubInstallationToken, repositoryFullName),
+      listGitHubIssueComments(issueNumber, githubInstallationToken, repositoryFullName),
     ]);
-    githubComments = comments;
+    const reference = parseGitHubIssueUrl(issue.html_url);
+    if (issue.pull_request || issue.number !== issueNumber || reference?.number !== issueNumber || reference.repository.toLowerCase() !== repositoryFullName.toLowerCase()) {
+      return apiError("Geladenes GitHub Issue stimmt nicht mit der Aufgabe überein.", 409);
+    }
+    githubComments = comments.filter((comment) => isGitHubIssueApiUrl(comment.issue_url || "", issueNumber, repositoryFullName));
     importedEvidenceLink = extractEvidenceFromIssueBody(issue.body || "");
+    const evidenceIssue = parseGitHubIssueUrl(importedEvidenceLink);
+    if (evidenceIssue?.number === issueNumber && evidenceIssue.repository.toLowerCase() === repositoryFullName.toLowerCase()) importedEvidenceLink = "";
   } catch (githubError) {
     const message = githubError instanceof Error ? githubError.message : "GitHub-Kommentare konnten nicht geladen werden.";
     return observeRuntimePreparation(() => NextResponse.json(
@@ -70,6 +85,9 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     ));
   }
 
+  const { data: retiredReviews, error: retiredReviewsError } = await planning.readRetiredReviewCommentMappings();
+  if (retiredReviewsError) return apiError(retiredReviewsError.message, 500);
+
   const currentEvidence = String(task.evidence_link || "").trim();
   const evidencePermissions = taskDetailPermissions({
     task: {
@@ -77,16 +95,13 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       assigneeId: task.assignee || "",
       owner: task.owner || "",
       ownerId: task.owner || "",
-      reviewOwnerProfileId: task.review_owner_profile_id || "",
-      reviewStatus: task.review_status || "not_requested",
-      scoreFinal: Boolean(task.score_final),
       status: task.status || "",
       taskType: task.task_type === "sub_issue" ? "sub_issue" : "deliverable",
     },
     profile: permission.profile,
     unrestricted: !permission.profile,
   });
-  if (importedEvidenceLink && evidencePermissions.canEditEvidence && (!currentEvidence || currentEvidence === String(task.issue_url || "").trim())) {
+  if (task.task_type === "deliverable" && importedEvidenceLink && evidencePermissions.canEditEvidence && (!currentEvidence || currentEvidence === String(task.issue_url || "").trim())) {
     const { error: evidenceError } = await planning.updateImportedEvidence(importedEvidenceLink);
     if (evidenceError) return evidenceError.code === "import_evidence_stale"
       ? NextResponse.json({ error: evidenceError.message, code: "github_import_evidence_stale" }, { status: 409 })
@@ -104,7 +119,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     name: profile.name,
     githubLogin: profile.github_login,
   }));
-  const importableComments = githubComments.filter((comment) => comment.body?.trim() && !isAppMirroredComment(comment.body));
+  const importableComments = githubComments.filter((comment) => comment.body?.trim() && !githubCommentMarkerId(comment.body)
+    && !isRetiredReviewMirror(retiredReviews || [], { repositoryFullName, issueNumber }, comment));
   const externalIds = importableComments.map((comment) => String(comment.id));
   let existingCommentRows: Array<{
     external_id: string;

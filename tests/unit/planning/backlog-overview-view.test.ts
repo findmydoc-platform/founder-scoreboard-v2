@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BACKLOG_FILTERS,
+  backlogAssigneeLabel,
   buildBacklogOverviewViewModel,
   buildSelectedBacklogOverviewViewModel,
 } from "@/features/backlog/model/backlog-view-model";
+import { readBacklogUrlFilters } from "@/features/backlog/model/backlog-url-filters";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import type { Profile, Task } from "@/lib/types";
 
@@ -19,7 +21,6 @@ function task(overrides: Partial<Task>): Task {
     owner: "",
     workstream: "",
     fixedDate: "",
-    definitionOfDone: "",
     dependsOn: "",
     evidenceLink: "",
     evidenceLinks: [],
@@ -28,11 +29,6 @@ function task(overrides: Partial<Task>): Task {
     issueUrl: "",
     note: "",
     watched: false,
-    hours: 0,
-    sprintId: "",
-    reviewStatus: "not_requested",
-    scorePoints: 0,
-    scoreFinal: false,
     githubRepo: "management",
     githubIssueNumber: null,
     githubIssueUrl: "",
@@ -40,11 +36,11 @@ function task(overrides: Partial<Task>): Task {
     githubIssueLastSyncedAt: "",
     githubIssueSyncError: "",
     taskType: "deliverable",
+    placement: "backlog",
     parentTaskId: "",
     approvalStatus: "approved",
     approvalRevision: 1,
     parentApprovalStatus: "approved",
-    scoreRelevant: true,
     ...overrides,
   };
 }
@@ -52,7 +48,6 @@ function task(overrides: Partial<Task>): Task {
 const owner = {
   id: "founder-1",
   name: "Sebastian",
-  weeklyCapacity: 20,
 } as Profile;
 
 const model: BacklogModel = {
@@ -64,8 +59,6 @@ const model: BacklogModel = {
     task({ id: "deliverable-1", title: "Onboarding", taskType: "deliverable", parentTaskId: "initiative-1" }),
   ],
   people: [owner],
-  sprints: [],
-  commitments: [],
 };
 
 const receipt = { sourceRevision: "revision-1", scopeRevision: "scope-1", observedAt: "2026-11-18T09:00:00Z", validUntil: "2026-11-19T00:00:00Z" };
@@ -81,30 +74,37 @@ const deliverableSelection: NonNullable<BacklogModel["selection"]> = {
 };
 
 describe("backlog overview view", () => {
-  it("uses the independent sprint receipt to display buckets in the selected backlog", () => {
-    const bucket = {
-      sprint: { id: "sprint-1", name: "Winter", status: "active" as const, startDate: "2026-11-16", endDate: "2026-11-29", reviewDueAt: "", scoreLocked: false },
-      capacityHours: 40,
-      capacityUnavailable: false,
-      isCurrent: true,
-      locked: false,
-      overCapacity: false,
-      overCapacityHours: 0,
-      plannedHours: 12,
-      utilization: 0.3,
-    };
-    const selected: BacklogModel = {
+  it("keeps supported filters when opening a legacy Backlog link", () => {
+    const filters = readBacklogUrlFilters(new URLSearchParams({
+      "backlog.scope": "proposals", "backlog.readiness": "incomplete", "backlog.status": "Review",
+      "backlog.sort": "readiness", "backlog.direction": "desc", "backlog.priority": "P1", "backlog.query": "aktuell",
+    }));
+
+    expect(filters).toEqual({ ...DEFAULT_BACKLOG_FILTERS, priority: "P1", query: "aktuell" });
+  });
+
+  it("uses the effective person and does not substitute the owner's name for an unknown assigned person", () => {
+    const people = new Map([["p1", "Mara Weber"], ["p2", "Noah Fischer"]]);
+    const item = { ownerId: "p1", owner: "Mara Weber", assignee: "" };
+
+    expect(backlogAssigneeLabel({ ...item, assigneeId: " " }, people)).toBe("Mara Weber");
+    expect(backlogAssigneeLabel({ ...item, assigneeId: "p2" }, people)).toBe("Noah Fischer");
+    expect(backlogAssigneeLabel({ ...item, assigneeId: "unlisted", assignee: "unlisted" }, people)).toBe("Zuständigkeit nicht verfügbar");
+  });
+
+  it("keeps parked completed items visible while excluding them from manual ranking", () => {
+    const parked = task({ id: "parked", placement: "backlog", status: "Erledigt", order: 10 });
+    const queued = task({ id: "queued", placement: "backlog", status: "Blockiert", order: 20 });
+    const selected = {
       ...model,
-      selection: deliverableSelection,
-      sprintBasis: { ...receipt, coverage: "complete", day: "2026-11-18", buckets: [bucket] },
-      get sprints(): never { throw new Error("The selected backlog has no legacy sprint collection"); },
+      items: [...model.items, parked, queued],
+      selection: { ...deliverableSelection, itemIds: [queued.id, parked.id], rankById: { [queued.id]: 1 }, total: 2 },
     };
 
     const view = buildSelectedBacklogOverviewViewModel(selected, DEFAULT_BACKLOG_FILTERS, true);
 
-    expect(view.sprintBuckets).toEqual([bucket]);
-    expect(view.visibleItems.map(({ task, initiative, rank }) => [task.id, initiative?.id, rank])).toEqual([["deliverable-1", "initiative-1", 7]]);
-    expect(view.rankEditingEnabled).toBe(true);
+    expect(view.visibleLevelTasks.map(({ id }) => id)).toEqual([queued.id, parked.id]);
+    expect(view.orderedTasks.map(({ id }) => id)).toEqual([queued.id]);
   });
 
   it("displays server-matched rows in their selected order, with exact independent controls", () => {
@@ -144,7 +144,6 @@ describe("backlog overview view", () => {
     expect(view.selectionCurrent).toBe(true);
     expect(view.visibleItems.map(({ task, rank }) => [task.id, rank])).toEqual([["deliverable-2", 11], ["deliverable-1", 7]]);
     expect(view.orderedTasks.map(({ id }) => id)).toEqual(["deliverable-1", "deliverable-2"]);
-    expect(view.scopeCounts).toEqual({ all: 40, proposals: 2, ready: 32, unscheduled: 33 });
     expect(view.activeFilters.map(({ label }) => label)).toEqual(["Status: Offen", "Initiative: Nicht verfügbar", "Zuständig: Authoritative name"]);
     expect(view.filterOptions.statuses.map(({ value }) => value)).toEqual(["Alle", "Offen", "In Arbeit"]);
     expect(view.filterStateIsDirty).toBe(true);
@@ -169,7 +168,6 @@ describe("backlog overview view", () => {
     expect(waiting.selectionCurrent).toBe(false);
     expect(waiting.visibleLevelTasks.map(({ id }) => id)).toEqual(["deliverable-1"]);
     expect(waiting.activeFilters.map(({ label }) => label)).toEqual(["Initiative: Kontext wird geladen"]);
-    expect(waiting.scopeCounts).toBeUndefined();
     expect(empty.selectionCurrent).toBe(true);
     expect(empty.visibleLevelTasks).toEqual([]);
   });

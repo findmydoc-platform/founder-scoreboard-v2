@@ -5,7 +5,6 @@ import {
   validatePlanningTrashReason,
   validatePlanningTrashRevision,
 } from "@/features/planning/model/planning-trash-contract";
-import { isReviewStateLocked } from "@/features/reviews/model/task-review-state";
 import type { TrashRootType } from "@/lib/types";
 import { attemptPlanningGitHubLifecycleDrain } from "@/lib/planning-github-lifecycle-trigger";
 import { createPlanningItems, type PlanningDecisionCore } from "./planning-items-runner";
@@ -22,8 +21,6 @@ type PlanningTrashRootRow = Readonly<{
   approval_status?: string | null;
   approval_revision?: number | null;
   proposed_by?: string | null;
-  review_status?: string | null;
-  score_final?: boolean | null;
   trashed_at?: string | null;
   trash_root_type?: string | null;
   trash_root_id?: string | null;
@@ -133,7 +130,7 @@ function projectedResult(
       trash_revision: revision,
       trash_root_type: restoring ? null : rootType,
       trash_root_id: restoring ? null : action.itemId,
-      ...(restoring ? { approval_status: "proposed" } : {}),
+      ...(restoring ? { approval_status: rootType === "initiative" ? "proposed" : null } : {}),
     } : null,
     eventIds: [],
   };
@@ -145,13 +142,11 @@ function decideTrash(action: TrashAction, rootType: TrashRootType, state: Planni
   if (task.task_type !== rootType) return { ok: false as const, error: invalid(rootType === "deliverable" ? "subIssueRootUnsupported" : "rootKindMismatch") };
 
   if (action.kind === "withdraw") {
+    if (rootType !== "initiative") return { ok: false as const, error: stateConflict("notWithdrawable") };
     const reason = validatePlanningTrashReason(action.reason);
     if (!reason.ok) return { ok: false as const, error: invalid(reason.reason === "too_long" ? "reasonTooLong" : "reasonRequired") };
     if (!validatePlanningTrashRevision(action.expectedApprovalRevision)) return { ok: false as const, error: invalid("approvalRevisionRequired") };
     if (task.trashed_at) return { ok: false as const, error: stateConflict("alreadyTrashed") };
-    if (rootType === "deliverable" && isReviewStateLocked(task.review_status, task.score_final)) {
-      return { ok: false as const, error: stateConflict(task.review_status === "accepted" && task.score_final ? "reviewFinal" : "reviewLocked") };
-    }
     if (task.approval_status !== "draft" && task.approval_status !== "proposed") return { ok: false as const, error: stateConflict("notWithdrawable") };
     if (Number(task.approval_revision || 0) !== action.expectedApprovalRevision) return { ok: false as const, error: { code: "conflict", reason: "revision" } as PlanningError };
     if (state.actorRole !== "ceo" && state.actorRole !== "deputy" && task.proposed_by !== actorProfileId) {
@@ -262,7 +257,7 @@ function providerError(code: string, message: string, plan: PlanningTrashCommitP
     return { ok: false, error: stateConflict(reason) };
   }
   if (code === "P0006") return { ok: false, error: { code: "forbidden", reason: plan.action === "withdraw" ? "withdrawRequiresProposerOrOperationalLead" : "restoreRequiresOperationalLead" } };
-  if (code === "P0009") return { ok: false, error: stateConflict(message.includes("final") ? "reviewFinal" : "reviewLocked") };
+  if (code === "P0009") return { ok: false, error: stateConflict("providerStateConflict") };
   if (code === "22023") return { ok: false, error: invalid("invalidTrashAction") };
   return null;
 }
@@ -341,8 +336,6 @@ export function planningTrashError(error: PlanningError, rootType: TrashRootType
     if (reason === "alreadyTrashed") return { message: `${label} liegt bereits im Papierkorb.`, status: 409 };
     if (reason === "notTrashedRoot") return { message: `${label} liegt nicht im Papierkorb.`, status: 409 };
     if (reason === "notWithdrawable") return { message: "Nur Entwürfe oder eingereichte Vorschläge können zurückgezogen werden.", status: 409 };
-    if (reason === "reviewLocked") return { message: "Dieses Issue ist während des aktiven Reviews geschützt. Schließe das Review ab oder ziehe es mit Begründung zurück.", status: 409 };
-    if (reason === "reviewFinal") return { message: "Dieses Issue ist nach dem finalen Review geschützt. Öffne das Review erneut, bevor du den Inhalt änderst.", status: 409 };
     if (reason === "parentTrashed") return { message: "parent planning item must be restored first", status: 409 };
     return { message: `${label} kann in diesem Zustand nicht ${action === "withdraw" ? "zurückgezogen" : "wiederhergestellt"} werden.`, status: 409 };
   }

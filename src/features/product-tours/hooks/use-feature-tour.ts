@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlanningState } from "@/features/planning/model/planning-state";
-import type { PlanningShellState, Profile, ViewMode } from "@/lib/types";
+import type { PlanningShellState, Profile } from "@/lib/types";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
 import {
   featureTours,
@@ -21,7 +21,6 @@ export type FeatureTourProviderProps = {
   data: PlanningShellState;
   openTaskPanel: (taskId: string) => void;
   selectedTaskId: string | null;
-  setView: (view: ViewMode) => void;
   setWorkspace: (workspace: AppWorkspace) => void;
   source: "supabase";
   workspace: AppWorkspace;
@@ -35,7 +34,6 @@ type TourStatus = {
 type FeatureTourResume = {
   stepIndex: number;
   tourId: string;
-  view?: ViewMode;
 };
 
 const featureTourResumeStorageKey = "founderops.feature-tour.resume-v1";
@@ -46,8 +44,7 @@ function readFeatureTourResume(): FeatureTourResume | null {
     if (!raw) return null;
     const value = JSON.parse(raw) as Partial<FeatureTourResume>;
     if (typeof value.tourId !== "string" || !Number.isInteger(value.stepIndex) || value.stepIndex! < 0) return null;
-    if (value.view !== undefined && !["board", "structure", "table", "gantt"].includes(value.view)) return null;
-    return { tourId: value.tourId, stepIndex: value.stepIndex!, view: value.view };
+    return { tourId: value.tourId, stepIndex: value.stepIndex! };
   } catch {
     return null;
   }
@@ -105,7 +102,6 @@ export function useFeatureTour({
   data,
   openTaskPanel,
   selectedTaskId,
-  setView,
   setWorkspace,
   source,
   workspace,
@@ -151,14 +147,13 @@ export function useFeatureTour({
     }
     const timeout = window.setTimeout(() => {
       clearFeatureTourResume();
-      if (resume.view) setView(resume.view);
       setResumeStepIndex(resume.stepIndex);
       setRequestedTourId(resume.tourId);
       setTourStatus({ kind: "loading", message: "Hilfe-Tour wird fortgesetzt …" });
       setTourRequested(true);
     }, 0);
     return () => window.clearTimeout(timeout);
-  }, [availableTours, setView, workspace]);
+  }, [availableTours, workspace]);
 
   useEffect(() => {
     const startFeatureTour = (event: Event) => {
@@ -301,7 +296,7 @@ export function useFeatureTour({
         activityTab.click();
       }
 
-      const initialStep = tourSteps[0];
+      const initialStep = tourSteps[0]?.fallback ?? tourSteps[0];
       const initialSelector = startingStepIndex === 0
         ? activeTour.requiredSelectors[0]
         : typeof initialStep?.element === "string" ? initialStep.element : "";
@@ -418,11 +413,15 @@ export function useFeatureTour({
           finishTour();
         },
         onDestroyed: finishTour,
-        steps: tourSteps.map((step, index) => {
+        steps: tourSteps.map((definition, index) => {
+          const step = definition.fallback && typeof definition.element === "string" && !findVisibleTourElement(definition.element)
+            ? definition.fallback
+            : definition;
           const stepIndex = startingStepIndex + index;
           return ({
           ...step,
           popover: {
+            progressText: activeTour.stepTransitions ? `${stepIndex + 1} von ${activeTour.steps.length}` : "{{current}} von {{total}}",
             ...step.popover,
             onPopoverRender: (popover, options) => {
               if (activeTour.openWorkweekEditor) {
@@ -480,7 +479,6 @@ export function useFeatureTour({
                   const resumeStored = persistFeatureTourResume({
                     tourId: activeTour.id,
                     stepIndex: nextStepIndex,
-                    ...(transition?.view ? { view: transition.view } : {}),
                   });
                   if (!resumeStored) {
                     opts.driver.destroy();
@@ -491,7 +489,6 @@ export function useFeatureTour({
                   setWorkspace(transition!.workspace!);
                   return;
                 }
-                if (transition?.view) setView(transition.view);
                 const nextStep = activeTour.steps[nextStepIndex];
                 const nextSelector = typeof nextStep?.element === "string" ? nextStep.element : "";
                 const target = nextSelector ? await waitForElement(nextSelector) : true;
@@ -527,7 +524,7 @@ export function useFeatureTour({
         startedTourRef.current = "";
       }
     };
-  }, [planningState, currentProfile, resumeStepIndex, setView, setWorkspace, source, tour, tourRequested, workspace]);
+  }, [planningState, currentProfile, resumeStepIndex, setWorkspace, source, tour, tourRequested, workspace]);
 
   return tourStatus;
 }

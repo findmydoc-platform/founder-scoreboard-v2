@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "vitest";
 import * as repositories from "../../../src/lib/github-repositories";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
@@ -8,7 +9,6 @@ async function loadCreate() {
   const deliverableSchedule = await importTestModule(
     "src/features/planning-items/model/deliverable-schedule.ts",
   );
-  const reviewState = await importTestModule("src/features/reviews/model/task-review-state.ts");
   const normalization = await importTestModule(
     "src/features/planning-items/model/planning-item-normalization.ts",
     {
@@ -29,7 +29,6 @@ async function loadCreate() {
       "@/features/planning-items/model/planning-items-github-sync-preview": {
         previewPlanningItemGitHubSync: () => ({ status: "accepted" }),
       },
-      "@/features/reviews/model/task-review-state": reviewState,
     },
   );
 }
@@ -59,6 +58,7 @@ async function loadTeamCreateRoute({
         actorContextFromPlanningTokenAuth: () => ({ ok: true, actor: tokenActor }),
       },
       "@/features/planning-items/model/planning-items-contract": { isUuid: () => true },
+      "./planning-item-update": { mapPlanningItemDatabaseRow: (_type, row) => row },
       "@/features/planning-items/model/planning-items-create": {
         createTeamCreatePlanningItems: (dependencies) => ({
           run: async (invocation) => {
@@ -111,7 +111,7 @@ test("CreateItems maps all four canonical transport item types", async () => {
   const command = create.planningItemCreateCommand([
     { itemType: "epic", title: "Epic", description: "Direction", ownerId: "ceo-1", status: "Offen" },
     { itemType: "initiative", title: "Initiative", ownerId: "ceo-1", parentTaskId: "epic-1", accountableProfileId: "ceo-1", responsibleProfileIds: ["founder-1"] },
-    { itemType: "deliverable", title: "Deliverable", parentTaskId: "initiative-1", ownerId: "founder-1", definitionOfDone: "Done", fixedDate: "2026-09-10" },
+    { itemType: "deliverable", title: "Deliverable", parentTaskId: "initiative-1", ownerId: "founder-1", acceptanceCriteria: "Done", fixedDate: "2026-09-10" },
     { itemType: "sub_issue", title: "Sub-Issue", parentTaskId: "deliverable-1", githubRepo: "findmydoc-platform/website" },
   ], "ceo-1");
 
@@ -129,9 +129,9 @@ test("Team create accepts fixedDate and rejects legacy deliverable schedule fiel
   });
   assert.equal(valid.ok, true);
 
-  for (const field of ["startDate", "endDate", "deadline"]) {
+  for (const [field, value] of Object.entries({ startDate: "2026-09-10", endDate: "2026-09-10", deadline: "2026-09-10", hours: 0, approveNow: false, evidenceRequired: "", definitionOfDone: null, sprintId: "" })) {
     const result = create.parsePlanningItemCreatePayload({
-      items: [{ itemType: "deliverable", title: "Legacy", [field]: "2026-09-10" }],
+      items: [{ itemType: "deliverable", title: "Legacy", [field]: value }],
     });
     assert.equal(result.ok, false);
     assert.match(result.error, new RegExp(`unbekannte Feld ${field}`));
@@ -407,9 +407,64 @@ test("Create request hashes distinguish content beyond the former truncation bou
 });
 
 
+test("a pre-Kanban v3 batch replays only the original canonical input without writing or projecting again", async () => {
+  const create = await loadCreate();
+  const raw = { itemType: "deliverable", title: "Original contract" };
+  // Frozen v3 wire input, including field order and the former empty owner default.
+  const committed = [{
+    clientId: "planning-items-create-1", itemType: "deliverable", title: raw.title,
+    description: "", parentTaskId: "", ownerId: "", status: "Offen", approvalStatus: "proposed",
+    problemStatement: "", intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "",
+    evidenceRequired: "", definitionOfDone: "", githubRepo: repositories.defaultGitHubRepository,
+    scoreRelevant: false, priority: "P2", workstream: "", hours: 0,
+  }];
+  const stored = {
+    id: "original-batch", contract_version: 3,
+    request_hash: createHash("sha256").update(JSON.stringify(committed)).digest("hex"),
+    response_tasks: [{ itemType: "deliverable", item: {
+      id: "original-task", task_type: "deliverable", status: "Offen", sprint_id: null, updated_at: "2026-09-10",
+    } }],
+  };
+  const supabase = {
+    from(table) {
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: stored, error: null }; },
+        then(resolve) { return Promise.resolve({ data: table === "profiles" ? [{ id: actor.profileId, name: "CEO" }] : [], error: null }).then(resolve); },
+      };
+    },
+    rpc() { throw new Error("Replay must not write"); },
+  };
+  const tokenActor = { ...actor, credential: { kind: "planningToken", tokenId: "token-1", scopes: ["write:planning-items:create"] } };
+  const retry = (item, githubSyncMode = null) => create.createTeamCreatePlanningItems({
+    supabase, actor: tokenActor, tokenId: "token-1", rawItems: [item], githubSyncMode,
+    dispatchGitHubProjections() { throw new Error("Historical replay must not dispatch projection"); },
+    scheduleAfter() { throw new Error("Replay must not schedule projection"); },
+  }).run({
+    actor: tokenActor, mode: "commit", command: create.planningItemCreateCommand([item], actor.profileId),
+    idempotencyKey: "a1111111-1111-4111-8111-111111111111",
+  });
+  const result = await retry(raw);
+  assert.equal(result.ok, true);
+  assert.deepEqual(create.planningCreateTransactionFromResult(result), {
+    replayed: true, batchId: stored.id, items: stored.response_tasks,
+  });
+  for (const change of [{ title: "Other" }, { ownerId: actor.profileId }, { evidenceLinks: [] }, { evidenceLinks: ["https://example.test/other"] }]) {
+    assert.deepEqual((await retry({ ...raw, ...change })).error, { code: "conflict", reason: "idempotency" });
+  }
+  const githubSync = { createIfMissing: true };
+  stored.request_hash = createHash("sha256").update(JSON.stringify({
+    items: committed, githubSyncMode: "wait", githubSyncCommands: [githubSync],
+  })).digest("hex");
+  const waiting = await retry({ ...raw, githubSync }, "wait");
+  assert.equal(create.planningCreateTransactionFromResult(waiting).replayed, true);
+  assert.equal((await retry({ ...raw, githubSync }, "async")).error.reason, "idempotency");
+  assert.equal((await retry({ ...raw, githubSync: { createIfMissing: false } }, "wait")).error.reason, "idempotency");
+});
+
 test("create replay survives changed mention expansion diagnostics", async () => {
   const create = await loadCreate();
-  const rawItems = [{ itemType: "deliverable", title: "Mention replay", description: "x".repeat(65_000) + " @all other-org/outside-repo#123", ownerId: actor.profileId }];
+  const rawItems = [{ itemType: "deliverable", title: "Mention replay", description: "x".repeat(64_500) + " @all other-org/outside-repo#123", ownerId: actor.profileId }];
   const responseItems = [{ itemType: "deliverable", item: { id: "saved-task" } }];
   let expanded = false;
   let stored = null;
@@ -473,7 +528,7 @@ test("create preview links full GitHub references without changing authored fiel
   assert.deepEqual(items[0].linkedBrief, {
     description: "Änderung in [other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)",
     problemStatement: "Änderung in [other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)",
-    intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "", evidenceRequired: "", definitionOfDone: "",
+    intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "",
   });
   assert.equal(items[0].description, text);
   assert.equal(items[0].problemStatement, text);

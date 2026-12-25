@@ -13,7 +13,7 @@ test("Relationship discovery excludes its bound source and Sub-Issues before pag
   await f.db.query("insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,sort_order,owner,assignee) values($1,'findmydoc-founder-execution',$2,'sub_issue',$3,'Offen','P2',-1,$4,$4)", [`${f.prefix}-excluded-sub-issue`,`${title} child`,`${f.prefix}-relationship-choice-0001`,f.actors.founder.profileId]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,query:{view:"complete"}});
+  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready"); if(reference.status!=="ready") throw new Error("Complete relationship reference was unavailable");
   const expected = Array.from({length:1008},(_,i)=>`${f.prefix}-relationship-choice-${String(i+1).padStart(4,"0")}`);
   expect(reference.model.items.filter((item:{id:string;taskType:string;title:string})=>item.taskType!=="sub_issue"&&item.id!==f.initiativeId&&item.title.toLocaleLowerCase("de").includes(title.toLocaleLowerCase("de"))).map((item:{id:string})=>item.id)).toEqual(expected);

@@ -1,6 +1,5 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
 import { useFounderEventCommands } from "@/features/events/hooks/use-founder-event-commands";
 import type { PlanningCommandContext } from "@/features/planning/hooks/planning-command-context";
 import { useNotificationCommands } from "@/features/planning/hooks/use-notification-commands";
@@ -9,7 +8,6 @@ import type { usePlanningViewState } from "@/features/planning/hooks/use-plannin
 import { useProfileUiPreferenceSync } from "@/features/profile/hooks/use-profile-ui-preference-sync";
 import { useOwnProfileSettingsCommands } from "@/features/profile/hooks/use-own-profile-settings-commands";
 import { useInitiativeCommands } from "@/features/projects/hooks/use-initiative-commands";
-import { useReviewCommands } from "@/features/reviews/hooks/use-review-commands";
 import { useProfileSettingsCommands } from "@/features/team/hooks/use-profile-settings-commands";
 import { useTaskCollaborationCommands } from "@/features/tasks/hooks/use-task-collaboration-commands";
 import { useTaskMutationCommands } from "@/features/tasks/hooks/use-task-mutation-commands";
@@ -24,17 +22,13 @@ type UsePlanningCommandRegistryOptions = {
   commandContext: PlanningCommandContext;
   currentProfileId: string;
   data: PlanningShellState;
-  hasPlanningBoardUrlState: boolean;
   hasPlanningFilterUrlState: boolean;
   openTaskPanel: (taskId: string) => void;
   refreshCurrentWorkspaceModel: () => Promise<void>;
   selectedTask: Task | null;
   setFilters: PlanningViewState["setFilters"];
   setInitiativeDialogDefaults: PlanningViewState["setInitiativeDialogDefaults"];
-  setStatusGuardNotice: Dispatch<SetStateAction<string>>;
-  setStatusGuardTaskId: Dispatch<SetStateAction<string | null>>;
   setTaskDialogDefaults: PlanningViewState["setTaskDialogDefaults"];
-  setView: PlanningViewState["setView"];
   setWorkspace: (workspace: AppWorkspace) => void;
   workspace: AppWorkspace;
 };
@@ -44,17 +38,13 @@ export function usePlanningCommandRegistry({
   commandContext,
   currentProfileId,
   data,
-  hasPlanningBoardUrlState,
   hasPlanningFilterUrlState,
   openTaskPanel,
   refreshCurrentWorkspaceModel,
   selectedTask,
   setFilters,
   setInitiativeDialogDefaults,
-  setStatusGuardNotice,
-  setStatusGuardTaskId,
   setTaskDialogDefaults,
-  setView,
   setWorkspace,
   workspace,
 }: UsePlanningCommandRegistryOptions) {
@@ -62,11 +52,9 @@ export function usePlanningCommandRegistry({
     ...commandContext,
     closeTaskPanel,
     refreshCurrentWorkspaceModel,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setTaskDialogDefaults,
   });
-  const { syncTaskToGitHub, updateTask } = taskMutationCommands;
+  const { updateTask } = taskMutationCommands;
   const taskCollaborationCommands = useTaskCollaborationCommands({
     ...commandContext,
     selectedTask,
@@ -76,24 +64,16 @@ export function usePlanningCommandRegistry({
     planningState: commandContext.planningState,
     canChangeTaskStatus: commandContext.canChangeTaskStatus,
     data,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
+    setSaveError: commandContext.setSaveError,
     updateTask,
   });
   useProfileUiPreferenceSync({
     currentProfileId,
     data,
-    hasPlanningBoardUrlState,
     hasPlanningFilterUrlState,
-    setExpandedInitiativeIds: boardState.setExpandedInitiativeIds,
     setFilters,
-    setView,
   });
   const eventCommands = useFounderEventCommands(commandContext);
-  const reviewCommands = useReviewCommands({
-    ...commandContext,
-    syncTaskToGitHub,
-  });
   const profileSettingsCommands = useProfileSettingsCommands(commandContext);
   const ownProfileSettingsCommands = useOwnProfileSettingsCommands(commandContext);
   const fmdToolCommands = useFmdToolCommands(commandContext);
@@ -111,7 +91,6 @@ export function usePlanningCommandRegistry({
     notificationCommands,
     ownProfileSettingsCommands,
     profileSettingsCommands,
-    reviewCommands,
     taskCollaborationCommands,
     taskMutationCommands,
   };

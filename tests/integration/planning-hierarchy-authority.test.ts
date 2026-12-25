@@ -2,34 +2,49 @@ import { expect, test, vi } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
 
+const boardPath = (scope: unknown) => `/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(scope))}`;
+
+test("retired layouts, hierarchy levels and parent scopes cannot fall back to a Kanban read", async () => {
+  await withPlanningCredentialDatabase(async ({ prefix, initiativeId, request, observed }) => {
+    const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
+    const retired = [
+      { view: "board", level: "epic", parentId: "all", column: "Offen" },
+      { view: "board", level: "initiative", parentId: `${prefix}-epic`, column: "Offen" },
+      { view: "board", level: "deliverable", parentId: initiativeId, column: "Offen" },
+      { view: "table", level: "epic", parentId: "all" },
+      { view: "structure" }, { view: "gantt" }, { view: "complete" },
+    ];
+    for (const scope of retired) {
+      const response = await GET(request("founder", boardPath(scope)));
+      expect(response.status, JSON.stringify(scope)).toBe(400);
+      expect(Object.keys(await response.json())).toEqual(["error"]);
+    }
+    expect(observed.some(entry => /\/(planning_deliverable_selection|planning_deliverable_query_plan|active_tasks|tasks|planning_workspace_snapshot)$/.test(entry.path))).toBe(false);
+  }, "linking");
+}, 120_000);
+
 const boundaries = [
-  { consumer: "epic", change: "original deadline", status: 403 },
-  { consumer: "initiative", change: "admitted role", status: 403 },
-  { consumer: "table", change: "session", status: 403 },
-  { consumer: "table", change: "source", status: 409 },
+  { change: "original deadline", status: 403 },
+  { change: "admitted role", status: 403 },
+  { change: "session", status: 403 },
+  { change: "source", status: 409 },
 ] as const;
 
-test.each(boundaries)("a settled $consumer continuation cannot publish after loss of its $change", async ({ consumer, change, status }) => {
+test.each(boundaries)("a settled Kanban continuation cannot publish after loss of its $change", async ({ change, status }) => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
-    const key = `${prefix}-authority-${consumer}`, firstId = `${key}-0`, laterId = `${key}-1`, outsideId = `${prefix}-outside-scope`;
-    const parentId = consumer === "initiative" ? `${prefix}-epic` : consumer === "table" ? initiativeId : null;
-    const taskType = consumer === "table" ? "deliverable" : consumer;
+    const key = `${prefix}-authority`, firstId = `${key}-0`, laterId = `${key}-1`, outsideId = `${prefix}-outside-scope`;
     for (const [id, title, order] of [[firstId, `${key} A`, 0], [laterId, `${key} B`, 1], [outsideId, "Synthetic unrelated Item", 2]] as const) {
-      await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,sort_order,owner)
-        values($1,'findmydoc-founder-execution',$2,$3,$4,'approved','Offen','P2',$5,$6)`,
-      [id, title, taskType, parentId, order, actors.founder.profileId]);
+      await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,sort_order,owner)
+        values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'approved','Offen','P2',$4,$5)`,
+        [id, title, initiativeId, order, actors.founder.profileId]);
     }
-    const scope = { view: consumer === "table" ? "table" : "board", level: consumer === "table" ? "epic" : consumer,
-      parentId: consumer === "initiative" ? parentId : "all", ...(consumer === "table" ? {} : { column: "Offen" }),
-      filters: { query: key, sort: "title", direction: "asc" }, limit: 1 };
-    const path = (query: unknown) => `/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(query))}`;
+    const scope = { view: "board", level: "deliverable", parentId: "all", column: "Offen", filters: { query: key }, limit: 1 };
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
-    const initial = await GET(request("founder", path(scope)));
+    const initial = await GET(request("founder", boardPath(scope)));
     expect(initial.status).toBe(200);
     const original = await initial.json();
-    const ids = consumer === "table" ? original.model.table.rowIds : original.model.board.cardIds;
-    const page = consumer === "table" ? original.model.table.page : original.model.board.columns.Offen;
-    expect(ids).toEqual([firstId]);
+    const page = original.model.board.columns.Offen;
+    expect(original.model.board.cardIds).toEqual([firstId]);
     expect(page).toMatchObject({ total: 2, loaded: 1, completeness: "partial", continuation: expect.any(String) });
     expect(original.model.coverage.items).toBe("partial");
     expect(original.model.items.some((item: { id: string }) => item.id === outsideId || item.id === laterId)).toBe(false);
@@ -56,7 +71,7 @@ test.each(boundaries)("a settled $consumer continuation cannot publish after los
       vi.setSystemTime(original.readAuthority.deadline - 1000);
     }
     const before = observed.length;
-    const pending = GET(request("founder", path({ ...scope, continuation: page.continuation })));
+    const pending = GET(request("founder", boardPath({ ...scope, continuation: page.continuation })));
     try {
       await Promise.race([held, pending.then(() => { throw new Error("Continuation completed before its held SQL response"); })]);
       if (change === "admitted role") await db.query("update public.profiles set platform_role='viewer' where id=$1", [actors.founder.profileId]);
@@ -70,10 +85,11 @@ test.each(boundaries)("a settled $consumer continuation cannot publish after los
       const denied = await pending;
       expect(denied.status).toBe(status);
       const body = await denied.json();
-      for (const field of ["model", "summaries", "readAuthority"]) expect(body).not.toHaveProperty(field);
+      for (const field of ["model", "summaries", "readAuthority", "currentProfile", "headerData"]) expect(body).not.toHaveProperty(field);
       if (change === "source") expect(body.code).toBe("stale_continuation");
-      expect(observed.slice(before).filter(entry => entry.path.endsWith("/rpc/planning_deliverable_selection"))).toHaveLength(1);
-      expect(observed.slice(before).some(entry => /\/(active_tasks|tasks|planning_workspace_snapshot)$/.test(entry.path))).toBe(false);
+      const dispatches = observed.slice(before);
+      expect(dispatches.filter(entry => entry.path.endsWith("/rpc/planning_deliverable_selection"))).toHaveLength(1);
+      expect(dispatches.some(entry => /\/(active_tasks|tasks|planning_workspace_snapshot|planning_deliverable_query_plan)$/.test(entry.path))).toBe(false);
     } finally {
       release(); await pending; vi.useRealTimers();
     }

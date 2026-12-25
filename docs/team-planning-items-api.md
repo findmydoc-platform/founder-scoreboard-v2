@@ -72,7 +72,7 @@ A valid token without all required scopes receives `403 Forbidden`, `code: "INSU
 - `POST /api/team/planning-items/v2/items` — creates a complete batch atomically.
 - `POST /api/team/planning-items/v2/items/{id}/preview` — validates and previews a partial update.
 - `PATCH /api/team/planning-items/v2/items/{id}` — commits a partial update.
-- `POST /api/team/planning-items/v2/items/{id}/approval` — approves one proposed Initiative or Deliverable.
+- `POST /api/team/planning-items/v2/items/{id}/approval` — approves one proposed Initiative.
 - `POST /api/team/planning-items/v2/items/{id}/github-sync` — syncs one Deliverable or Sub-Issue.
 - `POST /api/team/planning-items/v2/items/{id}/delete/preview` — checks whether one Epic is empty.
 - `DELETE /api/team/planning-items/v2/items/{id}` — deletes one empty Epic.
@@ -81,15 +81,19 @@ A valid token without all required scopes receives `403 Forbidden`, `code: "INSU
 
 Token management is session-authorized; bearer-token planning operations use the same v2 contract.
 
+## FounderOps skill and planning templates
+
+The FounderOps skill and CLI use the personal v2 API under the caller’s token. Read context and the applicable templates before drafting. Preview creates and updates before committing the explicitly requested operation. Use the current item revision for updates and preserve the idempotency key when checking an uncertain commit. Placement and status follow the same rules as the app; only Initiatives have approval decisions.
+
 ## Planning prompt templates
 
 `GET /api/team/planning-items/v2/context` includes the active templates under `context.promptTemplates`. Each entry contains its `kind`, `text`, and `version`. The four kinds are `general`, `initiative`, `deliverable`, and `sub_issue`. Clients use the general template and the template for the requested item type before drafting.
 
 FounderOps evaluates the audience using the personal token's verified profile. The array is empty for profiles outside the audience. The remaining context and its access checks are the same for everyone authorized to read it. The context never includes the configured audience or its member list.
 
-## Approve an item
+## Approve an Initiative
 
-Existing and newly issued personal tokens can request approval without an additional scope or token rotation. This expands the actions available to existing tokens. FounderOps checks the token owner's current role on every request; only a CEO or Deputy can approve. A token cannot approve an Epic or Sub-Issue, reject an item, or return it for revision.
+The personal approval endpoint approves a proposed Initiative. FounderOps checks the token owner's current role on every request. Only CEO and Deputy can approve. Existing tokens use their current scopes without rotation.
 
 Read the exact item and its current `approvalRevision` from context, then send the user's explicitly requested approval as a single-item operation:
 
@@ -101,13 +105,15 @@ Content-Type: application/json
 {"expectedApprovalRevision": 1}
 ```
 
-The body accepts only `expectedApprovalRevision`, an integer from 1 through 2147483647. The response contains `ok`, `replayed`, `itemType`, `item`, `itemLink`, and `lifecycle` for a Deliverable. A `lifecycle.completed` value of `false` means GitHub lifecycle work remains outstanding or could not be checked. `_meta.operation` is `planningItems.approve`; `requiredScopes` and `missingScopes` are empty. Scope access does not grant approval authority.
+The body accepts only `expectedApprovalRevision`, an integer from 1 through 2147483647. The response includes `ok`, `replayed`, `itemType`, `item`, and `itemLink`. `_meta.operation` is `planningItems.approve`. Both `requiredScopes` and `missingScopes` are empty.
 
-The item must be proposed and meet the existing parent, RACI, and review-lock rules. A stale revision, ineligible item, or a reused key with different input returns `409`; an invalid request returns `400`, an unauthorized role returns `403`, and a missing or unsupported item returns `404`. Retrying the same item and revision with the same key returns its stored approval result without repeating the decision. The stored Initiative result includes its strategy and RACI assignments at approval, even if they later change. A Deliverable retry also attempts to process outstanding durable lifecycle work. Different items are separate requests and may succeed or fail independently. Creating, updating, or syncing an item does not approve it.
+The Initiative must be proposed, have an Epic as parent, and have one Accountable profile and at least one Responsible profile. A stale revision, ineligible state, or reused key with different input returns `409`. Invalid input returns `400`, an unauthorized role returns `403`, and a missing or unsupported item returns `404`. The same key and payload replay the stored result including strategy and RACI.
 
 ## Context and canonical references
 
 The v2 context response provides one canonical `items` list plus convenience lists `epics`, `initiatives`, and `tasks` (Deliverables and Sub-Issues). Every list uses the same canonical projection. `parentTaskId` is the hierarchy reference, and Initiative strategy is available only through the nested `strategy` object. The root `dependencies` list exposes only directed blocking relationships whose two endpoints are part of the returned planning context. There is no `milestones` collection, no flat Initiative `goal`, `successCriteria`, or strategy-level `scopeConstraints` alias, and no `relates_to` entry in `dependencies`.
+
+Delivery items expose `evidenceLinks` as the complete ordered current list of manual links and `evidenceLink` as its first entry, or an empty string. `linkedPullRequests` exposes current valid pull request links on their source items. `evidencePresent` on a Deliverable includes qualifying evidence from its direct active Sub-Issues. A Deliverable also exposes its separate `placement` and current work `status`.
 
 Each dependency is normalized independently of its storage direction:
 
@@ -120,7 +126,7 @@ Each dependency is normalized independently of its storage direction:
 }
 ```
 
-V2 rejects the retired `milestone` item type and the `milestoneId` and `packageId` parent fields. Path and parent references must use current planning-item IDs. It also refuses a replay receipt written under the older response contract.
+V2 rejects the retired `milestone` item type and the `milestoneId` and `packageId` parent fields. Path and parent references must use current planning-item IDs. Create accepts receipt version 3. Update accepts receipt versions 2 and 3, including version 2 parent changes. Earlier receipts return `409 Conflict`.
 
 ## Create payload
 
@@ -149,7 +155,11 @@ The collection endpoint has the strict shape `{"items":[...]}`. Canonical `itemT
 }
 ```
 
-Epics and Initiatives require an owner when they are created. Only CEO and Deputy may create them. An Initiative or Deliverable may be proposed without a parent, but an Initiative needs an Epic and a Deliverable needs an approved Initiative before approval can succeed. A Sub-Issue always requires an approved Deliverable parent.
+Only CEO and Deputy may create Epics and Initiatives. Both require an owner. A Deliverable may omit `parentTaskId` or use an active, non-rejected Initiative. A Sub-Issue requires an active Deliverable that is not completed. Deliverables and Sub-Issues default to the current token profile when `ownerId` is omitted.
+
+A Deliverable starts with `placement: "backlog"` and `status: "Offen"`. A Sub-Issue starts `Offen` under its parent. The brief fields are `description`, `problemStatement`, `intendedOutcome`, `scopeConstraints`, and `acceptanceCriteria`. Send existing manual links in `evidenceLinks`. `fixedDate` stores a Deliverable's explicit Fixtermin. Only CEO and Deputy can assign a Deliverable priority other than `P2`. A batch containing any retired input field fails before creating an item. The commit maps each receipt item to current public fields.
+
+For a pre-Kanban receipt, retry the same supported payload with the original token and key. FounderOps checks the original normalized create input, including item order and GitHub sync options. A valid retry returns the saved batch ID, item IDs and revisions with `replayed: true`. Adding `evidenceLinks` changes the input. The original Deliverable snapshot determines its placement. An `Offen` Deliverable without a sprint maps to `backlog`. All other historical Deliverables map to `board`. A later move leaves this result intact. A historical retry returns the saved sync result even in `wait` mode.
 
 Use `githubSync` only on Deliverables and Sub-Issues. If any item includes `githubSync`, the top-level `githubSyncMode` must be `async` or `wait`.
 
@@ -174,12 +184,10 @@ Use `githubSync` only on Deliverables and Sub-Issues. If any item includes `gith
 | --- | --- | --- | --- |
 | Epic | `Offen`, `In Arbeit`, `Pausiert`, `Blockiert`, `Erledigt` | None | No parent |
 | Initiative | `Offen`, `In Arbeit`, `Pausiert`, `Blockiert`, `Erledigt` | `draft`, `proposed`, `approved`, `rejected` | An Epic is required at approval time |
-| Deliverable | `Offen`, `In Arbeit`, `Review`, `Nacharbeit`, `Blockiert`, `Erledigt` | Existing approval flow | An approved Initiative is required at approval time |
-| Sub-Issue | `Offen`, `In Arbeit`, `Blockiert`, `Erledigt` | None | An approved Deliverable is always required |
+| Deliverable | `Offen`, `In Arbeit`, `Blockiert`, `Erledigt` | None | Optional, active and non-rejected Initiative |
+| Sub-Issue | `Offen`, `In Arbeit`, `Blockiert`, `Erledigt` | None | Active Deliverable that is not completed |
 
-Initiative approval additionally requires exactly one Accountable and at least one Responsible RACI assignment. `draft` is reserved for a return-for-rework state; new Initiative and Deliverable proposals start as `proposed`.
-
-Changing the parent of an approved Initiative or Deliverable creates a new `proposed` approval revision while preserving its work status and children. Parent and child working statuses stay independent: an Epic or Initiative may be completed while direct children are still open.
+A new Initiative starts `proposed`. Deliverable placement is independent of Initiative approval. Changing the parent of an approved Initiative creates a new `proposed` revision and preserves its work status and children. Parent and child working statuses are independent.
 
 ## PATCH semantics
 
@@ -192,31 +200,21 @@ PATCH processes only properties present in the request body. Omitted properties 
 }
 ```
 
-Strategic items accept only strategic fields. They do not accept Review, score, Evidence gates, Sprint, repository, or GitHub fields. Deliverables retain their existing Review and scoring transitions. Sub-Issues retain their separate four-state status contract and never accept Review or Nacharbeit.
+Use `placement: "board"` to move a Deliverable to the Board. Include `status` when also choosing a specific Board column. Use `placement: "backlog"` to move it back and retain its work status. Reopen a completed Deliverable before returning it to the Backlog. A status-only update preserves placement. CEO and Deputy may change status and placement. A Founder needs to be the assignee or, when there is no assignee, the owner.
 
-Moving an approved Deliverable to `Review` requires a valid HTTP(S) evidence URL. Existing manual Evidence links, the legacy `evidenceLink` field, and linked pull requests count. GitHub Issue URLs do not. A client may provide `evidenceLink` in the same PATCH as the Review status:
-
-```json
-{
-  "expectedUpdatedAt": "2026-09-17T08:30:00.000Z",
-  "status": "Review",
-  "evidenceLink": "https://example.com/release-notes"
-}
-```
-
-`evidenceLink` accepts at most 2,048 characters after trimming, matching manual evidence storage. Setting it replaces the manual evidence list with that URL; `null` or an empty string clears manual evidence. Linked pull requests and evidence on Sub-Issues remain on their source records. Evidence and Review changes commit atomically after authorization and revision checks.
-
-If no link exists, the same request must include a non-empty `evidenceExceptionNote` with at most 2,000 characters. The note is valid for that Review request only and remains visible in the Review area. A later Review request checks the evidence again.
+Moving a Deliverable to `Erledigt` requires a current valid manual link or linked pull request on the Deliverable or one of its active direct Sub-Issues. An automatically generated GitHub Issue reference does not qualify. Sub-Issues can close without evidence. Evidence changes and completion can be part of the same transaction.
 
 ```json
 {
   "expectedUpdatedAt": "2026-09-17T08:30:00.000Z",
-  "status": "Review",
-  "evidenceExceptionNote": "The result was accepted in the founder meeting on 17 September 2026."
+  "status": "Erledigt",
+  "evidenceLinks": ["https://example.com/release-notes", "https://example.com/test-results"]
 }
 ```
 
-Preview reports a missing link or note as a validation error. Commit repeats the check atomically. If evidence disappears between Preview and Commit, Commit returns `409 Conflict` with the same corrective message.
+`evidenceLinks` replaces the complete ordered list of manual HTTP(S) links. It allows up to 20 links of at most 2,048 characters each. Use an empty array to clear the manual list. Copy all current links when adding to the list and send the revision from the same read. The compatibility field `evidenceLink` prepends one URL and preserves existing links. Send one of the two evidence fields. Linked pull requests remain independent.
+
+Preview and commit return `409 Conflict` with `COMPLETION_EVIDENCE_REQUIRED` when current qualifying evidence is missing. Completion records an immutable snapshot of the selected URL, its source item, and the time of closure in the activity feed. When closing a reopened Deliverable, the server checks its current evidence again.
 
 ## Directed dependencies
 
@@ -271,15 +269,15 @@ When previewing a new dependency, `relationshipId` is `null` because preview doe
 
 Adding an existing semantic dependency is a successful no-op, including the inverse `blocked_by`/`blocks` representation. The existing note is preserved, and no audit or GitHub sync effect is emitted. Replaying a committed removal with the same idempotency key returns its stored successful response. A new removal request for an already removed relationship returns `404 Not Found`.
 
-Dependency commands retain the existing relationship rules: CEO and Deputy can manage all allowed relationships; Founder access stays limited to outgoing `blocked_by` relationships for items they own, are assigned to, or manage as the Initiative Accountable. Self-links, missing or trashed endpoints, active or final Review locks, completed endpoints or parents, stale revisions, and relationships that do not belong to the path item are rejected exactly as in the FounderOps interface.
+Dependency commands retain the existing relationship rules: CEO and Deputy can manage all allowed relationships; Founder access stays limited to outgoing `blocked_by` relationships for items they own, are assigned to, or manage as the Initiative Accountable. Self-links, missing or trashed endpoints, completed endpoints or parents, stale revisions, and relationships that do not belong to the path item are rejected exactly as in the FounderOps interface.
 
 ## GitHub projection
 
 GitHub projection is intentionally unavailable for Epics and Initiatives. The API rejects strategic GitHub commands before writing; no strategic item can create a GitHub queue, outbox entry, sync warning, comment import, or GitHub attachment.
 
-Deliverables and Sub-Issues retain the existing response contract. The Planning commit stores its GitHub projection request durably and atomically with the item and idempotency receipt. `wait` processes that stored request before returning; `async` returns `accepted` after the durable commit and only uses request-lifecycle work as a wake-up optimization. GitHub failure never rolls back a successful FounderOps create or update, and replaying the same idempotency key never creates another request.
+Deliverables and Sub-Issues retain the existing response contract. The Planning commit stores its GitHub projection request durably and atomically with the item and idempotency receipt. `projectionOperationId` identifies the stored request. `wait` processes that stored request before returning; `async` returns `accepted` after the durable commit and only uses request-lifecycle work as a wake-up optimization. GitHub failure never rolls back a successful FounderOps create or update, and replaying the same idempotency key never creates another request.
 
-Update replay validates the stored contract, item, actor permissions, and request hash before processing any queued GitHub projection. A rejected replay does not start GitHub processing. Valid replay returns the stored Planning Item and, in `wait` mode, its refreshed projection status.
+Update replay validates the stored contract, item, actor permissions, and request hash before processing any queued GitHub projection. A rejected replay does not start GitHub processing. Current receipts return the stored Planning Item and, in `wait` mode, its refreshed projection status. For pre-Kanban Deliverables, a retry with the original `expectedUpdatedAt` returns the recorded revision, status, evidence and placement even after a later move. The same placement rule applies to create and update receipts. The server checks current access to the item before returning the snapshot.
 
 ## Empty Epic deletion
 
@@ -295,7 +293,7 @@ Only an Epic with zero direct Initiative and Deliverable references can be delet
 
 ## Current contract
 
-The legacy hierarchy tables and v1 transport adapters were removed in the controlled cutover. Historical Initiative links and immutable delete replay receipts remain available under canonical storage names; they are not active planning write paths.
+The v2 contract uses canonical Planning Items and rejects retired hierarchy inputs. Historical Initiative links and immutable delete replay receipts remain available for compatibility; they are not active planning write paths.
 
 The OpenAPI document is available at `/founderops-team-planning-items-v2-openapi.json`.
 
@@ -319,9 +317,9 @@ Existing database text columns remain unchanged. Previously truncated text canno
 
 Create previews include `items[].linkedBrief` for each Deliverable and Sub-Issue. Update previews include `linkedBrief` beside `resultingItem`, based on the complete resulting brief. Both outputs are present even when no GitHub sync is requested. Epics and Initiatives omit this property.
 
-`linkedBrief` contains exactly `description`, `problemStatement`, `intendedOutcome`, `scopeConstraints`, `acceptanceCriteria`, `evidenceRequired`, and `definitionOfDone`. Every value is Markdown text; empty fields are empty strings. The title is excluded. For example, authored text `other-org/outside-repo#123` produces `[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)`. Full references may target any GitHub repository without changing the allowed write targets or querying GitHub.
+`linkedBrief` contains exactly `description`, `problemStatement`, `intendedOutcome`, `scopeConstraints`, `acceptanceCriteria`. Every value is Markdown text; empty fields are empty strings. The title is excluded. For example, authored text `other-org/outside-repo#123` produces `[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)`. Full references may target any GitHub repository without changing the allowed write targets or querying GitHub.
 
-Relative references such as `#123` use the task's full repository after the existing repository policy and defaults have been applied. The reference resolver adds no fallback. If the context is missing or invalid, the token remains text without a new warning. A repository-only Sub-Issue update recalculates links for all seven resulting brief fields. The authored brief and its changed fields stay unchanged; full references keep their explicit targets.
+Relative references such as `#123` use the task's full repository after the existing repository policy and defaults have been applied. The reference resolver adds no fallback. If the context is missing or invalid, the token remains text without a new warning. A repository-only Sub-Issue update recalculates links for all five resulting brief fields. The authored brief and its changed fields stay unchanged; full references keep their explicit targets.
 
 Existing Markdown links and reference definitions, complete URLs including query and fragment, inline code, fenced and indented code blocks, escapes, and invalid reference tokens retain their authored bytes. The task view and GitHub issue projection use the same reference resolution as previews. This adds links without introducing general Markdown rendering in the task view.
 

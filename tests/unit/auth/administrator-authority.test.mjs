@@ -17,9 +17,9 @@ test("a known administrator deadline cannot be prolonged by an active snapshot r
 
 
 test.each([
-  ["ceo", "planning.sprint.lock", true], ["founder", "planning.sprint.lock", false], ["deputy", "planning.sprint.lock", false], ["viewer", "team.read", true],
+  ["ceo", "planning.sprint.completion.read", false], ["founder", "planning.sprint.completion.read", false], ["deputy", "planning.sprint.completion.read", false], ["viewer", "team.read", true],
   ["ceo", "tools.create", true], ["founder", "tools.create", true], ["deputy", "tools.create", true], ["viewer", "tools.create", false],
-  ["ceo", "planning.sprint.assign", true], ["deputy", "planning.sprint.assign", true], ["founder", "planning.sprint.assign", false], ["viewer", "planning.sprint.assign", false], ["unknown", "team.read", false],
+  ["ceo", "planning.sprint.assign", false], ["deputy", "planning.sprint.assign", false], ["founder", "planning.sprint.assign", false], ["viewer", "planning.sprint.assign", false], ["unknown", "team.read", false],
 ])("%s retains its %s role boundary", async (role, action, allowed) => {
   const current = await fixture({ role });
   expect((await current.authorize(action)).ok).toBe(allowed);
@@ -29,7 +29,7 @@ test("an active administrator receives correction without CEO governance", async
   const current = await fixture({ role: "viewer" });
   expect(await current.authorize("planning.task.update")).toMatchObject({ ok: true, authority: { capabilities: { operationalCorrection: true, ceoGovernance: false } } });
   expect(await current.authorize("tools.create")).toMatchObject({ ok: false, status: 403 });
-  expect(await current.authorize("planning.sprint.lock")).toMatchObject({ ok: false, status: 403 });
+  expect(await current.authorize("planning.sprint.completion.read")).toMatchObject({ ok: false, status: 403 });
 });
 
 test("ending or expiring activation removes administrator capabilities on the next action", async () => {

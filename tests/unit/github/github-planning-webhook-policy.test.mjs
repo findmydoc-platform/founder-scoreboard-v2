@@ -21,6 +21,7 @@ function task(overrides = {}) {
     evidenceRequired: "Current evidence",
     definitionOfDone: "Current done",
     status: "In Arbeit",
+    placement: "board",
     priority: "P2",
     workstream: "Product",
     hours: 8,
@@ -95,8 +96,6 @@ test("managed title and structured body edits become one atomic FounderOps patch
     intendedOutcome: "Changed outcome",
     scopeConstraints: "First scope",
     acceptanceCriteria: "First criterion",
-    evidenceRequired: "Changed evidence",
-    definitionOfDone: "First done item",
   });
 });
 
@@ -120,7 +119,7 @@ test("owned label additions map to explicit desired state while removals reconci
     kind: "update",
     patch: { status: "Blockiert" },
   });
-  assert.deepEqual(decide("labeled", ["label:review:ready"], { issue: issue({ labels: ["review:ready"] }) }), { kind: "request_review" });
+  assert.deepEqual(decide("labeled", ["label:review:ready"], { issue: issue({ labels: ["review:ready"] }) }), { kind: "reconcile", reason: "review_retired" });
   assert.deepEqual(decide("unlabeled", ["label:p1-high"]), {
     kind: "reconcile",
     reason: "managed_label_removed",
@@ -161,8 +160,8 @@ test("close and reopen are explicit status transitions", () => {
     patch: { status: "Offen" },
   });
   assert.deepEqual(decide("closed", ["state"], { task: task({ status: "Erledigt" }) }), {
-    kind: "update",
-    patch: { status: "Offen" },
+    kind: "reconcile",
+    reason: "issue_state_transition_mismatch",
   });
 });
 
@@ -171,17 +170,10 @@ test("ambiguous GitHub Low priority never guesses between FounderOps P3 and P4",
   assert.equal(policy.githubIssuePriorityToFounderOps("Medium"), "P2");
 });
 
-test("managed Issue schedule fields update only fixedDate and reconcile Start date to empty", () => {
+test("only the retained Issue schedule field can update fixedDate", () => {
   assert.equal(policy.isFounderOpsManagedGitHubIssueField("Priority"), true);
   assert.equal(policy.isFounderOpsManagedGitHubIssueField("Effort"), false);
-  assert.deepEqual(policy.decideGitHubIssueFieldPlanningChange({
-    fieldName: "Start date",
-    fieldValue: "2026-08-18",
-    task: task(),
-  }), {
-    kind: "reconcile",
-    reason: "start_date_is_founderops_owned_empty",
-  });
+  assert.equal(policy.isFounderOpsManagedGitHubIssueField("Start date"), false);
   assert.deepEqual(policy.decideGitHubIssueFieldPlanningChange({
     fieldName: "Target date",
     fieldValue: "2026-08-21",
@@ -192,57 +184,48 @@ test("managed Issue schedule fields update only fixedDate and reconcile Start da
   });
 });
 
-test("managed Project fields become FounderOps changes while unowned fields stay untouched", () => {
-  const decideProject = (changedFieldName, changedFieldValue, options = {}) => (
-    policy.decideGitHubProjectPlanningChange({
-      delivery: { action: options.action || "edited" },
-      project: { changedFieldName, changedFieldValue },
-      task: options.task || task(),
-      resolvedSprintId: options.resolvedSprintId,
-    })
-  );
+function decideProject(changedFieldName, changedFieldValue, options = {}) {
+  return policy.decideGitHubProjectPlanningChange({
+    delivery: { action: options.action || "edited" }, project: { changedFieldName, changedFieldValue },
+    task: options.task || task(),
+  });
+}
 
-  assert.deepEqual(decideProject("Status", "Blocked"), {
-    kind: "update",
-    patch: { status: "Blockiert" },
+test("explicit Project status moves Deliverables and keeps Sub-Issue status independent", () => {
+  assert.deepEqual(decideProject("Status", "In Progress", { task: task({ placement: "backlog", status: "Blockiert" }) }), {
+    kind: "update", patch: { placement: "board", status: "In Arbeit" },
   });
-  assert.deepEqual(decideProject("Status", "Review"), { kind: "request_review" });
-  assert.deepEqual(decideProject("Sprint", { title: "Sprint 2", startDate: "2026-08-24" }, {
-    resolvedSprintId: "sprint-two",
-  }), {
-    kind: "update",
-    patch: { sprintId: "sprint-two" },
-  });
-  assert.deepEqual(decideProject("Estimate hours", 13), {
-    kind: "update",
-    patch: { hours: 13 },
-  });
-  assert.deepEqual(decideProject("Effort", "Large"), {
-    kind: "ignored",
-    reason: "unowned_change",
-  });
+  assert.deepEqual(decideProject("Status", "Backlog"), { kind: "update", patch: { placement: "backlog" } });
+  assert.deepEqual(decideProject("Status", "Backlog", { task: task({ status: "Erledigt" }) }), { kind: "reconcile", reason: "completed_backlog_conflict" });
+  assert.deepEqual(decideProject("Status", "Blocked", { task: task({ taskType: "sub_issue", placement: null }) }), { kind: "update", patch: { status: "Blockiert" } });
+  assert.equal(decideProject("Status", "Backlog", { task: task({ taskType: "sub_issue", placement: null }) }).kind, "reconcile");
+  assert.deepEqual(decideProject("Status", "Review"), { kind: "reconcile", reason: "project_status_invalid" });
+  for (const field of ["Sprint", "Estimate hours", "Effort", "Start date"]) {
+    assert.deepEqual(decideProject(field, "value"), { kind: "ignored", reason: "unowned_change" });
+  }
 });
 
-test("ambiguous or lossy Project edits reconcile to FounderOps desired state", () => {
-  const decideProject = (changedFieldName, changedFieldValue, options = {}) => (
-    policy.decideGitHubProjectPlanningChange({
-      delivery: { action: options.action || "edited" },
-      project: { changedFieldName, changedFieldValue },
-      task: options.task || task(),
-      resolvedSprintId: options.resolvedSprintId,
-    })
-  );
-
-  assert.deepEqual(decideProject("Estimate hours", 13.2), {
-    kind: "reconcile",
-    reason: "project_estimate_invalid",
-  });
-
-  assert.equal(decideProject("Priority", "Low").kind, "reconcile");
-  assert.equal(decideProject("Sprint", { title: "Unknown", startDate: "2026-08-24" }).kind, "reconcile");
-  assert.equal(decideProject("Evidence URL", "javascript:alert(1)").kind, "reconcile");
-  assert.equal(decideProject("Evidence URL", "https://new.example", {
+test("Project evidence intent prepends a valid link through the scalar contract and never clears links", () => {
+  assert.deepEqual(decideProject("Evidence URL", "https://new.example", {
     task: task({ evidenceLinks: ["https://one.example", "https://two.example"] }),
-  }).kind, "reconcile");
+  }), { kind: "update", patch: { evidenceLink: "https://new.example" } });
+  assert.equal(decideProject("Evidence URL", "").kind, "reconcile");
+  assert.equal(decideProject("Evidence URL", "javascript:alert(1)").kind, "reconcile");
+  assert.equal(decideProject("Priority", "Low").kind, "reconcile");
   assert.equal(decideProject(null, null, { action: "deleted" }).kind, "reconcile");
+});
+
+
+test("managed field markers keep headings inside free-form Context from becoming commands for another field", () => {
+  const body = [
+    "<!-- founderops-managed-brief -->", "", "<!-- founderops-section:Context -->", "## Context",
+    "A planning note.", "", "## Acceptance Criteria", "A Markdown heading in that note.", "",
+    "<!-- founderops-section:Acceptance Criteria -->", "## Acceptance Criteria", "- The actual criterion", "",
+    "---", "Planning context: FounderOps.", "<!-- founderops-task-id:task-one -->", "", "## GitHub notes", "Outside the brief.",
+  ].join("\n");
+  const decision = decide("edited", ["body"], { issue: issue({ body }) });
+  assert.deepEqual(decision, { kind: "update", patch: {
+    description: "A planning note.\n\n## Acceptance Criteria\nA Markdown heading in that note.",
+    acceptanceCriteria: "The actual criterion",
+  } });
 });

@@ -9,7 +9,7 @@ import type { PlanningAppController } from "@/features/planning/hooks/use-planni
 
 type OverlayLoadingFallbackProps = {
   label: string;
-  surface: "dialog" | "notice" | "panel";
+  surface: "dialog" | "panel";
 };
 
 function OverlayLoadingFallback({ label, surface }: OverlayLoadingFallbackProps) {
@@ -25,10 +25,6 @@ function OverlayLoadingFallback({ label, surface }: OverlayLoadingFallbackProps)
     </div>
   );
 
-  if (surface === "notice") {
-    return <div className="fixed inset-x-4 top-24 z-50 mx-auto max-w-md">{message}</div>;
-  }
-
   if (surface === "panel") {
     return (
       <>
@@ -43,10 +39,6 @@ function OverlayLoadingFallback({ label, surface }: OverlayLoadingFallbackProps)
   return <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">{message}</div>;
 }
 
-const StatusGuardDialog = dynamic(
-  () => import("@/features/planning/organisms/status-guard-dialog").then((module) => module.StatusGuardDialog),
-  { loading: () => <OverlayLoadingFallback label="Statusdialog wird geladen …" surface="notice" /> },
-);
 const InitiativeDialog = dynamic(
   () => import("@/features/projects/organisms/initiative-dialog").then((module) => module.InitiativeDialog),
   { loading: () => <OverlayLoadingFallback label="Initiativenformular wird geladen …" surface="dialog" /> },
@@ -98,8 +90,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
     epicDialogDefaults,
     isPending,
     openTaskPanel,
-    reopenReviewTask,
-    reviewTask,
     removeTaskRelation,
     reportTaskBlocker,
     selectedInitiative,
@@ -115,17 +105,11 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
     setInitiativeDialogDefaults,
     setEpicDeleteTarget,
     setEpicDialogDefaults,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setTaskDialogDefaults,
-    statusGuardNotice,
-    statusGuardTask,
     syncTaskToGitHub,
     taskDialogDefaults,
     updateTask,
     uploadTaskAttachment,
-    withdrawTask,
-    withdrawReviewTask,
     currentProfile,
     source,
     taskPanelPreviousTask,
@@ -133,14 +117,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
 
   return (
     <>
-      {statusGuardNotice && statusGuardTask && (
-        <StatusGuardDialog
-          task={statusGuardTask}
-          notice={statusGuardNotice}
-          onUpdate={updateTask}
-          onClose={() => { setStatusGuardNotice(""); setStatusGuardTaskId(null); }}
-        />
-      )}
 
       {controller.selectedTaskId && !selectedTask && !controller.planningState.taskDetail(controller.selectedTaskId).removed && (
         <TaskDetailPendingPanel
@@ -163,7 +139,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
           comments={selectedTaskComments}
           externalComments={selectedTaskExternalComments}
           activities={selectedTaskActivity}
-          reviews={data.taskReviews.filter((review) => review.taskId === selectedTask.id)}
           detailDataError={selectedTaskDetailError}
           detailDataLoading={selectedTaskDetailLoading}
           onRetryDetailData={retrySelectedTaskDetail}
@@ -171,7 +146,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
           blockers={selectedTaskBlockers}
           subIssues={selectedTaskSubIssues}
           teamProfiles={data.profiles}
-          sprints={data.sprints}
           initiative={selectedInitiative}
           currentProfile={currentProfile}
           operationalCorrection={controller.canCorrectOperationally}
@@ -218,10 +192,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
             status: "Offen",
           })}
           onSyncGitHub={(options) => syncTaskToGitHub(selectedTask, options)}
-          onReview={reviewTask}
-          onReopenReview={reopenReviewTask}
-          onWithdrawReview={withdrawReviewTask}
-          onWithdraw={(reason) => withdrawTask(selectedTask, reason)}
           onAddRelation={(payload, basis) => addTaskRelation(basis || selectedTask, payload)}
           onRemoveRelation={(relation) => removeTaskRelation(selectedTask, relation)}
           onDecideApproval={(action, note, basis) => decideTaskApproval(basis || selectedTask, action, note)}
@@ -231,7 +201,6 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
         <NewTaskDialog
           defaults={taskDialogDefaults}
           data={data}
-          canApproveNow={currentProfile?.platformRole === "ceo"}
           currentProfileId={currentProfile?.id || ""}
           pending={isPending}
           onClose={() => setTaskDialogDefaults(null)}

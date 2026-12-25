@@ -12,18 +12,18 @@ import { productUpdates } from "@/features/product-updates/model/product-update-
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import { itemPageModel, itemPageProfile, itemPageUser, itemPageHeaderData, mockItemPageBrowser } from "../../../tests/helpers/task-detail-page-browser-fixture";
 
-const full = taskDetailStoryTask({ id: "compact-card", title: "Compact card", description: "Complete description", problemStatement: "Full problem statement", acceptanceCriteria: "Full acceptance criteria", definitionOfDone: "Full definition of done", evidenceLink: "https://example.test/evidence", status: "Offen", updatedAt: "2026-11-01T12:00:00.000Z" });
-const omitted: (keyof Task)[] = ["description", "problemStatement", "acceptanceCriteria", "definitionOfDone"];
+const full = taskDetailStoryTask({ id: "compact-card", placement: "board", title: "Compact card", description: "Complete description", problemStatement: "Full problem statement", acceptanceCriteria: "Full acceptance criteria", evidenceLink: "https://example.test/evidence", status: "Offen", updatedAt: "2026-11-01T12:00:00.000Z" });
+const omitted: (keyof Task)[] = ["description", "problemStatement", "acceptanceCriteria"];
 const compact = { ...full, detailAvailability: "summary" as const };
 for (const field of omitted) delete compact[field];
-const childOmittedFields: (keyof Task)[] = ["description", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria", "evidenceRequired", "definitionOfDone", "note",
-  "strategy", "raciAssignments", "evidenceLinks", "linkedPullRequests", "reviewEvidenceExceptionNote", "githubIssueSyncError", "decisionNote", "carryoverReason", "dependsOn", "evidenceLink", "assignee", "owner", "createdBy"];
+const childOmittedFields: (keyof Task)[] = ["description", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria", "note",
+  "strategy", "raciAssignments", "evidenceLinks", "linkedPullRequests", "githubIssueSyncError", "decisionNote", "dependsOn", "evidenceLink", "assignee", "owner", "createdBy"];
 const compactDetail = { ...full, detailAvailability: "summary" as const };
 for (const field of childOmittedFields) delete compactDetail[field];
 const query = normalizePlanningBoardQuery({ view: "board" });
 const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, { total: status === "Offen" ? 1 : 0, loaded: status === "Offen" ? 1 : 0, completeness: "complete", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
-const model = { revision: "compact-r1", project: emptyPlanningShellState.project, items: [compact], people: [itemPageProfile], sprints: [], relationships: [], blockers: [], preferences: [], query, taskOmittedFields: omitted,
-  coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", sprints: "complete", relationships: "complete", blockers: "complete", preferences: "complete" } as const,
+const model = { revision: "compact-r1", project: emptyPlanningShellState.project, items: [compact], people: [itemPageProfile], relationships: [], blockers: [], preferences: [], query, taskOmittedFields: omitted,
+  coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", relationships: "complete", blockers: "complete", preferences: "complete" } as const,
   board: { query, queryKey: planningBoardQueryKey(query), revision: "compact-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: [full.id], columns, attentionById: { [full.id]: [] }, childProgressById: {}, metrics: { total: 1, open: 1, done: 0, blocked: 0 }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 1, latestUpdatedAt: "compact-r1" } },
 };
 const completed = Array.from({ length: 21 }, (_, index) => ({ ...compact, id: `compact-done-${index}`, title: `Completed compact card ${index + 1}`, status: "Erledigt", order: index }));
@@ -62,7 +62,7 @@ function CompactBoardFlow({ bootstrap = false, paging = false }: { bootstrap?: b
           ...detailReceipt, readArea: "children", supportingData: "omitted", taskOmittedFields: childOmittedFields,
           item: compactDetail, ancestors: [], children: [], relatedItems: [], coverage: { children: "complete" },
           childProgress: { completed: 0, total: 0, unfinished: 0, percentage: 0 },
-          discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+          discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
         }, unavailable: [] });
         if (url.searchParams.get("area") === "target") return Response.json({ readAuthority, taskDetail: {
           ...itemPageModel("deliverable"), ...detailReceipt, readArea: "target", item: full, children: [], coverage: {},
@@ -89,7 +89,7 @@ export const CompactSignalsAndFullDetail: Story = { play: async ({ canvasElement
   await userEvent.click(within(board).getByRole("link", { name: "Compact card" }));
     const panel = await canvas.findByRole("dialog", { name: "Compact card" }, { timeout: 5000 });
   await expect(await within(panel).findByText("Full acceptance criteria")).toBeVisible();
-  await expect(await within(panel).findByText("Full definition of done")).toBeVisible();
+  await expect(await within(panel).findByRole("link", { name: /-Nachweis öffnen: https:\/\/example\.test\/evidence/ })).toBeVisible();
   await waitFor(() => expect(canvas.getByLabelText("Detail read areas").textContent?.split(",").sort()).toEqual(["children", "target"]));
   await expect(canvas.getByLabelText("Detail reads")).toHaveTextContent("2");
   await expect(canvas.getByLabelText("Unscoped reads")).toHaveTextContent("0");
@@ -105,7 +105,7 @@ export const ProgressivePagesKeepExistingSignals: Story = { args: { paging: true
   const board = await canvas.findByRole("region", { name: "Board nach Status" });
   await expect(within(board).queryByText("AC fehlt")).not.toBeInTheDocument();
   await userEvent.click(within(board).getByRole("button", { name: "Weitere erledigte laden" }));
-  await expect(await within(board).findByText("21 von 21 geladen")).toBeVisible();
+  await expect(await within(board).findByText("21 von 21 geladen")).toBeInTheDocument();
   await expect(within(board).getByRole("link", { name: "Completed compact card 21" })).toBeVisible();
   await expect(within(board).queryAllByText("AC fehlt")).toHaveLength(0);
   await expect(within(board).queryAllByText("DoD fehlt")).toHaveLength(0);

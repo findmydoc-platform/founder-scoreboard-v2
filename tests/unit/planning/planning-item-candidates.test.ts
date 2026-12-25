@@ -5,7 +5,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { PlanningItemCandidatePage, PlanningItemCandidateQuery } from "@/features/planning-items/model/planning-item-candidates";
 import type { TaskDetailModel } from "@/features/tasks/model/task-detail-read-model";
 
-const actor = { id: "candidate-reader", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
+const actor = { id: "candidate-reader", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
 const task = taskDetailStoryTask({ id: "loaded-deliverable" });
 const query: PlanningItemCandidateQuery = { view: "candidates", kind: "initiative", query: " Säulen ", limit: 20 };
 const item = { id: "off-page-initiative", title: "Säulen außerhalb des Boards", taskType: "initiative" as const, parentTaskId: "", approvalStatus: "approved", updatedAt: "2026-11-01T12:00:00Z" };
@@ -145,8 +145,8 @@ function targetReceipt(id: string) {
     observedAt: new Date().toISOString(), validUntil: new Date(deadline).toISOString(), authorityDeadline: deadline,
     readActor: { profileId: actor.id, platformRole: actor.platformRole }, project: emptyPlanningShellState.project,
     item: taskDetailStoryTask({ id, title: "Independent canonical context", parentTaskId: "", updatedAt: "2026-11-01T12:00:00Z" }),
-    people: [actor], sprints: [], ancestors: [], children: [], relatedItems: [], coverage: {},
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] };
+    people: [actor], ancestors: [], children: [], relatedItems: [], coverage: {},
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] };
   return { model, readAuthority: { userId: "candidate-user", deadline } };
 }
 

@@ -265,7 +265,7 @@ async function fetchGitHubAsset(value: string, token: string, authorizeDispatch:
       headers,
       cache: "no-store",
       redirect: "manual",
-    });
+    }, undefined, assertCurrent);
 
     if (!redirectStatuses.has(response.status)) return response;
     if (redirectCount === maxGitHubAssetRedirects) {

@@ -125,12 +125,12 @@ GitHub Actions executes the production flow in this order:
 - Pull production runtime variables with `vercel pull --yes --environment=production`.
 - Build the production Vercel output from the GitHub Actions production job. The Vercel build command is only `pnpm run build`; it does not repeat tests, lint, or policy checks.
 - Run `pnpm run deploy:supabase-migrations` on the verified production checkout. The runner refuses a missing baseline ledger or an active GitHub issue sync lock. It checks the exact dry-run set before applying in-order migrations. Out-of-order migrations require a separate release approval.
-- Verify the live production database security contract and Auth mapping.
+- Verify the live production database security contract and Auth mapping. Check the exact final ledger, release mode and maintenance evidence again before the production upload.
 - Copy tracked project files with `git archive HEAD`, then add the prebuilt output, project metadata, Next.js build metadata, package manifests, and installed `node_modules` into a temporary runner directory that contains no `.git` folder.
 - Deploy the prebuilt production output from that Git-metadata-free runner directory.
 - Explicitly promote the ready production deployment so the configured production domains receive the deployment. The `--prod` prebuilt upload alone is not treated as the domain cutover contract.
 - Treat Vercel's exact `409` response for an already-current production deployment as an idempotent success; unexpected promotion errors still fail the workflow.
-- Reconcile the existing comment outbox idempotently through the protected canonical production endpoint. Do not call the Vercel deployment URL because deployment protection redirects that URL to Vercel SSO.
+- On a healthy app-only deployment, recheck the maintenance fence and reconcile the existing comment outbox idempotently through the protected canonical production endpoint. Do not call the Vercel deployment URL because deployment protection redirects that URL to Vercel SSO.
 - Publish the deployment URL to the workflow summary and the `production` environment URL.
 
 `vercel.json` sets `buildCommand` to `pnpm run build`. Vercel still creates the environment-specific `.vercel/output` artifact for the prebuilt deployment, but it does not run the pull-request validation suite again.
@@ -156,6 +156,61 @@ does not authorize out-of-order SQL. If apply may have completed before the
 deployment failed, inspect the live ledger and deployed artifact under the
 release procedure before attempting a new run. The approved path cannot
 silently replace the observed ledger or reuse the pre-apply approval.
+
+### Production maintenance and recovery evidence
+
+The session pooler user must be the project's Postgres owner. Its project reference must match the canonical project URL in `NEXT_PUBLIC_SUPABASE_URL`. Keep that URL and database credentials in the protected `production` environment. Restrict its deployment branch to `main` and require independent approval for schema releases.
+
+A database operator establishes the external write freeze before the snapshot. Block old and current browser sessions, earlier deployments, API and Skill clients, direct SQL, Data API, service writers and scheduled jobs. Stop GitHub and Google dispatch and drain in-flight work. Retain only verified, deduplicated GitHub journal intake or a recoverable upstream hold. The first deployment requires these external controls because the old runtime predates the database fence. Every later schema change requires the operator to activate the database fence before capture as well.
+
+Record the exact ledger under the freeze. Encrypt the role, schema, private data, Auth and migration archives, store them outside Git and keep the decryption key separately. Back up Storage objects and GitHub Project fields, values and views separately. Restore the same archive with outbound access disabled on an isolated target. Verify every comparison below, keep the signed operator report and digests in private evidence storage, then dispose of plaintext copies and the restore target. Any discrepancy blocks approval.
+
+Include explicit schema and object access control lists (ACLs) and default privileges in the encrypted backup. Record ownership, grantors, grantees, privileges and grant options. A logical dump alone can replace explicit ACLs with implicit defaults. On the isolated target, restore the recorded ACLs and default privileges under the original grantor roles where required. Use authorized role changes without broadening the recorded privileges.
+
+Compare source and restored ownership, explicit ACLs and default privileges for each object and role. Distinguish an absent ACL from an explicit ACL, including an empty one. Check effective privileges through role membership and `PUBLIC`, including schema `USAGE` and grant options. Block approval if any comparison differs. Keep the source unchanged and exclude credentials and ACL exports from logs.
+
+#### Approve a maintenance window
+
+1. After approval to release, hold the deployment job behind the protected environment while the run ID, attempt and exact main SHA are known. Check that the selected commit still represents the approved release.
+2. The recovery operator prepares the version 1 JSON manifest below in private storage from the inspected freeze record, live ledger, checkout and verified restore report. Set `PRODUCTION_RECOVERY_MANIFEST` to the exact compact UTF-8 bytes without a trailing newline.
+3. A separate release approver checks the original evidence and target independently, signs the exact manifest bytes offline with Ed25519 and sets `PRODUCTION_RECOVERY_SIGNATURE` to the canonical Base64 of the detached signature. The deployment job receives the independent public verification key through `PRODUCTION_RECOVERY_PUBLIC_KEY` in the protected environment. Keep the private key in the operator's separate signing system.
+4. Approve only that attempt. Keep the three values in protected production secrets and out of event inputs, checkout, artifacts, build variables, summaries and logs. A migration plan grants only its existing ordering exception.
+
+A security administrator provisions the verification key independently of the manifest and its producer. Restrict key changes to that administrator, audit the fingerprint through a separate channel and require approval for rotation. Block repository or organization fallback values with these names. Protect the workflow and verifier on main with required review. Give the workflow read-only repository access. Use a protected operator account for environment administration. The deployment relies on those controls and the accuracy of the signed freeze and restore results.
+
+Use Node's standard crypto API on the authorized operator systems. The administrator encodes the public key with `publicKey.export({ type: "spki", format: "der" }).toString("base64")`. The approver computes `sign(null, bytes, privateKey).toString("base64")` over the original UTF-8 bytes. The administrator verifies the pair with `verify(null, bytes, publicKey, Buffer.from(signature, "base64"))` before granting the run. Use the same byte sequence from private storage throughout. Pass the approved bytes and signature directly to the protected secret manager. Treat any reserialization or line ending change as new input that requires a fresh signature.
+
+Use strings for identifiers and migration versions. Use UTC timestamps at whole-second precision with a trailing `Z`. Every digest is lowercase hexadecimal SHA-256. Every check listed below must be JSON `true`.
+
+| Object | Required fields |
+| --- | --- |
+| Root | Numeric `version` 1, `intent` of `apply` or `resume`, `projectRef`, `releaseSha`, `runId`, `attempt`, `ledger`, `pending`, `freeze`, `snapshot`, `restore`. Use the full 40-character commit ID and the GitHub run ID and attempt. |
+| Migration binding | `ledger` lists the original sorted live versions from the verified snapshot. `pending` lists every remaining checkout migration in order as an object with `file` and `sha256` of its exact bytes. Keep both lists on a resume. |
+| `freeze` | `startedAt`, `checkedAt`, `expiresAt` and checks `legacyRuntime`, `browser`, `apiAndSkill`, `jobs`, `inFlightDrained`, `directDatabase`, `dataApi`, `serviceWriters`, `githubPaused`, `googlePaused`, `journalOnly`. |
+| `snapshot` | `id` with 1 to 128 letters, digits, periods, underscores or hyphens, `capturedAt`, `sha256` of the encrypted archive, `storageSha256` and `githubProjectSha256`. |
+| `restore` | `snapshotId` and `archiveSha256` copied from the tested archive, `verifiedAt`, `reportSha256` and checks `isolated`, `decrypted`, `roles`, `schema`, `policies`, `sequences`, `rowCounts`, `dataChecksums`, `authBindings`, `encryptedConnections`, `privateTables`, `ledger`, `storage`, `githubProject`, `noDiscrepancies`. |
+
+Size the window from a measured rehearsal. The freeze must precede capture and the isolated restore must finish after capture. Recheck all writers after verification. The runner accepts a freeze check up to one hour old and a window up to eight hours from the start of the freeze. It checks expiry again after the dry run and before application upload. Expiry stops deployment. Both fences stay in place.
+
+#### Recover a failed deployment
+
+Keep the external controls active through any failure, cancellation or retry, including failures before the database guard exists. Inspect the live ledger and the actual application version. A partial application, inconsistent switch or unknown version requires incident investigation. Keep the original encrypted snapshot and journal. Obtain separate authorization for a correction, ledger repair or restore. Secure later journal entries before any restore and compare them against GitHub afterwards.
+
+For an untouched original ledger, renew `apply` evidence. If SQL completed but publication failed, inspect the exact final ledger and frozen database, then issue `resume` evidence for that same commit with the original snapshot, ledger and pending SQL. Update the run and attempt, reconfirm the continuous freeze, refresh its check time and obtain a fresh independent signature. An approved out-of-order retry must still match the original push, manifest and PR. A resume allows publication with all versions recorded and the gate active. It cannot apply any SQL. A release outside the evidence window needs a new verified snapshot and renewed authorization.
+
+#### Reopen after verification
+
+The protected schema job only reads the persistent maintenance row and its operator RPC. The installation migration creates the initial closed row. No deploy job reopens it. A missing, invalid or inconsistent row blocks publication. While maintenance is active the workflow omits both comment endpoints, even on an already-current ledger. A successful health check confirms application readiness for inspection.
+
+While the fence is active, the runtime returns HTTP 503 before starting sessions, callbacks, Skill requests, reconciliation or scheduled jobs. Only the read-only health probe and verified GitHub journal intake remain available. Health does not exercise sign-in. A matching signed redelivery acknowledges the original journal row. The app defers processing to an authorized replay after reopening. Missing credentials, an unavailable RPC, a timeout or an ambiguous result keep the runtime closed.
+
+Inspect queued delivery IDs, original issue and task identities, existing GitHub comment IDs, imported review mappings and uncertain outbound attempts through a separately authorized read-only operator session. Check Google delivery records and signed journal entries before permitting any replay. Confirm the application and Skill versions, access rules, identity links, placement, evidence, retained data and read-only health. Resolve discrepancies before reopening.
+
+Only an authorized database owner may change the single row in `workspace_private.production_maintenance`. Require the expected initial state and exactly one affected row in a transaction. Verify `public.production_maintenance_active()` reports the intended value. Record this separate decision outside Git. Keep external admission and delivery paused. Confirm that old runtimes remain unreachable and no in-flight writer or sender is still active. Clear the manifest, detached signature and any ordering approval from the environment and retain the verification key.
+
+After the owner opens the database, admit only the operator for the Workspace sign-in and Skill checks. Keep Cron, old clients, comment reconciliation, Google and GitHub dispatch and general admission paused. Reconcile any further journal entries by delivery ID and content hash. Test the intended mapped roles and inspect the resulting session and access rules. If a check fails, restore the active fence under operator control and drain any new in-flight work before investigation. Release reconciled work once by durable ID through the existing authenticated workers. Check the original task binding, active job lease, prior provider receipt and final status before widening access. Review uncertain effects at the provider before retrying. Do not retry an uncertain notification or comment automatically.
+
+A healthy app-only deployment requires an exact current ledger, an explicitly open database and cleared manifest and signature. It needs no new restore or operator signature. It rechecks admission before automatic comment reconciliation.
 
 All later schema changes start with `pnpm run db:migration:new <clear_name>` and are committed under `supabase/migrations/`. Add `tests/migrations/<migration-name>.test.mjs` only for data transformations, deletion risk, non-additive structural changes, or authorization boundaries. Ordinary additive changes do not require a migration-specific test. Run `pnpm run verify:migrations`, `pnpm run test:migrations`, and a fresh `pnpm run db:reset` before opening a pull request. Production rollback is forward-only by default: add a corrective migration. Backup restoration and migration-history repair require an explicitly approved incident procedure; the pipeline contains no automatic schema rollback.
 
@@ -233,7 +288,7 @@ pnpm run verify:auth
 
 ## Post-deploy checks
 
-Check after a successful deployment:
+While the maintenance fence is active, limit checks to read-only operator inspection. Run the write checks after an approved reopening.
 
 - Deployment URL opens.
 - `/api/health` returns `200` and `status: "ready"` for base Supabase readiness.

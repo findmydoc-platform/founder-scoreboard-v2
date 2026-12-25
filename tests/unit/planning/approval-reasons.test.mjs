@@ -27,27 +27,6 @@ test("return affordances match the server role and state contract", () => {
   assert.equal(approvalDomain.canReturnInitiativeForRevision(proposedInitiative, { platformRole: "founder" }), false);
   assert.equal(approvalDomain.canReturnInitiativeForRevision({ approvalStatus: "approved" }, { platformRole: "ceo" }), false);
 
-  const proposedDeliverable = { taskType: "deliverable", approvalStatus: "proposed" };
-  assert.equal(approvalDomain.canReturnDeliverableForRevision(proposedDeliverable, undefined, { id: "deputy-1", platformRole: "deputy" }), true);
-  assert.equal(approvalDomain.canReturnDeliverableForRevision(proposedDeliverable, { accountableProfileId: "founder-1" }, { id: "founder-1", platformRole: "founder" }), true);
-  assert.equal(approvalDomain.canReturnDeliverableForRevision({ ...proposedDeliverable, approvalStatus: "rejected" }, { accountableProfileId: "founder-1" }, { id: "founder-1", platformRole: "founder" }), false);
-});
-
-test("deliverable decision affordances apply the parent approval gate only to approval", () => {
-  const proposedDeliverable = { taskType: "deliverable", approvalStatus: "proposed" };
-  const accountable = { id: "founder-1", platformRole: "founder" };
-  const deputy = { id: "deputy-1", platformRole: "deputy" };
-  const approvedInitiative = { accountableProfileId: "founder-1", approvalStatus: "approved" };
-  const proposedInitiative = { accountableProfileId: "founder-1", approvalStatus: "proposed" };
-
-  assert.equal(approvalDomain.canApproveDeliverableApproval(proposedDeliverable, approvedInitiative, accountable), true);
-  assert.equal(approvalDomain.canApproveDeliverableApproval(proposedDeliverable, proposedInitiative, accountable), false);
-  assert.equal(approvalDomain.canRejectDeliverableApproval(proposedDeliverable, proposedInitiative, accountable), true);
-  assert.equal(approvalDomain.canApproveDeliverableApproval(proposedDeliverable, approvedInitiative, deputy), true);
-  assert.equal(approvalDomain.canApproveDeliverableApproval(proposedDeliverable, proposedInitiative, deputy), false);
-  assert.equal(approvalDomain.canRejectDeliverableApproval(proposedDeliverable, proposedInitiative, deputy), true);
-  assert.equal(approvalDomain.canRejectDeliverableApproval(proposedDeliverable, undefined, { id: "ceo-1", platformRole: "ceo" }), false);
-  assert.equal(approvalDomain.canRejectDeliverableApproval(proposedDeliverable, proposedInitiative, { id: "viewer-1", platformRole: "viewer" }), false);
 });
 
 test("Deputies can decide proposed Initiatives while Founder and Viewer cannot", () => {

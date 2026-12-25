@@ -15,7 +15,7 @@ type UseNotificationCommandsOptions = PlanningCommandContext & {
   workspace: AppWorkspace;
 };
 
-const taskOverlayWorkspaces = new Set<AppWorkspace>(["planning", "backlog", "sprint", "projects"]);
+const taskOverlayWorkspaces = new Set<AppWorkspace>(["planning", "backlog", "projects"]);
 
 export function useNotificationCommands({
   planningState,

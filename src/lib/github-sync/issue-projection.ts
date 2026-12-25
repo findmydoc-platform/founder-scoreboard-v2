@@ -8,7 +8,7 @@ import {
 } from "../github-issue-reference";
 import { splitGitHubRepository } from "../github-repositories";
 import type { MentionProfile, MentionTeam } from "../mentions";
-import { assertGitHubIssueContent, renderGitHubIssueContent, founderOpsTaskUrl, taskIssueMarker, taskIssueTitle, taskIssueUpdateBody } from "../github-issue-content";
+import { assertGitHubIssueContent, renderGitHubIssueContent, founderOpsTaskUrl, hasExactTaskIssueMarker, taskIssueMarker, taskIssueUpdateBody } from "../github-issue-content";
 
 type GitHubIssuePayload = {
   title: string;
@@ -30,6 +30,8 @@ type GitHubIssueSearchResult = {
 type GitHubIssueUpdateTarget = GitHubIssueSearchResult & {
   title: string;
   labels?: GitHubIssueLabel[];
+  state?: string;
+  assignees?: { login?: string | null }[];
 };
 
 export type GitHubIssueProjectionResult = {
@@ -65,8 +67,6 @@ function taskIssueLabels(task: Task) {
   return [
     "task",
     "deliverable",
-    task.status === "Review" ? "review:ready" : "",
-    task.status === "Nacharbeit" ? "changes-requested" : "",
     task.status === "Blockiert" ? "blocked" : "",
     task.priority === "P0" ? "P0-Urgent" : "",
     task.priority === "P1" ? "P1-High" : "",
@@ -130,8 +130,10 @@ async function assignableGitHubLogin(login: string, token: GitHubResourceCredent
   return null;
 }
 
-function matchingTaskIssue(items: GitHubIssueSearchResult[], marker: string) {
-  return items.find((issue) => !issue.pull_request && issue.body?.includes(marker)) || null;
+function matchingTaskIssue(items: GitHubIssueSearchResult[], taskId: string) {
+  const matches = items.filter((issue) => !issue.pull_request && hasExactTaskIssueMarker(issue.body || "", taskId));
+  if (matches.length > 1) throw new Error("Mehrere GitHub Issues tragen dieselbe FounderOps-Aufgaben-ID.");
+  return matches[0] || null;
 }
 
 async function findGitHubIssueByTaskMarker(taskId: string, token: GitHubResourceCredential, repository: string) {
@@ -148,7 +150,7 @@ async function findGitHubIssueByTaskMarker(taskId: string, token: GitHubResource
   let searchFailed = !searchResponse.ok;
   if (searchResponse.ok) {
     const search = await searchResponse.json() as { incomplete_results?: boolean; items?: GitHubIssueSearchResult[] };
-    const match = matchingTaskIssue(search.items || [], marker);
+    const match = matchingTaskIssue(search.items || [], taskId);
     if (match) return match;
     searchFailed = search.incomplete_results === true;
   }
@@ -169,7 +171,7 @@ async function findGitHubIssueByTaskMarker(taskId: string, token: GitHubResource
       break;
     }
     const issues = await response.json() as GitHubIssueSearchResult[];
-    const match = matchingTaskIssue(issues, marker);
+    const match = matchingTaskIssue(issues, taskId);
     if (match) return match;
     if (issues.length < 100) break;
   }
@@ -198,14 +200,11 @@ function assertGitHubIssueUpdateTarget(
   ) {
     throw new Error("Das geladene GitHub Issue stimmt nicht mit der lokalen Verknüpfung überein.");
   }
-  const expectedMarker = taskIssueMarker(task.id);
-  if (issue.body?.includes(expectedMarker)) return;
+  if (hasExactTaskIssueMarker(issue.body || "", task.id)) return;
   const containsFounderOpsMarker = /<!--\s*founderops-task-id:[^>]+-->/i.test(issue.body || "");
   const hasMatchingLegacyOwnership = hasMatchingLegacyFounderOpsTaskLink(task, issue.body)
     || hasMatchingLegacyFounderOpsTaskId(task, issue.body);
   if (!containsFounderOpsMarker && hasMatchingLegacyOwnership) return;
-  const isBeforeFirstSync = !task.githubIssueLastSyncedAt;
-  if (isBeforeFirstSync && !containsFounderOpsMarker && issue.title === taskIssueTitle(task)) return;
   throw new Error("Das verknüpfte GitHub Issue gehört nicht zu dieser FounderOps-Aufgabe.");
 }
 
@@ -232,6 +231,15 @@ async function updateValidatedGitHubIssue(
 
   const body = taskIssueUpdateBody(task, target.body, payload.body);
   assertGitHubIssueContent({ ...payload, body });
+  const labels = mergeGitHubIssueLabels(target.labels, payload.labels);
+  const observedLabels = target.labels.map((label) => (typeof label === "string" ? label : label.name || "").toLowerCase());
+  const observedAssignees = target.assignees?.map(({ login }) => login?.toLowerCase()).sort();
+  const equalLabels = observedLabels.length === labels.length && labels.every((label) => observedLabels.includes(label.toLowerCase()));
+  const equalAssignees = payload.assignees === undefined
+    || JSON.stringify(observedAssignees) === JSON.stringify(payload.assignees.map((login) => login.toLowerCase()).sort());
+  if (target.title === payload.title && target.body === body && target.state === payload.state && equalLabels && equalAssignees) {
+    return target;
+  }
   return githubJson<{ number: number; html_url: string }>(issueUrl, {
     token,
     method: "PATCH",
@@ -239,7 +247,7 @@ async function updateValidatedGitHubIssue(
     body: {
       ...payload,
       body,
-      labels: mergeGitHubIssueLabels(target.labels, payload.labels),
+      labels,
     },
     errorMessage,
   });
@@ -261,12 +269,16 @@ export async function projectTaskGitHubIssue({
   assigneeLogin = "",
   mentionProfiles = [],
   mentionTeam,
+  createIfMissing = true,
+  requireLinkedIssue = false,
 }: {
   task: Task;
   token: GitHubResourceCredential;
   assigneeLogin?: string;
   mentionProfiles?: MentionProfile[];
   mentionTeam?: MentionTeam;
+  createIfMissing?: boolean;
+  requireLinkedIssue?: boolean;
 }): Promise<GitHubIssueProjectionResult> {
   const { owner, repo, repository } = splitGitHubRepository(task.githubRepo);
   assertGitHubIssueRepository(task, repository);
@@ -309,7 +321,7 @@ export async function projectTaskGitHubIssue({
       );
       return { repository, number: issue.number, url: issue.html_url, warnings, recovered: false, recreated: false };
     } catch (updateError) {
-      if (!(updateError instanceof GitHubApiError) || updateError.status !== 404) throw updateError;
+      if (requireLinkedIssue || !(updateError instanceof GitHubApiError) || updateError.status !== 404) throw updateError;
 
       const recoveredIssue = await findGitHubIssueByTaskMarker(task.id, token, repository);
       if (recoveredIssue) {
@@ -326,11 +338,13 @@ export async function projectTaskGitHubIssue({
         return { repository, number: issue.number, url: issue.html_url, warnings, recovered: true, recreated: false };
       }
 
+      if (!createIfMissing) throw updateError;
       const issue = await createGitHubIssue(payload, token, owner, repo);
       return { repository, number: issue.number, url: issue.html_url, warnings, recovered: false, recreated: true };
     }
   }
 
+  if (requireLinkedIssue) throw new Error("Die bestätigte GitHub-Issue-Verknüpfung fehlt.");
   const recoveredIssue = await findGitHubIssueByTaskMarker(task.id, token, repository);
   if (recoveredIssue) {
     const issue = await updateValidatedGitHubIssue(
@@ -346,6 +360,7 @@ export async function projectTaskGitHubIssue({
     return { repository, number: issue.number, url: issue.html_url, warnings, recovered: true, recreated: false };
   }
 
+  if (!createIfMissing) throw new Error("Die bestätigte GitHub-Issue-Verknüpfung fehlt.");
   const issue = await createGitHubIssue(payload, token, owner, repo);
   return { repository, number: issue.number, url: issue.html_url, warnings, recovered: false, recreated: false };
 }

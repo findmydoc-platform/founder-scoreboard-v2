@@ -71,13 +71,16 @@ it("complete GitHub status uses one resource admission while preserving installa
   expect(f.attempts.filter(entry => entry.path === "/rest/v1/task_comment_github_deliveries")).toEqual([{ path: "/rest/v1/task_comment_github_deliveries", method: "HEAD" }]);
   expect((await f.database.query("select last_used_at from public.github_app_user_tokens where profile_id=$1", [f.actor.profileId])).rows[0].last_used_at).toBeNull();
   // Cold route scope includes JWKS, directory proof, real Auth/REST and installation HTTP.
-  expect(f.attempts).toHaveLength(36);
+  const maintenance = "/rest/v1/rpc/production_maintenance_active";
+  expect(f.attempts.filter(entry => entry.path !== maintenance)).toHaveLength(36);
+  expect(f.attempts.filter(entry => entry.path === maintenance)).toHaveLength(26);
   expect(f.attempts.filter(entry => entry.path === "/rest/v1/rpc/workspace_linking_session_allowed")).toHaveLength(1);
   expect(f.attempts.filter(entry => entry.path === "/auth/v1/user")).toHaveLength(6);
   expect(f.attempts.filter(entry => entry.path === "/rest/v1/rpc/current_authenticated_profile")).toHaveLength(5);
   f.attempts.length = 0;
   expect((await f.get()).status).toBe(200);
-  expect(f.attempts).toHaveLength(32);
+  expect(f.attempts.filter(entry => entry.path !== maintenance)).toHaveLength(32);
+  expect(f.attempts.filter(entry => entry.path === maintenance)).toHaveLength(23);
 }), 30_000);
 
 it("waiting comments remain bound to the status owner and their waiting state", () => withStatus(async f => {

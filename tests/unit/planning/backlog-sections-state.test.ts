@@ -7,7 +7,7 @@ import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-m
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import type { Task } from "@/lib/types";
 
-const actor={id:"section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"",weeklyCapacity:40};
+const actor={id:"section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:""};
 const primary=normalizeBacklogSelection({view:"backlog",filters:{...DEFAULT_BACKLOG_FILTERS,level:"epic",query:"Epic search"},limit:20})!;
 const orphanInitiatives=normalizeBacklogSelection({...primary,section:"orphanInitiatives"})!;
 const orphanDeliverables=normalizeBacklogSelection({...primary,section:"orphanDeliverables"})!;
@@ -18,7 +18,7 @@ function response(query:BacklogSelectionQuery,deadline:number):PlanningWorkspace
  const row=taskDetailStoryTask({id:section==="level"&&query.filters.level!=="epic"?"selected-deliverable":`selected-${section}`,title:`Selected ${section}`,taskType:type,parentTaskId:"",status:query.section?"Erledigt":"Offen",updatedAt:"2026-11-01T12:00:00Z",detailAvailability:"summary"});
  const omitted:(keyof Task)[]=["description","note","strategy","raciAssignments","evidenceLinks","linkedPullRequests"];omitted.forEach(field=>{delete row[field];});
  return {data:{...emptyPlanningShellState,tasks:[row]},readAuthority:{userId:"section-user",deadline},readActor:{profileId:actor.id,platformRole:actor.platformRole},taskOmittedFields:omitted,taskCoverage:"partial",coverage:{tasks:"partial",profiles:"partial"},
-  backlogCoverage:{items:"partial",people:"partial",sprints:"partial",commitments:"partial"},backlogSelection:{query,itemIds:[row.id],contextIds:[],rankById:{[row.id]:1},total:1,coverage:"complete",continuation:null,sourceRevision:"section-source",scopeRevision:`scope-${section}-${query.filters.query}`,observedAt:"2026-11-01T12:00:00Z",validUntil:new Date(deadline).toISOString()}};
+  backlogCoverage:{items:"partial",people:"partial"},backlogSelection:{query,itemIds:[row.id],contextIds:[],rankById:{[row.id]:1},total:1,coverage:"complete",continuation:null,sourceRevision:"section-source",scopeRevision:`scope-${section}-${query.filters.query}`,observedAt:"2026-11-01T12:00:00Z",validUntil:new Date(deadline).toISOString()}};
 }
 function ownerFor(read:(query:BacklogSelectionQuery,options?:{signal?:AbortSignal})=>Promise<PlanningWorkspaceRead>,now=()=>Date.now()){
  return createPlanningState({userId:"section-user",initialWorkspace:"backlog",initialData:emptyPlanningShellState,initialCurrentProfile:actor,initialSession:{userId:"section-user",user:{id:"section-user"},revision:"section-session",expiresAt:(Date.now()+3_600_000)/1000},adapter:{now,saveTask:async()=>{throw new Error("No write");},readWorkspace:async()=>{throw new Error("No workspace fallback");},readBacklogSelection:read}});

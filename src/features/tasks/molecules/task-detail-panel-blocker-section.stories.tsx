@@ -10,14 +10,14 @@ import { taskDetailStoryTask } from "./task-detail-story-fixtures";
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { TaskBlocker, Profile } from "@/lib/types";
 const task = taskDetailStoryTask({ id: "blocker-task", title: "Delivery task", status: "In Arbeit", updatedAt: "shown-r1" });
-const profile: Profile = { id: "founder", name: "Founder", platformRole: "ceo", orgRole: "CEO", githubLogin: "founder", weeklyCapacity: 40 };
+const profile: Profile = { id: "founder", name: "Founder", platformRole: "ceo", orgRole: "CEO", githubLogin: "founder" };
 const submission = { reason: "Dependency unavailable", impact: "Delivery delayed", needsHelpFrom: "Operations" };
 const controls = new Map<string, { finishReport(): void; finishRead(): void; endSession(): void; writes(): number; reads(): number }>();
 function Fixture({ scenario = "success" }: { scenario?: string }) {
  const [network] = useState(() => {
   let writes = 0, reads = 0, finishReport = () => {}, finishRead = () => {};
   const blocker: TaskBlocker = { id: 7, taskId: task.id, profileId: profile.id, ...submission, status: "open", createdAt: "2026-10-28T00:00:00Z", resolvedAt: "" };
-  const model = { revision: "detail-r2", project: emptyPlanningShellState.project, item: { ...task, status: "Blockiert", updatedAt: "confirmed-r2" }, ancestors: [], children: [], relatedItems: [], people: [profile], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [blocker], relationships: [], activity: [], reviews: [], coverage: { relationships: "complete" } };
+  const model = { revision: "detail-r2", project: emptyPlanningShellState.project, item: { ...task, status: "Blockiert", updatedAt: "confirmed-r2" }, ancestors: [], children: [], relatedItems: [], people: [profile], discussion: { comments: [], externalComments: [] }, blockers: [blocker], relationships: [], activity: [], coverage: { relationships: "complete" } };
   const client: BrowserApiClient = {
    async requestJson<T>(url: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
     if (options?.method) {

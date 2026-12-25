@@ -29,16 +29,16 @@ The receiver is deliberately inert: reachability is not a signed incoming-comman
 
 ## Outbox and selection
 
-Events include assignment/status changes, comments/mentions, blocker reports, Review requests/outcomes and Weekly feedback. They are not all sent individually to Chat.
+Events include assignment and status changes, comments and mentions, blocker reports, deadlines and Initiative approval decisions. They are not all sent individually to Chat.
 
 - `notification_events` stores the domain event and in-app notification.
 - `notification_deliveries` stores channel, attempt, result, target and safe failure state.
 - `notification_preferences` and profile enablement govern delivery selection.
 - Durable delivery claims prevent two workers from independently sending the same accepted event.
 
-Personal action-item types are `task.review_requested`, `task.review_rework`, `task.mention`, `task.blocker_reported` and `task.deadline_overdue`. They use the recipient's DM space. A missing/invalid space records `failed` with `deliveryMode=direct_dm`, with no group fallback. Ordinary `task.comment` remains in-app; targeted mentions create their separate `task.mention` event. General eligible notifications use the group digest rather than becoming private commands.
+Personal action-item types include `planning_item.returned`, `task.mention`, `task.blocker_reported` and `task.deadline_overdue`. They use the recipient's DM space. A missing/invalid space records `failed` with `deliveryMode=direct_dm`, with no group fallback. Ordinary `task.comment` remains in-app; targeted mentions create their separate `task.mention` event. General eligible notifications use the group digest rather than becoming private commands.
 
-Digest generation can create reminders for open Reviews, rework, blockers, proposals, due Sprint Reviews and overdue Deliverables. Dedupe binds type, entity, recipient and Berlin calendar day. It does not restore the retired Execution/Focus UI.
+Digest generation can create reminders for open blockers, proposed Initiatives and overdue Deliverables with an explicit date. Dedupe binds type, entity, recipient and Berlin calendar day. It does not restore the retired Execution/Focus UI.
 
 ## Admission and API operations
 

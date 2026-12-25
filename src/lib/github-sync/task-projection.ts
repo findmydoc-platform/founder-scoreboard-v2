@@ -1,8 +1,9 @@
+import { samePlanningRevision } from "@/features/planning-items/model/planning-revision-timestamp";
+import type { GitHubJobContext } from "../credentials/github-job-types";
 import type { GitHubResourceCredential } from "../github-http";
 import { GitHubContentLengthError } from "../github-issue-content";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverPendingGitHubComments } from "../github-comment-delivery";
-import { deliverPendingGitHubReviews } from "../github-review-delivery";
 import { connectGitHubSubIssue, listGitHubIssueLinkedPullRequests } from "../github";
 import {
   githubSyncStatePersistFailedMessage,
@@ -18,6 +19,7 @@ import { mapTaskRow, type TaskRowForMapping } from "../planning-task-mappers";
 import { ACTIVE_TASKS_TABLE } from "../planning-read-model";
 import { requireActivePlanningItem } from "../planning-trash-mutation-guard";
 import type { Task } from "../types";
+import { taskRowColumns, type DbTaskLink } from "../planning-row-types";
 import {
   taskGitHubSyncFailure,
   type GitHubCommentDeliverySummary,
@@ -36,7 +38,6 @@ type SyncProfileRow = {
 };
 
 type LoadedSyncTask = {
-  data: TaskRowForMapping & { owner?: string | null; assignee?: string | null };
   task: Task;
   assigneeLogin: string;
 };
@@ -78,8 +79,12 @@ function githubSyncResourceKey(
 }
 
 async function loadTaskForSync(supabase: SupabaseClient, id: string): Promise<LoadedSyncTask> {
-  const { data, error } = await supabase.from(ACTIVE_TASKS_TABLE).select("*").eq("id", id).single();
+  const [{ data, error }, links] = await Promise.all([
+    supabase.from(ACTIVE_TASKS_TABLE).select(taskRowColumns.join(",")).eq("id", id).single<TaskRowForMapping>(),
+    supabase.from("task_links").select("id,task_id,type,url,label,position,metadata").eq("task_id", id).eq("type", "evidence"),
+  ]);
   if (error || !data) throw new Error(error?.message || "Aufgabe nicht gefunden.");
+  if (links.error) throw new Error(links.error.message);
 
   const profileNameById = new Map<string, string>();
   const profileGitHubLoginById = new Map<string, string>();
@@ -97,23 +102,13 @@ async function loadTaskForSync(supabase: SupabaseClient, id: string): Promise<Lo
     }
   }
 
-  const task = mapTaskRow(data as TaskRowForMapping, profileNameById);
-  if (task.taskType === "sub_issue" && task.parentTaskId) {
-    const parent = await supabase
-      .from(ACTIVE_TASKS_TABLE)
-      .select("approval_status")
-      .eq("id", task.parentTaskId)
-      .maybeSingle<{ approval_status: Task["parentApprovalStatus"] }>();
-    if (parent.error) throw new Error(parent.error.message);
-    task.parentApprovalStatus = parent.data?.approval_status || null;
-  }
+  const task = mapTaskRow(data, profileNameById, { taskLinks: (links.data || []) as DbTaskLink[] });
   const assigneeProfileId = data.assignee || "";
   const assigneeLogin = assigneeProfileId
     ? profileGitHubLoginById.get(assigneeProfileId) || ""
     : "";
 
   return {
-    data: data as TaskRowForMapping & { owner?: string | null; assignee?: string | null },
     task,
     assigneeLogin,
   };
@@ -129,18 +124,6 @@ function validateTaskForProjection(loaded: LoadedSyncTask, createIfMissing: bool
   const repository = resolveTaskGitHubRepository(loaded.task.taskType, loaded.task.githubRepo);
   if (!repository.ok) {
     return taskGitHubSyncFailure("github_sync_invalid_target", repository.error);
-  }
-  if (loaded.task.taskType === "deliverable" && loaded.task.approvalStatus !== "approved") {
-    return taskGitHubSyncFailure(
-      "github_sync_not_approved",
-      "Nur freigegebene Deliverables können mit GitHub synchronisiert werden.",
-    );
-  }
-  if (loaded.task.taskType === "sub_issue" && loaded.task.parentApprovalStatus !== "approved") {
-    return taskGitHubSyncFailure(
-      "github_sync_not_approved",
-      "Das Parent-Deliverable muss vor dem GitHub-Sync freigegeben sein.",
-    );
   }
   let issueNumber: number | null = null;
   try {
@@ -216,6 +199,11 @@ async function releaseGitHubSyncLock(
   }
 }
 
+export type PersistedGitHubProjectionRevision = Readonly<{
+  baseTaskRevision: string;
+  taskRevision: string;
+}>;
+
 type TaskGitHubProjectionInput = {
   supabase: SupabaseClient;
   installationToken: GitHubResourceCredential;
@@ -223,6 +211,9 @@ type TaskGitHubProjectionInput = {
   actorProfileId: string;
   createIfMissing: boolean;
   preflightOnly?: false;
+  onPersistedRevision?: (revision: PersistedGitHubProjectionRevision) => void;
+  correctionSourceRevision?: string;
+  claim?: GitHubJobContext;
 };
 
 type TaskGitHubPreflightInput = {
@@ -232,6 +223,9 @@ type TaskGitHubPreflightInput = {
   createIfMissing: boolean;
   preflightOnly: true;
   installationToken?: never;
+  onPersistedRevision?: never;
+  correctionSourceRevision?: never;
+  claim?: never;
 };
 
 export function projectTaskToGitHub(
@@ -247,6 +241,9 @@ export async function projectTaskToGitHub({
   actorProfileId,
   createIfMissing,
   preflightOnly = false,
+  onPersistedRevision,
+  correctionSourceRevision,
+  claim,
 }: TaskGitHubProjectionInput | TaskGitHubPreflightInput): Promise<
   TaskGitHubProjectionResult | TaskGitHubSyncPreflightResult
 > {
@@ -310,6 +307,7 @@ export async function projectTaskToGitHub({
     );
   }
 
+  let attemptRevision: string | undefined;
   const runLockedTaskProjection = async (): Promise<TaskGitHubProjectionResult> => {
     const reloadedInactive = await validateActiveTask(supabase, taskId);
     if (reloadedInactive) return reloadedInactive;
@@ -325,7 +323,12 @@ export async function projectTaskToGitHub({
     const reloadedEligibility = validateTaskForProjection(loaded, createIfMissing);
     if (!reloadedEligibility.ok) return reloadedEligibility;
     const { assigneeLogin, task } = loaded;
+    const baseTaskRevision = task.updatedAt;
+    if (!baseTaskRevision) return taskGitHubSyncFailure("github_sync_unavailable", "Die Aufgabenrevision konnte nicht gelesen werden.");
     const repository = reloadedEligibility.repository;
+    if (correctionSourceRevision !== undefined && !samePlanningRevision(correctionSourceRevision, baseTaskRevision)) {
+      return taskGitHubSyncFailure("github_sync_stale", staleSyncMessage);
+    }
     if (githubSyncResourceKey(
       task.id,
       createIfMissing,
@@ -338,6 +341,7 @@ export async function projectTaskToGitHub({
       });
     }
 
+    attemptRevision = baseTaskRevision;
     let parentContext: GitHubSubIssueParentContext | null = null;
     if (task.taskType === "sub_issue") {
       parentContext = await preflightGitHubSubIssueParent(supabase, task, installationToken);
@@ -347,7 +351,7 @@ export async function projectTaskToGitHub({
       "begin_github_issue_sync_transaction_v2",
       {
         p_task_id: taskId,
-        p_expected_updated_at: task.updatedAt,
+        p_expected_updated_at: baseTaskRevision,
       },
     );
     if (pendingError?.code === "P0001") {
@@ -366,6 +370,7 @@ export async function projectTaskToGitHub({
       throw new Error("GitHub-Sync konnte nicht gestartet werden: Die neue Aufgabenrevision fehlt.");
     }
 
+    attemptRevision = pendingUpdatedAt;
     const [{ data: mentionProfileRows, error: mentionProfilesError }, mentionTeam] = await Promise.all([
       supabase.from("profiles").select("id,name,github_login"),
       loadGitHubMentionTeam(supabase),
@@ -375,6 +380,8 @@ export async function projectTaskToGitHub({
       task,
       token: installationToken,
       assigneeLogin,
+      createIfMissing,
+      requireLinkedIssue: correctionSourceRevision !== undefined,
       mentionProfiles: (mentionProfileRows || []).map((profile) => ({ id: profile.id, name: profile.name, githubLogin: profile.github_login })),
       mentionTeam,
     });
@@ -396,12 +403,15 @@ export async function projectTaskToGitHub({
       });
     }
 
+    const { repository: issueRepository, number, url, recovered, recreated } = issue;
+    const projectedIssue = { repository: issueRepository, number, url, recovered, recreated };
     const project = await projectTaskToFounderOpsGitHubProject({
       supabase,
       task,
       issueNumber: issue.number,
       repository,
       token: installationToken,
+      requireStatus: correctionSourceRevision !== undefined,
     });
     const warnings = [...issue.warnings, ...project.warnings];
 
@@ -429,7 +439,7 @@ export async function projectTaskToGitHub({
     ].filter(Boolean).join(" · ");
 
     const { data: finalizedTask, error: finalizeError } = await supabase.rpc(
-      "finalize_github_issue_sync_with_pull_requests_v1",
+      claim ? "finalize_claimed_github_issue_sync_v1" : "finalize_github_issue_sync_with_pull_requests_v1",
       {
         p_task_id: taskId,
         p_expected_updated_at: pendingUpdatedAt,
@@ -439,6 +449,12 @@ export async function projectTaskToGitHub({
         p_synced_at: syncedAt,
         p_activity_message: activityMessage,
         p_linked_pull_requests: linkedPullRequests,
+        ...(claim ? {
+          p_projection_request_id: claim.id,
+          p_projection_lock_token: claim.lockToken,
+          p_base_task_revision: baseTaskRevision,
+          p_projection_result: { status: "synced", code: "github_sync_succeeded", issue: projectedIssue, warnings },
+        } : {}),
       },
     );
     if (finalizeError?.code === "P0001") {
@@ -453,22 +469,21 @@ export async function projectTaskToGitHub({
       );
     }
 
+    const taskRevision = typeof finalizedTask?.updated_at === "string" ? finalizedTask.updated_at : "";
+    if (!taskRevision) {
+      throw new Error("GitHub-Sync konnte nicht abgeschlossen werden: Die Ergebnisrevision fehlt.");
+    }
+    onPersistedRevision?.({ baseTaskRevision, taskRevision });
+
     const commentDelivery = await deliverPendingGitHubComments({
       supabase,
       taskId,
     }).catch(() => emptyCommentDelivery(1));
-    await deliverPendingGitHubReviews({ supabase, taskId }).catch(() => undefined);
     const notice = commentDeliveryNotice(commentDelivery);
     return {
       ok: true,
       code: "github_sync_succeeded",
-      issue: {
-        repository,
-        number: issue.number,
-        url: issue.url,
-        recovered: issue.recovered,
-        recreated: issue.recreated,
-      },
+      issue: projectedIssue,
       task: {
         githubRepo: repository,
         githubIssueNumber: issue.number,
@@ -476,7 +491,7 @@ export async function projectTaskToGitHub({
         githubIssueSyncStatus: "synced",
         githubIssueLastSyncedAt: syncedAt,
         githubIssueSyncError: "",
-        updatedAt: finalizedTask?.updated_at || "",
+        updatedAt: taskRevision,
         ...(linkedPullRequests === null ? {} : { linkedPullRequests }),
       },
       warnings,
@@ -496,12 +511,17 @@ export async function projectTaskToGitHub({
     projectionResult = await runLockedTaskProjection();
   } catch (error) {
     const message = error instanceof Error ? error.message : "GitHub-Sync fehlgeschlagen.";
-    const failurePersistence = await persistGitHubSyncFailure(supabase, {
+    const failurePersistence = attemptRevision ? await persistGitHubSyncFailure(supabase, {
       taskId,
       errorMessage: message,
       activityMessage: `GitHub-Sync fehlgeschlagen: ${message}`,
-    });
-    if (!failurePersistence.ok) {
+      expectedRevision: attemptRevision,
+    }) : null;
+    if (!failurePersistence) {
+      projectionResult = taskGitHubSyncFailure("github_sync_unavailable", message);
+    } else if (!failurePersistence.ok && failurePersistence.stale) {
+      projectionResult = taskGitHubSyncFailure("github_sync_stale", staleSyncMessage);
+    } else if (!failurePersistence.ok) {
       projectionResult = taskGitHubSyncFailure(
         "github_sync_state_persist_failed",
         githubSyncStatePersistFailedMessage,

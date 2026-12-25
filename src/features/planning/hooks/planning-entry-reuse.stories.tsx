@@ -16,7 +16,7 @@ const task = taskDetailStoryTask({ id: "reused-entry-task", title: "Available Pl
 const data = { ...emptyPlanningShellState, tasks: [task] };
 function entryFixture() {
   const session = { userId: "entry-user", revision: "entry-session", expiresAt: Math.floor(Date.now() / 1000) + 3600, user: { id: "entry-user" } };
-  const model = { revision: "content-1", scopeRevision: "source-1", project: data.project, items: [task], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" as const } };
+  const model = { revision: "content-1", scopeRevision: "source-1", project: data.project, items: [task], people: [], relationships: [], preferences: [], coverage: { items: "complete" as const } };
   const hydration = planningWorkspaceHydration("planning", model, session, { userId: session.userId, deadline: session.expiresAt * 1000 });
   const listeners = new Set<() => void>();
   let contentReads = 0, versionReads = 0;

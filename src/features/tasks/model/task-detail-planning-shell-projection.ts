@@ -26,18 +26,11 @@ export function taskDetailModelToPlanningShellState(model: TaskDetailModel): Pla
     project: model.project,
     profiles: [...model.people],
     tasks,
-    sprints: [...model.sprints],
-    sprintCommitments: [],
-    founderSprintScores: [],
-    founderStrikeStates: [],
-    strikeEvents: [],
-    scoreObjections: [],
     taskComments: [...model.discussion.comments],
     taskExternalComments: [...model.discussion.externalComments],
     taskBlockers: [...model.blockers],
     taskRelations: [...model.relationships],
     taskActivity: [...model.activity],
-    taskReviews: [...model.reviews],
     taskFocusItems: [],
     notificationEvents: [],
     notificationDeliveries: [],
@@ -46,8 +39,6 @@ export function taskDetailModelToPlanningShellState(model: TaskDetailModel): Pla
     profileFeatureTourAcknowledgements: [],
     fmdTools: [],
     events: [],
-    meetings: [],
-    meetingAttendance: [],
     audit: [],
   };
 }
@@ -65,12 +56,10 @@ export function applyTaskDetailModel(current: PlanningShellState, model: TaskDet
     ...current,
     tasks: replaceTasks(current.tasks, modelTasks(model)),
     profiles: model.supportingData === "omitted" ? current.profiles : replaceTasks(current.profiles, model.people),
-    sprints: model.supportingData === "omitted" ? current.sprints : replaceTasks(current.sprints, model.sprints),
     taskComments: collection("discussion", current.taskComments, model.discussion.comments, selected),
     taskExternalComments: collection("discussion", current.taskExternalComments, model.discussion.externalComments, selected),
     taskBlockers: collection("relationships", current.taskBlockers, model.blockers, selected),
     taskActivity: collection("timeline", current.taskActivity, model.activity, selected),
-    taskReviews: collection("timeline", current.taskReviews, model.reviews, selected),
     taskRelations: collection("relationships", current.taskRelations, model.relationships, item => selected(item) || item.relatedTaskId === selectedId),
   };
 }
@@ -78,7 +67,7 @@ export function applyTaskDetailModel(current: PlanningShellState, model: TaskDet
 const unavailableLabels: Record<TaskDetailUnavailableArea, string> = {
   discussion: "Diskussion",
   relationships: "Beziehungen und Blocker",
-  timeline: "Aktivität und Reviews",
+  timeline: "Aktivität",
 };
 
 export function taskDetailDegradationMessage(unavailable: readonly TaskDetailUnavailableArea[]) {

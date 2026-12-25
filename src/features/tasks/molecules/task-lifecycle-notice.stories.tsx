@@ -4,28 +4,37 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import type { PlanningTaskLifecycleView } from "@/features/planning/model/planning-task-lifecycle";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
-import { useTaskWithdrawCommand } from "../hooks/use-task-withdraw-command";
+import { PlanningTrashActionDialog } from "@/features/planning/molecules/planning-trash-action-dialog";
 import { taskDetailStoryTask } from "./task-detail-story-fixtures";
-import { TaskDetailHeaderActions } from "./task-detail-header-actions";
 import { TaskLifecycleNotice } from "./task-lifecycle-notice";
 
-const root = taskDetailStoryTask({ id: "proposal", title: "Offener Vorschlag", approvalStatus: "proposed", proposedById: "ceo", updatedAt: "opaque/root" });
+const root = taskDetailStoryTask({ id: "proposal", taskType: "initiative", title: "Offener Vorschlag", approvalStatus: "proposed", proposedById: "ceo", updatedAt: "opaque/root" });
 const other = taskDetailStoryTask({ id: "other", title: "Unabhängige Aufgabe", updatedAt: "opaque/other" });
 function WithdrawalStory() {
   const [writes, setWrites] = useState(0);
   const [reads, setReads] = useState(0);
-  const [, setError] = useState("");
+  const [withdrawal, setWithdrawal] = useState(false);
   const [owner] = useState(() => createPlanningState({ userId: "story", initialData: { ...emptyPlanningShellState, tasks: [root, other] }, adapter: {
     readWorkspace: async () => ({ data: emptyPlanningShellState }), saveTask: async () => ({ task: other }),
     removeTask: async () => { setWrites(count => count + 1); throw new Error("Antwort verloren"); },
     readTaskDetail: async () => { setReads(count => count + 1); throw Object.assign(new Error("Not found"), { status: 404 }); },
   } }));
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
-  const { withdrawTask } = useTaskWithdrawCommand({ planningState: owner.planning, currentProfile: { id: "ceo", name: "CEO", platformRole: "ceo", orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 }, closeTaskPanel: () => {}, setSaveError: setError, startTransition: action => action() });
   return <main className="p-4">
     <output aria-label="Removal writes">{writes}</output><output aria-label="Removal checks">{reads}</output>
     <p aria-label="Active tasks">{data.tasks.map(task => task.title).join(", ")}</p>
-    {data.tasks.some(task => task.id === root.id) ? <TaskDetailHeaderActions task={root} canEditOverview={false} canManageReviewOwner={false} canWithdrawTask githubInstallationAvailable={false} pending={false} onEditOverview={() => {}} onShowReviewSetup={() => {}} onSyncGitHub={() => {}} onWithdraw={reason => { withdrawTask(root, reason); }} /> : null}
+    {data.tasks.some(task => task.id === root.id) && <button onClick={() => setWithdrawal(true)}>Initiative zurückziehen</button>}
+    {withdrawal && <PlanningTrashActionDialog
+      action="withdraw"
+      entityLabel="Initiative"
+      itemTitle={root.title}
+      pending={false}
+      onClose={() => setWithdrawal(false)}
+      onConfirm={reason => {
+        setWithdrawal(false);
+        void owner.planning.withdrawTask(root, reason);
+      }}
+    />}
     {owner.planning.taskLifecycle().map(operation => <TaskLifecycleNotice key={operation.id} operation={operation} onCheck={id => owner.planning.checkTaskLifecycle(id)} />)}
   </main>;
 }
@@ -35,8 +44,7 @@ type Story = StoryObj<typeof meta>;
 export const WithdrawalResponseLost: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "Weitere Item-Aktionen" }));
-    await userEvent.click(within(document.body).getByRole("menuitem", { name: "Deliverable zurückziehen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Initiative zurückziehen" }));
     const dialog = within(await within(document.body).findByRole("dialog", { name: "In den Papierkorb verschieben" }));
     await expect(dialog.getByRole("button", { name: "Zurückziehen" })).toBeDisabled();
     await userEvent.type(dialog.getByRole("textbox", { name: "Begründung" }), "Nicht mehr benötigt");

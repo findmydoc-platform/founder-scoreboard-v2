@@ -11,50 +11,22 @@
     "src/features/planning-items/server/planning-backlog-read-source.ts",
     "src/features/planning-items/server/planning-backlog-support-read-source.ts",
     "src/features/planning-items/server/planning-backlog-rank-read-source.ts",
-    "src/features/planning-items/server/planning-structure-read-source.ts",
-    "src/features/planning-items/server/planning-structure-controls-read-source.ts",
-    "src/features/planning-items/server/planning-gantt-read-source.ts",
-    "src/features/planning-items/server/planning-sprint-task-read-source.ts",
-    "src/features/planning-items/server/planning-sprint-assessment-source.ts",
-    "src/features/planning-items/server/planning-sprint-completion-source.ts",
-    "src/features/planning-items/server/planning-deliverable-review-source.ts",
     "src/features/planning-items/server/planning-team-metrics-read-source.ts",
     "src/features/planning-items/server/planning-notification-targets.ts",
     "src/features/planning-items/server/planning-release-reference-read-source.ts"
   ],
   "contracts": {
-    "SPRINT-COMPLETION": {
-      "consumer": "COMPLETE / current Sprint completion foundation",
-      "owner": "Planning",
-      "reason": "Scope all completion inputs to one verified Sprint and check original user admission before publication and commit.",
-      "evidence": "tests/unit/planning/sprint-completion-basis-route.test.ts; tests/integration/sprint-completion-basis-credential.test.ts; docs/planning-item-read-contracts.md",
-      "expiresWhen": "Replace only with an equally complete authorized Sprint completion foundation."
-    },
-    "SPRINT-ASSESSMENT": {
-      "consumer": "ASSESS / complete selected Sprint assessment",
-      "owner": "Planning",
-      "reason": "Scope the complete assessment input sets to the chosen Sprint and observe current supporting sources through the original user.",
-      "evidence": "tests/unit/planning/sprint-assessment-route.test.ts; tests/integration/sprint-assessment-credential.test.ts; docs/planning-item-read-contracts.md",
-      "expiresWhen": "Replace only with an equally complete current authorized assessment contract."
-    },
-    "DELIVERABLE-REVIEW": {
-      "consumer": "REVIEW / decision for one opened Deliverable",
-      "owner": "Planning",
-      "reason": "Read proved target evidence and Sprint-lock and temporal support with an original-user publication fence.",
-      "evidence": "tests/unit/planning/deliverable-review-basis-route.test.ts; tests/integration/deliverable-review-basis-credential.test.ts; docs/planning-item-read-contracts.md",
-      "expiresWhen": "Replace only with an equally scoped authorized decision foundation."
-    },
     "BOARD": {
-      "consumer": "BOARD / PERSONAL / TABLE selection",
+      "consumer": "BOARD / PERSONAL selection",
       "owner": "Planning feature owner",
-      "reason": "The declared credential-bound adapter owns bounded Board and Table selection and selected scalar content. All Board levels use independent column hydration and a separate complete direct-child/attention batch. Table pages use their own ordering, scalar discovery and the separately declared TABLE risk contract; no complete-read fallback or performance equivalence is implied.",
-      "evidence": "tests/unit/planning/planning-selected-deliverables.test.ts; tests/unit/planning/planning-query-delivery.test.ts; tests/unit/planning/planning-server-query-delivery.test.tsx; tests/integration/planning-deliverable-selection.test.ts; tests/integration/planning-board-query-delivery.test.ts; tests/unit/planning/planning-summary-delivery.test.ts; tests/integration/planning-board-aggregates.test.ts; tests/integration/planning-summary-consistency.test.ts; tests/integration/planning-summary-semantics.test.ts; tests/integration/planning-hierarchy-selection.test.ts; tests/integration/planning-epic-selection.test.ts; tests/integration/planning-strategic-query-delivery.test.ts; tests/integration/planning-strategic-parent-options.test.ts; tests/integration/planning-table-selection.test.ts; tests/integration/planning-table-ordering.test.ts; tests/integration/planning-table-unicode-ordering.test.ts",
+      "reason": "The credential-bound Board adapter selects only operational Deliverables placed on the Board. Independent column hydration and selected-identity summaries preserve the original source and authority.",
+      "evidence": "tests/unit/planning/planning-selected-deliverables.test.ts; tests/unit/planning/planning-query-delivery.test.ts; tests/unit/planning/planning-server-query-delivery.test.tsx; tests/integration/planning-deliverable-selection.test.ts; tests/integration/planning-board-query-delivery.test.ts; tests/unit/planning/planning-summary-delivery.test.ts; tests/integration/planning-board-aggregates.test.ts; tests/integration/planning-summary-consistency.test.ts; tests/integration/planning-summary-semantics.test.ts",
       "expiresWhen": "Revalidate when the BOARD or PERSONAL contract changes under #641."
     },
     "COMPLETE": {
-      "consumer": "Explicit complete / legacy unscoped / STRATEGY / TEAM / PROFILE / NOTIFICATIONS / SPRINT / GANTT compatibility",
+      "consumer": "STRATEGY / PROFILE / NOTIFICATIONS compatibility",
       "owner": "Owner of each named feature in the consumer inventory",
-      "reason": "Preserve explicit complete and legacy unscoped contracts and the existing shared source for remaining consumers. Migrated Boards and Table use scoped reads; sufficient compatible complete cache reuse remains valid. No new caller or changed SELECT is covered.",
+      "reason": "Maintain declared shared read edges for consumers with their own established scopes. The Kanban loader does not use this path.",
       "evidence": "tests/unit/planning/planning-compact-board.test.ts; tests/integration/planning-enumeration-consistency.test.ts; consumer-specific evidence in docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove each source statement only after its final named consumer and compatible machine path pass their governing #641 gate."
     },
@@ -62,7 +34,7 @@
       "consumer": "BACKLOG",
       "owner": "Backlog feature owner",
       "reason": "Preserve the explicitly selected capped unscoped compatibility API and legacy fixture callers. Visible Backlog levels and Structure use their scoped contracts; a failed or missing receipt never selects this path.",
-      "evidence": "tests/unit/planning/backlog-planning-state.test.mjs; tests/integration/sprint-commitment-concurrency.test.ts",
+      "evidence": "tests/unit/planning/kanban-workflow-state.test.ts; tests/integration/backlog-support.test.ts",
       "expiresWhen": "Remove only after the explicit unscoped compatibility operation and its retained callers are retired."
     },
     "DETAIL": {
@@ -76,21 +48,14 @@
       "consumer": "STRATEGY",
       "owner": "Projects feature owner",
       "reason": "Retain the existing complete strategic source until selected hierarchy migration.",
-      "evidence": "tests/unit/planning/planning-strategic-board.test.ts; docs/planning-item-read-contracts.md",
+      "evidence": "tests/unit/planning/planning-workspace-read-model.test.mjs; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove on accepted STRATEGY migration #652."
-    },
-    "TEAM": {
-      "consumer": "TEAM",
-      "owner": "Team feature owner",
-      "reason": "Retain the existing complete metric basis until independent Team metrics migrate.",
-      "evidence": "tests/unit/shared/supporting-read-coverage.test.mjs; docs/planning-item-read-contracts.md",
-      "expiresWhen": "Remove on accepted TEAM migration #654."
     },
     "PROFILE": {
       "consumer": "PROFILE",
       "owner": "Profile feature owner",
-      "reason": "Reuse shared project/profile projections for independent Profile settings; Initiative options use verified candidate discovery without Planning Item enumeration.",
-      "evidence": "tests/unit/shared/supporting-read-coverage.test.mjs; docs/planning-item-read-contracts.md",
+      "reason": "Reuse only the shared project identity and profile projection. The Initiative filter uses verified candidate discovery independently of account settings.",
+      "evidence": "tests/unit/auth/profile-independent-settings.test.mjs; tests/unit/shared/supporting-read-coverage.test.mjs; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove on accepted PROFILE migration #655."
     },
     "NOTIFICATIONS": {
@@ -107,46 +72,39 @@
       "evidence": "tests/integration/release-ingest-credential.test.ts; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove on accepted RELEASE migration #657."
     },
-    "SPRINT": {
-      "consumer": "SPRINT-TASKS / SPRINT-ASSIGN / REVIEW / ASSESS / COMPLETE",
-      "owner": "Sprint feature owner",
-      "reason": "Retain existing complete and action-specific Sprint bases, lock checks and authority.",
-      "evidence": "tests/integration/planning-credential-actions.test.ts; tests/integration/sprint-commitment-concurrency.test.ts; docs/planning-item-read-contracts.md",
-      "expiresWhen": "Remove each corresponding read on accepted #658, #659, #660 or #661."
-    },
     "CONTEXT": {
       "consumer": "CONTEXT",
       "owner": "Planning Items integration owner",
-      "reason": "Preserve the complete nontrashed external Planning context and candidate identities.",
-      "evidence": "tests/integration/personal-planning-credential.test.ts; docs/team-planning-items-api.md",
+      "reason": "Return the authorized active project context with canonical placement, ordered manual evidence, linked pull requests and candidate identities.",
+      "evidence": "tests/integration/personal-planning-credential.test.ts; tests/integration/personal-planning-creation.test.ts; docs/team-planning-items-api.md",
       "expiresWhen": "Remove on accepted CONTEXT migration #662."
     },
     "DIGEST": {
       "consumer": "DIGEST",
       "owner": "Notification digest integration owner",
-      "reason": "Retain the established latest-200 digest source and bounded supporting reads.",
-      "evidence": "tests/integration/notification-delivery-credential.test.ts; docs/planning-item-read-contracts.md",
+      "reason": "Retain the latest-200 digest source and bounded supporting reads. Recheck the current approval state, revision and proposer for the claimed Initiative IDs before delivery.",
+      "evidence": "tests/integration/notification-delivery-credential.test.ts; tests/unit/notifications/notification-delivery-admin-contract.test.mjs; tests/unit/notifications/notification-background-admission.test.mjs; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove on accepted DIGEST migration #663."
     },
     "GITHUB": {
       "consumer": "GITHUB / DISCUSSION",
       "owner": "GitHub integration owner",
-      "reason": "Preserve target projection, managed identity, relationship reconciliation and exact outgoing issue binding.",
-      "evidence": "tests/integration/github-user-credential.test.ts; tests/integration/github-webhook-credential.test.ts; docs/planning-item-read-contracts.md",
+      "reason": "Retain the complete target brief and manual evidence links, exact outbound Issue identity, managed relationships, and the task-scoped Review import map.",
+      "evidence": "tests/integration/github-user-credential.test.ts; tests/integration/github-webhook-credential.test.ts; tests/integration/github-kanban-webhook.test.ts; docs/planning-item-read-contracts.md",
       "expiresWhen": "Remove corresponding reads on accepted #664 and #665; recheck discussion binding under #649."
     },
     "OPERATION": {
-      "consumer": "DETAIL / BACKLOG / SPRINT-ASSIGN / REVIEW operation admission",
+      "consumer": "DETAIL / BACKLOG operation admission",
       "owner": "Owner of the named feature or integration in the consumer inventory",
       "reason": "Existing mutation preparation retains its target, parent, canonical version and lock basis. A UI collection cannot replace admission.",
       "evidence": "tests/integration/planning-credential-actions.test.ts; tests/integration/planning-trash-maintenance-credential.test.ts; docs/planning-item-read-contracts.md",
       "expiresWhen": "Recheck at the affected #649, #652, #658 or #659 migration and remove only when that operation has an equivalent shared admission basis."
     },
     "DIRECTORY": {
-      "consumer": "EVENTS / TOOLS supporting directory",
-      "owner": "Events and Tools feature owners",
+      "consumer": "EVENTS / TOOLS / TEAM supporting directory",
+      "owner": "Events, Tools and Team feature owners",
       "reason": "These exact imports use only planningProfileSelect, not Item enumeration.",
-      "evidence": "tests/integration/resource-credential-closeout.test.ts; docs/planning-item-read-contracts.md",
+      "evidence": "tests/unit/shared/supporting-read-coverage.test.mjs; tests/integration/resource-credential-closeout.test.ts; tests/integration/team-people-admission-cost.test.ts",
       "expiresWhen": "Remove when shared directory ownership is isolated during #654, or earlier on a material change to these imports."
     },
     "GITHUB-DISPATCH": {
@@ -163,19 +121,19 @@
       "evidence": "tests/integration/resource-credential-closeout.test.ts; src/lib/credentials/internal/public-resources.ts",
       "expiresWhen": "Recheck on any material change to health.inspect or its fixed table tuple; remove when this exact probe is retired."
     },
-    "TABLE": {
-      "consumer": "TABLE risks",
-      "owner": "Planning feature owner",
-      "reason": "One fixed service-only Table risk read supplies complete directed relation counts and Planning attention for the signed selected row batch on its original source/time/authority basis. It returns no child progress or Item content and does not authorize neighboring reads.",
-      "evidence": "tests/integration/planning-table-risk-delivery.test.ts; src/features/planning/PlanningApp.table-risks.stories.tsx; tests/architecture/planning-read-boundary.test.mjs",
-      "expiresWhen": "Revalidate when the TABLE risk contract changes under #641."
-    },
     "CHILDREN": {
       "consumer": "Independent direct-child lists and complete progress",
       "owner": "Tasks feature owner",
       "reason": "The fixed detail capability requests compact direct children independently. Counted enumeration covers the complete active direct-parent scope in stable manual/id order before progress is certified. Original actor/source/time/deadline checks remain at publication; complete dependent action readers retain their separate legacy basis.",
       "evidence": "tests/integration/task-detail-children.test.ts; tests/integration/task-detail-authority.test.ts; tests/unit/planning/planning-detail-areas.test.ts; tests/unit/planning/planning-child-consistency.test.ts; src/features/planning/PlanningApp.children.stories.tsx; src/features/tasks/templates/task-detail-page.independent.stories.tsx",
       "expiresWhen": "Revalidate whenever child membership, progress, compact field coverage or authority changes."
+    },
+    "CHILD_EVIDENCE": {
+      "consumer": "Deliverable detail evidence from direct Sub-Issues",
+      "owner": "Tasks feature owner",
+      "reason": "The demand-driven detail read enumerates active same-project direct Sub-Issues, then reads only manual and provider PR links for those IDs in counted batches. It publishes only a child-evidence summary with the original children source and actor certificate. Board child lists remain compact.",
+      "evidence": "tests/integration/task-detail-child-evidence.test.ts; tests/unit/tasks/task-detail-read-model.test.mjs; src/features/tasks/templates/task-detail-page.independent.stories.tsx",
+      "expiresWhen": "Revalidate when evidence link scope, child membership, source coverage or publication authority changes."
     },
     "CANDIDATES": {
       "consumer": "Initiative and Epic parent candidate discovery",
@@ -187,16 +145,16 @@
     "BACKLOG-SELECTED": {
       "consumer": "Selected Backlog Deliverable area",
       "owner": "Backlog and Planning Item feature owners",
-      "reason": "The fixed credential-bound Backlog scope selects unfinished Deliverable membership, full-scope ranks, existing filters/order and required ancestor identities before page limits. Known-ID batches hydrate only selected/context records and needed profile/Sprint identities. Source/Actor publication and original deadline remain required. Partial supporting, child, rollup and Sprint decision bases are not certified by a selected page. The no-scope capped Backlog path remains explicitly unmigrated under BACKLOG; it is not a fallback for this query.",
+      "reason": "The fixed credential-bound Backlog scope selects unfinished Deliverable membership, full-scope ranks, existing filters/order and required ancestor identities before page limits. Known-ID batches hydrate only selected/context records and needed profile identities. Source/Actor publication and original deadline remain required. Partial supporting, child and rollup coverage are not certified by a selected page. The no-scope capped Backlog path remains explicitly unmigrated under BACKLOG; it is not a fallback for this query.",
       "evidence": "tests/integration/backlog-selection.test.ts; tests/migrations/20261116222312_planning_backlog_selection.test.mjs",
       "expiresWhen": "Revalidate when selected Backlog scope, field coverage, ordering, context, continuation or authority changes."
     },
     "BACKLOG-SUPPORT": {
-      "consumer": "Independent Backlog scalar controls and five Sprint buckets",
+      "consumer": "Independent Backlog controls",
       "owner": "Backlog and Planning Item feature owners",
-      "reason": "The fixed credential-bound service-only RPC returns complete scalar control options or exact five-bucket Sprint aggregates independently of selected Item membership. Full planned hours and commitment-only versus complete-team capacity use the shared transactional source, fresh mapped Actor publication and original deadline. No Task, directory, child or relationship completeness follows from these metadata responses.",
+      "reason": "The fixed service-only RPC returns complete scalar control options independently of selected Item membership. The user-bound publication check verifies actor, source and the original deadline. This read does not certify supporting Task, directory, child or relationship coverage.",
       "evidence": "tests/integration/backlog-support.test.ts; tests/migrations/20261116225650_planning_backlog_support.test.mjs",
-      "expiresWhen": "Revalidate when scalar population, bucket selection, capacity, planned hours, source dependencies or authority changes."
+      "expiresWhen": "Revalidate when control population, source dependencies or authority changes."
     },
     "BACKLOG-RANK": {
       "consumer": "Explicit relative Backlog rank actions",
@@ -205,70 +163,15 @@
       "evidence": "tests/integration/backlog-rank-target.test.ts; tests/migrations/20261116230848_planning_backlog_rank_target.test.mjs",
       "expiresWhen": "Revalidate when relative actions, eligibility, ordering, source/target versions, authority or bounded hydration changes."
     },
-    "STRUCTURE-ROOTS": {
-      "consumer": "Selected Structure Initiative roots and bounded header context",
-      "owner": "Planning and Planning Item feature owners",
-      "reason": "The credential-bound service-only root scope preserves all nontrashed Initiatives including proposed and completed rows, in the existing source order/ID sequence before paging. Only returned root and ancestor IDs enter the shared bounded hydrator. This root projection reads description and complete strategy fields for those known IDs because they are visible header context; omitted notes, evidence and other canonical fields remain unknown. Fresh Actor/source publication, signed continuations and each original authority deadline remain required. This root receipt does not certify Deliverable membership, child progress, relationships or a complete hierarchy.",
-      "evidence": "tests/integration/planning-structure-selection.test.ts; tests/migrations/20261117022303_planning_structure_roots.test.mjs",
-      "expiresWhen": "Revalidate when Structure root membership, source ordering, bounded context field coverage, continuation or authorization changes; the visible Structure and opened-child callers need separate evidence."
-    },
-    "STRUCTURE-CHILDREN": {
-      "consumer": "Opened Structure Initiative approved Deliverable membership",
-      "owner": "Planning and Planning Item feature owners",
-      "reason": "The fixed Structure adapter delegates to the established database Planning selection basis with an additional validated Initiative parent conjunction before ordering and limits. Existing approval, completed-row, full-text/owner/risk/quick and date predicates remain in that basis. Structure keeps its existing priority/order/source-ID order independently of table-sort controls. The Structure parent and normalized filters bind the independent continuation key; the delegated user-bound publication fence supplies the raw source revision without a cache. This selection does not certify full child or relationship coverage.",
-      "evidence": "tests/integration/planning-structure-selection.test.ts; tests/migrations/20261117024037_planning_structure_child_selection.test.mjs",
-      "expiresWhen": "Revalidate when Structure child eligibility, parent conjunction, reused Planning predicates/order, continuation, source or authorization changes."
-    },
-    "STRUCTURE-CONTROLS": {
-      "consumer": "Structure filter controls",
-      "owner": "Planning Structure owner",
-      "reason": "Complete scalar profile, Sprint, Initiative and workstream options from the existing Table populations, independent of paged membership. No canonical Task, hierarchy snapshot or mutation authority.",
-      "evidence": "tests/integration/planning-structure-controls.test.ts; tests/migrations/20261117032638_planning_structure_controls.test.mjs",
-      "expiresWhen": "Revalidate when Structure filter population, source or authorization changes."
-    },
-    "GANTT-SELECTED": {
-      "consumer": "Complete selected Gantt API basis",
-      "owner": "Planning and Planning Item feature owners",
-      "reason": "The credential-bound service-only reader selects every matching approved Deliverable with the existing rich predicates and fixed Gantt priority/manual/source-ID order. One SQL statement hydrates only selected records, incident endpoints and required ancestors, referenced profiles/Sprints and the existing first-Sprint schedule fallback. Selected completeness does not imply complete workspace, directory, child or machine coverage. Original Actor/session/environment/deadline and final user-bound source publication remain required. The visible Gantt consumer is not migrated by this API-only slice.",
-      "evidence": "tests/integration/planning-gantt-selection.test.ts; tests/migrations/20261118074553_planning_gantt_selection.test.mjs",
-      "expiresWhen": "Revalidate when Gantt eligibility, ordering, schedule, incident context, field coverage, source/time or authorization changes."
-    },
-    "SPRINT-SCOPED": {
-      "consumer": "Selected Sprint task membership and on-demand assignment discovery",
-      "owner": "Sprint and Planning Item feature owners",
-      "reason": "The guarded server snapshot keeps selected membership separate from bounded assignment discovery. A selected filter projection requires a signed complete membership basis and returns only ordered identities and counts. The snapshot covers exact ordered results, ancestors, Sprint counts and preserved existing assignments without treating task membership as an independent assessment basis. Original actor, session, deadline and user-bound source publication remain required.",
-      "evidence": "tests/unit/planning/sprint-scoped-route.test.ts; tests/integration/planning-sprint-task-scope.test.ts; tests/migrations/20261120222556_planning_sprint_task_scopes.test.mjs",
-      "expiresWhen": "Revalidate when Sprint membership, assignment eligibility, supporting sources, time or authorization rules change."
-    },
     "TEAM-METRICS": {
       "consumer": "TEAM exact independent metrics",
       "owner": "Team feature owner",
-      "reason": "The explicit team.read capability obtains complete associated-Item aggregates without Task hydration. Fresh mapped Actor, original deadline and user-bound publication/source checks remain independent of the directory and legacy compatibility reads.",
+      "reason": "The team.read capability obtains complete open and high-priority counts by profile without Task hydration. The original authority, mapped actor and source revision must still match at publication.",
       "evidence": "tests/integration/team-metrics-read.test.ts; tests/migrations/20261118114446_planning_team_metrics.test.mjs",
       "expiresWhen": "Revalidate when Team metric association, scope, source or authority changes under #641."
     }
   },
   "allowedEdges": [
-    {
-      "from": "src/lib/credentials/internal/planning-sprint.ts",
-      "to": "src/features/planning-items/server/planning-sprint-completion-source.ts",
-      "contract": "SPRINT-COMPLETION"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-sprint-assessment-source.ts",
-      "contract": "SPRINT-ASSESSMENT"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-assessment-source.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "SPRINT-ASSESSMENT"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-deliverable-review-source.ts",
-      "contract": "DELIVERABLE-REVIEW"
-    },
     {
       "from": "src/features/events/server/events-read-model-supabase.ts",
       "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
@@ -293,16 +196,6 @@
       "from": "src/features/planning-items/server/planning-notification-targets.ts",
       "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
       "contract": "NOTIFICATIONS"
-    },
-    {
-      "from": "src/features/planning/server/planning-board-projection.ts",
-      "to": "src/features/planning-items/server/planning-card-summary.ts",
-      "contract": "BOARD"
-    },
-    {
-      "from": "src/features/planning/server/planning-board-read-model-supabase.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "COMPLETE"
     },
     {
       "from": "src/features/planning/server/planning-board-read-model-supabase.ts",
@@ -338,16 +231,6 @@
       "from": "src/features/projects/server/strategic-planning-read-model-supabase.ts",
       "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
       "contract": "STRATEGY"
-    },
-    {
-      "from": "src/features/sprint/server/sprint-read-model-supabase.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "SPRINT"
-    },
-    {
-      "from": "src/features/team/server/team-read-model-supabase.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "TEAM"
     },
     {
       "from": "src/features/tools/server/tools-read-model-supabase.ts",
@@ -405,102 +288,22 @@
       "contract": "BACKLOG-RANK"
     },
     {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "to": "src/features/planning-items/server/planning-backlog-read-source.ts",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "to": "src/features/planning-items/server/planning-card-summary.ts",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "to": "src/features/planning-items/server/planning-deliverable-read-source.ts",
-      "contract": "STRUCTURE-CHILDREN"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-structure-controls-read-source.ts",
-      "contract": "STRUCTURE-CONTROLS"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
-      "contract": "SPRINT-SCOPED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "SPRINT-SCOPED"
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "to": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "contract": "GANTT-SELECTED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
-      "contract": "GANTT-SELECTED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "to": "src/features/planning-items/server/planning-card-summary.ts",
-      "contract": "GANTT-SELECTED"
-    },
-    {
       "from": "src/lib/credentials/internal/resources.ts",
       "to": "src/features/planning-items/server/planning-team-metrics-read-source.ts",
       "contract": "TEAM-METRICS"
+    },
+    {
+      "from": "src/features/team/server/team-read-model-supabase.ts",
+      "to": "src/features/planning-items/server/planning-workspace-read-source.ts",
+      "contract": "DIRECTORY"
     }
   ],
   "readSites": [
     {
-      "from": "src/features/planning-items/server/planning-sprint-completion-source.ts",
-      "kind": "rpc",
-      "target": "planning_sprint_completion_publication_context",
-      "fingerprint": "d9c4e9c706d77dac527d2b44d1127e2eac5bc6e1a8124e8eec74ccd663a22dea",
-      "contract": "SPRINT-COMPLETION"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-completion-source.ts",
-      "kind": "rpc",
-      "target": "planning_sprint_completion_snapshot",
-      "fingerprint": "5ef03a9fe8e9046066f7da163db275cfa66ae9a5710b2759920ba019087c7abf",
-      "contract": "SPRINT-COMPLETION"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-assessment-source.ts",
-      "kind": "rpc",
-      "target": "planning_sprint_assessment_publication_context",
-      "fingerprint": "1a36f908d68e7165e0f0a249631c4332bab1b3caf2f99e9dbe8162ba5701eb78",
-      "contract": "SPRINT-ASSESSMENT"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-assessment-source.ts",
-      "kind": "rpc",
-      "target": "planning_sprint_assessment_snapshot",
-      "fingerprint": "ba204e59dfb7063ffe4ce0a25ff97400f7dc02e5350e29cb0227ae0681179ab8",
-      "contract": "SPRINT-ASSESSMENT"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-deliverable-review-source.ts",
-      "kind": "rpc",
-      "target": "planning_deliverable_review_basis",
-      "fingerprint": "44e4fb1996c10eed4af36ab2a379f201573d0db1ebe2df1268768045b3d30b58",
-      "contract": "DELIVERABLE-REVIEW"
-    },
-    {
       "from": "src/features/backlog/server/backlog-read-model-supabase.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "1e38b2ab1567fbec7813f56a2fa469142b68245bfdfd7a0ba8370e2041d267f1",
+      "fingerprint": "776140eed29360a7e88849267a676f55e2e6090c24ec4ae5bdc55ae9748a0cac",
       "contract": "BACKLOG",
       "references": 1
     },
@@ -532,7 +335,7 @@
       "from": "src/features/planning-items/model/planning-item-revision.ts",
       "kind": "from",
       "target": "tasks",
-      "fingerprint": "a942d6c920337240278fac55567149af445c7b42da8b0173af622418f4e22914",
+      "fingerprint": "10410854e84e919e580c24acf22c728af25f2777132693362ef9b481d9540447",
       "contract": "OPERATION",
       "references": 1
     },
@@ -553,34 +356,10 @@
       "references": 1
     },
     {
-      "from": "src/features/planning-items/model/planning-item-revision.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "b7aba1c1f9f9fcc6ddde31a71403670c69e8a3caa163c474a1d78f8856812023",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-item-revision.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "3974da809ca252ce277aebfbda25449afd2d43466f6cb89713fef414ef5f7b77",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-item-revision.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "36bd84b50d3da2a1ffe08af9d5db9d5f04976ee35fbbce5e23bbaf6ad6ba6672",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
       "from": "src/features/planning-items/model/planning-item-update.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "82ab3a164f15dfcc17613b18f39c07f35c3b6177fda136aabcd32911b15afacc",
+      "fingerprint": "e1e02fad25ae6cd59805e3761c3016475e7397fd72d6a555faab8da815770344",
       "contract": "OPERATION",
       "references": 1
     },
@@ -604,23 +383,28 @@
       "from": "src/features/planning-items/model/planning-item-update.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "0d3ab8ec99dfe240e9fd128cedb9d6820a330a62eb2977b3d29e2aa3e01df1b9",
+      "fingerprint": "ca00404cbc927af9315eeb40c395c29c0ba35982a1cce5697daab3eebbc2e6cb",
       "contract": "OPERATION",
       "references": 1
     },
     {
       "from": "src/features/planning-items/model/planning-item-update.ts",
-      "kind": "from",
-      "target": "planning_item_raci_assignments",
-      "fingerprint": "31eee76330da4907039dff083a18c876e1dea950bdd81ef22f4810fba31ed177",
+      "kind": "rpc",
+      "target": "preview_planning_delivery_evidence",
+      "fingerprint": "5b5ef151bb80b75a643d333d91e13ed1103de08bf5cf417c29644c887e40594b",
       "contract": "OPERATION",
+      "consumer": "Personal Planning Item update and GitHub revision preview",
+      "owner": "Planning Items feature maintainers",
+      "reason": "Read manual links and completion eligibility for one admitted delivery item through the service-only evidence resolver used by the mutation.",
+      "evidence": "tests/integration/personal-planning-completion-evidence.test.ts; tests/unit/planning/planning-items-status-preview.test.mjs",
+      "expiresWhen": "Recheck when update preparation and commit share an admitted transaction read.",
       "references": 1
     },
     {
       "from": "src/features/planning-items/model/planning-items-approval.ts",
       "kind": "rpc",
       "target": "prepare_planning_approval_command",
-      "fingerprint": "4c316b66daf2cb45262fdb3fed88368e928f8d9e5cbf31152e6a76fc9c73b458",
+      "fingerprint": "405b188285feecf3408fd3b61056cba73e48bfe1dd9140488022c878f1255133",
       "contract": "OPERATION",
       "references": 1
     },
@@ -628,7 +412,7 @@
       "from": "src/features/planning-items/model/planning-items-backlog-move.ts",
       "kind": "from",
       "target": "tasks",
-      "fingerprint": "cb5fe0c943b2989879a96fad3192bb6baaa2909294247951c3a08c0e2fb33e91",
+      "fingerprint": "bb843c9b4f8d004af4ea94a5d0469d3712b2dcc097c0e919da909bc15e0f4cd7",
       "contract": "OPERATION",
       "references": 1
     },
@@ -636,7 +420,7 @@
       "from": "src/features/planning-items/model/planning-items-backlog-move.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "e6a2e2079b42d2da604f98f681fb15c3ff641fa1ba2dfd3a620da7735e775950",
+      "fingerprint": "af1f38b784571c34917761861e8a0c4e1137840dabdadb7d2579c27c9008f4af",
       "contract": "OPERATION",
       "references": 1
     },
@@ -644,7 +428,7 @@
       "from": "src/features/planning-items/model/planning-items-context.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "f56edf25a6865c2d7cfd6c0e55415e0360f1a678ba0fb278360ce9824330449d",
+      "fingerprint": "3734c86f766970d9fc7a2fb397056b934f0a95af9b23f288c364e43e63cad105",
       "contract": "CONTEXT",
       "references": 1
     },
@@ -684,7 +468,7 @@
       "from": "src/features/planning-items/model/planning-items-context.ts",
       "kind": "from",
       "target": "task_links",
-      "fingerprint": "1267fad7d73d1b08eae76b2bfa693bf5c3a012a02be1b6cd85d3bd4b0e13fd39",
+      "fingerprint": "34e7bdc7798a0d9a6d5ca98f6b638b6b50263087513816a1221d213d1a1df2ac",
       "contract": "CONTEXT",
       "references": 1
     },
@@ -692,7 +476,7 @@
       "from": "src/features/planning-items/model/planning-items-create.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "5efe8206d79c298ad88b708b2446748ec7921f5bdd32cbe2a6fa367f77213b3e",
+      "fingerprint": "0c83c885d092c4742f968f84b84cdf829f0f75b69f967ea0655a8aa6b3d60e93",
       "contract": "OPERATION",
       "references": 1
     },
@@ -717,30 +501,6 @@
       "kind": "rpc",
       "target": "prepare_planning_reparent_command",
       "fingerprint": "59674d662b62741051bd085714bbddd17c74dfd13a8af71548cc7583c09c31c0",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-items-review.ts",
-      "kind": "rpc",
-      "target": "prepare_planning_review_command",
-      "fingerprint": "64c1b5e5e5ecde996817f9076bb0d19cb26954ad3dbe2eba022d44eb7bf6535f",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-items-sprint-assignment.ts",
-      "kind": "from",
-      "target": "tasks",
-      "fingerprint": "3dae945242d4e31930aeb70331f730350d03f87bdfbb0f3189a6484a90b49daf",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/features/planning-items/model/planning-items-sprint-assignment.ts",
-      "kind": "from",
-      "target": "tasks",
-      "fingerprint": "4601173b15536af985c139ec250669e76f860a273b8e95e0ed83b00c4d8eb6d3",
       "contract": "OPERATION",
       "references": 1
     },
@@ -773,7 +533,7 @@
       "from": "src/features/planning-items/server/planning-deliverable-read-source.ts",
       "kind": "rpc",
       "target": "planning_deliverable_selection",
-      "fingerprint": "7209e427dfc783049de8881ce21c1ab085de08d83e0dd8c5a23a493ce4d192e0",
+      "fingerprint": "592ce6dd499ebf7eff4d5311e4cd5b102a9e81752714a8694950a789923331b0",
       "contract": "BOARD",
       "references": 1
     },
@@ -901,6 +661,22 @@
       "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
       "kind": "from",
       "target": "active_tasks",
+      "fingerprint": "df16fb551f195698dcbfb0d598d5c2a4b655e37796ebd1b7d062f0c713b63e22",
+      "contract": "CHILD_EVIDENCE",
+      "references": 1
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "from",
+      "target": "task_links",
+      "fingerprint": "e4092bafbc79517473f616d29dec74799f8e54fdcc5e97fcd00d3275298519bd",
+      "contract": "CHILD_EVIDENCE",
+      "references": 1
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "from",
+      "target": "active_tasks",
       "fingerprint": "41caf66a3c4c9594149c1f93475d17526af04bb59e73fb912abe89fdcdaa264e",
       "contract": "CHILDREN",
       "references": 1
@@ -989,7 +765,7 @@
       "from": "src/lib/github-planning-webhook.ts",
       "kind": "from",
       "target": "tasks",
-      "fingerprint": "0fdd583944fb0a04b5ba2696bd0acf772e8b20644d7fa43aed208bfc4143acf5",
+      "fingerprint": "ca7e36d4e7cf4d61119ba30f385a6cec1bd4b6dd123c524fa7d4277ede9b4b6f",
       "contract": "GITHUB",
       "references": 1
     },
@@ -1010,10 +786,10 @@
       "references": 1
     },
     {
-      "from": "src/lib/github-review-delivery.ts",
+      "from": "src/lib/github-retired-review-comments.ts",
       "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "7461b493990fd1abe0b1d3a42af46d4cf7cf6c1883a3450b12201ee4af25ac6c",
+      "target": "task_review_comment_imports",
+      "fingerprint": "a1cb4df05c6ad2d75c51f50b95da37bdb45c7585d59a28e4f6208689fd055b77",
       "contract": "GITHUB",
       "references": 1
     },
@@ -1021,7 +797,7 @@
       "from": "src/lib/github-sub-issue-parent.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "180e3de34eec40f56402f331d6e67133792c83843efc94b85f5151e489ee3204",
+      "fingerprint": "1798a5662a0c4df20d8f91f035c267a45b43ec2a60105b1f13f3c6deb04f489a",
       "contract": "GITHUB",
       "references": 1
     },
@@ -1045,7 +821,7 @@
       "from": "src/lib/notification-resolution.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "07d414249da1de6a1384063f0e900f35bf0150e9477309eddadfdcfe291c6743",
+      "fingerprint": "37934a69affad7f8c07ccbcba70ae8f3ca84bb718b30dd315b8d54287f416d1c",
       "contract": "NOTIFICATIONS",
       "references": 1
     },
@@ -1114,22 +890,6 @@
       "references": 1
     },
     {
-      "from": "src/lib/task-review-lock.ts",
-      "kind": "from",
-      "target": "tasks",
-      "fingerprint": "f2617f532e04ff56b583bbd568ec3872819d22f67f936c8edf7f37418079813e",
-      "contract": "SPRINT",
-      "references": 1
-    },
-    {
-      "from": "src/lib/task-review-lock.ts",
-      "kind": "from",
-      "target": "tasks",
-      "fingerprint": "f9e4ceee3406dae5e3d347e6e70d85e244cba6d68c567b50e62278bcf96e8012",
-      "contract": "SPRINT",
-      "references": 1
-    },
-    {
       "from": "src/lib/credentials/internal/github-job.ts",
       "kind": "from",
       "target": "<dynamic>",
@@ -1149,7 +909,7 @@
       "from": "src/lib/credentials/internal/github-user.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "736082dacce85d4b430b52aee9012c3f3db505d618b1a2a8bacb22df3632bbf7",
+      "fingerprint": "e384f4c6c533bd1f38983494fcecbd43cfc00f2edd05c853cd95a287545bf264",
       "contract": "GITHUB",
       "references": 1
     },
@@ -1162,10 +922,18 @@
       "references": 1
     },
     {
+      "from": "src/lib/credentials/internal/notification-delivery.ts",
+      "kind": "from",
+      "target": "active_tasks",
+      "fingerprint": "a105149715a9e0e70b93bbbc099b023717ae0bd9796f8ec8c06b02d5f49c146c",
+      "contract": "DIGEST",
+      "references": 1
+    },
+    {
       "from": "src/lib/credentials/internal/notification-digest.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "6d3fa56e323d53f87df503e9e97ebd8d810b48f514d7dc4cef26152be7234611",
+      "fingerprint": "65ab98a60b4cf72b2e14167333cd8bf2621782d4e293538cb6ba2ca86f3b7a72",
       "contract": "DIGEST",
       "references": 1
     },
@@ -1202,30 +970,6 @@
       "references": 2
     },
     {
-      "from": "src/lib/credentials/internal/planning-sprint.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "fcb979cb14e73b9e45ef180b02a6420e432edea39aac0c2a3380f2c661b1c448",
-      "contract": "SPRINT",
-      "references": 1
-    },
-    {
-      "from": "src/lib/credentials/internal/planning-sprint.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "d2abe5267d20a44bd672dae632d9da03a1c62502dda9bebbce8a90866a03a83b",
-      "contract": "SPRINT",
-      "references": 1
-    },
-    {
-      "from": "src/lib/credentials/internal/planning-sprint.ts",
-      "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "dc6138ff80cd96f5fad473196ca3a6d78d7e9c7d5865c5f7ffdf6871dbcabdaa",
-      "contract": "SPRINT",
-      "references": 1
-    },
-    {
       "from": "src/lib/credentials/internal/planning.ts",
       "kind": "from",
       "target": "tasks",
@@ -1237,15 +981,7 @@
       "from": "src/lib/credentials/internal/planning.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "083d3f1c79e70135697cf3833f268d79462ed1b5b3bd1fee5128f67645625bc0",
-      "contract": "OPERATION",
-      "references": 1
-    },
-    {
-      "from": "src/lib/credentials/internal/planning.ts",
-      "kind": "from",
-      "target": "planning_item_raci_assignments",
-      "fingerprint": "59a2ec26bfe660411fe75e5376dd5bb775b3da33d2b2ee1e8d8b934e0ddb7464",
+      "fingerprint": "cee8386d7297a300395ff38084e913299560939d8609bda1289d8c72c688bd9f",
       "contract": "OPERATION",
       "references": 1
     },
@@ -1301,15 +1037,15 @@
       "from": "src/lib/github-sync/task-projection.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "6f78ac56c0bf7b356c46c2c004c19e0263c1e4f47057d9c2d7b2122c09b12e15",
+      "fingerprint": "a62fa1c0e86daf2da30bc0a4c0a75be830ab484959b948709086cc8c04a0be46",
       "contract": "GITHUB",
       "references": 1
     },
     {
       "from": "src/lib/github-sync/task-projection.ts",
       "kind": "from",
-      "target": "active_tasks",
-      "fingerprint": "8640556ca84882aaf66070778d0afc13af7ceef944aea1ba9ac9fdfcd1ff5331",
+      "target": "task_links",
+      "fingerprint": "f702542d8c63c394440702a8b39e66532662aa1672b4742ec16e3739410d4dd5",
       "contract": "GITHUB",
       "references": 1
     },
@@ -1321,14 +1057,6 @@
       "contract": "BOARD",
       "references": 1,
       "reason": "This fixed original-user RPC reads the live mapped actor, role and Planning source together at each publication boundary, retaining the original JWT, Workspace dispatch preparation and permit."
-    },
-    {
-      "from": "src/features/planning-items/server/planning-deliverable-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_table_risks",
-      "fingerprint": "e817cfeab997856831c3098cbefd579bd41452c009814ba9b6e68581a69f68d1",
-      "contract": "TABLE",
-      "references": 1
     },
     {
       "from": "src/features/planning-items/server/planning-detail-source.ts",
@@ -1350,7 +1078,7 @@
       "from": "src/lib/credentials/internal/planning.ts",
       "kind": "rpc",
       "target": "planning_detail_source",
-      "fingerprint": "00fdac9f9a78ac37830e098ed8f951fab73349662e5e7bb442d0adc0b8b75f0d",
+      "fingerprint": "79c6318b026c96adddd1fa8cff7a3f7839fc04bd12e5ce3da1466c5185a1ed58",
       "contract": "DETAIL",
       "references": 1
     },
@@ -1387,6 +1115,13 @@
     },
     {
       "from": "src/features/planning-items/server/planning-backlog-read-source.ts",
+      "kind": "from",
+      "target": "planning_item_strategy",
+      "fingerprint": "790ede2d1c947bf177faa06be95f311993539237065667fcae4a5977cc2b2ba2",
+      "contract": "BACKLOG-SELECTED"
+    },
+    {
+      "from": "src/features/planning-items/server/planning-backlog-read-source.ts",
       "kind": "rpc",
       "target": "planning_backlog_selection",
       "fingerprint": "e40c75a1f55a8a390aed9ab188bca789a8075767007270d610bed64003d86001",
@@ -1403,7 +1138,7 @@
       "from": "src/features/planning-items/server/planning-backlog-support-read-source.ts",
       "kind": "rpc",
       "target": "planning_backlog_support",
-      "fingerprint": "29155065d7ef5c95894cdd1f3f9b9e869089a458a6f062537319f420c1d898a4",
+      "fingerprint": "005ce93d8199086219bfcb081eca73cf387a2e2e33ab8e3beaf18da466c296c3",
       "contract": "BACKLOG-SUPPORT"
     },
     {
@@ -1414,60 +1149,35 @@
       "contract": "BACKLOG-RANK"
     },
     {
-      "from": "src/features/planning-items/server/planning-structure-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_structure_selection",
-      "fingerprint": "9213fc551eeb8c88dbcaac7674aa34eb2b628deb3f6455b324f0b9ada4cfc55c",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-backlog-read-source.ts",
-      "kind": "from",
-      "target": "planning_item_strategy",
-      "fingerprint": "790ede2d1c947bf177faa06be95f311993539237065667fcae4a5977cc2b2ba2",
-      "contract": "STRUCTURE-ROOTS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-structure-controls-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_structure_controls",
-      "fingerprint": "7e1e45e6aebf5a7296be323872ee6f31f753c7919308166a6698013ecdb92f56",
-      "contract": "STRUCTURE-CONTROLS"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_sprint_assignment_and_selected_matches",
-      "fingerprint": "1f7498ae1d97ceb3d1cc0e6c1497c28ee83de6b53bb7a0cff64ced21344049aa",
-      "contract": "SPRINT-SCOPED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_sprint_selected_matches",
-      "fingerprint": "26f4a3c9b440b85af22c9aa21e2322fd5a8e5cb97b76f98271e395081863bf82",
-      "contract": "SPRINT-SCOPED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-sprint-task-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_sprint_task_scope",
-      "fingerprint": "ee4723c993a523526f484b3f1c1fc54df74321ae67ac09231789c5295e26990a",
-      "contract": "SPRINT-SCOPED"
-    },
-    {
-      "from": "src/features/planning-items/server/planning-gantt-read-source.ts",
-      "kind": "rpc",
-      "target": "planning_gantt_selection",
-      "fingerprint": "0f815d4a53d8d1aa7a0aee3bb459d326a534a091a4febc22f0bed11383e1b52a",
-      "contract": "GANTT-SELECTED"
-    },
-    {
       "from": "src/features/planning-items/server/planning-team-metrics-read-source.ts",
       "kind": "rpc",
       "target": "planning_team_metrics",
       "fingerprint": "e8fde3c544961b75369baaa2efc4a648c226ead82261bba9f96ae8cab889b13f",
       "contract": "TEAM-METRICS"
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "from",
+      "target": "planning_visible_external_comments",
+      "fingerprint": "c1a2881e2a767dea579f8fba72e11527020c56e58232cc221056628bf8312161",
+      "contract": "DETAIL",
+      "references": 2
+    },
+    {
+      "from": "src/features/tasks/server/task-detail-read-model-supabase.ts",
+      "kind": "rpc",
+      "target": "planning_task_timeline",
+      "fingerprint": "f626a3a5adbd0f99b20f4e4fbbb87e555824058232dfd1adb89963cb6c4a66e2",
+      "contract": "DETAIL",
+      "references": 1
+    },
+    {
+      "from": "src/lib/credentials/internal/planning-collaboration.ts",
+      "kind": "from",
+      "target": "planning_visible_external_comments",
+      "fingerprint": "55e6ec6e072b648540d2e52a94934d2d15c38cfb5999e17169c7ed62dd23b206",
+      "contract": "GITHUB",
+      "references": 1
     }
   ]
 }

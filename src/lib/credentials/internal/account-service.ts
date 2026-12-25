@@ -26,14 +26,15 @@ export function accountService(strict: boolean, current: () => Promise<void>, as
       }
       try {
         await current();
-        assertCurrent();
-        const latest = accountServiceConfiguration(strict);
-        if (latest.url !== url || latest.key !== key) throw new WorkspaceAccessError(503, "workspace_access_unavailable");
+        return await observedSupabaseFetch(request, undefined, () => {
+          assertCurrent();
+          const latest = accountServiceConfiguration(strict);
+          if (latest.url !== url || latest.key !== key) throw new WorkspaceAccessError(503, "workspace_access_unavailable");
+        });
       } catch (error) {
         const failure = error instanceof WorkspaceAccessError ? error : new WorkspaceAccessError(503, "workspace_access_unavailable");
         return Response.json({ code: failure.code, message: failure.message }, { status: failure.status });
       }
-      return observedSupabaseFetch(request);
     } },
   });
 }

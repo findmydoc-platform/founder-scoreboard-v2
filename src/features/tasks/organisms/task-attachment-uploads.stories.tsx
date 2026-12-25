@@ -10,7 +10,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { Profile, TaskActivity } from "@/lib/types";
 const task=taskDetailStoryTask({id:"attachment-task",updatedAt:"r1"});
-const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author",weeklyCapacity:40};
+const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author"};
 const markdown="[proof.txt](https://files.example.test/proof.txt)";
 const activity:TaskActivity={id:7,taskId:task.id,action:"task.attachment_uploaded",actorProfileId:profile.id,message:"",beforeData:null,afterData:{filename:"proof.txt",url:"https://files.example.test/proof.txt"},createdAt:"2026-10-28T00:00:00Z"};
 const controls=new Map<string,{finish():void;end():void;writes():number;reads():number}>();
@@ -27,7 +27,7 @@ function Fixture({scenario="success"}:{scenario?:string}) {
    const body=scenario==="unknown"?{error:"Upload response lost"}:scenario==="rejected"?{error:"Unsupported file"}:{filename:file.name,contentType:file.type,size:file.size,markdown,path:`.fmd-attachments/tasks/${task.id}/proof.txt`,url:"https://files.example.test/proof.txt",htmlUrl:"https://github.com/example/repo/blob/main/proof.txt",activity:scenario==="partial"?null:activity,effects:scenario==="partial"?"unconfirmed":"confirmed",warning:scenario==="partial"?"Anhang hochgeladen. Protokollierung bleibt unbestätigt.":""};
    const result={response:new Response(null,{status:scenario==="unknown"?503:scenario==="rejected"?415:200}),body:body as T};
    if(["pending","session"].includes(scenario))return new Promise<BrowserApiJsonResult<T>>(resolve=>{finish=()=>resolve(result);});return result;
-  },async requestJson<T>(){reads++;return{response:new Response(null),body:{taskDetail:{revision:"read",project:emptyPlanningShellState.project,item:{...task,updatedAt:scenario==="partial"?"r1":"r2",githubIssueSyncStatus:scenario==="partial"?task.githubIssueSyncStatus:"not_synced"},ancestors:[],children:[],relatedItems:[],people:[profile],sprints:[],discussion:{comments:[],externalComments:[]},blockers:[],relationships:[],activity:scenario==="partial"?[]:[activity],reviews:[],coverage:{timeline:"complete"}}} as T};},requestBlob:async()=>{throw new Error("Unexpected blob");}};
+  },async requestJson<T>(){reads++;return{response:new Response(null),body:{taskDetail:{revision:"read",project:emptyPlanningShellState.project,item:{...task,updatedAt:scenario==="partial"?"r1":"r2",githubIssueSyncStatus:scenario==="partial"?task.githubIssueSyncStatus:"not_synced"},ancestors:[],children:[],relatedItems:[],people:[profile],discussion:{comments:[],externalComments:[]},blockers:[],relationships:[],activity:scenario==="partial"?[]:[activity],coverage:{timeline:"complete"}}} as T};},requestBlob:async()=>{throw new Error("Unexpected blob");}};
   return{client,finish:()=>finish(),reads:()=>reads,writes:()=>writes};
  });
  const[browser]=useState(()=>{const value=createBrowserPlanningState({initialData:{...emptyPlanningShellState,tasks:[task],profiles:[profile]},initialWorkspace:"planning",initialUserId:"user",initialCurrentProfile:profile,initialHeaderData:emptyPlanningHeaderData});value.runtime.apiClient=network.client;value.runtime.session={userId:"user",revision:"session",expiresAt:4102444800,user:{id:"user"}};return value;});

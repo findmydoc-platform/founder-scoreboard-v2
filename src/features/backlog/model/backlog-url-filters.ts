@@ -1,3 +1,4 @@
+import { isDeliveryStatus } from "@/lib/status";
 import type { TableUrlSchema } from "@/shared/hooks/use-table-url-state";
 import type { BacklogTableFilters } from "./backlog-view-model";
 
@@ -22,7 +23,22 @@ export const backlogFilterSchema: TableUrlSchema<BacklogTableFilters> = {
   direction: enumUrlField("asc", ["asc", "desc"] as const),
 };
 
+export function normalizeBacklogUrlFilters(filters: BacklogTableFilters): BacklogTableFilters {
+  const retiredSort = filters.sort === "approval" || filters.sort === "readiness";
+  return {
+    ...filters,
+    scope: "all",
+    readiness: "all",
+    epic: filters.level === "initiative" ? filters.epic : "Alle",
+    initiative: filters.level === "deliverable" ? filters.initiative : "Alle",
+    status: filters.level === "deliverable" && !isDeliveryStatus(filters.status) ? "Alle" : filters.status,
+    sort: retiredSort ? "rank" : filters.sort,
+    direction: retiredSort ? "asc" : filters.direction,
+  };
+}
+
 export function readBacklogUrlFilters(params: URLSearchParams): BacklogTableFilters {
-  return Object.fromEntries(Object.entries(backlogFilterSchema).map(([key, field]) =>
+  const filters = Object.fromEntries(Object.entries(backlogFilterSchema).map(([key, field]) =>
     [key, field.parse(params.getAll(`backlog.${key}`)) ?? field.defaultValue])) as BacklogTableFilters;
+  return normalizeBacklogUrlFilters(filters);
 }

@@ -1,3 +1,4 @@
+import { visibleNotificationFilter } from "../../../src/lib/notification-catalog";
 import { createHmac } from "node:crypto";
 import { beforeEach, afterEach, test, expect, vi } from "vitest";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
@@ -80,12 +81,19 @@ test.each(["ceo", "founder", "deputy", "viewer"])("the %s reader defers notifica
   await permission.loadHeader();
   const notifications = dataRequests.filter(request => new URL(request.url).pathname.endsWith("notification_events"));
   expect(notifications.length).toBeGreaterThan(0);
+  let previewChecked = false;
   for (const request of notifications) {
     const query = new URL(request.url).searchParams;
     expect(query.get("status")).toBe("eq.pending");
-    if (["ceo", "deputy"].includes(readerRole)) expect(query.get("or")).toBe('(recipient_profile_id.eq."reader-profile",recipient_profile_id.is.null)');
+    const filters = query.getAll("or");
+    if (query.has("seen_at")) {
+      previewChecked = true;
+      expect(filters.shift()).toBe(`(${visibleNotificationFilter})`);
+    }
+    if (["ceo", "deputy"].includes(readerRole)) expect(filters).toEqual(['(recipient_profile_id.eq."reader-profile",recipient_profile_id.is.null)']);
     else expect(query.get("recipient_profile_id")).toBe("eq.reader-profile");
   }
+  expect(previewChecked).toBe(true);
 });
 
 test.each(["anonymous", "unmapped", "wrong-role"])("%s callers cannot load provider data through the actual page or public reader seam", async caller => {

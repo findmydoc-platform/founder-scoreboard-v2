@@ -1,3 +1,4 @@
+import { visibleNotificationFilter } from "../../../src/lib/notification-catalog";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { administratorProtocol } from "../../helpers/administrator-protocol.mjs";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
@@ -24,7 +25,7 @@ beforeEach(() => {
       const table = url.pathname.split("/").at(-1);
       reads.push({ table, query: url.searchParams, credential: request.headers.get("authorization") });
       if (protocol.state.queryFailure === table) return Response.json({ code: "42P01", message: "Synthetic query unavailable" }, { status: 400 });
-      if (table === "profiles") return Response.json([{ id: "synthetic-profile", name: "Synthetic Founder", platform_role: "founder", weekly_capacity: 32 }, { id: "other-profile", name: "Other Founder", platform_role: "founder", weekly_capacity: 24 }]);
+      if (table === "profiles") return Response.json([{ id: "synthetic-profile", name: "Synthetic Founder", platform_role: "founder" }, { id: "other-profile", name: "Other Founder", platform_role: "founder" }]);
       if (table === "projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "Current", review_objection_window_hours: 24 });
       if (table === "notification_preferences") return Response.json(["synthetic-profile", "other-profile"].map((profile_id, index) => ({ id: index + 1, profile_id, channel: "google_chat", event_type: "task.mention", enabled: true })));
       if (table === "profile_ui_preferences") return Response.json(["synthetic-profile", "other-profile"].map(profile_id => ({ profile_id, default_workspace: "planning", default_task_view: "board", planning_filters: {}, expanded_item_ids: [], created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z" })));
@@ -115,10 +116,17 @@ it.each(["founder", "deputy"])("preserves the %s recipient versus operational-le
   expect((await permission.account.loadProfile()).status).toBe("ready");
   const notifications = reads.filter(read => read.table === "notification_events");
   expect(notifications.length).toBeGreaterThan(0);
+  let previewChecked = false;
   for (const read of notifications) {
-    if (role === "deputy") expect(read.query.get("or")).toBe('(recipient_profile_id.eq."synthetic-profile",recipient_profile_id.is.null)');
+    const filters = read.query.getAll("or");
+    if (read.query.has("seen_at")) {
+      previewChecked = true;
+      expect(filters.shift()).toBe(`(${visibleNotificationFilter})`);
+    }
+    if (role === "deputy") expect(filters).toEqual(['(recipient_profile_id.eq."synthetic-profile",recipient_profile_id.is.null)']);
     else expect(read.query.get("recipient_profile_id")).toBe("eq.synthetic-profile");
   }
+  expect(previewChecked).toBe(true);
 });
 
 it("preserves real profile API success, unavailable-query and unmapped-session responses", async () => {

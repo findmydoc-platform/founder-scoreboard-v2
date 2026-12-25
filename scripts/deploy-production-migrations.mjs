@@ -1,15 +1,13 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import pg from "pg";
 import {
-  applyApprovedMigrations,
   parseApprovedMigrationPlan,
-  verifyInOrderPendingMigrations,
-  verifyApprovedMigrationDryRun,
   verifyProductionMigrationSource,
 } from "./lib/deploy-production-migration-plan.mjs";
-import { loadLocalEnv } from "./lib/env.mjs";
+import { productionProject } from "./lib/production-recovery.mjs";
+import { runProductionRelease } from "./lib/production-release.mjs";
 import { resolveProductionSchemaConnection } from "./lib/production-schema-connection.mjs";
 import {
   findUnapprovedDestructiveDdl,
@@ -17,7 +15,10 @@ import {
   productionBaseline,
 } from "./lib/supabase-migrations.mjs";
 
-await loadLocalEnv();
+const phase = process.argv[2] ?? "schema";
+if (process.env.GITHUB_ACTIONS !== "true" || process.argv.length > 3 || !["schema", "publish", "reconcile"].includes(phase)) {
+  throw new Error("Production schema checks require a recognized GitHub Actions phase.");
+}
 
 if (process.env.SCHEMA_DEPLOY_TARGET !== "production") {
   throw new Error("Refusing migration deploy: SCHEMA_DEPLOY_TARGET must be production.");
@@ -45,7 +46,14 @@ for (const migration of migrations) {
 }
 
 const connection = resolveProductionSchemaConnection(process.env);
-async function checkLedgerAndLocks(client) {
+productionProject(connection, process.env);
+
+async function readState(client) {
+  const checkout = await listSupabaseMigrations();
+  if (checkout.length !== migrations.length || checkout.some(({ file, sha256 }, index) =>
+    file !== migrations[index].file || sha256 !== migrations[index].sha256)) {
+    throw new Error("Migration checkout changed during deployment.");
+  }
   const ledger = await client.query("select to_regclass('supabase_migrations.schema_migrations')::text as relation");
   if (!ledger.rows[0]?.relation) {
     throw new Error(`Production migration ledger is not initialized. Restore-test the backup, then mark ${productionBaseline.version} as applied before merging.`);
@@ -71,7 +79,23 @@ async function checkLedgerAndLocks(client) {
     }
   }
   const versions = await client.query("select version from supabase_migrations.schema_migrations order by version");
-  return versions.rows.map(({ version }) => version);
+  const ledgerVersions = versions.rows.map(({ version }) => version);
+  const guard = await client.query(`
+    select to_regclass('workspace_private.production_maintenance') is not null as installed,
+           to_regprocedure('public.production_maintenance_active()') is not null as callable
+  `);
+  const { installed, callable } = guard.rows[0];
+  if (!installed && !callable) return { ledger: ledgerVersions, maintenance: null };
+  if (!installed || !callable) throw new Error("Incomplete production maintenance installation.");
+  const state = await client.query(`
+    select singleton, active, public.production_maintenance_active() as reported
+    from workspace_private.production_maintenance
+  `);
+  const row = state.rows[0];
+  if (state.rowCount !== 1 || row?.singleton !== true || typeof row.active !== "boolean" || row.active !== row.reported) {
+    throw new Error("Invalid production maintenance row or inconsistent RPC result.");
+  }
+  return { ledger: ledgerVersions, maintenance: row.active };
 }
 
 const databaseUrl = new URL("postgresql://localhost/postgres");
@@ -118,34 +142,17 @@ try {
     throw new Error("Refusing migration deploy: another schema deployment holds the session lock.");
   }
   const push = ["db", "push", "--db-url", databaseUrl.toString()];
-  if (plan) {
-    await applyApprovedMigrations({
-      plan,
-      migrations,
-      checkLedgerAndLocks: () => checkLedgerAndLocks(client),
-      runCli: (flags) => runSupabase([...push, ...flags]),
-    });
-    await client.query("notify pgrst, 'reload schema'");
-    console.log("Applied the approved Supabase migrations and requested a PostgREST schema reload.");
-  } else {
-    const initialLedger = await checkLedgerAndLocks(client);
-    const pending = verifyInOrderPendingMigrations(migrations, initialLedger);
-    if (pending.length) {
-      const dry = await runSupabase([...push, "--dry-run", "--yes"]);
-      verifyApprovedMigrationDryRun(dry, pending);
-      const currentLedger = await checkLedgerAndLocks(client);
-      if (JSON.stringify(initialLedger) !== JSON.stringify(currentLedger)) {
-        throw new Error("Refusing migration deploy: the live ledger changed after the dry run.");
-      }
-      await runSupabase([...push, "--yes"]);
-      const remaining = verifyInOrderPendingMigrations(migrations, await checkLedgerAndLocks(client));
-      if (remaining.length) throw new Error("The final Supabase ledger is missing expected migrations.");
-      await client.query("notify pgrst, 'reload schema'");
-      console.log("Applied the in-order Supabase migrations and requested a PostgREST schema reload.");
-    } else {
-      console.log("Supabase migration ledger already matches checkout. No migration was needed.");
-    }
+  const mode = await runProductionRelease({
+    migrations, plan, connection, env: process.env, phase,
+    expectedMode: process.env.EXPECTED_RELEASE_MODE,
+    readState: () => readState(client),
+    runCli: (flags) => runSupabase([...push, ...flags]),
+  });
+  if (phase === "schema") {
+    if (mode === "maintenance") await client.query("notify pgrst, 'reload schema'");
+    await appendFile(process.env.GITHUB_OUTPUT, `mode=${mode}\n`);
   }
+  console.log(mode === "serving" ? "Production ledger is current and open." : "Maintenance remains active. Automatic delivery is paused.");
 } finally {
   await client.end();
 }

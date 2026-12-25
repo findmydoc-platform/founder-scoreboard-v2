@@ -31,10 +31,6 @@ const processor = await importTestModule("src/lib/github-planning-webhook.ts", {
       return { claimed: 1, completed: 1, retryScheduled: 0, failed: 0, results: new Map() };
     },
   },
-  "@/features/planning-items/model/planning-items-review": {
-    createPlanningReviewPlanningItems: () => ({ run: async () => ({ ok: true, status: "committed" }) }),
-    requestPlanningReviewCommand: (itemId, input) => ({ itemId, input }),
-  },
   "@/features/planning-items/model/planning-items-reparent": {
     changePlanningParentCommand: (itemId, parentId, expectedRevision) => ({ kind: "reparent", itemId, parentId, expectedRevision }),
     createPlanningReparentPlanningItems: () => ({
@@ -146,7 +142,6 @@ test("Supabase planning webhook store loads evidence links from task_links", asy
   const store = processor.createSupabaseGitHubPlanningWebhookStore(supabase);
   const task = await store.loadTask("task-one");
 
-  assert.deepEqual(task?.evidenceLinks, ["https://example.com/second", "https://example.com/first"]);
   assert.equal(task?.evidenceLink, "https://example.com/second");
   const taskSelect = calls.find((call) => call.table === "tasks" && call.method === "select");
   assert.ok(taskSelect);

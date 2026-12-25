@@ -34,8 +34,8 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
   const calendarEntered = new Promise<void>(resolve => { reachedCalendar = resolve; });
   const dataReads: string[] = [];
   const people = [
-    { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", focus: "", weekly_capacity: 40 },
-    { id: "synthetic-founder", name: "Independent member", platform_role: "founder", org_role: "Operations", focus: "Delivery", weekly_capacity: 37 },
+    { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", focus: "" },
+    { id: "synthetic-founder", name: "Independent member", platform_role: "founder", org_role: "Operations", focus: "Delivery" },
   ];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), url = new URL(request.url);
@@ -71,7 +71,7 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
     const props = page.props;
     expect(props.initialProtectedDataLoaded).toBe(true);
     expect(props.initialData.profiles).toHaveLength(2);
-    expect(props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete", tasks: "partial" } });
+    expect(props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete" } });
     expect(props.initialServerHeaderRead).toMatchObject({ userId: props.initialWorkspaceRead.session.userId, sessionRevision: props.initialWorkspaceRead.session.revision, deadline: props.initialWorkspaceRead.readAuthority.deadline });
     const children = Children.toArray(props.children);
     const delivery = children.find(child => isValidElement(child) && child.type === PlanningServerHeaderSlots);
@@ -86,12 +86,12 @@ test("Team SSR exposes complete editable People and permits Metrics while both r
         readTeamMetrics: async () => {
           metricReads++;
           return { model: { revision: "42", scopeRevision: "42", observedAt: new Date().toISOString(), validUntil: null, coverage: "complete" as const, metricsByProfileId: {
-            "synthetic-profile": { openTasks: 0, highPriorityTasks: 0, loadHours: 0 }, "synthetic-founder": { openTasks: 3, highPriorityTasks: 1, loadHours: 9 },
+            "synthetic-profile": { openTasks: 0, highPriorityTasks: 0 }, "synthetic-founder": { openTasks: 3, highPriorityTasks: 1 },
           } }, currentProfile: props.initialCurrentProfile, readAuthority: props.initialWorkspaceRead.readAuthority };
         },
       } });
     const member = owner.planning.team().profiles.find(person => person.id === "synthetic-founder");
-    expect(member).toMatchObject({ weeklyCapacity: 37, persistenceBasis: { weekly_capacity: 37, org_role: "Operations" } });
+    expect(member).toMatchObject({ persistenceBasis: { org_role: "Operations" } });
     if (!member) throw new Error("Complete editable member missing");
     expect(owner.planning.beginTeamProfileEdit(member).view().phase).toBe("editing");
     expect(await owner.planning.loadTeamMetrics()).toBe(true);

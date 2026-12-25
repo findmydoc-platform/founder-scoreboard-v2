@@ -22,7 +22,7 @@ For new or expanded user-facing functionality, review the registry, screenshot, 
 - Keep the newest update first.
 - Set one unique `featureTourId` per update and add the same update ID as `productUpdateId` on its tour definition.
 - Keep the tour as short as practical and guide the user to the changed interaction. The **Lass dich leiten** action must work from every slide.
-- Use `expiresAt` to remove the update from automatic display and the help menu. Expiry is inclusive through the configured UTC day.
+- Show the update in the gallery and help menu from the start of the UTC day in `releasedAt` through the end of the UTC day in `expiresAt`.
 - Use one slide per coherent visible change. Several changes from the same deployment may share one update entry.
 - Use screenshots of the relevant product UI, without private addresses, credentials, tokens, or sensitive founder data.
 - Use a descriptive German `alt` text.

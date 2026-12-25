@@ -1,5 +1,6 @@
 import { observedSupabaseFetch } from "./observed-fetch";
 import "server-only";
+import { writesAllowed } from "./production-maintenance";
 import { projectionAccounting } from "./projection-accounting";
 import { reassertDeliveryAdmission, runWithDeliveryAdmission } from "./delivery-admission-scope";
 import { timingSafeEqual } from "node:crypto";
@@ -63,10 +64,12 @@ export async function authorizeCronWebhook(input: CronWebhookInput): Promise<Cro
     if (configuration().secret !== config.secret) throw new Error("Cron admission is no longer valid.");
   };
   if (!config.url || !config.key) return { ok: false, status: 501, error: "Supabase env is not configured." };
+  if (!await writesAllowed()) return { ok: false, status: 503, error: "FounderOps wird gewartet." };
   const accounting = projectionAccounting();
   const confirmedCommentClaims = new Map<string, number>();
   const confirmedPlanningClaims = new Map<string, number>();
   const confirmedProjectionClaims = new Map<string, number>();
+  const confirmedProjectionTasks = new Map<string, string>();
   const claimIdentity = (id: unknown, lock: unknown) => JSON.stringify([id, lock]);
   let data: SupabaseClient;
   try {
@@ -81,17 +84,24 @@ export async function authorizeCronWebhook(input: CronWebhookInput): Promise<Cro
           : path === "finalize_github_planning_webhook_delivery" || path === "enqueue_github_webhook_planning_projection"
             ? confirmedPlanningClaims
             : path === "finalize_planning_github_projection_request" ? confirmedProjectionClaims : undefined;
+        if (path === "finalize_claimed_github_issue_sync_v1") {
+          const projection = claimIdentity(body.p_projection_request_id, body.p_projection_lock_token);
+          if (confirmedProjectionTasks.get(projection) !== body.p_task_id || !accounting.accepts(path, body)) {
+            return Response.json({ message: "Cron projection ownership is not valid." }, { status: 401 });
+          }
+        }
         if (claimBound && !claimBound.has(identity)) return Response.json({ message: "Cron claim ownership is not valid." }, { status: 401 });
+        let recheck = assertDatabaseBinding;
         if (!claimBound && !accounting.accepts(path || "", body)) {
           try {
             const assertAdmission = await reassertDeliveryAdmission();
-            assertCurrent();
-            assertAdmission();
+            recheck = () => { assertCurrent(); assertAdmission(); };
+            recheck();
           } catch { return Response.json({ message: "Cron admission is no longer valid." }, { status: 401 }); }
         }
         try { assertDatabaseBinding(); } catch { return Response.json({ message: "Cron storage binding is no longer valid." }, { status: 401 }); }
         const claimStartedAt = Date.now();
-        const response = await observedSupabaseFetch(input, init);
+        const response = await observedSupabaseFetch(input, init, recheck);
         if (response.ok && (path === "claim_github_issue_comment_webhook_delivery" || path === "claim_github_planning_webhook_delivery")) {
           const value = await response.clone().json();
           const claimed = Array.isArray(value) ? value[0] : value;
@@ -106,13 +116,19 @@ export async function authorizeCronWebhook(input: CronWebhookInput): Promise<Cro
           if (Array.isArray(value) && typeof body.p_lock_token === "string") {
             for (const claimed of value) if (typeof claimed?.id === "string") {
               const identity = claimIdentity(claimed.id, body.p_lock_token);
-              if (!confirmedProjectionClaims.has(identity)) confirmedProjectionClaims.set(identity, claimStartedAt + 120_000);
+              if (!confirmedProjectionClaims.has(identity)) {
+                confirmedProjectionClaims.set(identity, claimStartedAt + 120_000);
+                if (typeof claimed.task_id === "string") confirmedProjectionTasks.set(identity, claimed.task_id);
+              }
             }
           }
         }
         if (response.ok && path) {
-          if (["try_acquire_github_issue_sync_lock", "begin_github_issue_sync_transaction_v2", "finalize_github_issue_sync_with_pull_requests_v1", "release_github_issue_sync_lock"].includes(path)) accounting.observe(path, body, await response.clone().json());
-          if (claimBound && path.startsWith("finalize_")) claimBound.delete(identity);
+          if (["try_acquire_github_issue_sync_lock", "begin_github_issue_sync_transaction_v2", "finalize_github_issue_sync_with_pull_requests_v1", "finalize_claimed_github_issue_sync_v1", "fail_github_issue_sync_transaction_cas", "release_github_issue_sync_lock"].includes(path)) accounting.observe(path, body, await response.clone().json());
+          if (claimBound && path.startsWith("finalize_")) {
+            claimBound.delete(identity);
+            if (claimBound === confirmedProjectionClaims) confirmedProjectionTasks.delete(identity);
+          }
         }
         return response;
       } },

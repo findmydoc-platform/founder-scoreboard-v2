@@ -1,82 +1,74 @@
 {
   "project": {
     "id": "findmydoc-founder-execution",
-    "name": "findmydoc Planning",
+    "name": "Demo – Kanban",
     "range": "Sprint 8 / operative Planungsphase",
-    "reviewObjectionWindowHours": 48,
-    "githubProjectOwner": "findmydoc-platform",
-    "githubProjectNumber": 21
+    "githubProjectOwner": "demo-workspace",
+    "githubProjectNumber": 1
   },
   "profiles": [
     {
       "id": "volkan",
-      "name": "Volkan",
+      "name": "Demo Leitung",
       "platformRole": "ceo",
       "orgRole": "CEO",
       "githubLogin": "",
       "focus": "Klinikpartnerschaften, Investor, Standort, Entscheidungen",
-      "weeklyCapacity": 10,
       "color": "#22c55e"
     },
     {
       "id": "sebastian",
-      "name": "Sebastian",
+      "name": "Demo Founder 1",
       "platformRole": "founder",
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Produkt, Bookimed-Crawler-Daten, MVP, Datenmodell",
-      "weeklyCapacity": 8,
       "color": "#3b82f6"
     },
     {
       "id": "anil",
-      "name": "Anil",
+      "name": "Demo Founder 2",
       "platformRole": "founder",
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Notion/CRM, Klinik-Onboarding, Prozesspflege",
-      "weeklyCapacity": 6,
       "color": "#f59e0b"
     },
     {
       "id": "ozen",
-      "name": "Özen",
+      "name": "Demo Founder 3",
       "platformRole": "founder",
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Legal, Compliance, LOI, Founder Agreement, Standortfragen",
-      "weeklyCapacity": 6,
       "color": "#8b5cf6"
     },
     {
       "id": "youssef",
-      "name": "Youssef",
+      "name": "Demo Founder 4",
       "platformRole": "founder",
       "orgRole": "Founder",
       "githubLogin": "",
       "focus": "Outreach-Kampagnen, Content, Social, Landingpages",
-      "weeklyCapacity": 6,
       "color": "#ec4899"
     },
     {
       "id": "local-deputy",
-      "name": "Local Deputy",
+      "name": "Demo Vertretung",
       "platformRole": "deputy",
       "orgRole": "Deputy",
       "githubLogin": "",
       "deputyFor": "volkan",
       "focus": "Lokale Rollensimulation für operative Leitung",
-      "weeklyCapacity": 6,
       "color": "#0f766e"
     },
     {
       "id": "local-viewer",
-      "name": "Local Viewer",
+      "name": "Demo Lesezugang",
       "platformRole": "viewer",
       "orgRole": "Viewer",
       "githubLogin": "",
       "focus": "Lokale Rollensimulation für Lesezugriff",
-      "weeklyCapacity": 0,
       "color": "#64748b"
     }
   ],
@@ -223,98 +215,6 @@
       "sortOrder": 5
     }
   ],
-  "sprints": [
-    {
-      "id": "sprint-1",
-      "name": "Sprint 1",
-      "status": "review",
-      "startDate": "2026-05-18",
-      "endDate": "2026-05-31",
-      "reviewDueAt": "2026-06-02T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-2",
-      "name": "Sprint 2",
-      "status": "review",
-      "startDate": "2026-06-01",
-      "endDate": "2026-06-14",
-      "reviewDueAt": "2026-06-16T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-3",
-      "name": "Sprint 3",
-      "status": "review",
-      "startDate": "2026-06-15",
-      "endDate": "2026-06-28",
-      "reviewDueAt": "2026-06-30T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-4",
-      "name": "Sprint 4",
-      "status": "review",
-      "startDate": "2026-06-29",
-      "endDate": "2026-07-12",
-      "reviewDueAt": "2026-07-14T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-5",
-      "name": "Sprint 5",
-      "status": "review",
-      "startDate": "2026-07-13",
-      "endDate": "2026-07-26",
-      "reviewDueAt": "2026-07-28T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-6",
-      "name": "Sprint 6",
-      "status": "review",
-      "startDate": "2026-07-27",
-      "endDate": "2026-08-09",
-      "reviewDueAt": "2026-08-11T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-7",
-      "name": "Sprint 7",
-      "status": "review",
-      "startDate": "2026-08-10",
-      "endDate": "2026-08-23",
-      "reviewDueAt": "2026-08-25T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-8",
-      "name": "Sprint 8",
-      "status": "active",
-      "startDate": "2026-08-24",
-      "endDate": "2026-09-06",
-      "reviewDueAt": "2026-09-08T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-9",
-      "name": "Sprint 9",
-      "status": "planning",
-      "startDate": "2026-09-07",
-      "endDate": "2026-09-20",
-      "reviewDueAt": "2026-09-22T21:59:59.999Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "sprint-10",
-      "name": "Sprint 10",
-      "status": "planning",
-      "startDate": "2026-09-21",
-      "endDate": "2026-10-04",
-      "reviewDueAt": "2026-10-06T21:59:59.999Z",
-      "scoreLocked": false
-    }
-  ],
   "fmdTools": [
     {
       "id": "email-signature-tool",
@@ -322,8 +222,8 @@
       "category": "tool",
       "kind": "Web Tool",
       "description": "Sebastians Generator für konsistente findmydoc E-Mail-Signaturen.",
-      "url": "https://mailsig.findmydoc.eu/",
-      "owner": "Sebastian",
+      "url": "https://example.invalid/demo/tools/1",
+      "owner": "Demo Founder 1",
       "status": "active",
       "isCurated": true,
       "previewImageUrl": "",
@@ -337,7 +237,7 @@
       "kind": "Finance Tool",
       "description": "Finanz-, Runway- und Liquiditätsplanungsrechner für Investorengespräche.",
       "url": "",
-      "owner": "Volkan",
+      "owner": "Demo Leitung",
       "status": "missing_link",
       "isCurated": false,
       "previewImageUrl": "",
@@ -351,7 +251,7 @@
       "kind": "Finance Tool",
       "description": "Operativer Rechner für Cash, Runway, Szenarien und Liquiditätsplanung.",
       "url": "",
-      "owner": "Volkan",
+      "owner": "Demo Leitung",
       "status": "missing_link",
       "isCurated": false,
       "previewImageUrl": "",
@@ -379,7 +279,7 @@
       "kind": "Crawler",
       "description": "Crawler/Automation für Recherche, Datenaufbereitung oder Pipeline-Zuarbeit.",
       "url": "",
-      "owner": "Sebastian",
+      "owner": "Demo Founder 1",
       "status": "missing_link",
       "isCurated": false,
       "previewImageUrl": "",
@@ -392,12 +292,12 @@
       "category": "repo",
       "kind": "GitHub",
       "description": "Zentrale Ablage der Repos für interne findmydoc Tools und Automationen.",
-      "url": "https://github.com/findmydoc-platform/management",
+      "url": "https://example.invalid/demo/tools/6",
       "owner": "Team",
       "status": "active",
       "isCurated": true,
-      "previewImageUrl": "https://opengraph.githubassets.com/1/findmydoc-platform/management",
-      "previewImageSource": "og",
+      "previewImageUrl": "",
+      "previewImageSource": "none",
       "sortOrder": 50
     },
     {
@@ -407,7 +307,7 @@
       "kind": "Notion Database",
       "description": "Arbeitsliste für Klinik-Prospects, Kontaktstatus, nächste Schritte und Messe-Follow-ups.",
       "url": "",
-      "owner": "Anil",
+      "owner": "Demo Founder 2",
       "status": "planned",
       "isCurated": false,
       "previewImageUrl": "",
@@ -420,12 +320,12 @@
       "category": "knowledge",
       "kind": "Notion",
       "description": "Single Source of Truth für Strategie, Prozesse, Briefings und laufende Dokumentation.",
-      "url": "https://www.notion.so/Team-Workspace-31c283c73e6180cf9eedc8e0694cf2db",
+      "url": "https://example.invalid/demo/tools/8",
       "owner": "Team",
       "status": "active",
       "isCurated": true,
-      "previewImageUrl": "https://www.notion.so/images/meta/default.png",
-      "previewImageSource": "og",
+      "previewImageUrl": "",
+      "previewImageSource": "none",
       "sortOrder": 60
     },
     {
@@ -434,8 +334,8 @@
       "category": "asset",
       "kind": "Pitch Deck",
       "description": "Aktuelles findmydoc Pitch-Deck für Investorengespräche, Founder-Abstimmung und externe Präsentationen.",
-      "url": "https://pitchdeck.findmydoc.eu/",
-      "owner": "Youssef",
+      "url": "https://example.invalid/demo/tools/9",
+      "owner": "Demo Founder 4",
       "status": "active",
       "isCurated": true,
       "previewImageUrl": "",
@@ -449,7 +349,7 @@
       "kind": "Asset Library",
       "description": "Sammlung für Logos, Farben, Präsentationsbausteine und freigegebene Kommunikationsmaterialien.",
       "url": "",
-      "owner": "Youssef",
+      "owner": "Demo Founder 4",
       "status": "planned",
       "isCurated": false,
       "previewImageUrl": "",
@@ -462,12 +362,12 @@
       "category": "asset",
       "kind": "Google Drive",
       "description": "Bilder, Videos, statische Dokumente, Präsentationen und weitere Dateien.",
-      "url": "https://drive.google.com/drive/shared-drives",
+      "url": "https://example.invalid/demo/tools/11",
       "owner": "Team",
       "status": "active",
       "isCurated": true,
-      "previewImageUrl": "https://www.gstatic.com/images/branding/product/2x/drive_2020q4_48dp.png",
-      "previewImageSource": "og",
+      "previewImageUrl": "",
+      "previewImageSource": "none",
       "sortOrder": 70
     }
   ],
@@ -479,7 +379,7 @@
       "startsAt": "2026-08-24T11:00:00+02:00",
       "endsAt": "2026-08-24T11:45:00+02:00",
       "location": "Google Meet",
-      "description": "Synthetic local event for calendar development and acceptance testing.",
+      "description": "Synthetic Demo Vertretung event for calendar development and acceptance testing.",
       "audienceMode": "all",
       "participantProfileIds": [],
       "reminderDaysBefore": 1,
@@ -493,7 +393,7 @@
       "startsAt": "2026-08-26T16:00:00+02:00",
       "endsAt": "2026-08-26T16:30:00+02:00",
       "location": "Google Meet",
-      "description": "Synthetic local event for calendar development and acceptance testing.",
+      "description": "Synthetic Demo Vertretung event for calendar development and acceptance testing.",
       "audienceMode": "selected",
       "participantProfileIds": [
         "volkan",
@@ -510,7 +410,7 @@
       "startsAt": "2026-08-28T10:00:00+02:00",
       "endsAt": "2026-08-28T11:00:00+02:00",
       "location": "FounderOps",
-      "description": "Synthetic local event for calendar development and acceptance testing.",
+      "description": "Synthetic Demo Vertretung event for calendar development and acceptance testing.",
       "audienceMode": "all",
       "participantProfileIds": [],
       "reminderDaysBefore": 1,
@@ -518,22 +418,7 @@
       "createdBy": "volkan"
     }
   ],
-  "meetings": [
-    {
-      "id": 1,
-      "sprintId": "sprint-1",
-      "title": "Sprint 1 Weekly 1",
-      "meetingAt": "2026-06-07T18:00:00.000Z",
-      "status": "planned",
-      "agenda": "Weekly Update, Blocker, Review-Stand und nächste Sprintplanung."
-    }
-  ],
   "emptyCollections": {
-    "sprintCommitments": [],
-    "founderSprintScores": [],
-    "founderStrikeStates": [],
-    "strikeEvents": [],
-    "scoreObjections": [],
     "taskComments": [],
     "taskExternalComments": [],
     "taskBlockers": [],
@@ -546,7 +431,6 @@
     "profileUiPreferences": [],
     "profileFeatureTourAcknowledgements": [],
     "events": [],
-    "meetingAttendance": [],
     "audit": []
   },
   "taskDefaults": {
@@ -556,19 +440,14 @@
     "issueUrl": "",
     "note": "",
     "watched": false,
-    "sprintId": "sprint-1",
-    "reviewStatus": "not_requested",
-    "scorePoints": 0,
-    "scoreFinal": false,
-    "githubRepo": "findmydoc-platform/management",
+    "githubRepo": "",
     "githubIssueNumber": null,
     "githubIssueUrl": "",
     "githubIssueSyncStatus": "not_synced",
     "githubIssueLastSyncedAt": "",
     "githubIssueSyncError": "",
     "taskType": "deliverable",
-    "parentTaskId": "",
-    "scoreRelevant": true
+    "parentTaskId": ""
   },
   "tasks": [
     {
@@ -579,11 +458,11 @@
       "priority": "P1",
       "workstream": "Marketing",
       "parentTaskId": "GC5",
-      "definitionOfDone": "GTM-Arbeitshypothese ist fürs Team freigegeben.",
       "dependsOn": "",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "board",
+      "status": "Offen"
     },
     {
       "id": "volkan-loi-light-strategie-entscheiden",
@@ -593,39 +472,38 @@
       "priority": "P1",
       "workstream": "Klinikpipeline",
       "parentTaskId": "GC2",
-      "definitionOfDone": "Entscheidung und Versandregel stehen.",
       "dependsOn": "",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "board",
+      "status": "In Arbeit"
     },
     {
       "id": "volkan-aktivierungsregel-fur-alle-warmen-klinik-messekontakte-freigeben",
       "order": 2,
       "title": "Aktivierungsregel für alle warmen Klinik-Messekontakte freigeben",
-      "description": "Keine Auswahl auf nur 10 Kontakte. Volkan gibt die Regel frei, dass alle warmen Messekontakte aktiviert werden. Priorität bedeutet nur Reihenfolge, Owner und Welle: CEO-Outreach, Youssef als Setter, Anil/Özen Follow-up oder spätere Welle.",
+      "description": "Keine Auswahl auf nur 10 Kontakte. Demo Leitung gibt die Regel frei, dass alle warmen Messekontakte aktiviert werden. Priorität bedeutet nur Reihenfolge, Owner und Welle: CEO-Outreach, Demo Founder 4 als Setter, Demo Founder 2/Demo Founder 3 Follow-up oder spätere Welle.",
       "priority": "P1",
       "workstream": "Klinikpipeline",
       "parentTaskId": "GC2",
-      "definitionOfDone": "Alle warmen Kontakte sind einer Aktivierungswelle zugeordnet: Kontaktweg, Owner, nächster Schritt und Gesprächsziel stehen.",
       "dependsOn": "Anil: `Klinik Stakeholder` bereinigen und P0 markieren",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "board",
+      "status": "Blockiert"
     },
     {
       "id": "volkan-warme-kontakte-nach-aktivierungswelle-anschreiben-ubergeben",
       "order": 6,
       "title": "Warme Kontakte nach Aktivierungswelle anschreiben/übergeben",
-      "description": "Persönliche Nachricht mit Pilot-CTA, zwei Call-Zeitfenstern und optionalem 1-seitigem Pilot Interest Letter. Keine künstliche Begrenzung auf 10; alle warmen Kontakte werden nach Aktivierungswelle abgearbeitet oder an Youssef/Anil/Özen übergeben.",
+      "description": "Persönliche Nachricht mit Pilot-CTA, zwei Call-Zeitfenstern und optionalem 1-seitigem Pilot Interest Letter. Keine künstliche Begrenzung auf 10; alle warmen Kontakte werden nach Aktivierungswelle abgearbeitet oder an Demo Founder 4/Demo Founder 2/Demo Founder 3 übergeben.",
       "priority": "P1",
       "workstream": "Klinikpipeline",
       "parentTaskId": "GC2",
-      "definitionOfDone": "Alle warmen Kontakte haben Aktivität, Owner oder Folgewelle; keine warme Klinik bleibt ohne nächsten Schritt.",
       "dependsOn": "Volkan: LOI-Light Strategie; Volkan: Aktivierungsregel für alle warmen Klinik-Messekontakte; Youssef: Outreach-Sequenz",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-funding-narrative-zweistufig-festlegen",
@@ -635,25 +513,23 @@
       "priority": "P1",
       "workstream": "Funding",
       "parentTaskId": "GC3",
-      "definitionOfDone": "Neue Funding-Formulierung im Pitchdeck und Data-Room-Logik.",
       "dependsOn": "",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-ceo-briefing-fur-pitchdeck-v2-liefern",
       "order": 4,
       "title": "CEO-Briefing für Pitchdeck v2 liefern",
-      "description": "Youssef bekommt klare Entscheidungen zu Status, 90-Tage-Zielen, Funding-Narrative und Investor-Story. Volkan baut das Deck nicht selbst.",
+      "description": "Demo Founder 4 bekommt klare Entscheidungen zu Status, 90-Tage-Zielen, Funding-Narrative und Investor-Story. Demo Leitung baut das Deck nicht selbst.",
       "priority": "P1",
       "workstream": "Pitchdeck",
       "parentTaskId": "GC3",
-      "definitionOfDone": "Youssef hat ein freigegebenes CEO-Briefing für Pitchdeck v2.",
       "dependsOn": "Volkan: Funding-Narrative",
-      "hours": 2,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-summit-investorenstatus-aktualisieren",
@@ -663,11 +539,10 @@
       "priority": "P1",
       "workstream": "Investor",
       "parentTaskId": "GC3",
-      "definitionOfDone": "Alle priorisierten Summit-Investoren haben Last Contact, Pitchdeck Sent, Next Step und Status.",
       "dependsOn": "Youssef: Pitchdeck v2 Draft; Anil: Investorendatenbank-Felder",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-summit-follow-ups-vorbereiten-und-senden",
@@ -677,11 +552,10 @@
       "priority": "P1",
       "workstream": "Investor",
       "parentTaskId": "GC3",
-      "definitionOfDone": "Follow-ups gesendet und im CRM/Notion dokumentiert.",
       "dependsOn": "Volkan: Investorstatus; Youssef: Pitchdeck v2",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-malta-enterprise-anfrage-senden",
@@ -691,54 +565,50 @@
       "priority": "P1",
       "workstream": "Company",
       "parentTaskId": "GC3",
-      "definitionOfDone": "Anfrage versendet; Antwort oder Termin im Jurisdiction Decision Paper dokumentiert.",
       "dependsOn": "Youssef: Versandpaket; Volkan: Funding-Narrative",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-dusseldorf-expo-ziel-und-closing-regel-freigeben",
       "order": 11,
       "title": "Düsseldorf Expo Ziel- und Closing-Regel freigeben",
-      "description": "Keine operative Ausstellerliste. Volkan entscheidet nur die CEO-Leitplanken für die Düsseldorf Expo am 26.-27. Juni 2026: Ziel der Messe, Vor-Ort-Rollen, wann direkt onboarden, wann nur Follow-up sichern, wer nachfasst und wie niedrigschwellig der Klinik-Registrierungsprozess gepitcht wird. Anil und Özen gehen voraussichtlich vor Ort hin; Volkan/Youssef optional.",
+      "description": "Keine operative Ausstellerliste. Demo Leitung entscheidet nur die CEO-Leitplanken für die Düsseldorf Expo am 26.-27. Juni 2026: Ziel der Messe, Vor-Ort-Rollen, wann direkt onboarden, wann nur Follow-up sichern, wer nachfasst und wie niedrigschwellig der Klinik-Registrierungsprozess gepitcht wird. Demo Founder 2 und Demo Founder 3 gehen voraussichtlich vor Ort hin; Demo Leitung/Demo Founder 4 optional.",
       "priority": "P1",
       "workstream": "Klinikpipeline",
       "parentTaskId": "GC2",
-      "definitionOfDone": "Messe-Ziel, Rollen, Direct-Onboarding-Regel, Follow-up-Regel und Closing-Owner sind freigegeben.",
       "dependsOn": "",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-schlanke-notion-struktur-und-de-en-dokumentenregel-freigeben",
       "order": 7,
       "title": "Schlanke Notion-Struktur und DE/EN-Dokumentenregel freigeben",
-      "description": "Volkan gibt eine einfache Notion-Grundstruktur frei: Ressort-Seiten pro Verantwortlichem statt aufgeblähtem 100-Mitarbeiter-System. Jeder Owner verwaltet seinen Bereich organisch. Feste Dokumente bekommen deutsche Hauptseite plus `[EN]` Unterseite/Abschnitt; Drive nur für große/statische Dateien.",
+      "description": "Demo Leitung gibt eine einfache Notion-Grundstruktur frei: Ressort-Seiten pro Verantwortlichem statt aufgeblähtem 100-Mitarbeiter-System. Jeder Owner verwaltet seinen Bereich organisch. Feste Dokumente bekommen deutsche Hauptseite plus `[EN]` Unterseite/Abschnitt; Drive nur für große/statische Dateien.",
       "priority": "P1",
       "workstream": "CRM/Notion",
       "parentTaskId": "GC4",
-      "definitionOfDone": "Schlanke Ressort-Struktur, Owner-Regel, DE/EN-Dokumentenregel und Anti-Overengineering-Prinzip sind freigegeben.",
       "dependsOn": "",
-      "hours": 4,
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-markenrechte-risiko-und-losungsbericht-findmydoc-erstellen",
       "order": 12,
       "title": "Markenrechte-Risiko- und Lösungsbericht findmydoc erstellen",
-      "description": "Neutralen Bericht für Youssef und das Founder-Team erstellen: Folgen der DPMA-Markenanmeldung auf Anil, Optionen zur Verteilung/Übertragung, Hebel/Risiken, Investor-Red-Flags und externe Prüfpunkte. Keine finale Rechtsberatung; alles als [[LEGAL_CHECK]] markieren.",
+      "description": "Neutralen Bericht für Demo Founder 4 und das Founder-Team erstellen: Folgen der DPMA-Markenanmeldung auf Demo Founder 2, Optionen zur Verteilung/Übertragung, Hebel/Risiken, Investor-Red-Flags und externe Prüfpunkte. Keine finale Rechtsberatung; alles als [[LEGAL_CHECK]] markieren.",
       "priority": "P0",
       "workstream": "Legal / Company",
       "parentTaskId": "GC1",
-      "definitionOfDone": "Biweekly-ready Bericht mit aktuellem Markenstatus, Risiko-/Optionsvergleich, Arbeitshypothese und [[LEGAL_CHECK]] Fragenliste.",
       "dependsOn": "Anil: Markenanmeldungsunterlagen; Özen: Legal-Fragenliste für Marken-/IP-Anwalt",
-      "evidenceLink": "Notion- oder Drive-Link zum Bericht nach Fertigstellung.",
-      "hours": 6,
+      "evidenceLink": "https://example.invalid/demo/evidence/12",
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "volkan-founder-output-impact-bericht-bis-biweekly-erstellen",
@@ -748,12 +618,11 @@
       "priority": "P0",
       "workstream": "Company / Operations",
       "parentTaskId": "GC4",
-      "definitionOfDone": "Biweekly-ready Output-/Impact-Matrix für Volkan, Sebastian, Anil, Özen und Youssef.",
       "dependsOn": "Alle Founder: Evidence Links; Anil/Volkan: Notion-Outputs; Sebastian/Volkan: GitHub-Outputs; manuelle Evidence pro Founder",
-      "evidenceLink": "Notion- oder Drive-Link zum finalen Bericht.",
-      "hours": 6,
+      "evidenceLink": "https://example.invalid/demo/evidence/13",
       "ownerId": "volkan",
-      "assigneeId": "volkan"
+      "assigneeId": "volkan",
+      "placement": "backlog"
     },
     {
       "id": "sebastian-contact-404-beheben-oder-links-umstellen",
@@ -763,16 +632,11 @@
       "priority": "P0",
       "workstream": "MVP",
       "parentTaskId": "GC1",
-      "definitionOfDone": "Kein sichtbarer Contact-Link führt auf 404.",
       "dependsOn": "",
       "acceptanceCriteria": "Alle öffentlichen Kontaktlinks öffnen eine erreichbare Kontaktseite; Footer, Partnerseite und mobile Navigation sind abgedeckt.",
-      "githubIssueNumber": 9999,
-      "githubIssueUrl": "https://github.com/findmydoc-platform/management/issues/9999",
-      "githubIssueSyncStatus": "synced",
-      "githubIssueLastSyncedAt": "2026-07-30T09:00:00.000Z",
-      "hours": 6,
       "ownerId": "sebastian",
-      "assigneeId": "sebastian"
+      "assigneeId": "sebastian",
+      "placement": "backlog"
     },
     {
       "id": "sebastian-contact-route-implementieren",
@@ -783,13 +647,10 @@
       "priority": "P0",
       "workstream": "MVP",
       "parentTaskId": "sebastian-contact-404-beheben-oder-links-umstellen",
-      "definitionOfDone": "Die Kontaktseite liefert keinen 404-Status.",
       "dependsOn": "",
-      "hours": 2,
       "ownerId": "sebastian",
       "assigneeId": "sebastian",
-      "taskType": "sub_issue",
-      "scoreRelevant": false
+      "taskType": "sub_issue"
     },
     {
       "id": "sebastian-contact-footer-link-aktualisieren",
@@ -800,13 +661,10 @@
       "priority": "P1",
       "workstream": "MVP",
       "parentTaskId": "sebastian-contact-404-beheben-oder-links-umstellen",
-      "definitionOfDone": "Der Kontaktlink im Footer funktioniert.",
       "dependsOn": "",
-      "hours": 1,
       "ownerId": "sebastian",
       "assigneeId": "sebastian",
-      "taskType": "sub_issue",
-      "scoreRelevant": false
+      "taskType": "sub_issue"
     },
     {
       "id": "sebastian-contact-partner-link-aktualisieren",
@@ -817,13 +675,10 @@
       "priority": "P1",
       "workstream": "MVP",
       "parentTaskId": "sebastian-contact-404-beheben-oder-links-umstellen",
-      "definitionOfDone": "Der Kontaktlink auf der Partnerseite funktioniert.",
       "dependsOn": "",
-      "hours": 1,
       "ownerId": "sebastian",
       "assigneeId": "sebastian",
-      "taskType": "sub_issue",
-      "scoreRelevant": false
+      "taskType": "sub_issue"
     },
     {
       "id": "sebastian-contact-404-regressionstest",
@@ -834,13 +689,10 @@
       "priority": "P1",
       "workstream": "MVP",
       "parentTaskId": "sebastian-contact-404-beheben-oder-links-umstellen",
-      "definitionOfDone": "Der Test schlägt bei einem erneuten 404-Fehler fehl.",
       "dependsOn": "",
-      "hours": 1,
       "ownerId": "sebastian",
       "assigneeId": "sebastian",
-      "taskType": "sub_issue",
-      "scoreRelevant": false
+      "taskType": "sub_issue"
     },
     {
       "id": "sebastian-contact-mobile-smoke-test",
@@ -851,30 +703,24 @@
       "priority": "P2",
       "workstream": "MVP",
       "parentTaskId": "sebastian-contact-404-beheben-oder-links-umstellen",
-      "definitionOfDone": "Der mobile Kontaktlink öffnet die erreichbare Kontaktseite.",
       "dependsOn": "",
-      "hours": 1,
       "ownerId": "sebastian",
       "assigneeId": "sebastian",
-      "taskType": "sub_issue",
-      "scoreRelevant": false
+      "taskType": "sub_issue"
     },
     {
       "id": "volkan-personal-sub-issue-board-pruefen",
       "order": 6,
       "title": "Persönliche Sub-Issue-Zuordnung im Board prüfen",
-      "description": "Volkan prüft die eigene offene Teilaufgabe innerhalb eines fremden Deliverables.",
+      "description": "Demo Leitung prüft die eigene offene Teilaufgabe innerhalb eines fremden Deliverables.",
       "status": "Offen",
       "priority": "P1",
       "workstream": "MVP",
       "parentTaskId": "sebastian-contact-404-beheben-oder-links-umstellen",
-      "definitionOfDone": "Das fremde Deliverable erscheint in Meine mit persönlichem Hinweis und gruppiertem Sub-Issue.",
       "dependsOn": "",
-      "hours": 1,
       "ownerId": "volkan",
       "assigneeId": "volkan",
-      "taskType": "sub_issue",
-      "scoreRelevant": false
+      "taskType": "sub_issue"
     }
   ]
 }

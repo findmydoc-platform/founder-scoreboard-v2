@@ -6,7 +6,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { TaskDetailModel } from "@/features/tasks/model/task-detail-read-model";
 const full = taskDetailStoryTask({ id: "task", title: "Shown", problemStatement: "Original detailed problem", updatedAt: "r1" });
 const summary = { ...full, title: "Current summary", problemStatement: "", detailAvailability: "summary" as const, updatedAt: "r2" };
-function detail(): TaskDetailModel { return { revision: "read", project: emptyPlanningShellState.project, item: { ...full, title: summary.title, problemStatement: "Foreign detailed problem", updatedAt: "r2" }, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] }; }
+function detail(): TaskDetailModel { return { revision: "read", project: emptyPlanningShellState.project, item: { ...full, title: summary.title, problemStatement: "Foreign detailed problem", updatedAt: "r2" }, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] }; }
 test("a newer summary cannot authorize retained detail values with its revision, even after a background full read", async () => {
   const writes: string[] = [];
   const { planning } = createPlanningState({ userId: "user", initialData: { ...emptyPlanningShellState, tasks: [full] }, adapter: { readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [summary] }, taskOmittedFields: ["problemStatement"] }), readTaskDetail: async () => ({ model: detail() }), saveTask: async (basis, patch) => { writes.push(basis.updatedAt!); return { task: { ...patch, updatedAt: "r3" } }; } } });
@@ -34,14 +34,14 @@ test("summary-covered fields remain editable and a full authorized empty field c
 });
 
 test("an older full detail read cannot undo a confirmed own profile field or mapped omitted notification settings", async () => {
-  const profile={id:"person",name:"Ada",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"ada",weeklyCapacity:20,focus:"Before",notificationsEnabled:true};
+  const profile={id:"person",name:"Ada",platformRole:"founder" as const,orgRole:"Founder",githubLogin:"ada",focus:"Before",notificationsEnabled:true};
   let finish!: (value: Awaited<ReturnType<NonNullable<import("@/features/planning/model/internal/planning-state-owner").PlanningStateAdapter["readTaskDetail"]>>>)=>void;
   const item={id:"detail",title:"Detail",updatedAt:"r1"} as Task;
   const initial={...emptyPlanningShellState,tasks:[item],profiles:[profile]};
   const owner=createPlanningState({userId:"account",initialData:initial,adapter:{saveTask:async()=>({task:{}}),readWorkspace:async()=>null,readTaskDetail:()=>new Promise(resolve=>{finish=resolve;}),saveOwnProfileSettings:async()=>({profile:{...profile,focus:"Confirmed"},notificationPreferences:[]})}});
   const reading=owner.planning.loadTaskDetail(item.id);
   await owner.planning.saveOwnProfileSettings(profile.id,{profilePatch:{focus:"Confirmed"}});
-  finish({model:{revision:"detail",project:initial.project,item,ancestors:[],children:[],relatedItems:[],people:[{...profile,focus:"Before",notificationsEnabled:false}],sprints:[],discussion:{comments:[],externalComments:[]},blockers:[],relationships:[],activity:[],reviews:[]}});
+  finish({model:{revision:"detail",project:initial.project,item,ancestors:[],children:[],relatedItems:[],people:[{...profile,focus:"Before",notificationsEnabled:false}],discussion:{comments:[],externalComments:[]},blockers:[],relationships:[],activity:[]}});
   await reading;expect(owner.planning.profileSettings(profile.id).profile).toMatchObject({focus:"Confirmed",notificationsEnabled:true});
   expect(owner.planning.taskDetail(item.id).readStatus).toBe("stale");
 });

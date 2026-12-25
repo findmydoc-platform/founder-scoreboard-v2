@@ -14,7 +14,7 @@ function RemoteChangesStory() {
   const [content, setContent] = useState(0);
   const [owner] = useState(() => {
     const session = { userId: "visible-reader", revision: "session", expiresAt: Date.now() / 1000 + 3600, user: { id: "visible-reader" } };
-    const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: emptyPlanningShellState.project, items: [], people: [], sprints: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 });
+    const read = planningWorkspaceHydration("planning", { revision: "r1", scopeRevision: "source-1", project: emptyPlanningShellState.project, items: [], people: [], relationships: [], preferences: [], coverage: { items: "complete" } }, session, { userId: session.userId, deadline: session.expiresAt * 1000 });
     return createPlanningState({ userId: session.userId, initialData: emptyPlanningShellState, initialSession: session, initialWorkspaceRead: read, adapter: {
       saveTask: async () => ({ task: {} }),
       readPlanningSourceVersion: async () => { setVersions(value => value + 1); return "source-1"; },

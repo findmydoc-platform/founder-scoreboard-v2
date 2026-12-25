@@ -10,7 +10,6 @@ type GovernancePayload = {
   deputyFor?: unknown;
   deputyActiveFrom?: unknown;
   deputyActiveUntil?: unknown;
-  weeklyCapacity?: unknown;
   expected?: Record<string, unknown>;
 };
 
@@ -22,9 +21,9 @@ type GovernanceProfileRow = {
   deputy_for: string | null;
   deputy_active_from: string | null;
   deputy_active_until: string | null;
-  weekly_capacity: number;
 };
 
+const governanceFields = new Set(["platformRole", "orgRole", "deputyFor", "deputyActiveFrom", "deputyActiveUntil", "expected"]);
 const platformRoles = new Set<PlatformRole>(["ceo", "founder", "deputy", "viewer"]);
 
 function governanceRoleLabel(role: PlatformRole) {
@@ -39,8 +38,9 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   const permission = await authorizeCredentialAction({ credential: { kind: "session-request", request }, action: "account.governance.update", targetProfileId: id });
   if (!permission.ok) return authzError(permission);
   const payload = await request.json().catch(() => null) as GovernancePayload | null;
-  if (!payload) return apiError("Profiländerung fehlt.", 400);
-  const patch: Record<string, string | number | null> = {};
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return apiError("Profiländerung fehlt.", 400);
+  if (Object.keys(payload).some((field) => !governanceFields.has(field))) return apiError("Profiländerung enthält ein ungültiges Feld.", 400);
+  const patch: Record<string, string | null> = {};
 
   if (payload.platformRole !== undefined) {
     if (typeof payload.platformRole !== "string" || !platformRoles.has(payload.platformRole as PlatformRole)) {
@@ -60,19 +60,13 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (value === undefined) return apiError("Ungültiges Enddatum.", 400);
     patch.deputy_active_until = value;
   }
-  if (payload.weeklyCapacity !== undefined) {
-    const capacity = Number(payload.weeklyCapacity);
-    if (!Number.isFinite(capacity) || capacity < 0 || capacity > 80) {
-      return apiError("Kapazität muss zwischen 0 und 80 Stunden liegen.", 400);
-    }
-    patch.weekly_capacity = Math.round(capacity);
-  }
   if (patch.platform_role && patch.platform_role !== "deputy") {
     patch.deputy_for = null;
     patch.deputy_active_from = null;
     patch.deputy_active_until = null;
   }
 
+  if (!Object.keys(patch).length) return apiError("Profiländerung fehlt.", 400);
   const metadata = auditRequestMetadata(request);
   const { data, error } = await permission.account.updateGovernance(patch, metadata, payload.expected);
   if (error?.code === "P0004") return NextResponse.json({ error: "Profil wurde zwischenzeitlich geändert.", code: "profile_revision_conflict" }, { status: 409 });
@@ -92,11 +86,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       deputyFor: profile.deputy_for || "",
       deputyActiveFrom: profile.deputy_active_from || "",
       deputyActiveUntil: profile.deputy_active_until || "",
-      weeklyCapacity: profile.weekly_capacity,
       persistenceBasis: {
         platform_role: profile.platform_role, org_role: profile.org_role ?? null,
         deputy_for: profile.deputy_for ?? null, deputy_active_from: profile.deputy_active_from ?? null,
-        deputy_active_until: profile.deputy_active_until ?? null, weekly_capacity: profile.weekly_capacity,
+        deputy_active_until: profile.deputy_active_until ?? null,
       },
     },
     notificationPreferences: [],

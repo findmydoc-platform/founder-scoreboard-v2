@@ -24,12 +24,17 @@ test("planning trash policy requires a bounded reason and positive revisions", (
   assert.equal(trashPolicy.validatePlanningTrashRevision(1.5), false);
 });
 
-test("only proposer or operational lead may withdraw draft and proposed roots", () => {
-  const proposed = { rootType: "deliverable", approvalStatus: "proposed", proposedById: "founder-1" };
+test("only proposer or operational lead may withdraw draft and proposed Initiatives", () => {
+  const proposed = { rootType: "initiative", approvalStatus: "proposed", proposedById: "founder-1" };
   assert.equal(trashPolicy.canWithdrawPlanningRoot(proposed, { id: "founder-1", platformRole: "founder" }), true);
   assert.equal(trashPolicy.canWithdrawPlanningRoot(proposed, { id: "founder-2", platformRole: "founder" }), false);
   assert.equal(trashPolicy.canWithdrawPlanningRoot(proposed, { id: "deputy", platformRole: "deputy" }), true);
   assert.equal(trashPolicy.canWithdrawPlanningRoot({ ...proposed, approvalStatus: "approved" }, { id: "ceo", platformRole: "ceo" }), false);
+  for (const approvalStatus of ["draft", "proposed", "approved", null]) {
+    const retired = { ...proposed, rootType: "deliverable", approvalStatus };
+    assert.equal(trashPolicy.canWithdrawPlanningRoot(retired, { id: "founder-1", platformRole: "founder" }), false);
+    assert.equal(trashPolicy.canWithdrawPlanningRoot(retired, { id: "ceo", platformRole: "ceo" }, true), false);
+  }
   assert.equal(trashPolicy.canRestorePlanningRoot({ id: "deputy", platformRole: "deputy" }), true);
   assert.equal(trashPolicy.canRestorePlanningRoot({ id: "founder-1", platformRole: "founder" }), false);
 });

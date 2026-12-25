@@ -6,22 +6,17 @@ import type {
   DbPlanningItemRaciAssignment,
   DbPlanningItemStrategy,
   DbProfile,
-  DbSprint,
-  DbSprintCommitment,
   DbTask,
   DbTaskLink,
 } from "@/lib/planning-row-types";
 import { taskRowSelect } from "@/lib/planning-row-types";
 import { mapProfile } from "@/lib/planning-profile-mappers";
-import { mapSprint, mapSprintCommitment } from "@/lib/planning-sprint-mappers";
 import { ACTIVE_TASKS_TABLE } from "@/lib/planning-read-model";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
 import type { Profile } from "@/lib/types";
 
 const projectId = "findmydoc-founder-execution";
-const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,weekly_capacity,profile_color,google_chat_user_id,google_chat_dm_space,notifications_enabled";
-const sprintSelect = "id,name,status,start_date,end_date,review_due_at,score_locked,updated_at";
-const commitmentSelect = "id,sprint_id,profile_id,commitment_level,weekly_hours,note,updated_at";
+const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,profile_color,google_chat_user_id,google_chat_dm_space,notifications_enabled";
 
 function mapItems(
   rows: readonly DbTask[],
@@ -52,16 +47,14 @@ export function createSupabaseBacklogReadModel(supabase: SupabaseClient): Backlo
   return {
     async load(context): Promise<BacklogLoadResult> {
       if (!context.authorized) return { status: "forbidden" };
-      const [profileResult, itemResult, strategyResult, raciResult, linkResult, sprintResult, commitmentResult] = await Promise.all([
+      const [profileResult, itemResult, strategyResult, raciResult, linkResult] = await Promise.all([
         supabase.from("profiles").select(profileSelect, { count: "exact" }).order("name").limit(1000),
-        supabase.from(ACTIVE_TASKS_TABLE).select(taskRowSelect, { count: "exact" }).limit(1000).eq("project_id", projectId).order("sort_order").order("id"),
+        supabase.from(ACTIVE_TASKS_TABLE).select(taskRowSelect, { count: "exact" }).limit(1000).eq("project_id", projectId).or("task_type.neq.deliverable,placement.eq.backlog").order("sort_order").order("id"),
         supabase.from("planning_item_strategy").select("task_id,goal,success_criteria,scope_constraints", { count: "exact" }).limit(1000),
         supabase.from("planning_item_raci_assignments").select("task_id,profile_id,role,sort_order", { count: "exact" }).limit(1000).order("task_id").order("sort_order"),
         supabase.from("task_links").select("id,task_id,type,label,url,position,metadata", { count: "exact" }).limit(1000).order("position").order("id"),
-        supabase.from("sprints").select(sprintSelect, { count: "exact" }).limit(1000).order("start_date").order("id"),
-        supabase.from("sprint_commitments").select(commitmentSelect, { count: "exact" }).limit(1000).order("profile_id").order("id"),
       ]);
-      if (profileResult.error || itemResult.error || strategyResult.error || raciResult.error || linkResult.error || sprintResult.error || commitmentResult.error) {
+      if (profileResult.error || itemResult.error || strategyResult.error || raciResult.error || linkResult.error) {
         return { status: "unavailable" };
       }
       const complete = (result: { data: unknown[] | null; count: number | null }) => typeof result.count === "number" && (result.data?.length || 0) >= result.count ? "complete" as const : "partial" as const;
@@ -78,11 +71,9 @@ export function createSupabaseBacklogReadModel(supabase: SupabaseClient): Backlo
         status: "ready",
         model: {
           revision,
-          coverage: { items: complete(itemResult), people: complete(profileResult), strategies: complete(strategyResult), raci: complete(raciResult), links: complete(linkResult), sprints: complete(sprintResult), commitments: complete(commitmentResult) },
+          coverage: { items: complete(itemResult), people: complete(profileResult), strategies: complete(strategyResult), raci: complete(raciResult), links: complete(linkResult) },
           items,
           people,
-          sprints: ((sprintResult.data || []) as DbSprint[]).map(mapSprint),
-          commitments: ((commitmentResult.data || []) as DbSprintCommitment[]).map(mapSprintCommitment),
         },
       };
     },
@@ -92,14 +83,13 @@ export function createSupabaseBacklogReadModel(supabase: SupabaseClient): Backlo
 export async function loadSupabaseBacklogBootstrap(supabase: SupabaseClient, binding: {
   userId: string; profileId: string; platformRole: Profile["platformRole"];
 }): Promise<BacklogLoadResult> {
-  const result = await supabase.from("profiles").select("id,auth_user_id,name,platform_role,org_role,github_login,weekly_capacity")
-    .eq("auth_user_id", binding.userId).maybeSingle<Pick<DbProfile, "id" | "name" | "platform_role" | "org_role" | "github_login" | "weekly_capacity"> & { auth_user_id: string }>();
+  const result = await supabase.from("profiles").select("id,auth_user_id,name,platform_role,org_role,github_login")
+    .eq("auth_user_id", binding.userId).maybeSingle<Pick<DbProfile, "id" | "name" | "platform_role" | "org_role" | "github_login"> & { auth_user_id: string }>();
   const row = result.data;
   if (result.error || !row || row.auth_user_id !== binding.userId || row.id !== binding.profileId || row.platform_role !== binding.platformRole
     || typeof row.name !== "string" || row.org_role !== null && typeof row.org_role !== "string"
-    || row.github_login !== null && row.github_login !== undefined && typeof row.github_login !== "string"
-    || !Number.isFinite(row.weekly_capacity) || row.weekly_capacity < 0) return { status: "forbidden" };
-  return { status: "ready", model: { revision: "", items: [], sprints: [], commitments: [],
-    people: [{ id: row.id, name: row.name, platformRole: row.platform_role, orgRole: row.org_role ?? "", githubLogin: row.github_login ?? "", weeklyCapacity: row.weekly_capacity }],
-    coverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial", strategies: "partial", raci: "partial", links: "partial" } } };
+    || row.github_login !== null && row.github_login !== undefined && typeof row.github_login !== "string") return { status: "forbidden" };
+  return { status: "ready", model: { revision: "", items: [],
+    people: [{ id: row.id, name: row.name, platformRole: row.platform_role, orgRole: row.org_role ?? "", githubLogin: row.github_login ?? "" }],
+    coverage: { items: "partial", people: "partial", strategies: "partial", raci: "partial", links: "partial" } } };
 }

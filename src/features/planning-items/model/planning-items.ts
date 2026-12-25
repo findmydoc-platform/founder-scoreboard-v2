@@ -8,10 +8,8 @@ import type {
   PlanningItemKind,
   PlanningRaciAssignment,
   PlanningRevision,
-  PlanningReviewStatus,
   PlanningStrategy,
   ProfileId,
-  SprintId,
   StrategicPlanningStatus,
   SubIssueStatus,
 } from "./planning-item-domain";
@@ -56,7 +54,7 @@ export type NewDeliverable = NewPlanningItemBase<"deliverable"> & Readonly<{
   priority: string;
   workstream: string;
   fixedDate: string | null;
-  hours: number;
+  evidenceLinks: readonly string[];
   githubRepository: string;
 }>;
 
@@ -64,6 +62,7 @@ export type NewSubIssue = NewPlanningItemBase<"sub_issue"> & Readonly<{
   brief: PlanningBrief;
   status: SubIssueStatus;
   parentId: PlanningItemId;
+  evidenceLinks: readonly string[];
   githubRepository: string;
 }>;
 
@@ -104,7 +103,6 @@ export type DeliverableChanges = Readonly<{
   priority?: string;
   workstream?: string;
   fixedDate?: string | null;
-  hours?: number;
   evidenceLink?: string | null;
 }>;
 
@@ -135,24 +133,12 @@ type VersionedItemReference = Readonly<{
   expectedRevision: PlanningRevision;
 }>;
 
-export type PlanningReviewChecklist = Readonly<{
-  acceptanceCriteriaMet: boolean;
-  evidenceProvided: boolean;
-  communicationClear: boolean;
-  blockerHandled: boolean;
-}>;
-
 export const PLANNING_ACTION_KINDS = [
   "changeParent",
   "decideApproval",
   "withdraw",
   "restore",
   "deleteEmptyEpic",
-  "requestReview",
-  "decideReview",
-  "withdrawReview",
-  "reopenReview",
-  "assignSprint",
   "moveBacklog",
   "addRelationship",
   "removeRelationship",
@@ -187,41 +173,6 @@ export type PlanningAction =
   | (VersionedItemReference & Readonly<{
     kind: "deleteEmptyEpic";
   }>)
-  | Readonly<{
-    kind: "requestReview";
-    itemId: PlanningItemId;
-    expectedRevision: PlanningRevision;
-    reviewerProfileId?: ProfileId;
-    evidenceLinks?: readonly string[];
-    evidenceExceptionNote?: string;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>
-  | Readonly<{
-    kind: "decideReview";
-    itemId: PlanningItemId;
-    expectedRevision?: PlanningRevision;
-    decision: Extract<PlanningReviewStatus, "accepted" | "partial" | "changes_requested">;
-    note: string;
-    checklist: PlanningReviewChecklist;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>
-  | (VersionedItemReference & Readonly<{
-    kind: "withdrawReview";
-    reason: string;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>)
-  | (VersionedItemReference & Readonly<{
-    kind: "reopenReview";
-    evidenceLinks?: readonly string[];
-    evidenceExceptionNote?: string;
-    mentionRecipientProfileIds?: readonly ProfileId[];
-  }>)
-  | Readonly<{
-    kind: "assignSprint";
-    expectedSprintUpdatedAt?: string;
-    items: readonly VersionedItemReference[];
-    sprintId: SprintId | null;
-  }>
   | (VersionedItemReference & Readonly<{
     kind: "moveBacklog";
     before?: VersionedItemReference;
@@ -280,7 +231,7 @@ export type PlanningWarning = Readonly<{
 }>;
 
 export type EntityRef = Readonly<{
-  kind: PlanningItemKind | "profile" | "sprint" | "relationship";
+  kind: PlanningItemKind | "profile" | "relationship";
   id: string;
 }>;
 

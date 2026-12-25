@@ -76,8 +76,6 @@ export function PlanningTrashTaskDetailPage({
                   <ReadOnlyDetailField label="Intended Outcome">{value(task.intendedOutcome)}</ReadOnlyDetailField>
                   <ReadOnlyDetailField label="Scope Constraints">{value(task.scopeConstraints)}</ReadOnlyDetailField>
                   <ReadOnlyDetailField label="Acceptance Criteria">{value(task.acceptanceCriteria)}</ReadOnlyDetailField>
-                  <ReadOnlyDetailField label="Evidence Required">{value(task.evidenceRequired)}</ReadOnlyDetailField>
-                  <ReadOnlyDetailField label="Definition of Done">{value(task.definitionOfDone)}</ReadOnlyDetailField>
                 </dl>
               )}
             </UiPanel>
@@ -107,7 +105,7 @@ export function PlanningTrashTaskDetailPage({
             <UiPanel padding="lg">
               <h2 className="text-base font-semibold">Einordnung</h2>
               <dl className="mt-4 grid gap-4">
-                <ReadOnlyDetailField label="Freigabe">{approvalStatusLabel(task.approvalStatus)}</ReadOnlyDetailField>
+                {task.taskType === "initiative" && <ReadOnlyDetailField label="Freigabe">{approvalStatusLabel(task.approvalStatus)}</ReadOnlyDetailField>}
                 <ReadOnlyDetailField label="Arbeitsstatus">{value(task.status)}</ReadOnlyDetailField>
                 {task.taskType !== "epic" && <ReadOnlyDetailField label="Priorität">{value(task.priority)}</ReadOnlyDetailField>}
                 <ReadOnlyDetailField label="Zuständigkeit">{value(task.assignee || task.owner)}</ReadOnlyDetailField>

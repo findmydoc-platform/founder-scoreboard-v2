@@ -1,25 +1,24 @@
+import { effectivePlanningOwnerId } from "@/features/planning-items/model/planning-item-domain";
 import { isOperationalLeadRole } from "@/lib/platform";
-import { isTaskReviewFinal, isTaskReviewLocked } from "@/features/reviews/model/task-review-state";
 import { strategicPlanningStatuses } from "@/features/tasks/model/planning-item-capabilities";
-import { normalizeStatus, normalizeSubIssueStatus, SUB_ISSUE_STATUSES, taskStatuses } from "@/lib/status";
-import type { AuthenticatedProfile, Profile, Task, TaskStatus } from "@/lib/types";
+import { DELIVERY_STATUSES, normalizeStatus, normalizeSubIssueStatus } from "@/lib/status";
+import type { AuthenticatedProfile, Task, TaskStatus } from "@/lib/types";
 
-type TaskPermissionProfile = Pick<AuthenticatedProfile, "id" | "name" | "platformRole">;
-type TaskPermissionTask = Pick<Task, "assignee" | "assigneeId" | "owner" | "ownerId" | "reviewOwnerProfileId" | "reviewStatus" | "scoreFinal" | "taskType">
-  & Partial<Pick<Task, "status">>;
+type TaskPermissionProfile = Pick<AuthenticatedProfile, "id" | "platformRole">;
+type TaskPermissionTask = Pick<Task, "assigneeId" | "ownerId" | "taskType">
+  & Partial<Pick<Task, "status" | "placement" | "assignee" | "owner">>;
 
 export type TaskDetailPermissions = {
+  canChangePlacement: boolean;
   canComment: boolean;
   canCreateSubIssue: boolean;
   canEditBrief: boolean;
-  canEditChecklist: boolean;
   canEditEvidence: boolean;
   canEditNotes: boolean;
   canCompleteSubIssue: boolean;
   canManageFinalStatus: boolean;
-  canManageReviewOwner: boolean;
   canManageTaskMeta: boolean;
-  canOpenReview: boolean;
+  canPrioritize: boolean;
   canReopenSubIssue: boolean;
   canReportBlocker: boolean;
   canReparentSubIssue: boolean;
@@ -27,93 +26,53 @@ export type TaskDetailPermissions = {
   canUpdateWorkingStatus: boolean;
 };
 
-export function canContributorManageSubIssueFinalStatus({
-  task,
-  profile,
-  unrestricted = false,
-}: {
-  task: Pick<TaskPermissionTask, "taskType">;
-  profile?: Pick<TaskPermissionProfile, "platformRole"> | null;
-  unrestricted?: boolean;
-}) {
-  if (task.taskType !== "sub_issue") return false;
-  if (unrestricted) return true;
-  return profile?.platformRole === "ceo"
-    || profile?.platformRole === "deputy"
-    || profile?.platformRole === "founder";
-}
-
-export function taskOwnedByProfile(task: TaskPermissionTask, profile?: TaskPermissionProfile | null) {
-  if (!profile) return false;
-  const identities = new Set([profile.id, profile.name].filter(Boolean));
-  return [task.assigneeId, task.assignee, task.ownerId, task.owner]
-    .filter(Boolean)
-    .some((value) => identities.has(String(value)));
+export function taskOwnedByProfile(task: Pick<Task, "assigneeId" | "ownerId">, profile?: Pick<TaskPermissionProfile, "id"> | null) {
+  const effectiveOwner = effectivePlanningOwnerId(task.assigneeId, task.ownerId);
+  return Boolean(profile?.id && profile.id === effectiveOwner);
 }
 
 export function taskDetailPermissions({
   task,
   profile,
+  parentStatus,
   unrestricted = false,
   operationalCorrection = false,
 }: {
   task: TaskPermissionTask;
-  profile?: TaskPermissionProfile | Pick<Profile, "id" | "name" | "platformRole"> | null;
+  parentStatus?: string;
+  profile?: (TaskPermissionProfile & { name?: string }) | null;
   unrestricted?: boolean;
   operationalCorrection?: boolean;
 }): TaskDetailPermissions {
+  const role = profile?.id ? profile.platformRole : undefined;
+  const isLead = unrestricted || isOperationalLeadRole(role);
+  const isContributor = unrestricted || Boolean(role && role !== "viewer");
+  const ownsTask = role === "founder" && taskOwnedByProfile(task, profile);
+  const isCorrection = Boolean(profile?.id && operationalCorrection);
+  const isStrategic = task.taskType === "epic" || task.taskType === "initiative";
   const isSubIssue = task.taskType === "sub_issue";
+  const lockedByParent = isSubIssue && normalizeStatus(parentStatus || "") === "Erledigt";
+  const canUpdateStatus = !lockedByParent && (isLead || ownsTask || (isStrategic && isCorrection));
+  const canWorkOnTask = !lockedByParent && (canUpdateStatus || isCorrection);
   const isDeliverable = task.taskType === "deliverable";
-  const reviewLocked = isDeliverable && isTaskReviewLocked(task);
-  const reviewFinal = isDeliverable && isTaskReviewFinal(task);
-  const completed = task.status === "Erledigt";
-  const contentLocked = reviewLocked || completed;
-  if (unrestricted) {
-    return {
-      canComment: true,
-      canCreateSubIssue: !contentLocked && isDeliverable,
-      canEditBrief: !contentLocked,
-      canEditChecklist: !contentLocked && isDeliverable,
-      canEditEvidence: !contentLocked && isDeliverable,
-      canEditNotes: !contentLocked && !isSubIssue,
-      canCompleteSubIssue: !contentLocked && isSubIssue,
-      canManageFinalStatus: (!reviewLocked || completed) && !isSubIssue,
-      canManageReviewOwner: !contentLocked && !reviewFinal && isDeliverable,
-      canManageTaskMeta: !contentLocked,
-      canOpenReview: isDeliverable,
-      canReopenSubIssue: (!reviewLocked || completed) && isSubIssue,
-      canReportBlocker: !contentLocked,
-      canReparentSubIssue: !contentLocked && isSubIssue,
-      canUpdateStatus: !reviewLocked || completed,
-      canUpdateWorkingStatus: !contentLocked,
-    };
-  }
-
-  const role = profile?.platformRole;
-  const isCeo = role === "ceo";
-  const isOperationalLead = isOperationalLeadRole(role);
-  const isFounder = role === "founder";
-  const ownsTask = isFounder && taskOwnedByProfile(task, profile);
-  const canWorkOnTask = isOperationalLead || operationalCorrection || ownsTask;
-  const canManageSubIssueFinalStatus = canContributorManageSubIssueFinalStatus({ task, profile });
+  const completed = normalizeStatus(task.status || "") === "Erledigt";
 
   return {
-    canComment: Boolean(role && role !== "viewer"),
-    canCreateSubIssue: !contentLocked && isDeliverable && Boolean(role && role !== "viewer"),
-    canEditBrief: !contentLocked && canWorkOnTask,
-    canEditChecklist: !contentLocked && isDeliverable && canWorkOnTask,
-    canEditEvidence: !contentLocked && isDeliverable && canWorkOnTask,
-    canEditNotes: !contentLocked && !isSubIssue && canWorkOnTask,
-    canCompleteSubIssue: !contentLocked && canManageSubIssueFinalStatus,
-    canManageFinalStatus: (!reviewLocked || completed) && !isSubIssue && isCeo,
-    canManageReviewOwner: !contentLocked && isDeliverable && isCeo && !reviewFinal,
-    canManageTaskMeta: !contentLocked && (isOperationalLead || operationalCorrection),
-    canOpenReview: isDeliverable && (isOperationalLead || Boolean(role && role !== "viewer" && profile?.id && task.reviewOwnerProfileId === profile.id)),
-    canReopenSubIssue: (!reviewLocked || completed) && canManageSubIssueFinalStatus,
-    canReportBlocker: !contentLocked && canWorkOnTask,
-    canReparentSubIssue: !contentLocked && task.taskType === "sub_issue" && canWorkOnTask,
-    canUpdateStatus: (!reviewLocked || completed) && (canWorkOnTask || canManageSubIssueFinalStatus),
-    canUpdateWorkingStatus: !contentLocked && canWorkOnTask,
+    canChangePlacement: isDeliverable && canUpdateStatus && (!completed || task.placement === "backlog"),
+    canComment: isContributor,
+    canCreateSubIssue: !completed && isDeliverable && isContributor,
+    canEditBrief: !completed && canWorkOnTask,
+    canEditEvidence: !completed && (isDeliverable || isSubIssue) && canWorkOnTask,
+    canEditNotes: !completed && !isSubIssue && canWorkOnTask,
+    canCompleteSubIssue: !completed && isSubIssue && canUpdateStatus,
+    canManageFinalStatus: isStrategic ? unrestricted || role === "ceo" : isDeliverable && canUpdateStatus,
+    canManageTaskMeta: !completed && !lockedByParent && (isLead || isCorrection),
+    canPrioritize: !completed && !lockedByParent && !isSubIssue && task.taskType !== "epic" && isLead,
+    canReopenSubIssue: isSubIssue && canUpdateStatus,
+    canReportBlocker: !completed && canWorkOnTask,
+    canReparentSubIssue: !completed && isSubIssue && canUpdateStatus,
+    canUpdateStatus,
+    canUpdateWorkingStatus: !completed && canUpdateStatus,
   };
 }
 
@@ -125,24 +84,13 @@ export function taskStatusOptionsForPermissions(
   >,
   taskType: Task["taskType"] = "deliverable",
 ): TaskStatus[] {
-  const isSubIssue = taskType === "sub_issue";
   const isStrategic = taskType === "epic" || taskType === "initiative";
-  const normalized = isSubIssue ? normalizeSubIssueStatus(status) : normalizeStatus(status);
-  const availableStatuses: TaskStatus[] = isSubIssue ? [...SUB_ISSUE_STATUSES] : isStrategic ? strategicPlanningStatuses : taskStatuses;
+  const normalized = isStrategic ? normalizeStatus(status) : normalizeSubIssueStatus(status);
+  const availableStatuses = isStrategic ? strategicPlanningStatuses : DELIVERY_STATUSES;
   if (normalized === "Erledigt") {
     return permissions.canManageFinalStatus || permissions.canReopenSubIssue ? ["Erledigt", "Offen"] : ["Erledigt"];
   }
-  if (permissions.canManageFinalStatus) return availableStatuses;
-
-  const workingOptions = permissions.canUpdateWorkingStatus
-    ? isSubIssue
-      ? availableStatuses.filter((item) => item !== "Erledigt")
-      : !isStrategic && normalized === "Nacharbeit"
-      ? (["In Arbeit", "Review", "Blockiert"] as TaskStatus[])
-      : availableStatuses.filter((item) => item !== "Erledigt")
-    : [normalized];
-
-  return permissions.canCompleteSubIssue && !workingOptions.includes("Erledigt")
-    ? [...workingOptions, "Erledigt"]
-    : workingOptions;
+  if (permissions.canManageFinalStatus || permissions.canCompleteSubIssue) return [...availableStatuses];
+  if (permissions.canUpdateWorkingStatus) return availableStatuses.filter((item) => item !== "Erledigt");
+  return [normalized];
 }
