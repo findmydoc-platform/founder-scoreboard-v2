@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 import { subIssueEvidenceSummary } from "@/features/tasks/model/sub-issue-evidence";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
-import { taskHasValidReviewEvidence, taskReviewEvidenceStatus } from "@/features/reviews/model/review-evidence";
 
 it("groups unique evidence by direct active Sub-Issue and retains every source", () => {
   const parent = taskDetailStoryTask({ id: "parent" });
@@ -25,15 +24,14 @@ it("groups unique evidence by direct active Sub-Issue and retains every source",
   expect(result.groups[0].entries[0].sources.map((source) => source.id)).toEqual(["first", "second"]);
   expect(result.groups[0].entries[0].pullRequest).toEqual(shared);
   expect(parent.evidenceLinks).toEqual([]);
-  expect(taskHasValidReviewEvidence(parent, [first, second])).toBe(true);
 });
 
 it("does not inherit evidence through unrelated, trashed or strategic items", () => {
   const parent = taskDetailStoryTask({ id: "parent" });
   const child = taskDetailStoryTask({ id: "child", taskType: "sub_issue", parentTaskId: "other",
     evidenceLinks: ["https://example.com/proof"] });
-  expect(taskHasValidReviewEvidence(parent, [child])).toBe(false);
-  expect(taskHasValidReviewEvidence(parent, [{ ...child, parentTaskId: parent.id, trashedAt: "2026-10-13" }])).toBe(false);
+  expect(subIssueEvidenceSummary(parent, [child]).count).toBe(0);
+  expect(subIssueEvidenceSummary(parent, [{ ...child, parentTaskId: parent.id, trashedAt: "2026-10-13" }]).groups).toEqual([]);
   expect(subIssueEvidenceSummary({ ...parent, taskType: "initiative" }, [{ ...child, parentTaskId: parent.id }])).toEqual({ count: 0, groups: [] });
   expect(subIssueEvidenceSummary(parent, [{ ...child, parentTaskId: parent.id, evidenceLinks: ["javascript:alert(1)"] }])).toEqual({ count: 0, groups: [] });
 });
@@ -47,14 +45,14 @@ it.each(["summary", "absent"] as const)("evidence availability remains unknown f
   expect(subIssueEvidenceSummary(parent, [child])).toMatchObject({ count: null, coverage: "unknown", knownCount: 0, groups: [] });
 });
 
-it("evidence availability preserves retained stale links without certifying current review evidence", () => {
+it("evidence availability preserves retained stale links without proving completion", () => {
   const parent = taskDetailStoryTask({ id: "retained-parent" });
   const child = taskDetailStoryTask({ id: "retained-child", taskType: "sub_issue", parentTaskId: parent.id,
     detailAvailability: "stale", evidenceLinks: ["https://example.com/retained-proof"] });
   const summary = subIssueEvidenceSummary(parent, [child]);
   expect(summary).toMatchObject({ count: null, coverage: "unknown", knownCount: 0, groups: [] });
   expect(summary).toHaveProperty("retainedGroups.0.entries.0.url", "https://example.com/retained-proof");
-  expect(taskHasValidReviewEvidence(parent, [child])).toBe(false);
+  expect(summary.groups).toEqual([]);
 });
 
 it("evidence availability never certifies an unloaded empty membership as zero", () => {
@@ -72,17 +70,4 @@ it("evidence availability keeps current positive evidence while other direct chi
   const summary = subIssueEvidenceSummary(parent, [known, compact]);
   expect(summary).toMatchObject({ count: null, coverage: "partial", knownCount: 1 });
   expect(summary.groups[0].entries[0].url).toBe("https://example.com/current-proof");
-  expect(taskHasValidReviewEvidence(parent, [known, compact])).toBe(true);
-});
-
-
-it("review evidence status separates current positive, confirmed absence and unknown supporting data", () => {
-  const parent = taskDetailStoryTask({ id: "review-state-parent" });
-  const compact = taskDetailStoryTask({ id: "review-state-child", taskType: "sub_issue", parentTaskId: parent.id, detailAvailability: "summary" });
-  Reflect.deleteProperty(compact, "evidenceLinks"); Reflect.deleteProperty(compact, "linkedPullRequests");
-  expect(taskReviewEvidenceStatus(parent, [])).toBe("absent");
-  expect(taskReviewEvidenceStatus(parent, [], { membershipComplete: false })).toBe("unknown");
-  expect(taskReviewEvidenceStatus(parent, [compact])).toBe("unknown");
-  expect(taskReviewEvidenceStatus({ ...parent, evidenceLinks: ["https://example.com/current-root"] }, [compact])).toBe("present");
-  expect(taskReviewEvidenceStatus({ ...parent, detailAvailability: "stale", evidenceLinks: ["https://example.com/retained-root"] }, [compact])).toBe("unknown");
 });

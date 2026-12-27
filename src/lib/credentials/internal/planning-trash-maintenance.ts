@@ -64,14 +64,21 @@ export async function authorizePlanningTrashMaintenance(input: PlanningTrashMain
       const path = new URL(request.url).pathname.split("/").at(-1) || "";
       const body = request.method === "POST" ? await request.clone().json() as Record<string, unknown> : {};
       const finalization = path === "finalize_planning_github_lifecycle_job" || path === "finalize_planning_github_projection_request";
-      const confirmed = (finalization && claims.has(claimKey(path, body))) || accounting.accepts(path, body);
+      const claimedTaskFinalizer = path === "finalize_claimed_github_issue_sync_v1";
+      const taskFinalizerBinding = claimedTaskFinalizer
+        ? claims.has(JSON.stringify(["finalize_planning_github_projection_request", body.p_projection_request_id, body.p_projection_lock_token]))
+        : true;
+      const confirmed = (finalization && claims.has(claimKey(path, body))) || (taskFinalizerBinding && accounting.accepts(path, body));
       try {
         assertDatabaseBinding();
-        if (finalization && !confirmed) throw new Error("Maintenance claim is not owned.");
+        if ((finalization || claimedTaskFinalizer) && !confirmed) throw new Error("Maintenance claim is not owned.");
         if (!confirmed) assertCurrent();
       } catch { return Response.json({ message: "Maintenance admission is no longer valid." }, { status: 401 }); }
       const startedAt = Date.now();
-      const response = await observedSupabaseFetch(request);
+      const response = await observedSupabaseFetch(request, undefined, () => {
+        assertDatabaseBinding();
+        if (!confirmed) assertCurrent();
+      });
       const claimFinalizer = path === "claim_planning_github_lifecycle_jobs" ? "finalize_planning_github_lifecycle_job"
         : path === "claim_planning_github_projection_requests" ? "finalize_planning_github_projection_request" : null;
       if (response.ok && claimFinalizer && typeof body.p_lock_token === "string") {
@@ -82,7 +89,7 @@ export async function authorizePlanningTrashMaintenance(input: PlanningTrashMain
           claims.set(JSON.stringify([claimFinalizer, row.id, body.p_lock_token]), { id: row.id, lockToken: body.p_lock_token, deadline: Math.min(startedAt + 120000, lockedAt + 120000) });
         }
       }
-      if (response.ok && ["try_acquire_github_issue_sync_lock", "release_github_issue_sync_lock", "begin_github_issue_sync_transaction_v2", "finalize_github_issue_sync_with_pull_requests_v1"].includes(path)) accounting.observe(path, body, await response.clone().json());
+      if (response.ok && ["try_acquire_github_issue_sync_lock", "release_github_issue_sync_lock", "begin_github_issue_sync_transaction_v2", "finalize_github_issue_sync_with_pull_requests_v1", "finalize_claimed_github_issue_sync_v1", "fail_github_issue_sync_transaction_cas"].includes(path)) accounting.observe(path, body, await response.clone().json());
       if (response.ok && finalization && confirmed) {
         const result = await response.clone().json();
         if (result?.id === (body.p_job_id || body.p_request_id) && ["completed", "retry_scheduled", "failed"].includes(result.status)) claims.delete(claimKey(path, body));

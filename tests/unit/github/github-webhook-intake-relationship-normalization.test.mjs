@@ -78,7 +78,7 @@ test("relationship and Project events retain only stable identities and changed 
       content_type: "Issue",
       updated_at: "2026-08-14T12:31:00Z",
     },
-    changes: { field_value: { field_node_id: "PVTF_status", field_type: "single_select" } },
+    changes: { field_value: { field_node_id: "PVTF_status", field_type: "single_select", field_name: "Status", project_number: 21, from: { id: "backlog-id", name: "Backlog", color: "GRAY", description: "" }, to: { id: "progress-id", name: "In Progress", color: "YELLOW", description: "" } } },
     sender: { id: 303, login: "founder", type: "User" },
   }, { eventName: "projects_v2_item" });
   assert.equal(project.kind, "accepted");
@@ -89,7 +89,7 @@ test("relationship and Project events retain only stable identities and changed 
   assert.equal(project.delivery.projectFieldNodeId, "PVTF_status");
   assert.equal(project.delivery.installationId, null);
   assert.equal(project.delivery.organizationId, 606);
-  assert.deepEqual(project.delivery.changedFields, ["field_value"]);
+  assert.deepEqual(project.delivery.changedFields, ["field_value", "select_from:backlog-id", "select_to:progress-id"]);
   assert.equal(Object.hasOwn(project.delivery, "payload"), false);
 });
 

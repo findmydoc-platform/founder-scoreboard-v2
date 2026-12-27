@@ -1,3 +1,4 @@
+import { isVisibleNotification } from "@/lib/notification-catalog";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
 
 type NotificationTargetInput = {
@@ -18,7 +19,9 @@ export function notificationTarget(event: NotificationTargetInput): Notification
   const entityId = event.entityId.trim();
   const targetPath = event.targetPath?.trim() || "";
 
-  if (targetPath.startsWith("/") && !targetPath.startsWith("//")) {
+  if (!isVisibleNotification(event.type || "", entityType)) return { workspace: "notifications", href: "/notifications" };
+
+  if (targetPath.startsWith("/") && !targetPath.startsWith("//") && !/^\/(sprint|reviews)(?:[/?#]|$)/.test(targetPath)) {
     return {
       workspace: entityType === "task" ? "planning" : "notifications",
       href: targetPath,
@@ -34,14 +37,11 @@ export function notificationTarget(event: NotificationTargetInput): Notification
     };
   }
 
-  if (["meeting", "sprint", "sprint_commitment", "score_objection"].includes(entityType)) {
-    return { workspace: "sprint", href: "/sprint" };
-  }
   if (entityType === "founder_event") {
     return { workspace: "events", href: "/events" };
   }
   if (entityType === "initiative") {
-    if (event.type === "planning_item.returned") {
+    if (event.type === "planning_item.returned" || event.type === "initiative.proposed") {
       return { workspace: "backlog", href: "/backlog?backlog.level=initiative" };
     }
     return {

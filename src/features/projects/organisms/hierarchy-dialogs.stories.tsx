@@ -13,7 +13,7 @@ import type { BrowserApiClient } from "@/lib/browser-api-client";
 import type { Profile, Task } from "@/lib/types";
 import { activeDefaultEpic, createEpicParentBrowserFixture, loadedParentEpic, searchedParentEpic } from "../../../../tests/helpers/epic-parent-browser-fixture";
 
-const profile: Profile = { id: "ceo", name: "CEO", platformRole: "ceo", orgRole: "CEO", weeklyCapacity: 40, githubLogin: "ceo" };
+const profile: Profile = { id: "ceo", name: "CEO", platformRole: "ceo", orgRole: "CEO", githubLogin: "ceo" };
 const epic = taskDetailStoryTask({ id: "epic", taskType: "epic", title: "Original milestone", description: "Milestone goal", approvalStatus: null, updatedAt: "original/epic" });
 const target = { ...epic, id: "new-epic", title: "Other milestone" };
 const initiative = taskDetailStoryTask({ id: "initiative", taskType: "initiative", title: "Original initiative", description: "Original goal", ownerId: profile.id, parentTaskId: epic.id, approvalStatus: "proposed", updatedAt: "original/initiative", strategy: { goal: "Original goal", successCriteria: "Observable result", scopeConstraints: "No expansion" }, raciAssignments: [{ profileId: profile.id, role: "accountable", sortOrder: 0 }, { profileId: profile.id, role: "responsible", sortOrder: 1 }] });
@@ -52,7 +52,7 @@ function Fixture({ scenario = "epic-success" }: { scenario?: string }) {
         }
         reads++;
         if (scenario === "epic-conflict") serverTask = { ...epic, title: "Server milestone", updatedAt: "server/newer" };
-        return { response: new Response(null), body: { taskDetail: { revision: "read", project: initial.project, item: serverTask, ancestors: serverTask.id === epic.id ? [] : [epic], children: [], relatedItems: [], people: [profile], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [], coverage: { discussion: "complete", relationships: "complete", timeline: "complete" } } } as T };
+        return { response: new Response(null), body: { taskDetail: { revision: "read", project: initial.project, item: serverTask, ancestors: serverTask.id === epic.id ? [] : [epic], children: [], relatedItems: [], people: [profile], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], coverage: { discussion: "complete", relationships: "complete", timeline: "complete" } } } as T };
       },
       requestForm: async () => { throw new Error("Unexpected multipart"); },
       requestBlob: async () => { throw new Error("Unexpected blob"); },

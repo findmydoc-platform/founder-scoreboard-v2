@@ -3,10 +3,9 @@ import type { OwnProfileEditingSnapshot, OwnProfileEditor, OwnProfileSettingsExp
 import type { TeamProfileEditor, TeamProfilePatch } from "../planning-team-state";
 import { defaultFilters } from "@/features/profile/model/profile-settings-view-model";
 
-const profileColumns = { focus: "focus", color: "profile_color", notificationsEnabled: "notifications_enabled", platformRole: "platform_role", orgRole: "org_role", weeklyCapacity: "weekly_capacity", deputyFor: "deputy_for", deputyActiveFrom: "deputy_active_from", deputyActiveUntil: "deputy_active_until" } as const;
-const teamFields = ["platformRole", "orgRole", "weeklyCapacity", "deputyFor", "deputyActiveFrom", "deputyActiveUntil"] as const;
+const profileColumns = { focus: "focus", color: "profile_color", notificationsEnabled: "notifications_enabled", platformRole: "platform_role", orgRole: "org_role", deputyFor: "deputy_for", deputyActiveFrom: "deputy_active_from", deputyActiveUntil: "deputy_active_until" } as const;
+const teamFields = ["platformRole", "orgRole", "deputyFor", "deputyActiveFrom", "deputyActiveUntil"] as const;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-const sameField = (key: string, left: unknown, right: unknown) => key === "ui.expandedInitiativeIds" ? same(Array.isArray(left) ? [...left].sort() : left, Array.isArray(right) ? [...right].sort() : right) : same(left, right);
 const copy = <T,>(value: T): T => structuredClone(value);
 function normalizedProfileValue(profile: Profile, field: keyof typeof profileColumns) {
   if (field === "notificationsEnabled") return profile[field] !== false;
@@ -20,15 +19,15 @@ export function profileBasis(profile: Profile, fields: readonly (keyof typeof pr
   }));
 }
 export function uiBasis(preference: ProfileUiPreference | null): OwnProfileSettingsExpected["ui"] {
-  return preference ? copy(preference.persistenceBasis || { default_workspace: preference.defaultWorkspace, default_task_view: preference.defaultTaskView, planning_filters: preference.planningFilters, expanded_item_ids: preference.expandedInitiativeIds }) : null;
+  return preference ? copy(preference.persistenceBasis || { default_workspace: preference.defaultWorkspace, default_task_view: "board", planning_filters: preference.planningFilters, expanded_item_ids: [] }) : null;
 }
 function uiValues(preference: ProfileUiPreference | null) {
-  return { defaultWorkspace: preference?.defaultWorkspace || "planning", defaultTaskView: preference?.defaultTaskView || "board", planningFilters: defaultFilters(preference?.planningFilters), expandedInitiativeIds: preference?.expandedInitiativeIds || [] };
+  return { defaultWorkspace: preference?.defaultWorkspace || "planning", planningFilters: defaultFilters(preference?.planningFilters) };
 }
 function ownValues(snapshot: OwnProfileEditingSnapshot): Record<string, unknown> {
   const values: Record<string, unknown> = Object.fromEntries((["focus", "color", "notificationsEnabled"] as const).map(field => [`profile.${field}`, normalizedProfileValue(snapshot.profile, field)]));
   const ui = uiValues(snapshot.uiPreference);
-  for (const [key, value] of Object.entries(ui)) if (key !== "planningFilters") values[`ui.${key}`] = value;
+  values["ui.defaultWorkspace"] = ui.defaultWorkspace;
   for (const [key, value] of Object.entries(ui.planningFilters)) values[`filter.${key}`] = value;
   for (const preference of snapshot.notificationPreferences) if (preference.channel === "google_chat") values[`event.${preference.eventType}`] = preference.enabled;
   return values;
@@ -37,7 +36,7 @@ function inputValues(patch: OwnProfileSettingsPatch): Record<string, unknown> {
   const values: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch.profilePatch || {}).filter(([, value]) => value !== undefined)) values[`profile.${key}`] = value;
   for (const [key, value] of Object.entries(patch.notificationEvents || {})) values[`event.${key}`] = value;
-  for (const [key, value] of Object.entries(patch.uiPreferences || {})) if (key !== "planningFilters") values[`ui.${key}`] = value;
+  if (patch.uiPreferences) values["ui.defaultWorkspace"] = patch.uiPreferences.defaultWorkspace;
   for (const [key, value] of Object.entries(patch.uiPreferences?.planningFilters || {})) values[`filter.${key}`] = value;
   return values;
 }
@@ -87,8 +86,8 @@ function editingSession<Input, Current>(options: {
     const originalValues = options.values(opening);
     if (priorInput) for (const key of Object.keys(priorInput)) if (!(key in incoming)) intent.delete(key);
     for (const [key, value] of Object.entries(incoming)) {
-      if (!priorInput || !sameField(key, value, priorInput[key])) {
-        if (sameField(key, value, valueAt(originalValues, key))) intent.delete(key); else intent.set(key, copy(value));
+      if (!priorInput || !same(value, priorInput[key])) {
+        if (same(value, valueAt(originalValues, key))) intent.delete(key); else intent.set(key, copy(value));
       }
     }
     priorInput = copy(incoming);
@@ -97,7 +96,7 @@ function editingSession<Input, Current>(options: {
     if (!current) return { ok: false, kind: "rejected", status: 403, error: "Das Profil ist nicht mehr verfügbar." };
     const before = options.values(basis);
     const now = options.values(current);
-    if ([...intent.keys(), ...options.impliedKeys?.(intent) || []].some(key => !sameField(key, valueAt(before, key), valueAt(now, key)))) {
+    if ([...intent.keys(), ...options.impliedKeys?.(intent) || []].some(key => !same(valueAt(before, key), valueAt(now, key)))) {
       phase = "conflict";
       error = "Das Profil wurde zwischenzeitlich geändert. Deine Eingaben bleiben erhalten.";
       options.conflict(input);

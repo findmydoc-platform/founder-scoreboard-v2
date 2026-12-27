@@ -16,10 +16,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!decision.ok) return decision.response;
   const { data: item, error: itemError } = await apiContext.planning.readItemKind();
   if (itemError) return apiError("Freigabe konnte nicht geladen werden.", 500);
-  if (!item || (item.task_type !== "initiative" && item.task_type !== "deliverable")) {
+  if (item?.task_type !== "initiative") {
     return apiError("Planungselement wurde nicht gefunden.", 404);
   }
-  const result = await apiContext.planning.runApproval(item.task_type, {
+  const result = await apiContext.planning.runApproval({
     command: decidePlanningApprovalCommand(id, {
       expectedApprovalRevision: decision.expectedRevision,
       action: decision.action,
@@ -27,13 +27,10 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     }),
   });
   if (!result.ok) {
-    const mapped = planningApprovalError(result.error, item.task_type === "initiative" ? "Initiative" : "Deliverable");
+    const mapped = planningApprovalError(result.error);
     return NextResponse.json({error:mapped.message,code:result.error.code,...(result.error.code==="conflict"&&result.error.reason==="revision"?{conflictReason:"revision"}:{})},{status:mapped.status});
   }
   const task = planningApprovalTaskFromResult(result);
   if (result.status !== "committed" || !task) return apiError("Freigabe konnte nicht gespeichert werden.", 500);
-  const lifecycle = item.task_type === "deliverable"
-    ? await apiContext.planning.approvalLifecycle()
-    : null;
-  return NextResponse.json({ ok: true, task, lifecycle });
+  return NextResponse.json({ ok: true, task, lifecycle: null });
 }

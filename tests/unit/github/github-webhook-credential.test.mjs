@@ -1,6 +1,7 @@
 import {afterEach,beforeEach,expect,test,vi} from "vitest";
 import {createHmac} from "node:crypto";
 import {githubWebhookProtocol,webhookPayload,webhookSecret} from "../../helpers/github-webhook-protocol.mjs";
+vi.unmock("@/lib/credentials/internal/maintenance-rpc");
 let fixture;
 beforeEach(()=>{vi.resetModules();fixture=githubWebhookProtocol();});
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
@@ -83,4 +84,30 @@ test("a human credential cannot select technical webhook admission",async()=>{
 test("a live secret change during the duplicate response prevents a further storage request",async()=>{
  const route=await fixture.route();expect((await route.POST(fixture.request())).status).toBe(202);fixture.state.after.length=0;fixture.state.calls.length=0;fixture.state.beforeDuplicate=async()=>vi.stubEnv("GITHUB_APP_WEBHOOK_SECRET","changed-during-reconciliation");
  const response=await route.POST(fixture.request());expect(response.status).toBe(503);expect(await response.json()).toMatchObject({code:"github_webhook_unavailable"});expect(fixture.state.calls).toHaveLength(1);expect(fixture.state.calls[0].method).toBe("POST");expect(fixture.state.rows.size).toBe(1);expect(fixture.state.after).toHaveLength(0);
+});
+
+test("a deferred signed delivery stays journaled until an operator opens replay", async () => {
+  const route = await fixture.route();
+  fixture.state.claim = true;
+  fixture.state.frozen = true;
+  expect((await route.POST(fixture.request())).status).toBe(202);
+  expect(fixture.state.after).toHaveLength(0);
+  expect(fixture.state.calls.map(call => call.path)).toEqual(["github_planning_webhook_deliveries"]);
+  expect(fixture.state.rows.size).toBe(1);
+
+  fixture.state.frozen = false;
+  expect((await route.POST(fixture.request())).status).toBe(200);
+  await fixture.state.after.shift()();
+  expect(fixture.state.rows.size).toBe(1);
+  expect(fixture.state.finalized).toMatchObject([{ p_delivery_id: "synthetic-delivery", p_status: "ignored" }]);
+});
+
+test("an outage between journal admission and dispatch leaves the delivery unclaimed", async () => {
+  const route = await fixture.route();
+  fixture.state.claim = true;
+  expect((await route.POST(fixture.request())).status).toBe(202);
+  fixture.state.frozen = true;
+  await fixture.state.after.shift()();
+  expect(fixture.state.calls.map(call => call.path)).toEqual(["github_planning_webhook_deliveries"]);
+  expect(fixture.state.finalized).toHaveLength(0);
 });

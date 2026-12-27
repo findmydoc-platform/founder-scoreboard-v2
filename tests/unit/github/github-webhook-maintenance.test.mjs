@@ -69,3 +69,13 @@ test("the public Cron capability fixes the drain bound and shares no raw service
 test.each(["session-request","github-installation","maintenance-request"])("the public Cron action rejects the %s credential class",async kind=>{
  const {authorizeCredentialAction}=await importTestModule("src/lib/credentials/index.ts",{"server-only":{}});expect(await authorizeCredentialAction({credential:{kind,request:fixture.request()},action:"github.webhooks.drain"})).toEqual({ok:false,status:401,error:"Ungültiger Cron-Secret."});expect(fixture.state.calls).toHaveLength(0);
 });
+
+test.each(["", "bad/id", "../other", "x".repeat(129)])("Cron refuses malformed journal identity %j before a claim", async identity => {
+  fixture.state.queueIds = [identity];
+  fixture.state.commentClaim = true;
+  const route = await fixture.route();
+  expect((await route.GET(fixture.request())).status).toBe(500);
+  expect(fixture.state.calls.some(call => call.path === "claim_github_issue_comment_webhook_delivery")).toBe(false);
+  expect(fixture.state.applied).toEqual([]);
+  expect(fixture.state.finalized).toEqual([]);
+});

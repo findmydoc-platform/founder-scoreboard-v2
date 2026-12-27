@@ -7,7 +7,7 @@ import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { itemPageHeaderData, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../tests/helpers/task-detail-page-browser-fixture";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 
-const teammate = { ...itemPageProfile, id: "team-ready-member", name: "Bea Team", platformRole: "founder" as const, weeklyCapacity: 37, persistenceBasis: { platform_role: "founder", org_role: "", weekly_capacity: 37 } };
+const teammate = { ...itemPageProfile, id: "team-ready-member", name: "Bea Team", platformRole: "founder" as const, orgRole: "Produkt", persistenceBasis: { platform_role: "founder", org_role: "Produkt" } };
 
 function TeamMetricsReady() {
   const [ready, setReady] = useState(false);
@@ -36,7 +36,7 @@ function TeamMetricsReady() {
       if (url.searchParams.get("area") === "metrics") {
         setReads(current => ({ ...current, metrics: current.metrics + 1 }));
         return new Promise<Response>(resolve => {
-          const finish = () => resolve(Response.json({ ...envelope, model: { revision: "team-source-1", scopeRevision: "team-source-1", observedAt: new Date().toISOString(), validUntil: null, coverage: "complete", metricsByProfileId: { [itemPageProfile.id]: { openTasks: 0, highPriorityTasks: 0, loadHours: 0 }, [teammate.id]: { openTasks: 7, highPriorityTasks: 2, loadHours: 15 } } } }));
+          const finish = () => resolve(Response.json({ ...envelope, model: { revision: "team-source-1", scopeRevision: "team-source-1", observedAt: new Date().toISOString(), validUntil: null, coverage: "complete", metricsByProfileId: { [itemPageProfile.id]: { openTasks: 0, highPriorityTasks: 0 }, [teammate.id]: { openTasks: 7, highPriorityTasks: 2 } } } }));
           releasePending = finish;
           setRelease(() => finish);
         });
@@ -69,12 +69,12 @@ export const InitialPeopleStayEditableUntilCompleteMetricsArrive: Story = {
     await expect(within(card).queryByText("0h", { exact: true })).not.toBeInTheDocument();
     await userEvent.click(within(card).getByRole("button", { name: "Bea Team bearbeiten" }));
     const dialog = within(await canvas.findByRole("dialog", { name: "Bea Team bearbeiten" }));
-    await expect(dialog.getByRole("spinbutton", { name: "Kapazität" })).toHaveValue(37);
+    await expect(dialog.getByRole("textbox", { name: "Rolle im Team" })).toHaveValue("Produkt");
     await userEvent.click(dialog.getByRole("button", { name: "Schließen" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Kennzahlen freigeben" }));
     await waitFor(() => expect(within(card).getByText("7", { exact: true })).toBeVisible());
     await expect(within(card).getByText("2", { exact: true })).toBeVisible();
-    await expect(within(card).getByText("15h", { exact: true })).toBeVisible();
+    await expect(within(card).queryByText(/^[0-9]+h$/)).not.toBeInTheDocument();
     await expect(canvas.getByLabelText("Broad Planning reads")).toHaveTextContent(/^0$/);
     await expect(canvas.getByLabelText("Team metrics reads")).not.toHaveTextContent(/^0$/);
   },

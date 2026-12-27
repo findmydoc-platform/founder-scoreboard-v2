@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createBrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
-const ada = { id: "ada", name: "Ada", platformRole: "founder" as const, orgRole: "Engineering", githubLogin: "ada", weeklyCapacity: 20, notificationsEnabled: true };
+const ada = { id: "ada", name: "Ada", platformRole: "founder" as const, orgRole: "Engineering", githubLogin: "ada", notificationsEnabled: true };
 const bea = { ...ada, id: "bea", name: "Bea" };
 afterEach(() => vi.unstubAllGlobals());
 test("actual supporting coverage preserves partial Team membership and accepts a proven complete empty scope", async () => {

@@ -55,7 +55,10 @@ function updateResponse(
     systemEffects: transaction.systemEffects || [],
     ...(transaction.warnings ? { warnings: transaction.warnings } : {}),
     ...(transaction.dependencyChange ? { dependencyChange: transaction.dependencyChange } : {}),
-    ...(transaction.githubSync ? { githubSync: transaction.githubSync } : {}),
+    ...(transaction.githubSync ? {
+      githubSync: transaction.githubSync,
+      ...(transaction.projectionOperationId ? { projectionOperationId: transaction.projectionOperationId } : {}),
+    } : {}),
     itemLink: itemLink(request, itemType, String(item.id || fallbackItemId)),
   });
 }

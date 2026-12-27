@@ -3,7 +3,7 @@ import { allowedGitHubRepositories } from "./github-repositories";
 
 export const taskBriefFields = [
   "description", "problemStatement", "intendedOutcome", "scopeConstraints",
-  "acceptanceCriteria", "evidenceRequired", "definitionOfDone",
+  "acceptanceCriteria",
 ] as const;
 
 export type LinkedTaskBrief = Record<(typeof taskBriefFields)[number], string>;

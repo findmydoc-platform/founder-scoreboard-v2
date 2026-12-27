@@ -7,7 +7,7 @@ import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { itemPageHeaderData, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../tests/helpers/task-detail-page-browser-fixture";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 
-const teammate = { ...itemPageProfile, id: "retry-team-member", name: "Bea Team", platformRole: "founder" as const, weeklyCapacity: 37, persistenceBasis: { platform_role: "founder", org_role: "", weekly_capacity: 37 } };
+const teammate = { ...itemPageProfile, id: "retry-team-member", name: "Bea Team", platformRole: "founder" as const, orgRole: "Produkt", persistenceBasis: { platform_role: "founder", org_role: "Produkt" } };
 
 function TeamMetricsRetry() {
   const [ready, setReady] = useState(false);
@@ -34,7 +34,7 @@ function TeamMetricsRetry() {
       if (url.searchParams.get("area") === "metrics") {
         setReads(current => ({ ...current, metrics: current.metrics + 1 }));
         if (++attempts === 1) return Response.json({ error: "Metrics temporarily unavailable" }, { status: 503 });
-        return Response.json({ ...envelope, model: { revision: "team-source-1", scopeRevision: "team-source-1", observedAt: new Date().toISOString(), validUntil: null, coverage: "complete", metricsByProfileId: { [itemPageProfile.id]: { openTasks: 0, highPriorityTasks: 0, loadHours: 0 }, [teammate.id]: { openTasks: 7, highPriorityTasks: 2, loadHours: 15 } } } });
+        return Response.json({ ...envelope, model: { revision: "team-source-1", scopeRevision: "team-source-1", observedAt: new Date().toISOString(), validUntil: null, coverage: "complete", metricsByProfileId: { [itemPageProfile.id]: { openTasks: 0, highPriorityTasks: 0 }, [teammate.id]: { openTasks: 7, highPriorityTasks: 2 } } } });
       }
       setReads(current => ({ ...current, broad: current.broad + 1 }));
       return Response.json({ error: "Unexpected Team enumeration" }, { status: 503 });
@@ -64,7 +64,7 @@ export const RetryMetricsWithoutAnotherPeopleRead: Story = {
     await userEvent.click(retry);
     await waitFor(() => expect(within(card).getByText("7", { exact: true })).toBeVisible());
     await expect(within(card).getByText("2", { exact: true })).toBeVisible();
-    await expect(within(card).getByText("15h", { exact: true })).toBeVisible();
+    await expect(within(card).queryByText(/^[0-9]+h$/)).not.toBeInTheDocument();
     await expect(canvas.getByLabelText("People reads")).toHaveTextContent(peopleBefore || "0");
     await expect(canvas.getByLabelText("Metrics reads")).toHaveTextContent(/^2$/);
     await expect(canvas.getByLabelText("Broad Team reads")).toHaveTextContent(/^0$/);

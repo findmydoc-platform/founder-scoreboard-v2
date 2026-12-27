@@ -15,7 +15,6 @@ function createSupabaseFixture(failedTable = "", counts = {}) {
     planning_item_strategy: [],
     planning_item_raci_assignments: [],
     task_links: [],
-    sprints: [{ id: "sprint" }],
     task_relationship_edges: [
       { id: 1, task_id: "deliverable", related_task_id: "initiative", relation_type: "relates_to" },
       { id: 2, task_id: "deliverable", related_task_id: "inactive", relation_type: "relates_to" },
@@ -60,8 +59,6 @@ const moduleStubs = {
     mapProfileUiPreference: (row) => ({ profileId: row.profile_id }),
   },
   "@/lib/planning-read-model": { ACTIVE_TASKS_TABLE: "active_tasks" },
-  "@/lib/planning-sprint-mappers": { mapSprint: (row) => row },
-  "@/lib/sprint-review-window": { DEFAULT_REVIEW_OBJECTION_WINDOW_HOURS: 48 },
   "@/features/planning-items/server/workspace-profile-avatars": {
     withWorkspaceProfileAvatars: async (profiles) => profiles.map((profile) => ({ ...profile, avatarUrl: "https://lh3.googleusercontent.com/a/profile" })),
   },
@@ -109,14 +106,13 @@ test("planning workspace reader loads only the focused canonical model", async (
   assert.deepEqual(result.model.relationships.map(({ id }) => id), [1]);
   assert.equal(result.model.people[0].githubLogin, "person-login");
   assert.equal(result.model.people[0].avatarUrl, "https://lh3.googleusercontent.com/a/profile");
-  assert.deepEqual(Object.keys(result.model).sort(), ["coverage", "items", "people", "preferences", "project", "relationships", "revision", "scopeRevision", "sprints"]);
+  assert.deepEqual(Object.keys(result.model).sort(), ["coverage", "items", "people", "preferences", "project", "relationships", "revision", "scopeRevision"]);
   assert.deepEqual(supabase.calls.map(({ table }) => table), [
     "profiles",
     "active_tasks",
     "planning_item_strategy",
     "planning_item_raci_assignments",
     "task_links",
-    "sprints",
     "task_relationship_edges",
     "profile_ui_preferences",
   ]);
@@ -125,8 +121,8 @@ test("planning workspace reader loads only the focused canonical model", async (
   assert.doesNotMatch(select, /intended_outcome|scope_constraints|evidence_required|task_notes/);
   assert.match(select, /description/);
   assert.match(select, /acceptance_criteria/);
-  assert.match(select, /definition_of_done/);
-  for (const column of ["sprint_id", "target_date", "fixed_date", "parent_task_id", "assignee", "status", "priority", "workstream", "task_dependencies(note)"]) {
+
+  for (const column of ["placement", "target_date", "fixed_date", "parent_task_id", "assignee", "status", "priority", "workstream", "task_dependencies(note)"]) {
     assert.ok(select.includes(column), `${column} must remain in the summary query`);
   }
   assert.equal(result.model.items[0].detailAvailability, "summary");
@@ -139,11 +135,11 @@ test("planning startup summaries omit detail briefs while preserving search, qua
   assert.equal(result[0].problemStatement, "");
   assert.equal(result[0].intendedOutcome, "");
   assert.equal(result[0].scopeConstraints, "");
-  assert.equal(result[0].evidenceRequired, "");
+  assert.equal("evidenceRequired" in result[0], false);
   assert.equal(result[0].description, "search context");
-  assert.equal(result[0].definitionOfDone, "search quality");
+  assert.equal("definitionOfDone" in result[0], false);
   assert.equal(result[0].acceptanceCriteria, "criteria");
-  assert.equal(result[0].sprintId, "sprint-2");
+  assert.equal("sprintId" in result[0], false);
   assert.equal(result[0].targetDate, "2026-10-10");
   assert.equal(result[0].fixedDate, "2026-10-11");
   assert.equal(result[0].parentTaskId, "initiative");
@@ -223,7 +219,7 @@ async function measureAvatarSchedule(profileTime, serial = false) {
     fixture.rpcCalls.push([name, params]);
     return new Promise((resolve) => setTimeout(() => resolve({ data: [null], error: null }), 200));
   };
-  // Characterize the previous dependency: all nine reads, then enrichment.
+  // Characterize the previous dependency: the workspace reads, then enrichment.
   const loadSerialReference = async () => {
     const tables = Object.keys(fixture.fixture.data).filter(table => table !== "projects");
     const results = await Promise.all(tables.map((table) => fixture.fixture.from(table)));
@@ -237,7 +233,7 @@ async function measureAvatarSchedule(profileTime, serial = false) {
     return value;
   });
   await flushScheduling();
-  assert.equal(fixture.executions.size, 8);
+  assert.equal(fixture.executions.size, 7);
   assert.ok([...fixture.executions.values()].every((count) => count === 1));
   setTimeout(() => fixture.resolveRead("profiles"), profileTime);
   setTimeout(() => fixture.resolveOtherReads(["profiles"]), 300);
@@ -406,12 +402,12 @@ test.each(["PGRST202", "42883"])("early avatars retain the existing batch fallba
 });
 
 test("Planning/Projects readers report capped auxiliary membership independently from exact item coverage", async () => {
- const fixture=createSupabaseFixture("",{active_tasks:4,profiles:2,planning_item_strategy:1,planning_item_raci_assignments:1,task_links:1,sprints:2,task_relationship_edges:3,profile_ui_preferences:2});
+ const fixture=createSupabaseFixture("",{active_tasks:4,profiles:2,planning_item_strategy:1,planning_item_raci_assignments:1,task_links:1,task_relationship_edges:3,profile_ui_preferences:2});
  const result=await loadPlanningWorkspaceModel(fixture,{authorized:true,actorProfileId:"person"});
- assert.equal(result.status,"ready");assert.deepEqual(result.model.coverage,{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial",sprints:"partial",relationships:"partial",preferences:"partial"});
- for(const table of ["active_tasks","profiles","planning_item_strategy","planning_item_raci_assignments","task_links","sprints","task_relationship_edges","profile_ui_preferences"]){assert.equal(fixture.calls.find(call=>call.table===table).count,"exact");}
+ assert.equal(result.status,"ready");assert.deepEqual(result.model.coverage,{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial",relationships:"partial",preferences:"partial"});
+ for(const table of ["active_tasks","profiles","planning_item_strategy","planning_item_raci_assignments","task_links","task_relationship_edges","profile_ui_preferences"]){assert.equal(fixture.calls.find(call=>call.table===table).count,"exact");}
 });
 test("exact equal counts and complete empty auxiliary scopes are authoritative", async () => {
  const fixture=createSupabaseFixture();const result=await loadPlanningWorkspaceModel(fixture,{authorized:true,actorProfileId:"person"});
- assert.equal(result.status,"ready");assert.deepEqual(result.model.coverage,{items:"complete",people:"complete",strategies:"complete",raci:"complete",links:"complete",sprints:"complete",relationships:"complete",preferences:"complete"});
+ assert.equal(result.status,"ready");assert.deepEqual(result.model.coverage,{items:"complete",people:"complete",strategies:"complete",raci:"complete",links:"complete",relationships:"complete",preferences:"complete"});
 });

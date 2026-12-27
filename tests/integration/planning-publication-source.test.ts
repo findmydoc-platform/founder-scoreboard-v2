@@ -6,8 +6,8 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 test("selected JSON publication reads its live actor and source together without a second service source dispatch", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
     const parent = `${prefix}-publication-parent`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
     const scope = { view: "board", column: "Offen", filters: { query: parent } };
@@ -30,8 +30,8 @@ test("selected JSON publication reads its live actor and source together without
 test.each(["ignored", "localOverride"] as const)("a %s profile header preserves the admitted publication path", async mode => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
     const parent = `${prefix}-profile-header`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     if (mode === "localOverride") {
       vi.stubEnv("NODE_ENV", "development");
@@ -79,8 +79,8 @@ test("the atomic publication RPC admits only a mapped live user session and retu
 test.each(["source", "role", "session", "workspace"] as const)("a held complete summary cannot publish after its %s foundation changes", async change => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
     const parent = `${prefix}-held-publication`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     const transport = globalThis.fetch;
     let summaryReady = false;
@@ -142,8 +142,8 @@ test("linking publication requires its original-user Workspace permit, including
 test("an aborted Board delivery starts no new atomic publication dispatch", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
     const parent = `${prefix}-aborted-publication`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
     const permission = await authorizeCredentialAction({ credential: { kind: "session-request", request: request("founder", "/api/planning-board-data") }, action: "planning.board.read" });
@@ -172,8 +172,8 @@ test("an aborted Board delivery starts no new atomic publication dispatch", asyn
 test.each(["deadline", "abort"] as const)("a completed atomic publication response cannot publish after original %s", async boundary => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
     const parent = `${prefix}-held-source`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
     const permission = await authorizeCredentialAction({ credential: { kind: "session-request", request: request("founder", "/api/planning-board-data") }, action: "planning.board.read" });
@@ -218,8 +218,8 @@ test.each(["deadline", "abort"] as const)("a completed atomic publication respon
 test("an unavailable atomic publication read fails closed without a service fallback", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request, observed }) => {
     const parent = `${prefix}-unavailable-publication`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     const transport = globalThis.fetch;
     let failed = false;

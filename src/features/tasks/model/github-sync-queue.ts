@@ -12,15 +12,13 @@ export function isExpiredGitHubSyncPending(
   return Number.isFinite(pendingSince) && now - pendingSince >= githubSyncLockTtlMs;
 }
 
-export function taskNeedsGitHubSync(task: Task, openCommentTaskIds: Set<string>) {
-  if (task.taskType !== "deliverable" && task.taskType !== "sub_issue") return false;
-  return !hasGitHubIssue(task) || task.githubIssueSyncStatus !== "synced" || openCommentTaskIds.has(task.id);
+export function isGitHubSyncEligible(task: Task) {
+  return task.taskType === "deliverable" || task.taskType === "sub_issue";
 }
 
-export function isGitHubSyncEligible(task: Task) {
-  if (task.taskType === "deliverable") return task.approvalStatus === "approved";
-  if (task.taskType === "sub_issue") return task.parentApprovalStatus === "approved";
-  return false;
+export function taskNeedsGitHubSync(task: Task, openCommentTaskIds: Set<string>) {
+  if (!isGitHubSyncEligible(task)) return false;
+  return !hasGitHubIssue(task) || task.githubIssueSyncStatus !== "synced" || openCommentTaskIds.has(task.id);
 }
 
 export function sortGitHubSyncTasks(tasks: Task[], allTasks: Task[] = tasks) {
@@ -44,7 +42,7 @@ export function projectGitHubSyncQueue(tasks: Task[], comments: TaskComment[]) {
     .filter((comment) => comment.githubDeliveryStatus === "failed")
     .map((comment) => comment.taskId));
   const queueTasks = sortGitHubSyncTasks(
-    tasks.filter((task) => isGitHubSyncEligible(task) && taskNeedsGitHubSync(task, openCommentTaskIds)),
+    tasks.filter((task) => taskNeedsGitHubSync(task, openCommentTaskIds)),
     tasks,
   );
   const failedTaskCount = queueTasks.filter((task) => (
@@ -76,7 +74,7 @@ export function githubBulkSyncTasks({
     .map((task) => task.id));
 
   const selected = tasks.filter((task) => {
-    if (!isGitHubSyncEligible(task) || !taskNeedsGitHubSync(task, openCommentTaskIds)) return false;
+    if (!taskNeedsGitHubSync(task, openCommentTaskIds)) return false;
     if (task.githubIssueSyncStatus === "pending" && !isExpiredGitHubSyncPending(task)) return false;
     if (!onlyFailed) return true;
     return failedTaskIds.has(task.id) || (task.taskType === "sub_issue" && failedTaskIds.has(task.parentTaskId));

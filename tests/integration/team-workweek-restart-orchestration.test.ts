@@ -1,8 +1,6 @@
 import { localCalendar, observeEffect } from "./helpers/workweek-provider";
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-import { promisify } from "node:util";
+import { localSupabaseStatus } from "../helpers/local-supabase-target.mjs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { afterEach, expect, it, vi } from "vitest";
@@ -23,10 +21,7 @@ async function rpc(client: SupabaseClient, name: string, args: Record<string, un
 }
 
 async function fixture() {
-  const { stdout } = await promisify(execFile)(resolve("node_modules/.bin/supabase"), ["status", "-o", "json"]);
-  const status = JSON.parse(stdout);
-  if (!['127.0.0.1', 'localhost'].includes(new URL(status.API_URL).hostname))
-    throw new Error("Disposable local Supabase required");
+  const status = await localSupabaseStatus();
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
   const service = createClient(status.API_URL, status.SERVICE_ROLE_KEY, options);
   const user = createClient(status.API_URL, status.ANON_KEY, options);
@@ -35,14 +30,15 @@ async function fixture() {
   const created = await service.auth.admin.createUser({ email, password, email_confirm: true });
   if (created.error || !created.data.user)
     throw new Error("Could not create local test owner");
-  const profile = await service.from('profiles').insert({ id: owner, auth_user_id: created.data.user.id, name: 'Restart owner', platform_role: 'viewer' });
-  if (profile.error)
-    throw profile.error;
+  const db = new pg.Client(status.DB_URL);
+  await db.connect();
+  await db.query(
+    "insert into public.profiles (id, auth_user_id, name, platform_role) values ($1, $2, 'Restart owner', 'viewer')",
+    [owner, created.data.user.id],
+  );
   const signedIn = await user.auth.signInWithPassword({ email, password });
   if (signedIn.error)
     throw signedIn.error;
-  const db = new pg.Client(status.DB_URL);
-  await db.connect();
   const weeks = (await db.query("select (date_trunc('week',clock_timestamp() at time zone 'Europe/Berlin')::date+7)::text as first, (date_trunc('week',clock_timestamp() at time zone 'Europe/Berlin')::date+14)::text as other, (date_trunc('week',clock_timestamp() at time zone 'Europe/Berlin')::date+21)::text as later")).rows[0];
   const save = async (week: string, windows: unknown) => {
     const context = await rpc(user, 'team_workweek_edit_context', { p_week_start: week });

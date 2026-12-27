@@ -3,9 +3,7 @@
 import { useState, type DragEvent } from "react";
 import type { PlanningShellState, Task, TaskStatus } from "@/lib/types";
 import {
-  founderCompletedTaskGuardMessage,
-  founderTaskAssignmentGuardMessage,
-  initiativePlanningItems,
+  taskWorkflowForbiddenMessage,
 } from "@/features/planning/model/planning-app-model";
 import { normalizeStatus } from "@/lib/status";
 
@@ -13,8 +11,7 @@ type UsePlanningBoardStateOptions = {
   planningState: import("../model/planning-state").PlanningState;
   canChangeTaskStatus: (task: Task) => boolean;
   data: PlanningShellState;
-  setStatusGuardNotice: (message: string) => void;
-  setStatusGuardTaskId: (taskId: string | null) => void;
+  setSaveError: (message: string) => void;
   updateTask: import("@/features/tasks/hooks/task-mutation-command-types").TaskUpdateCommand;
 };
 
@@ -22,8 +19,7 @@ export function usePlanningBoardState({
   planningState,
   canChangeTaskStatus,
   data,
-  setStatusGuardNotice,
-  setStatusGuardTaskId,
+  setSaveError,
   updateTask,
 }: UsePlanningBoardStateOptions) {
   const [taskEditors, setTaskEditors] = useState<Record<string, import("../model/planning-state").PlanningTaskEditor>>({});
@@ -36,7 +32,10 @@ export function usePlanningBoardState({
     return editor;
   };
   const updateBoardTask = (task: Task, patch: Partial<Task>) => {
-    const editor = taskEditors[task.id] || beginBoardTaskEdit(task);
+    const retained = taskEditors[task.id];
+    const phase = retained?.view().phase;
+    const needsNewBasis = patch.placement !== undefined || !retained || phase === "ended" || phase === "saved" || phase === "rejected";
+    const editor = needsNewBasis ? beginBoardTaskEdit(task) : retained;
     return updateTask(task, patch, { editor });
   };
   const conflictedEntry = Object.entries(taskEditors).find(([, editor]) => editor.view().phase === "conflict");
@@ -49,15 +48,13 @@ export function usePlanningBoardState({
     if (task && submitted) await updateTask(task, submitted, { editor, resave: true });
   };
   const reloadBoardTaskConflict = async () => { await conflictedEntry?.[1].refreshConflict(); };
-  const [expandedInitiatives, setExpandedInitiatives] = useState<Record<string, boolean>>({});
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
 
   const startTaskDrag = (task: Task, event: DragEvent<HTMLElement>) => {
     if (!canChangeTaskStatus(task)) {
       event.preventDefault();
-      setStatusGuardNotice(normalizeStatus(task.status) === "Erledigt" ? founderCompletedTaskGuardMessage() : founderTaskAssignmentGuardMessage());
-      setStatusGuardTaskId(task.id);
+      setSaveError(taskWorkflowForbiddenMessage());
       return;
     }
     beginBoardTaskEdit(task);
@@ -70,34 +67,17 @@ export function usePlanningBoardState({
 
   const dropTaskOnStatus = (status: TaskStatus, event: DragEvent<HTMLElement>) => {
     event.preventDefault();
-    const taskId = event.dataTransfer.getData("text/plain") || draggedTaskId;
-    const task = data.tasks.find((item) => item.id === taskId);
+    const transferredId = event.dataTransfer.getData("text/plain");
+    const task = data.tasks.find(item => item.id === draggedTaskId);
     setDraggedTaskId(null);
     setDragOverStatus(null);
-    if (!task || normalizeStatus(task.status) === status) return;
-    if (!canChangeTaskStatus(task)) {
-      setStatusGuardNotice(normalizeStatus(task.status) === "Erledigt" ? founderCompletedTaskGuardMessage() : founderTaskAssignmentGuardMessage());
-      setStatusGuardTaskId(task.id);
-      return;
-    }
+    if (!task || (transferredId && transferredId !== task.id) || normalizeStatus(task.status) === status) return;
     void updateBoardTask(task, { status });
   };
 
   const endTaskDrag = () => {
     setDraggedTaskId(null);
     setDragOverStatus(null);
-  };
-
-  const toggleInitiativeCollapse = (initiativeId: string) => {
-    setExpandedInitiatives((current) => ({ ...current, [initiativeId]: !current[initiativeId] }));
-  };
-
-  const setAllInitiativeCollapse = (collapsed: boolean) => {
-    setExpandedInitiatives(Object.fromEntries(initiativePlanningItems(data.tasks).map((initiative) => [initiative.id, !collapsed])));
-  };
-
-  const setExpandedInitiativeIds = (initiativeIds: string[]) => {
-    setExpandedInitiatives(Object.fromEntries(initiativeIds.map((initiativeId) => [initiativeId, true])));
   };
 
   return {
@@ -110,11 +90,7 @@ export function usePlanningBoardState({
     draggedTaskId,
     dropTaskOnStatus,
     endTaskDrag,
-    expandedInitiatives,
-    setAllInitiativeCollapse,
     setDragOverStatus,
-    setExpandedInitiativeIds,
     startTaskDrag,
-    toggleInitiativeCollapse,
   };
 }

@@ -50,11 +50,12 @@ async function checkpoint<T>(name: string, operation: Promise<T>): Promise<T> {
 let role = "founder", mapped = true, activeAdministrator = false;
 let itemPageFixture = false;
 const itemPageTaskId = "c3333333-3333-4333-8333-333333333333";
-const planningProject = { id: "findmydoc-founder-execution", name: "Synthetic project", range_label: "November 2026", review_objection_window_hours: 24 };
+const planningProject = { id: "findmydoc-founder-execution", name: "Synthetic project", range_label: "November 2026" };
 let browserClientCode = "", userCalls = 0, rejectUserAt = 0;
 let selectedPlanningReads = 0;
 let planningQueryPlanReads = 0, planningColumnReads = 0;
 let permanentAuthDenial = false;
+let maintenanceResult: boolean | readonly [] = false;
 const cookieBase = "sb-localhost-auth-token";
 const userA = "b1111111-1111-4111-8111-111111111111";
 const userB = "b2222222-2222-4222-8222-222222222222";
@@ -79,10 +80,10 @@ async function freePort() { const server = createServer(); const url = await lis
 
 function planningItemFixture() {
   return { id: itemPageTaskId, title: "Synthetic planning item", task_type: "deliverable", status: "Offen", priority: "P2", sort_order: 0,
-    assignee: "synthetic-profile", owner: "synthetic-profile", approval_status: "approved", problem_statement: "Preserve local drafts", updated_at: "2026-11-01T12:00:00Z" };
+    assignee: "synthetic-profile", owner: "synthetic-profile", placement: "board", problem_statement: "Preserve local drafts", updated_at: "2026-11-01T12:00:00Z" };
 }
 function planningProfilesFixture() {
-  return itemPageFixture ? [{ id: "synthetic-profile", auth_user_id: loginUser, name: "Synthetic Founder", platform_role: role, github_login: "synthetic", weekly_capacity: 40 }] : [];
+  return itemPageFixture ? [{ id: "synthetic-profile", auth_user_id: loginUser, name: "Synthetic Founder", platform_role: role, github_login: "synthetic" }] : [];
 }
 
 beforeAll(async () => {
@@ -92,6 +93,9 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/rest/v1/") && Array.isArray(data)) response.setHeader("content-range", data.length ? `0-${data.length - 1}/${data.length}` : "*/0");
       response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(data));
     };
+    if (request.method === "POST" && url.pathname === "/rest/v1/rpc/production_maintenance_active") {
+      send(maintenanceResult); return;
+    }
     if (url.pathname === "/auth/v1/authorize") {
       const redirect = new URL(url.searchParams.get("redirect_to")!); redirect.searchParams.set("code", "synthetic-code-b");
       response.writeHead(302, { location: redirect.href }); response.end(); return;
@@ -173,24 +177,24 @@ beforeAll(async () => {
       const plan = url.pathname.endsWith("planning_deliverable_query_plan");
       if (plan) planningQueryPlanReads++;
       const query = body.p_query || {}, filters = query.filters || {};
-      const unsupported = ["review", "initiativeId", "sprintId", "workstream", "risk"].some(key => filters[key] && filters[key] !== "Alle")
+      const unsupported = ["initiativeId", "workstream", "risk"].some(key => filters[key] && filters[key] !== "Alle")
         || filters.targetFrom || filters.targetTo || filters.quick?.length || query.level && query.level !== "deliverable" || query.parentId && query.parentId !== "all";
       if (unsupported) { send({ message: "Unscripted synthetic Planning scope" }, 501); return; }
       const matching = tasks.filter(task => (!filters.query || task.title.toLocaleLowerCase("de").includes(filters.query))
         && (!filters.status || filters.status === "Alle" || task.status === filters.status)
         && (!filters.priority || filters.priority === "Alle" || task.priority === filters.priority)
         && (!filters.assignee || filters.assignee === "Alle" || task.assignee === filters.assignee));
-      const statuses = ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"];
+      const statuses = ["Offen", "In Arbeit", "Blockiert", "Erledigt"];
       const limit = Math.min(20, Math.max(1, body.p_limit || 20));
       const chosen = matching.filter(task => !body.p_column || task.status === body.p_column).slice(body.p_offset || 0, (body.p_offset || 0) + limit);
       if (body.p_source_revision && body.p_source_revision !== source) { send({ status: "staleContinuation" }); return; }
       send({ status: "ready", source_revision: source, evaluated_at: evaluatedAt, temporal_key: "stable", valid_until: null,
-        project: planningProject, profiles: planningProfilesFixture(), sprints: [], preferences: [],
+        project: planningProject, profiles: planningProfilesFixture(), preferences: [],
         ...(!plan ? { rows: chosen.map(summary), card_ids: chosen.map(task => task.id), context_ids: chosen.map(task => task.id).sort(), relationships: [] } : {}),
         columns: Object.fromEntries(statuses.map(status => [status, { total: matching.filter(task => task.status === status).length,
-          ...(plan ? { ids: status === "Pausiert" ? [] : matching.filter(task => task.status === status).slice(0, limit).map(task => task.id) } : {}) }])),
+          ...(plan ? { ids: matching.filter(task => task.status === status).slice(0, limit).map(task => task.id) } : {}) }])),
         metrics: { total: matching.length, open: matching.filter(task => task.status !== "Erledigt").length, done: matching.filter(task => task.status === "Erledigt").length, blocked: 0 },
-        level_totals: { epic: 0, initiative: 0, deliverable: tasks.length }, personal_children: {}, workstreams: [], initiative_options: [],
+        level_totals: { deliverable: tasks.length }, personal_children: {}, workstreams: [], initiative_options: [],
         workspace_revision: { activeTaskCount: tasks.length, latestUpdatedAt: tasks.length ? "2026-11-01 12:00:00+00" : "" } }); return;
     }
     if (url.pathname === "/rest/v1/rpc/planning_workspace_snapshot") {
@@ -254,7 +258,9 @@ beforeAll(async () => {
   app.stderr!.on("data", captureDiagnostics());
   for (let attempt = 0; attempt < 120; attempt++) {
     if (app.exitCode !== null) throw new Error(`Synthetic session app exited: ${logs}`);
-    try { if ((await fetch(`http://localhost:${port}/api/auth/login-mode`)).ok) break; } catch { /* Wait for the local app socket. */ }
+    const mode = await fetch(`http://localhost:${port}/api/auth/login-mode`).catch(() => null);
+    if (mode?.ok) break;
+    if (mode) throw new Error(`Synthetic session login-mode returned HTTP ${mode.status} during startup`);
     if (attempt === 119) throw new Error(`Synthetic session app did not start: ${logs}`);
     await new Promise(resolve => setTimeout(resolve, 250));
   }
@@ -277,6 +283,34 @@ afterAll(async () => {
   rmSync(certificateDirectory, { recursive: true, force: true });
   rmSync(evidenceDirectory, { recursive: true, force: true });
 });
+
+test("login stays closed during maintenance and on an invalid reply until the database explicitly reopens", async () => {
+  const context = await newBrowserContext();
+  try {
+    const mode = () => context.request.get(`${appOrigin}/api/auth/login-mode`);
+    const login = () => context.request.post(`${appOrigin}/api/auth/session/login`, { headers: { origin: appOrigin }, data: {}, maxRedirects: 0 });
+    for (const result of [true, []] as const) {
+      maintenanceResult = result;
+      for (const response of [await mode(), await login()]) {
+        expect(response.status()).toBe(503);
+        expect(await response.json()).toMatchObject({ code: "maintenance_active" });
+        expect(response.headers()["cache-control"]).toContain("no-store");
+        expect("set-cookie" in response.headers()).toBe(false);
+      }
+    }
+    maintenanceResult = false;
+    const available = await mode();
+    expect(available.status()).toBe(200);
+    expect((await available.json()).mode).toBe("legacy");
+    const started = await login();
+    expect(started.status()).toBe(200);
+    const redirect = new URL((await started.json()).redirectTo);
+    expect(redirect.origin === authOrigin && redirect.pathname === "/auth/v1/authorize").toBe(true);
+  } finally {
+    maintenanceResult = false;
+    await context.close();
+  }
+}, 30_000);
 
 async function start() {
   const context = await newBrowserContext();

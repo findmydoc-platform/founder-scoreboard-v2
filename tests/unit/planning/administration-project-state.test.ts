@@ -20,7 +20,7 @@ test("accepted Project settings remain confirmed when a later provider or Admini
     await expect(editor.save({ ...project, number: 8, mentionTeamSlug: "canonical" })).resolves.toEqual({ ok: true });
     expect(editor.view()).toMatchObject({ phase: "saved", readStatus: "unavailable", submitted: { number: 8 } });
     expect(owner.planning.administration().model).toMatchObject({ githubProject: { number: 8, mentionTeamSlug: "canonical" }, people: model.people });
-    expect(owner.planning.sprintWorkspace().model.project.githubProjectNumber).toBe(8);
+    expect(owner.internal.getSnapshot().project.githubProjectNumber).toBe(8);
     editor.close();
     expect(owner.planning.administrationProjectEdits()[0].phase).toBe("saved");
 });
@@ -74,7 +74,7 @@ test("earlier Project reads and a legacy whole snapshot cannot replace confirmed
     await loading;
     await oldAdmin;
     expect(owner.planning.administration().model?.githubProject?.number).toBe(8);
-    expect(owner.planning.sprintWorkspace().model.project.githubProjectNumber).toBe(8);
+    expect(owner.internal.getSnapshot().project.githubProjectNumber).toBe(8);
 });
 test("known Project rejection releases a retained dependent input only after an explicit readonly check", async () => {
     vi.useFakeTimers();
@@ -107,7 +107,7 @@ test("Project optimistic settings stay outside the confirmed cache and expiry re
     await owner.planning.loadAdministration();
     const editor = owner.planning.beginAdministrationProjectEdit(project), saving = editor.save({ ...project, number: 8 });
     editor.close();
-    expect(owner.planning.sprintWorkspace().model.project.githubProjectNumber).toBe(8);
+    expect(owner.internal.getSnapshot().project.githubProjectNumber).toBe(8);
     expect(cached.project.githubProjectNumber).toBe(7);
     await vi.advanceTimersByTimeAsync(60001);
     write.resolve({ project: { ...project, number: 8 } });
@@ -171,5 +171,5 @@ test.each([["administration_project_conflict","versionConflict","conflict"],["se
 
 test("an older own Project receipt confirms its operation without replacing a later foreign complete Project tuple",async()=>{
  vi.useFakeTimers();vi.setSystemTime(now);let reads=0;const write=deferred<{project:typeof project}>(),foreign={...project,number:9,mentionTeamSlug:"foreign-team"};
- const owner=createPlanningState({userId:"user",initialData:data,initialAdministrationAuthority:authority,adapter:{saveTask:async()=>({task:{}}),readWorkspace:async()=>null,readAdministration:async()=>{reads++;if(reads===1)return model;if(reads===2)return{...model,githubProject:foreign};throw Object.assign(new Error("Reload unavailable"),{status:503});},saveAdministrationProject:()=>write.promise}});await owner.planning.loadAdministration();const editor=owner.planning.beginAdministrationProjectEdit(project),saving=editor.save({...project,number:8});await owner.planning.loadAdministration();write.resolve({project:{...project,number:8}});await expect(saving).resolves.toEqual({ok:true});expect(editor.view().phase).toBe("saved");expect(owner.planning.administration().model?.githubProject).toEqual(foreign);expect(owner.planning.sprintWorkspace().model.project.githubProjectNumber).toBe(9);await expect(editor.save({...project,number:10})).resolves.toMatchObject({kind:"versionConflict"});
+ const owner=createPlanningState({userId:"user",initialData:data,initialAdministrationAuthority:authority,adapter:{saveTask:async()=>({task:{}}),readWorkspace:async()=>null,readAdministration:async()=>{reads++;if(reads===1)return model;if(reads===2)return{...model,githubProject:foreign};throw Object.assign(new Error("Reload unavailable"),{status:503});},saveAdministrationProject:()=>write.promise}});await owner.planning.loadAdministration();const editor=owner.planning.beginAdministrationProjectEdit(project),saving=editor.save({...project,number:8});await owner.planning.loadAdministration();write.resolve({project:{...project,number:8}});await expect(saving).resolves.toEqual({ok:true});expect(editor.view().phase).toBe("saved");expect(owner.planning.administration().model?.githubProject).toEqual(foreign);expect(owner.internal.getSnapshot().project.githubProjectNumber).toBe(9);await expect(editor.save({...project,number:10})).resolves.toMatchObject({kind:"versionConflict"});
 });

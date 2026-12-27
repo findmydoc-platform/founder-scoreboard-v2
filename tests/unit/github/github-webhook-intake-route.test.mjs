@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "vitest";
 import {importTestModule} from "../../helpers/vitest-module.mjs";
 
-test("the proxy bypasses Supabase auth only for the exact webhook path", async () => {
+test("the proxy bypasses Supabase auth for the exact signed intake path", async () => {
   let authFactoryCalls = 0;
   let getUserCalls = 0;
   const webhookResponse = { kind: "webhook-bypass" };
@@ -19,14 +19,14 @@ test("the proxy bypasses Supabase auth only for the exact webhook path", async (
   });
 
   assert.equal(
-    await proxyModule.proxy({ nextUrl: { pathname: "/api/github/webhooks" } }),
+    await proxyModule.proxy({ method: "POST", nextUrl: { pathname: "/api/github/webhooks" } }),
     webhookResponse,
   );
   assert.equal(authFactoryCalls, 0);
   assert.equal(getUserCalls, 0);
 
   assert.equal(
-    await proxyModule.proxy({ nextUrl: { pathname: "/api/github/webhooks/extra" } }),
+    await proxyModule.proxy({ method: "POST", nextUrl: { pathname: "/api/github/webhooks/extra" } }),
     authenticatedResponse,
   );
   assert.equal(authFactoryCalls, 1);

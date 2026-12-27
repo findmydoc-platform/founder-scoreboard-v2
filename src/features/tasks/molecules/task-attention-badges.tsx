@@ -1,10 +1,9 @@
-import { taskPlanningAttentionSignals, taskReviewAttentionSignals, type TaskAttentionSignal } from "@/features/tasks/model/task-attention-signals";
+import { taskPlanningAttentionSignals, type TaskAttentionSignal } from "@/features/tasks/model/task-attention-signals";
 import type { PlanningShellState, Task } from "@/lib/types";
 import { UiBadge, type UiTone } from "@/shared/atoms/ui-primitives";
 
 function signalTone(signal: TaskAttentionSignal): UiTone {
   if (signal.kind === "critical") return "red";
-  if (signal.kind === "review") return "blue";
   return "amber";
 }
 
@@ -53,8 +52,4 @@ export function PlanningTaskAttentionBadges({
   excludeIds?: string[];
 }) {
   return <TaskAttentionBadges signals={taskPlanningAttentionSignals(task, data)} compact={compact} excludeIds={excludeIds} />;
-}
-
-export function ReviewTaskAttentionBadges({ task }: { task: Task }) {
-  return <TaskAttentionBadges signals={taskReviewAttentionSignals(task)} />;
 }

@@ -13,11 +13,10 @@ type WorkspaceLoadingShellProps = {
 };
 
 const loadingTitles: Record<AppWorkspace, string> = {
-  planning: "Projekt wird geladen",
+  planning: "Kanban wird geladen",
   backlog: "Backlog wird geladen",
   "decision-log": "Decision Log wird geladen",
   events: "Events werden geladen",
-  sprint: "Sprint & Score wird geladen",
   projects: "Epics werden geladen",
   tools: "Quicklinks werden geladen",
   team: "Team wird geladen",
@@ -64,8 +63,8 @@ function ChipSkeleton({ count = 4 }: { count?: number }) {
 
 function PlanningBoardSkeleton() {
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      {[0, 1, 2].map((column) => (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {[0, 1, 2, 3].map((column) => (
         <div key={column} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
           <div className="flex items-center justify-between gap-3">
             <Pulse className="h-4 w-28" />

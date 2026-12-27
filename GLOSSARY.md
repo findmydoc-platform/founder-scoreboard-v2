@@ -5,10 +5,10 @@ FounderOps planning connects strategic goals to outcomes and the work needed to 
 ## Language
 
 **Initiative**:
-An outcome brief within an Epic that defines the goal, success criteria, and scope for related Deliverables.
+An outcome brief that may belong to an Epic and defines the goal, success criteria, and scope for related Deliverables.
 
 **Deliverable**:
-A concrete, reviewable outcome under an Initiative. Its brief defines the expected result, acceptance criteria, and binding constraints, leaving implementation decisions to the Owner.
+A concrete outcome that may belong to an Initiative. Its brief defines the expected result, acceptance criteria, and binding constraints, leaving implementation decisions to the Owner.
 
 **Sub-Issue**:
 A discrete work step under a Deliverable. It may describe the practical steps needed to carry out the work.

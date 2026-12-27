@@ -70,7 +70,9 @@ export function TaskDetailPanelChildrenSection({
             <ListChecks size={18} className="text-blue-600" aria-hidden="true" />
             {plural}
           </h2>
-          <p className="mt-1 text-sm text-slate-500">Nur direkte Kinder dieses Items. Tiefere Ebenen öffnest du im jeweiligen Kind.</p>
+          {childType !== "sub_issue" ? (
+            <p className="mt-1 text-sm text-slate-500">Die Liste zeigt direkt zugeordnete {plural}.</p>
+          ) : null}
         </div>
         {canCreate ? (
           <UiButton onClick={onCreateChild} size="lg" className="h-11">

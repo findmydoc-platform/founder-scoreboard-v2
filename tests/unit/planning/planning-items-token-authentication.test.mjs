@@ -126,10 +126,15 @@ test.each(["token", "role", "scope"])("prepared preview rejects %s loss after pr
   await expect(prepared.validate()).rejects.toMatchObject({ code: loss === "token" ? "P0004" : "P0007" });
 });
 
-test("HTTP preview preserves existing profile-name assignment matching", async () => {
-  const target = { ...planningTarget(), task_type: "deliverable", owner: "Synthetic Owner", assignee: "Synthetic Owner", problem_statement: "other-org/outside-repo#123" };
+test.each([
+  ["Synthetic Owner", 403],
+  ["profile-1", 200],
+])("HTTP preview resolves assignment %s by profile ID", async (assignee, expectedStatus) => {
+  const target = { ...planningTarget(), task_type: "deliverable", owner: "profile-1", assignee, problem_statement: "other-org/outside-repo#123" };
   await fixture({ receipt: { scopes: ["write:planning-items:update"], profile: { id: "profile-1", name: "Synthetic Owner", platformRole: "founder" } }, onData: request => {
-    if (new URL(request.url).pathname === "/rest/v1/rpc/has_valid_planning_review_evidence") return Response.json(false);
+    if (new URL(request.url).pathname === "/rest/v1/rpc/preview_planning_delivery_evidence") {
+      return Response.json({ current: [], effective: [], hasEvidence: false });
+    }
     return planningReadResponse(request, target);
   } });
   const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/preview/route.ts", { "server-only": {} });
@@ -137,15 +142,17 @@ test("HTTP preview preserves existing profile-name assignment matching", async (
     method: "POST", headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json" },
     body: JSON.stringify({ expectedUpdatedAt: target.updated_at, title: "Updated" }),
   }), { params: Promise.resolve({ id: "bound-item" }) });
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ valid: true, errors: [], resultingItem: { title: "Updated", problemStatement: "other-org/outside-repo#123" }, linkedBrief: { description: "", problemStatement: "[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)", intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "", evidenceRequired: "", definitionOfDone: "" } });
+  expect(response.status).toBe(expectedStatus);
+  if (expectedStatus === 200) {
+    expect(await response.json()).toMatchObject({ valid: true, errors: [], resultingItem: { title: "Updated", evidenceLinks: [], problemStatement: "other-org/outside-repo#123" }, linkedBrief: { problemStatement: "[other-org/outside-repo#123](https://github.com/other-org/outside-repo/issues/123)" } });
+  }
 });
 
 test("HTTP preview rechecks authority even when the requested fields are invalid", async () => {
   let revoked = false;
   await fixture({ receipt: { scopes: ["write:planning-items:update"] }, onAuthenticate: () => revoked ? { code: "P0004" } : null, onData: request => {
     const response = planningReadResponse(request, planningTarget());
-    if (new URL(request.url).pathname === "/rest/v1/profiles") revoked = true;
+    if (new URL(request.url).pathname === "/rest/v1/active_tasks") revoked = true;
     return response;
   } });
   const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/preview/route.ts", { "server-only": {} });
@@ -177,6 +184,60 @@ test("HTTP save rebuilds the preview from a new request and rejects intervening 
   expect(await saved.json()).toMatchObject({ ok: false, error: expect.stringContaining("zwischenzeitlich") });
 });
 
+test("HTTP save reports a Sub-Issue's unavailable Deliverable after a successful preview", async () => {
+  const target = { ...planningTarget(), task_type: "sub_issue", parent_task_id: "parent-deliverable", assignee: "profile-1" };
+  await fixture({
+    receipt: { scopes: ["write:planning-items:update"], profile: { id: "profile-1", platformRole: "founder" } },
+    onData: request => {
+      const url = new URL(request.url);
+      if (url.pathname === "/rest/v1/active_tasks" && url.searchParams.get("id") === "eq.parent-deliverable") {
+        return Response.json({ id: "parent-deliverable", task_type: "deliverable", status: "Offen" });
+      }
+      if (url.pathname === "/rest/v1/rpc/preview_planning_delivery_evidence") {
+        return Response.json({ current: [], effective: [], hasEvidence: false });
+      }
+      if (url.pathname === "/rest/v1/rpc/update_team_planning_item_with_projection_transaction") {
+        return Response.json({ code: "P0008", message: "Sub-Issue parent must be an active Deliverable" }, { status: 400 });
+      }
+      return planningReadResponse(request, target);
+    },
+  });
+  const { PATCH } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/route.ts", { "server-only": {} });
+  const response = await PATCH(new NextRequest("https://app.example.test/api/team/planning-items/v2/items/bound-item", {
+    method: "PATCH",
+    headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ expectedUpdatedAt: target.updated_at, status: "Erledigt" }),
+  }), { params: Promise.resolve({ id: "bound-item" }) });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({
+    ok: false,
+    error: "Das übergeordnete Deliverable ist nicht mehr verfügbar. Bitte Kontext erneut laden.",
+  });
+});
+
+test("HTTP create reports a Deliverable completed while its Sub-Issue is being created", async () => {
+  await fixture({
+    receipt: { scopes: ["write:planning-items:create"], profile: { id: "profile-1", platformRole: "founder" } },
+    onData: request => {
+      switch (new URL(request.url).pathname) {
+        case "/rest/v1/team_task_intake_batches": return Response.json(null);
+        case "/rest/v1/active_tasks": return Response.json([{ id: "parent-deliverable", task_type: "deliverable", status: "Offen" }]);
+        case "/rest/v1/rpc/create_team_planning_items_with_projection_transaction":
+          return Response.json({ code: "P0016", message: "completed parent planning item is locked" }, { status: 400 });
+        default: return planningReadResponse(request, planningTarget());
+      }
+    },
+  });
+  const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/route.ts", { "server-only": {} });
+  const response = await POST(new NextRequest("https://app.example.test/api/team/planning-items/v2/items", {
+    method: "POST",
+    headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ items: [{ itemType: "sub_issue", title: "Synthetic Sub-Issue", parentTaskId: "parent-deliverable" }] }),
+  }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ ok: false, error: "Öffne das übergeordnete Deliverable wieder, bevor du das Sub-Issue anlegst." });
+});
+
 test("HTTP approval rejects revisions outside the PostgreSQL integer range before mutation", async () => {
   let mutationRequests = 0;
   await fixture({ onData: () => { mutationRequests++; return Response.json({ code: "22003" }, { status: 400 }); } });
@@ -187,6 +248,43 @@ test("HTTP approval rejects revisions outside the PostgreSQL integer range befor
   }), { params: Promise.resolve({ id: "bound-item" }) });
   expect(response.status).toBe(400);
   expect(mutationRequests).toBe(0);
+});
+
+test("HTTP Initiative approval rejects a legacy Deliverable receipt", async () => {
+  await fixture({ onData: request => {
+    if (new URL(request.url).pathname !== "/rest/v1/rpc/approve_team_planning_item_transaction") {
+      throw new Error("Approval must not trigger the Deliverable lifecycle");
+    }
+    return Response.json({ task: { id: "bound-item", task_type: "deliverable", approval_status: "approved" }, replayed: true });
+  } });
+  const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/approval/route.ts", { "server-only": {} });
+  const response = await POST(new NextRequest("https://app.example.test/api/team/planning-items/v2/items/bound-item/approval", {
+    method: "POST", headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ expectedApprovalRevision: 1 }),
+  }), { params: Promise.resolve({ id: "bound-item" }) });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ ok: false });
+});
+
+test.each([
+  ["23514", "approved planning item requires a parent", "Für die Freigabe ist ein übergeordnetes Element erforderlich."],
+  ["23514", "Private database detail", "Freigabevoraussetzungen sind nicht erfüllt."],
+  ["P0020", "idempotency key conflict", "Idempotency-Key wurde mit anderen Daten wiederverwendet."],
+])("HTTP Initiative approval maps conflict %s without provider details", async (code, providerMessage, error) => {
+  await fixture({ onData: request => {
+    if (new URL(request.url).pathname !== "/rest/v1/rpc/approve_team_planning_item_transaction") {
+      throw new Error("Unexpected approval operation");
+    }
+    return Response.json({ code, message: providerMessage }, { status: 400 });
+  } });
+  const { POST } = await importTestModule("src/app/api/team/planning-items/v2/items/[id]/approval/route.ts", { "server-only": {} });
+  const response = await POST(new NextRequest("https://app.example.test/api/team/planning-items/v2/items/bound-item/approval", {
+    method: "POST",
+    headers: { authorization: "Bearer fmd_ti_synthetic", "content-type": "application/json", "idempotency-key": "00000000-0000-4000-8000-000000000307" },
+    body: JSON.stringify({ expectedApprovalRevision: 1 }),
+  }), { params: Promise.resolve({ id: "bound-item" }) });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ ok: false, error });
 });
 
 test("scope metadata cannot be mutated to grant a GitHub-sync capability", async () => {

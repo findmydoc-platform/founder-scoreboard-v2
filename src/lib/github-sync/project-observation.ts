@@ -1,4 +1,4 @@
-import { projectObservationQuery, issueFieldObservationQuery } from "../github-graphql-documents";
+import { projectIdentityQuery, projectObservationQuery, issueFieldObservationQuery } from "../github-graphql-documents";
 import type { GitHubResourceCredential } from "../github-http";
 import "server-only";
 
@@ -55,10 +55,13 @@ export type GitHubPlanningProjectObservation = Readonly<{
   issueNumber: number;
   projectNodeId: string;
   projectItemNodeId: string;
+  contentNodeId: string;
   projectItemActive: boolean;
   projectItemUpdatedAt: string | null;
   changedFieldName: string | null;
   changedFieldValue: GitHubPlanningFieldValue;
+  changedFieldOptionId?: string;
+  changedFieldOptions?: GitHubProjectField["options"];
 }>;
 
 export async function loadGitHubPlanningProjectObservation({
@@ -75,8 +78,20 @@ export async function loadGitHubPlanningProjectObservation({
   contentNodeId: string;
   fieldNodeId: string | null;
   token: GitHubResourceCredential;
-}): Promise<GitHubPlanningProjectObservation> {
+}): Promise<GitHubPlanningProjectObservation | "unowned_project"> {
   const settings = await loadFounderOpsGitHubProjectSettings(supabase);
+  // Organization webhooks also carry edits from unrelated, possibly deleted items.
+  const identity = await githubGraphql<{ organization?: { projectV2?: { id: string } | null } | null }>({
+    query: projectIdentityQuery,
+    variables: { owner: settings.owner, number: settings.number },
+    token,
+    operation: "read",
+    errorMessage: "GitHub-Projekt konnte nicht geprüft werden.",
+  });
+  const configuredId = identity.organization?.projectV2?.id;
+  if (typeof configuredId !== "string" || !configuredId.trim()) throw new Error("Missing GitHub Project identity.");
+  if (configuredId !== projectNodeId) return "unowned_project";
+
   const data = await githubGraphql<ObservationData>({
     query: projectObservationQuery,
     variables: {
@@ -118,8 +133,9 @@ export async function loadGitHubPlanningProjectObservation({
   const projectValues = (data.item?.fieldValues.nodes || []).filter((value): value is GitHubProjectItemFieldValue => Boolean(value?.field?.id));
   const issueValues = issue.issueFieldValues.nodes.filter((value): value is GitHubIssueFieldValue => Boolean(value?.field?.name));
   const changedFieldName = projectField?.name || issueField?.name || null;
+  const projectValue = projectValues.find((value) => value.field?.id === projectField?.id);
   const changedFieldValue = projectField
-    ? readGitHubProjectFieldValue(projectField, projectValues.find((value) => value.field?.id === projectField.id))
+    ? readGitHubProjectFieldValue(projectField, projectValue)
     : issueField
       ? readGitHubIssueFieldValue(issueField, issueValues.find((value) => value.field?.name === issueField.name))
       : null;
@@ -129,10 +145,14 @@ export async function loadGitHubPlanningProjectObservation({
     issueNumber: issue.number,
     projectNodeId: project.id,
     projectItemNodeId,
+    contentNodeId: issue.id,
     projectItemActive: Boolean(data.item && !data.item.isArchived),
     projectItemUpdatedAt: data.item?.updatedAt || null,
     changedFieldName,
     changedFieldValue,
+    ...(projectField?.name === "Status" && projectField.dataType === "SINGLE_SELECT" && projectValue?.optionId
+      ? { changedFieldOptionId: projectValue.optionId, changedFieldOptions: projectField.options }
+      : {}),
   };
 }
 

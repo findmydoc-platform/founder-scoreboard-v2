@@ -7,7 +7,5 @@ export function backlogModelToPlanningShellState(model: BacklogModel): PlanningS
     ...emptyPlanningShellState,
     profiles: [...model.people],
     tasks: [...model.items],
-    sprints: [...model.sprints],
-    sprintCommitments: [...model.commitments],
   };
 }

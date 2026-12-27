@@ -10,7 +10,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { Profile, TaskExternalComment } from "@/lib/types";
 const task = taskDetailStoryTask({ id: "import-task", updatedAt: "r1", issueUrl: "https://github.com/example/repo/issues/1", githubIssueNumber: 1 });
-const profile: Profile = { id: "author", name: "Author", platformRole: "ceo", orgRole: "CEO", githubLogin: "author", weeklyCapacity: 40 };
+const profile: Profile = { id: "author", name: "Author", platformRole: "ceo", orgRole: "CEO", githubLogin: "author" };
 const external: TaskExternalComment = { id: 8, taskId: task.id, source: "github", externalId: "8", authorLogin: "author", authorAvatarUrl: "", body: "Existing GitHub comment", htmlUrl: `${task.issueUrl}#issuecomment-8`, createdAt: "2026-10-28T00:00:00Z", importedAt: "2026-10-28T01:00:00Z" };
 const local = { id: 1, taskId: task.id, profileId: profile.id, comment: "Preserved local comment", createdAt: external.createdAt, githubDeliveryStatus: "pending" as const, githubCommentUrl: "" };
 const controls = new Map<string, { finish(): void; reads(): number; writes(): number; end(): void }>();
@@ -30,7 +30,7 @@ function Fixture({ scenario = "empty" }: { scenario?: string }) {
     return result;
    }
    reads++;
-   return { response: new Response(null), body: { taskDetail: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", evidenceLink: "https://evidence.example.test", githubIssueSyncStatus: "not_synced" }, ancestors: [], children: [], relatedItems: [], people: [profile], sprints: [], discussion: { comments: [local], externalComments: [external] }, blockers: [], relationships: [], activity: [], reviews: [], coverage: { discussion: "complete" } } } as T };
+   return { response: new Response(null), body: { taskDetail: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", evidenceLink: "https://evidence.example.test", githubIssueSyncStatus: "not_synced" }, ancestors: [], children: [], relatedItems: [], people: [profile], discussion: { comments: [local], externalComments: [external] }, blockers: [], relationships: [], activity: [], coverage: { discussion: "complete" } } } as T };
   }, requestForm: async () => { throw new Error("Unexpected form"); }, requestBlob: async () => { throw new Error("Unexpected blob"); } };
   return { client, reads: () => reads, writes: () => writes, finish: () => finish() };
  });

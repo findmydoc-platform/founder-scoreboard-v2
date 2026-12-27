@@ -59,7 +59,7 @@ export function PlanningItemCandidateSelect({ owner, value, selectedContext, onC
     if (kind !== "deliverable") return item.title;
     const parent = owner.taskDetail(item.parentTaskId);
     const title = "parentTitle" in item ? item.parentTitle : !parent.removed && parent.task?.detailAvailability !== "stale" ? parent.task?.title : undefined;
-    return `${item.title} · ${title || (item.parentTaskId ? "Initiative nicht geladen" : "Ohne Initiative")}${item.approvalStatus === "approved" ? "" : " · wartet auf Freigabe"}`;
+    return `${item.title} · ${title || (item.parentTaskId ? "Initiative nicht geladen" : "Ohne Initiative")}`;
   };
   const selected = owner.candidate(value) || (!contextBlocked ? view.items.find(item => item.id === value) || contextualTask : null);
   const contextUnavailable = Boolean(value && !selected && (context.removed || ["unavailable", "stale", "forbidden"].includes(context.readStatus)));

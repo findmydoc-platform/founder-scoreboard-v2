@@ -82,7 +82,7 @@ export async function handleTeamPlanningItemGitHubSync(
         const result: PlanningItemGitHubSyncResult = code === "P0014" || code === "P0015"
           ? {
               status: "notEligible",
-              code: code === "P0015" ? "github_sync_creation_required" : "github_sync_not_approved",
+              code: code === "P0015" ? "github_sync_creation_required" : "github_sync_invalid_target",
               error: String((enqueued.error as { message?: unknown }).message || "GitHub-Sync ist nicht möglich."),
               retryable: false,
             }

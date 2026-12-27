@@ -127,7 +127,7 @@ export function authorizeCredentialAction(input: PublicResourceInput | Notificat
     if (input.credential.kind === "http-request") return executeSessionLifecycle(input as SessionLifecycleInput);
 
     if (input.action==="github.connection.start" || input.action==="github.connection.complete") return authorizeGitHubConnection(input);
-    if (input.action==="github.comment.deliver" || input.action==="github.comment.preview" || input.action==="github.review.deliver") return authorizeAuthoredGitHub(input);
+    if (input.action==="github.comment.deliver" || input.action==="github.comment.preview") return authorizeAuthoredGitHub(input);
     if (input.action==="github.attachment.write") return authorizeGitHubAttachment(input);
     if (input.action==="github.connection.status" || input.action==="github.connection.disconnect") return githubConnectionSession(input);
 

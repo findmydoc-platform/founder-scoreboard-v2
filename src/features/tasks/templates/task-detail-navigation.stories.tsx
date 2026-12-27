@@ -9,9 +9,10 @@ import { taskDetailModelToPlanningShellState } from "@/features/tasks/model/task
 import { parseTaskCommentTarget } from "@/features/tasks/model/task-comment-target";
 import { readyHeaderSlot } from "@/lib/planning-header-data";
 import { TaskDetailPage } from "./task-detail-page";
-import { itemPageHeaderData, itemPageModel, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../../tests/helpers/task-detail-page-browser-fixture";
+import { itemPageBoardResponse, itemPageHeaderData, itemPageModel, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../../tests/helpers/task-detail-page-browser-fixture";
 
-const model = itemPageModel();
+const task = itemPageModel();
+const model = { ...task, item: { ...task.item, placement: "board" as const } };
 const targetPath = `/tasks/${model.item.id}?focus=local:731`;
 const detailModel = {
   ...model,
@@ -26,8 +27,15 @@ const relatedSource = {
   ...model,
   item: { ...model.item, id: "related-source-task", title: "Related source task", description: "Source task context." },
   relatedItems: [model.item],
+  relationships: [{
+    id: 1, taskId: "related-source-task", relatedTaskId: model.item.id, relationType: "relates_to" as const,
+    note: "", createdBy: itemPageProfile.id, createdAt: "2026-11-05T17:00:00Z",
+  }],
 };
-const boardData = { ...taskDetailModelToPlanningShellState(model), tasks: [summary] };
+function boardData(missingTask = false, relatedTaskFirst = false) {
+  const tasks = missingTask ? [] : relatedTaskFirst ? [summary, { ...relatedSource.item, detailAvailability: "summary" as const }] : [summary];
+  return { ...taskDetailModelToPlanningShellState(model), tasks };
+}
 const headerData = {
   ...itemPageHeaderData,
   notifications: readyHeaderSlot({ unreadCount: 1, items: [{
@@ -49,7 +57,7 @@ function TaskMentionNavigation({ missingTask = false, relatedTaskFirst = false }
       initialCommentTarget={parseTaskCommentTarget(new URL(destination, "https://example.test").searchParams.get("focus"))}
       source="supabase" authRequired initialAuthUser={itemPageUser} initialCurrentProfile={itemPageProfile}
     /> : <PlanningApp
-      initialData={missingTask ? { ...boardData, tasks: [] } : relatedTaskFirst ? { ...boardData, tasks: [summary, { ...relatedSource.item, detailAvailability: "summary" }] } : boardData} initialHeaderData={headerData} initialWorkspace="planning"
+      initialData={boardData(missingTask, relatedTaskFirst)} initialHeaderData={headerData} initialWorkspace="planning"
       source="supabase" authRequired initialAuthUser={itemPageUser} initialCurrentProfile={itemPageProfile}
       initialProtectedDataLoaded
     />}
@@ -64,6 +72,7 @@ const meta = {
   beforeEach: async ({ args }) => {
     completeDetailRead = undefined;
     let detailReads = 0;
+    let boardLoaded = false;
     const seenKey = `founderops.product-updates.seen.${itemPageProfile.id}`;
     const previousSeen = localStorage.getItem(seenKey);
     localStorage.setItem(seenKey, JSON.stringify(productUpdates.map(update => update.id)));
@@ -71,11 +80,11 @@ const meta = {
       const path = new URL(String(input), window.location.origin).pathname;
       if (path === "/api/notifications/732" && init?.method === "PATCH") return Response.json({ ok: true, action: "seen", status: "pending" });
       if (path === `/api/tasks/${relatedSource.item.id}/detail-data`) return Response.json({ taskDetail: relatedSource, unavailable: [] });
-      if (path === "/api/planning-board-data" && args.relatedTaskFirst) return Response.json({ error: "Planning refresh unavailable." }, { status: 503 });
-      if (path === "/api/planning-board-data") return Response.json({ readAuthority: { userId: itemPageUser.id, deadline: Date.now() + 60_000 },
-        model: { revision: "board", project: boardData.project, items: args.missingTask ? [] : boardData.tasks, people: boardData.profiles, sprints: [], relationships: [], preferences: [] },
-        headerData, currentProfile: itemPageProfile,
-      });
+      if (path === "/api/planning-board-data") {
+        if (boardLoaded && args.relatedTaskFirst) return Response.json({ error: "Planning refresh unavailable." }, { status: 503 });
+        boardLoaded = true;
+        return itemPageBoardResponse(input, init, boardData(args.missingTask, args.relatedTaskFirst).tasks);
+      }
       if (path === `/api/tasks/${model.item.id}/detail-data`) {
         if (args.failFirstRead && detailReads++ === 0) return Response.json({ error: "Aufgabendetails sind vorübergehend nicht erreichbar." }, { status: 503 });
         return new Promise<Response>(resolve => {
@@ -149,6 +158,9 @@ export const RelatedTaskStillLoadsItsOwnMentionDetails: Story = {
     await userEvent.click(await canvas.findByRole("link", { name: relatedSource.item.title }));
     const panel = await canvas.findByRole("dialog", { name: relatedSource.item.title });
     await expect(await within(panel).findByRole("tab", { name: "Übersicht" })).toBeVisible();
+    await userEvent.click(within(panel).getByRole("tab", { name: /Beziehungen/ }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Beziehungen laden" }));
+    await expect(await within(panel).findByRole("link", { name: model.item.title })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(canvas.queryByRole("dialog")).not.toBeInTheDocument());
     await openMention(canvasElement);

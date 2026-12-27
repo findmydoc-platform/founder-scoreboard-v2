@@ -1,5 +1,7 @@
+import { resolve } from "node:path";
 import pg from "pg";
 import { verifyDatabaseSecurity } from "./lib/database-security.mjs";
+import { localSupabaseStatus } from "./lib/local-supabase-target.mjs";
 import { resolveProductionSchemaConnection } from "./lib/production-schema-connection.mjs";
 
 const [target, ...unexpectedArguments] = process.argv
@@ -14,14 +16,11 @@ if (
   );
 }
 
-function connectionForTarget() {
+async function connectionForTarget() {
   if (target === "--local") {
+    const status = await localSupabaseStatus(resolve(import.meta.dirname, ".."));
     return {
-      host: "127.0.0.1",
-      port: 54322,
-      user: "postgres",
-      password: "postgres",
-      database: "postgres",
+      connectionString: status.DB_URL,
       ssl: false,
       connectionTimeoutMillis: 5_000,
       application_name: "founder-scoreboard-security-verifier-local",
@@ -46,7 +45,7 @@ function connectionForTarget() {
   };
 }
 
-const client = new pg.Client(connectionForTarget());
+const client = new pg.Client(await connectionForTarget());
 await client.connect();
 
 try {

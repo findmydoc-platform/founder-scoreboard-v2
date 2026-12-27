@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/reviews",
-        destination: "/planning?tasks.review=requested",
+        destination: "/planning",
         permanent: true,
       },
       {

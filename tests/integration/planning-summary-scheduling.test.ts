@@ -5,8 +5,8 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 test("a selected JSON page resolves avatar identity while its complete summary response is pending", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request }) => {
     const parent = `${prefix}-parallel-summary`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,owner)
       values($1,'findmydoc-founder-execution','Synthetic child','sub_issue',$2,'Erledigt','P2',$3)`,
@@ -55,8 +55,8 @@ test("a selected JSON page resolves avatar identity while its complete summary r
 test.each(["forbidden", "staleContinuation"] as const)("a %s summary aborts overlapping avatar work without publishing a selected page", async failure => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request }) => {
     const parent = `${prefix}-fatal-summary`;
-    await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,approval_status,status,priority,owner)
-      values($1,'findmydoc-founder-execution',$1,'deliverable',$2,'approved','Offen','P2',$3)`,
+    await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
+      values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved','Offen','P2',$3)`,
     [parent, initiativeId, actors.founder.profileId]);
     const transport = globalThis.fetch;
     let reached!: () => void, release!: () => void;

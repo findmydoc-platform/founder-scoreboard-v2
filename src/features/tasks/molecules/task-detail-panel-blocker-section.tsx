@@ -203,7 +203,7 @@ export function TaskDetailPanelBlockerSection({
               }}
               minHeight="sm"
               className="min-h-11 px-3 py-2"
-              placeholder={embedded ? "Auswirkung auf die weitere Arbeit" : "Auswirkung auf Sprint oder Review"}
+              placeholder="Auswirkung auf die weitere Arbeit"
             />
           </UiField>
           <UiField>

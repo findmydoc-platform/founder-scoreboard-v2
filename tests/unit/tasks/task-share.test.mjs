@@ -13,7 +13,6 @@ test("task share messages cover every issue type with a stable FounderOps link",
     fixedDate: "2026-06-04",
     targetDate: "",
     approvalStatus: "approved",
-    reviewStatus: "not_requested",
   }, taskUrl);
 
   assert.equal(taskUrl, "https://founder-ops.findmydoc.eu/tasks/deliverable-42");
@@ -23,18 +22,17 @@ test("task share messages cover every issue type with a stable FounderOps link",
   assert.match(message, /https:\/\/founder-ops\.findmydoc\.eu\/tasks\/deliverable-42/);
   assert.equal(share.taskShareTypeLabel("sub_issue"), "Sub-Issue");
   assert.match(share.buildTaskShareMessage({
-    title: "Sprint-Ziel",
+    title: "Fixtermin",
     taskType: "sub_issue",
     status: "In Arbeit",
     priority: "P2",
     fixedDate: "",
     targetDate: "",
     approvalStatus: null,
-    reviewStatus: "not_requested",
   }, taskUrl), /Sub-Issue · In Arbeit · P2/);
 });
 
-test("task share requests reflect proposal and active review states", async () => {
+test("task share requests ask only for initiative approval", async () => {
   const share = await importTestModule("src/features/tasks/model/task-share-message.ts");
   const taskUrl = "https://founder-ops.findmydoc.eu/tasks/deliverable-42";
   const baseTask = {
@@ -45,22 +43,22 @@ test("task share requests reflect proposal and active review states", async () =
     fixedDate: "2026-06-04",
     targetDate: "",
     approvalStatus: "approved",
-    reviewStatus: "not_requested",
   };
 
   assert.match(share.buildTaskShareMessage({
     ...baseTask,
+    taskType: "initiative",
     approvalStatus: "proposed",
   }, taskUrl), /Bitte den Vorschlag prüfen und bei Zustimmung freigeben, damit er eingeplant werden kann\./);
 
   assert.match(share.buildTaskShareMessage({
     ...baseTask,
+    taskType: "initiative",
     approvalStatus: null,
   }, taskUrl), /Bitte den Vorschlag prüfen und bei Zustimmung freigeben, damit er eingeplant werden kann\./);
 
   assert.match(share.buildTaskShareMessage({
     ...baseTask,
     approvalStatus: "proposed",
-    reviewStatus: "requested",
-  }, taskUrl), /Bitte prüfen und den Review freigeben\./);
+  }, taskUrl), /Bitte ansehen und bei Bedarf kurz Rückmeldung geben\./);
 });

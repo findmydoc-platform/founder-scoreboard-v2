@@ -8,7 +8,7 @@ import {
   formatGoogleChatDigestCard,
   type GoogleChatDigestEvent,
 } from "@/lib/google-chat";
-import { shouldSendToGoogleChatDigest, shouldSendToGoogleChatDm } from "@/lib/notification-policy";
+import { canDeliverNotificationInGoogleChat, shouldSendToGoogleChatDm } from "@/lib/notification-catalog";
 import type { NotificationDeliveryRow as NotificationRow, NotificationDeliveryProfile as ProfileRow, NotificationDeliveryPreference as PreferenceRow, DeliveryRecordRow as DeliveryRow } from "@/lib/credentials/notification-delivery-types";
 
 function statusCodeForError(errorMessage: string) {
@@ -107,7 +107,7 @@ async function deliver(request: NextRequest) {
       continue;
     }
 
-    if (!shouldSendToGoogleChatDigest(row.type)) {
+    if (!canDeliverNotificationInGoogleChat(row.type, row.entity_type) || row.type === "google_chat.test" && !payload.testDelivery) {
       results.push({ eventId: row.id, status: "skipped", error: "Nur In-App-Benachrichtigung." });
       continue;
     }

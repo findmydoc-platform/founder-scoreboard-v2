@@ -101,6 +101,7 @@ function approvalDetail(activity: TaskActivity) {
 }
 
 const exactPresentations: Record<string, Omit<TaskActivityPresentation, "detail">> = {
+  "planning_item.completed": { title: "Deliverable abgeschlossen", icon: "approval", tone: "emerald" },
   "task.status_changed": { title: "Status geändert", icon: "status", tone: "blue" },
   "task.priority_changed": { title: "Priorität geändert", icon: "priority", tone: "amber" },
   "task.sprint_changed": { title: "Sprint geändert", icon: "schedule", tone: "blue" },
@@ -150,7 +151,7 @@ export function describeTaskActivity(activity: TaskActivity, context: Presentati
   if (activity.action.startsWith("task.github_")) detail = githubDetail(activity);
   if (activity.action === "task.attachment_uploaded") detail = attachmentDetail(activity);
   if (activity.action.startsWith("task.approval_")) detail = approvalDetail(activity) || detail;
-  if (activity.action === "task.blocker_reported") detail = "";
+  if (activity.action === "task.blocker_reported" || activity.action === "planning_item.completed") detail = "";
 
   return { ...base, detail };
 }

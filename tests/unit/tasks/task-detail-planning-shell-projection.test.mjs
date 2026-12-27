@@ -52,7 +52,7 @@ test("task detail refresh replaces only selected detail rows and referenced item
 test("task detail degradation copy names every unavailable area", () => {
   assert.equal(
     taskDetailDegradationMessage(["discussion", "relationships", "timeline"]),
-    "Diskussion, Beziehungen und Blocker, Aktivität und Reviews konnten nicht vollständig geladen werden.",
+    "Diskussion, Beziehungen und Blocker, Aktivität konnten nicht vollständig geladen werden.",
   );
 });
 

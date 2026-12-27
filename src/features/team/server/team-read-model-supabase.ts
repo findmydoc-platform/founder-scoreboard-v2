@@ -1,30 +1,11 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadPlanningItemsForReadModel, planningProfileSelect } from "@/features/planning-items/server/planning-workspace-read-source";
+import { planningProfileSelect } from "@/features/planning-items/server/planning-workspace-read-source";
 import { mapProfile } from "@/lib/planning-profile-mappers";
 import type { DbProfile } from "@/lib/planning-row-types";
 import type { PlanningWorkspaceLoadContext } from "@/features/planning-items/model/planning-workspace-model";
-import type { TeamLoadResult, TeamReadModel } from "@/features/team/model/team-read-model";
-
-export function createSupabaseTeamReadModel(supabase: SupabaseClient): TeamReadModel {
-  return {
-    async load(context) {
-      if (!context.authorized) return { status: "forbidden" };
-      const state = await loadPlanningItemsForReadModel(supabase);
-      if (!state) return { status: "unavailable" };
-      return {
-        status: "ready",
-        model: {
-          revision: state.items.reduce<string>((latest, item) => item.updatedAt && item.updatedAt > latest ? item.updatedAt : latest, ""),
-          readCoverage: state.readCoverage,
-          people: state.people,
-          items: state.items,
-        },
-      };
-    },
-  };
-}
+import type { TeamLoadResult } from "@/features/team/model/team-read-model";
 
 export async function loadSupabaseTeamPeople(supabase: SupabaseClient, context: Pick<PlanningWorkspaceLoadContext, "authorized" | "actorProfileId" | "authorityDeadline" | "publicationSource" | "signal">): Promise<TeamLoadResult> {
   if (!context.authorized || !context.actorProfileId) return { status: "forbidden" };
@@ -52,5 +33,5 @@ export async function loadSupabaseTeamPeople(supabase: SupabaseClient, context: 
   if (context.signal?.aborted || publication.revision !== source.revision) return { status: "unavailable" };
   if (context.authorityDeadline <= Date.now()) return { status: "forbidden" };
   return { status: "ready", model: { revision: source.revision, scopeRevision: source.revision, observedAt,
-    people: rows.map(mapProfile), items: [], readCoverage: { people: "complete", items: "partial", strategies: "partial", raci: "partial", links: "partial" } } };
+    people: rows.map(mapProfile), readCoverage: { people: "complete" } } };
 }

@@ -13,7 +13,7 @@ it("evaluates published templates for the verified personal token profile and pr
     const tokenIds: string[] = [];
     const selected = fixture.actors.founder.profileId;
     const publishedText = "Beschreibe das Ergebnis aus Sicht des Owners.";
-    let originalDeliverable: string | undefined;
+    let originalDeliverable: { text: string; version: number } | undefined;
 
     const issue = async (actor: "founder" | "other") => {
       const response = await tokens.POST(fixture.request(actor, "/api/team/planning-items/v2/tokens", "POST", {
@@ -50,10 +50,10 @@ it("evaluates published templates for the verified personal token profile and pr
       expect(await save({ profileIds: [selected] })).toEqual({ mode: "selected", profileIds: [selected] });
       const before = (await read(founderToken)).promptTemplates;
       expect(before).toEqual([
-        { kind: "deliverable", text: expect.stringContaining("überprüfbare Ergebnis"), version: 1 },
+        { kind: "deliverable", text: expect.stringContaining("überprüfbare Ergebnis"), version: 2 },
         { kind: "general", text: expect.stringContaining("FounderOps"), version: 1 },
         { kind: "initiative", text: expect.stringContaining("Erfolgskriterien"), version: 1 },
-        { kind: "sub_issue", text: expect.stringContaining("Arbeitsschritt"), version: 1 },
+        { kind: "sub_issue", text: expect.stringContaining("Arbeitsschritt"), version: 2 },
       ]);
       const excluded = await read(otherToken);
       expect(excluded.actor).toMatchObject({ id: fixture.actors.other.profileId });
@@ -63,13 +63,14 @@ it("evaluates published templates for the verified personal token profile and pr
       expect(denied.status).toBe(403);
       expect((await read(otherToken)).promptTemplates).toEqual([]);
 
-      originalDeliverable = before[0].text;
+      const { text, version } = before[0];
+      originalDeliverable = { text, version };
       const response = await admin.PUT(fixture.request("administrator", adminPath, "PUT", {
-        kind: "deliverable", text: publishedText, expectedVersion: 1,
+        kind: "deliverable", text: publishedText, expectedVersion: version,
       }));
       expect(response.status).toBe(200);
       const after = [
-        { kind: "deliverable", text: publishedText, version: 2 },
+        { kind: "deliverable", text: publishedText, version: version + 1 },
         ...before.slice(1),
       ];
       expect((await read(founderToken)).promptTemplates).toEqual(after);
@@ -86,8 +87,8 @@ it("evaluates published templates for the verified personal token profile and pr
       await save({ mode: "selected", profileIds: [] });
       await fixture.db.query("delete from public.team_task_intake_tokens where id = any($1)", [tokenIds]);
       if (originalDeliverable !== undefined) {
-        await fixture.db.query("update public.planning_prompt_templates set text = $1, version = 1 where kind = 'deliverable' and text = $2 and version = 2", [
-          originalDeliverable, publishedText,
+        await fixture.db.query("update public.planning_prompt_templates set text = $1, version = $2 where kind = 'deliverable' and text = $3 and version = $2 + 1", [
+          originalDeliverable.text, originalDeliverable.version, publishedText,
         ]);
       }
     }

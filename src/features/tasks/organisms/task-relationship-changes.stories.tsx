@@ -14,7 +14,7 @@ import { PlanningBusinessStateContext } from "@/features/planning/hooks/use-plan
 import { createEpicParentBrowserFixture, parentDetailDeliverable, searchedRelationshipTarget, storedRelationshipTarget } from "../../../../tests/helpers/epic-parent-browser-fixture";
 import type { Profile, TaskRelation } from "@/lib/types";
 const source=taskDetailStoryTask({id:"source",title:"Source",updatedAt:"2026-10-28T00:00:00Z"}),target=taskDetailStoryTask({id:"target",title:"Target",updatedAt:"2026-10-28T00:00:00Z"});
-const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author",weeklyCapacity:40};
+const profile:Profile={id:"author",name:"Author",platformRole:"ceo",orgRole:"CEO",githubLogin:"author"};
 const note="Original relationship note";
 const relation:TaskRelation={id:7,taskId:source.id,relatedTaskId:target.id,relationType:"blocked_by",note,createdBy:profile.id,createdAt:"2026-10-28T00:00:00Z"};
 const controls=new Map<string,{writes():number;reads():number;finish():void;end():void}>();
@@ -33,7 +33,7 @@ function Fixture({scenario="success"}:{scenario?:string}){
    if(options?.method){writes++;const payload=options.json as {expectedUpdatedAt:string;relationId?:number};expect(payload.expectedUpdatedAt).toBe(source.updatedAt);const removing=options.method==="DELETE";if(removing)expect(payload.relationId).toBe(relation.id);else expect(options.json).toMatchObject({relatedTaskId:target.id,relationType:"blocked_by",note});
     const rejected=scenario==="remove-rejected",unknown=scenario==="unknown-add"||scenario==="remove-unknown";if(!rejected)exists=!removing;const result={response:new Response(null,{status:rejected?403:unknown?503:200}),body:(rejected?{error:"Forbidden"}:unknown?{error:"Confirmation lost"}:removing?{relationId:relation.id}:{relation}) as T};if(scenario==="pending")return new Promise<typeof result>(resolve=>{finish=()=>resolve(result);});return result;
    }
-   reads++;const task=String(url).includes(`/tasks/${target.id}/`)?target:source;return{response:new Response(null),body:{taskDetail:{revision:"read",project:emptyPlanningShellState.project,item:{...task,updatedAt:"2026-10-28T01:00:00Z",githubIssueSyncStatus:"not_synced"},ancestors:[],children:[],relatedItems:[],people:[profile],sprints:[],discussion:{comments:[],externalComments:[]},blockers:[],relationships:exists?[relation]:[],activity:[],reviews:[],coverage:{relationships:"complete"}}} as T};
+   reads++;const task=String(url).includes(`/tasks/${target.id}/`)?target:source;return{response:new Response(null),body:{taskDetail:{revision:"read",project:emptyPlanningShellState.project,item:{...task,updatedAt:"2026-10-28T01:00:00Z",githubIssueSyncStatus:"not_synced"},ancestors:[],children:[],relatedItems:[],people:[profile],discussion:{comments:[],externalComments:[]},blockers:[],relationships:exists?[relation]:[],activity:[],coverage:{relationships:"complete"}}} as T};
   },requestForm:async()=>{throw new Error("Unexpected form");},requestBlob:async()=>{throw new Error("Unexpected blob");}};
   return{client,writes:()=>writes,reads:()=>reads,finish:()=>finish()};
  });

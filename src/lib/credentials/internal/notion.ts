@@ -1,3 +1,4 @@
+import { requireWritesAllowed } from "./production-maintenance";
 import { observedSupabaseFetch } from "./observed-fetch";
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
@@ -80,7 +81,7 @@ export async function authorizeDecisionLog(input: DecisionLogCredentialInput): P
         const url = new URL(outgoing.url), expected = new URL(dataConfiguration.url);
         if (url.origin !== expected.origin || !url.pathname.startsWith("/rest/v1/")) throw unavailable();
         assertCurrent(); assertData();
-        return observedSupabaseFetch(outgoing);
+        return await observedSupabaseFetch(outgoing, undefined, () => { assertCurrent(); assertData(); });
       } catch { return Response.json({ message: "Decision Log ist gerade nicht verfügbar." }, { status: 403 }); }
     } },
   });
@@ -89,6 +90,7 @@ export async function authorizeDecisionLog(input: DecisionLogCredentialInput): P
       if (typeof cursor !== "string") throw unavailable();
       const deadline = resourceDeadline ??= Date.now() + 15000;
       const body = JSON.stringify({ page_size: 100, sorts: [{ property: "Datum", direction: "descending" }], ...(cursor ? { start_cursor: cursor } : {}) });
+      await requireWritesAllowed();
       const assertCurrent = await current();
       assertNotion();
       const requestDeadline = Math.min(Date.now() + 8000, deadline);

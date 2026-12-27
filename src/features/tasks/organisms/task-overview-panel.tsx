@@ -11,11 +11,12 @@ import {
   evidenceLinkFields,
   evidenceLinkPresentation,
   parseEvidenceUrl,
+  storedTaskEvidenceLinkIsValid,
 } from "@/features/tasks/model/task-evidence-links";
 import { TaskMentionTextArea } from "@/features/tasks/molecules/task-mention-textarea";
-import { TaskReferenceLink } from "@/features/tasks/atoms/task-reference-link";
 import { SubIssueEvidenceSection } from "@/features/tasks/molecules/sub-issue-evidence-section";
-import { subIssueEvidenceSummary } from "@/features/tasks/model/sub-issue-evidence";
+import type { PlanningReadStatus } from "@/features/planning/model/planning-state";
+import { subIssueEvidenceSummary, type CompleteSubIssueEvidence } from "@/features/tasks/model/sub-issue-evidence";
 import { taskMentionFieldTargetIds } from "@/features/tasks/model/task-comment-target";
 import type { LinkedPullRequest, Profile, Task } from "@/lib/types";
 import { TaskBriefText } from "@/features/tasks/atoms/task-brief-text";
@@ -27,17 +28,11 @@ const overviewFields = [
   { key: "problemStatement", label: "Problem", placeholder: "Welches Problem löst diese Aufgabe und warum ist es wichtig?", permission: "canEditBrief" },
   { key: "intendedOutcome", label: "Zielbild", placeholder: "Welcher fertige Zustand soll erreicht sein?", permission: "canEditBrief" },
   { key: "scopeConstraints", label: "Umfang & Grenzen", placeholder: "Was gehört dazu, was ausdrücklich nicht?", permission: "canEditBrief" },
-  { key: "acceptanceCriteria", label: "Abnahmekriterien", placeholder: "Ein prüfbares Kriterium pro Zeile.", permission: "canEditChecklist" },
-  { key: "evidenceRequired", label: "Erforderlicher Nachweis", placeholder: "Welcher Nachweis wird für die Abnahme erwartet?", permission: "canEditBrief" },
-  { key: "definitionOfDone", label: "Qualitätsstandard", placeholder: "Welche Qualität muss vor Abschluss erreicht sein?", permission: "canEditChecklist" },
+  { key: "acceptanceCriteria", label: "Abnahmekriterien", placeholder: "Ein prüfbares Kriterium pro Zeile.", permission: "canEditBrief" },
   { key: "note", label: "Interne Notiz", placeholder: "Entscheidung, Kontext oder nächster interner Hinweis", permission: "canEditNotes" },
 ] as const;
 
-const subIssueBriefFields = overviewFields
-  .filter(({ key }) => key !== "note")
-  .map((field) => field.key === "evidenceRequired"
-    ? { ...field, placeholder: "Optionaler Hinweis zum gewünschten Nachweis oder Verlauf" }
-    : field);
+const subIssueBriefFields = overviewFields.filter(({ key }) => key !== "note");
 
 function ChecklistReadValue({ value, referenceContext }: { value: string; referenceContext?: GitHubBriefReferenceContext }) {
   const lines = value.split("\n").map((line, index) => ({ text: line.trim(), index })).filter(({ text }) => text);
@@ -105,10 +100,15 @@ function EvidenceLinksList({ links }: { links: string[] }) {
         const presentation = evidenceLinkPresentation(link);
         const url = parseEvidenceUrl(link);
         const detail = url ? `${presentation.host}${url.pathname === "/" ? "" : url.pathname}` : link;
+        if (!url) return (
+          <li key={link} className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-600 [overflow-wrap:anywhere] last:border-b-0">
+            {link}
+          </li>
+        );
         return (
           <li key={link} className="border-b border-slate-100 last:border-b-0">
             <a
-              href={link}
+              href={url.href}
               target="_blank"
               rel="noreferrer"
               aria-label={`${presentation.label}-Nachweis öffnen: ${link} (öffnet in neuem Tab)`}
@@ -151,7 +151,7 @@ function LinkedPullRequestsList({ pullRequests }: { pullRequests: LinkedPullRequ
               target="_blank"
               rel="noreferrer"
               aria-label={`Pull Request ${pullRequest.repository} Nummer ${pullRequest.number}: ${pullRequest.title}, Status ${status.label} (öffnet in neuem Tab)`}
-              className="group flex min-h-16 items-center gap-3 px-3.5 py-2.5 text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500"
+              className="group grid min-h-16 grid-cols-[2rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-500 sm:grid-cols-[2rem_minmax(0,1fr)_auto_1rem]"
             >
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-slate-200 bg-slate-50">
                 <GitPullRequest size={18} className={status.iconClassName} aria-hidden="true" />
@@ -160,10 +160,10 @@ function LinkedPullRequestsList({ pullRequests }: { pullRequests: LinkedPullRequ
                 <span className="block truncate text-sm font-semibold text-slate-900">{pullRequest.title}</span>
                 <span className="mt-0.5 block truncate text-xs text-slate-500">{pullRequest.repository} #{pullRequest.number}</span>
               </span>
-              <span className={classNames("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset", status.badgeClassName)}>
+              <span className={classNames("col-start-2 row-start-2 justify-self-start rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset sm:col-start-3 sm:row-start-1", status.badgeClassName)}>
                 {status.label}
               </span>
-              <ExternalLink size={15} className="shrink-0 text-slate-400 transition group-hover:text-slate-600" aria-hidden="true" />
+              <ExternalLink size={15} className="shrink-0 text-slate-400 transition group-hover:text-slate-600 col-start-3 row-start-1 sm:col-start-4" aria-hidden="true" />
             </a>
           </li>
         );
@@ -183,7 +183,7 @@ function LinkedPullRequestsSection({
     <section className={classNames("border-b border-slate-100 last:border-b-0", compact ? "py-4" : "py-5")}>
       <h3 className="text-sm font-semibold text-slate-950">Verknüpfte Pull Requests</h3>
       <p className="mt-1 text-sm leading-6 text-slate-500">
-        Automatisch aus dem verknüpften GitHub Issue erkannt. Ein Pull Request ist keine Abschlussvoraussetzung.
+        Automatisch mit dem GitHub Issue verknüpft.
       </p>
       <div className={compact ? "mt-2" : "mt-3"}>
         <LinkedPullRequestsList pullRequests={pullRequests} />
@@ -219,76 +219,13 @@ function EvidenceGroups({
   );
 }
 
-type VerifiedReviewEvidence = NonNullable<import("@/features/reviews/model/planning-task-review").TaskReviewBasisView["evidence"]>;
-
-function VerifiedReviewLinks({ evidence, taskId, onOpenTask }: { evidence: VerifiedReviewEvidence; taskId: string; onOpenTask?: (id: string) => void }) {
-  const groups = new Map<string, { title: string; links: Map<string, LinkedPullRequest | undefined> }>();
-  for (const link of evidence.links) {
-    const group = groups.get(link.taskId) ?? { title: link.taskId === taskId ? "Dieses Deliverable" : link.title, links: new Map() };
-    group.links.set(link.url, link.pullRequest ?? group.links.get(link.url));
-    groups.set(link.taskId, group);
-  }
-  return groups.size ? (
-    <div className="mt-3 grid gap-4">
-      {[...groups].map(([id, group]) => {
-        const urls = [], pullRequests = [];
-        for (const [url, pullRequest] of group.links) {
-          if (pullRequest) pullRequests.push(pullRequest);
-          else urls.push(url);
-        }
-        return <div key={id} className="grid gap-2">
-          <h4 className="break-words text-sm font-medium text-slate-600">
-            {id === taskId ? group.title : <TaskReferenceLink task={{ id, title: group.title }} onOpenTask={onOpenTask} prefetch={false} showIcon={false} />}
-          </h4>
-          {urls.length ? <EvidenceLinksList links={urls} /> : null}
-          {pullRequests.length ? <LinkedPullRequestsList pullRequests={pullRequests} /> : null}
-        </div>;
-      })}
-    </div>
-  ) : <p className="mt-2 text-sm text-slate-500">Keine Nachweis-Links hinterlegt.</p>;
-}
-
-function ReviewEvidenceSection({
-  taskId,
-  verifiedEvidence,
-  referenceContext,
-  evidenceLinks,
-  evidenceRequired,
-  linkedPullRequests,
-  inherited,
-  onOpenTask,
-}: {
-  taskId: string;
-  verifiedEvidence?: VerifiedReviewEvidence;
-  referenceContext: GitHubBriefReferenceContext;
-  evidenceLinks: string[];
-  evidenceRequired: string;
-  linkedPullRequests: LinkedPullRequest[];
-  inherited: ReturnType<typeof subIssueEvidenceSummary>;
-  onOpenTask?: (id: string) => void;
-}) {
-  return (
-    <section
-      id={taskMentionFieldTargetIds["evidence-required"]}
-      data-tour-id="task-evidence-links"
-      tabIndex={-1}
-      className="scroll-mt-6 border-b border-slate-100 py-5 outline-none"
-    >
-      <h3 className="text-sm font-semibold text-slate-950">Nachweis</h3>
-      <div className="mt-2 text-[15px] leading-7 text-slate-700">
-        <p><TaskBriefText value={evidenceRequired.trim() || "Kein erwarteter Nachweis hinterlegt."} context={referenceContext} /></p>
-        {verifiedEvidence ? <VerifiedReviewLinks evidence={verifiedEvidence} taskId={taskId} onOpenTask={onOpenTask} />
-          : <EvidenceGroups evidenceLinks={evidenceLinks} linkedPullRequests={linkedPullRequests} inherited={inherited} onOpenTask={onOpenTask} />}
-      </div>
-    </section>
-  );
-}
-
 type Props = {
   task: Task;
   subIssues?: Task[];
   subIssueMembershipComplete?: boolean;
-  verifiedReviewEvidence?: VerifiedReviewEvidence;
+  childEvidence?: CompleteSubIssueEvidence;
+  childEvidenceStatus?: PlanningReadStatus;
+  onLoadChildEvidence?: () => void;
   onOpenTask?: (id: string) => void;
   profiles: Profile[];
   baseline: TaskOverviewDraft;
@@ -303,7 +240,6 @@ type Props = {
   canResave?: boolean;
   conflictServerDraft?: TaskOverviewDraft | null;
   onReloadConflict?: () => Promise<void>;
-  flat?: boolean;
   onCancel: () => void;
   onSave: () => Promise<boolean>;
   onChange: (patch: Partial<TaskOverviewDraft>) => void;
@@ -314,7 +250,9 @@ export function TaskOverviewPanel({
   task,
   subIssues = [],
   subIssueMembershipComplete = true,
-  verifiedReviewEvidence,
+  childEvidence,
+  childEvidenceStatus,
+  onLoadChildEvidence,
   onOpenTask,
   profiles,
   baseline,
@@ -329,7 +267,6 @@ export function TaskOverviewPanel({
   canResave = false,
   conflictServerDraft,
   onReloadConflict,
-  flat = false,
   onCancel,
   onSave,
   onChange,
@@ -344,9 +281,13 @@ export function TaskOverviewPanel({
     && value.trim() !== (baseline.evidenceLinks[index] || "").trim()
   ));
   const evidenceInvalid = evidenceInvalidIndex >= 0;
-  const evidenceLinks = draft.evidenceLinks.map((value) => value.trim()).filter((value) => Boolean(parseEvidenceUrl(value)));
-  const linkedPullRequests = task.linkedPullRequests || [];
-  const inherited = subIssueEvidenceSummary(task, subIssues, { membershipComplete: subIssueMembershipComplete });
+  const evidenceChanged = JSON.stringify(draft.evidenceLinks.map(value => value.trim()).filter(Boolean)) !== JSON.stringify(baseline.evidenceLinks);
+  const showEvidenceConflict = conflict && evidenceChanged && conflictServerDraft;
+  const evidenceLinks = draft.evidenceLinks;
+  const linkedPullRequests = (task.linkedPullRequests || []).filter(pullRequest =>
+    storedTaskEvidenceLinkIsValid({ type: "github_pull_request", url: pullRequest.url, metadata: pullRequest }),
+  );
+  const inherited = childEvidence || subIssueEvidenceSummary(task, subIssues, { membershipComplete: subIssueMembershipComplete });
   const isSubIssue = task.taskType === "sub_issue";
   const isStrategic = task.taskType === "epic" || task.taskType === "initiative";
   const hasSubIssueBrief = isSubIssue && subIssueBriefFields.some(({ key }) => Boolean(draft[key].trim()));
@@ -362,7 +303,6 @@ export function TaskOverviewPanel({
       || linkedPullRequests.length > 0
       || inherited.count === null || inherited.count > 0
       || Boolean(riskContent);
-  const flatReadOnly = flat && !editing;
 
   useEffect(() => {
     const wasEditing = previousEditingRef.current;
@@ -396,30 +336,10 @@ export function TaskOverviewPanel({
   };
 
   return (
-    <section
-      aria-label={flatReadOnly ? "Übersicht" : undefined}
-      aria-labelledby={flatReadOnly ? undefined : "task-overview-heading"}
-      className={classNames(
-        "bg-white",
-        !flatReadOnly && "overflow-hidden rounded-xl border border-slate-200 shadow-sm",
-      )}
-    >
-      {!flatReadOnly ? (
-        <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
-          <div>
-            <h2 id="task-overview-heading" className="text-base font-semibold text-slate-950">Übersicht</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {isStrategic
-                ? "Strategischer Kontext, Zielbild und direkte Kinder."
-                : isSubIssue
-                ? hasSubIssueBrief
-                  ? "Arbeitsbrief, Blocker und automatisch verknüpfte Pull Requests."
-                  : "Kontext, Blocker und automatisch verknüpfte Pull Requests."
-                : "Ziel, Abnahme und notwendige Nachweise für die Umsetzung."}
-            </p>
-          </div>
-        </div>
-      ) : null}
+    <section aria-labelledby="task-overview-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
+        <h2 id="task-overview-heading" className="text-base font-semibold text-slate-950">Übersicht</h2>
+      </div>
 
       {editing ? (
         <form onSubmit={submit} aria-busy={saving} className="grid gap-5 px-5 py-5 sm:px-6">
@@ -431,6 +351,15 @@ export function TaskOverviewPanel({
 
           {conflict ? <UiNotice tone="info" role="status">
             <p>Deine Eingaben bleiben erhalten. Vergleiche die Änderungen, bevor du erneut speicherst.</p>
+            {showEvidenceConflict ? (
+              <div className="mt-3 grid gap-2 [overflow-wrap:anywhere]">
+                <p>Beim erneuten Speichern ersetzt dein Entwurf die aktuell gespeicherte Nachweisliste.</p>
+                <div>
+                  <h3 className="font-semibold">Aktuell gespeicherte Nachweis-Links</h3>
+                  <EvidenceLinksList links={conflictServerDraft.evidenceLinks} />
+                </div>
+              </div>
+            ) : null}
             {conflictServerDraft && canResave ? <details className="mt-3">
               <summary className="cursor-pointer font-semibold">Aktuellen Stand anzeigen</summary>
               <dl className="mt-3 grid gap-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -512,9 +441,6 @@ export function TaskOverviewPanel({
 
               <fieldset className="grid gap-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
                 <legend className="px-1 text-sm font-semibold text-slate-950">Arbeitsbrief <span className="font-normal text-slate-500">(optional)</span></legend>
-                <p className="-mt-2 text-sm leading-6 text-slate-500">
-                  Diese Angaben unterstützen die zuständige Person. Sie erzeugen weder Review, Score noch eine Nachweis- oder Abschlussbedingung.
-                </p>
                 {subIssueBriefFields.map(({ key, label, placeholder }) => (
                   <UiField key={key}>
                     {label}
@@ -551,7 +477,7 @@ export function TaskOverviewPanel({
               </UiField>
             ) : null)}
 
-          {!isSubIssue && !isStrategic && permissions.canEditEvidence ? (
+          {!isStrategic && permissions.canEditEvidence ? (
             <fieldset className="grid gap-3" data-tour-id="task-evidence-links">
               <legend className="text-sm font-semibold text-slate-950">Nachweis-Links</legend>
               <p className="-mt-1 text-sm text-slate-500">
@@ -586,10 +512,10 @@ export function TaskOverviewPanel({
                           inputSize="lg"
                           inputPadding="md"
                           placeholder="https://…"
-                          className="h-11 w-full min-w-0 pr-28"
+                          className={classNames("h-11 w-full min-w-0", presentation && "pr-24")}
                         />
                         {presentation ? (
-                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[5rem] items-center gap-1.5 overflow-hidden text-xs font-medium text-slate-500">
                             <EvidenceProviderIcon provider={presentation.provider} />
                             {presentation.label}
                           </span>
@@ -614,12 +540,12 @@ export function TaskOverviewPanel({
             </UiButton>
             <UiButton type="submit" variant="primary" size="lg" disabled={!dirty || evidenceInvalid || saving || confirmationPending || (conflict && !canResave)}>
               <Save size={15} aria-hidden="true" />
-              {saving ? "Speichert …" : conflict ? "Erneut speichern" : "Speichern"}
+              {saving ? "Speichert …" : showEvidenceConflict ? "Nachweisliste ersetzen" : conflict ? "Erneut speichern" : "Speichern"}
             </UiButton>
           </div>
         </form>
       ) : (
-        <div className={flatReadOnly ? "" : "px-5 sm:px-6"}>
+        <div className="px-5 sm:px-6">
           {!hasReadContent ? <UiEmptyState className="my-5">Für dieses Item ist noch keine Beschreibung hinterlegt.</UiEmptyState> : null}
           {isStrategic ? (
             <>
@@ -637,17 +563,11 @@ export function TaskOverviewPanel({
             <>
               {hasSubIssueBrief ? (
                 <>
-                  <UiNotice tone="neutral" className="my-4">
-                    <span className="font-semibold text-slate-700">Arbeitsbrief.</span>{" "}
-                    Diese Angaben sind optionaler Kontext. Für Sub-Issues entstehen daraus weder Review, Score noch verpflichtende Nachweise.
-                  </UiNotice>
                   {hasDistinctSubIssueContext ? <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Kontext" value={draft.description} anchorId={taskMentionFieldTargetIds.description} /> : null}
                   <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Problem" value={draft.problemStatement} anchorId={taskMentionFieldTargetIds.problem} />
                   <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Zielbild" value={draft.intendedOutcome} anchorId={taskMentionFieldTargetIds.outcome} />
                   <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Umfang & Grenzen" value={draft.scopeConstraints} anchorId={taskMentionFieldTargetIds.scope} />
                   <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Abnahmekriterien" value={draft.acceptanceCriteria} anchorId={taskMentionFieldTargetIds.acceptance} checklist />
-                  <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Erforderlicher Nachweis" value={draft.evidenceRequired} anchorId={taskMentionFieldTargetIds["evidence-required"]} />
-                  <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Qualitätsstandard" value={draft.definitionOfDone} anchorId={taskMentionFieldTargetIds["definition-of-done"]} checklist />
                   {riskContent}
                 </>
               ) : (
@@ -669,13 +589,15 @@ export function TaskOverviewPanel({
             </>
           ) : (
             <>
+              {draft.description.trim() && draft.description.trim() !== draft.problemStatement.trim() ? (
+                <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Kontext" value={draft.description} anchorId={taskMentionFieldTargetIds.description} />
+              ) : null}
               <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Problem" value={draft.problemStatement} anchorId={taskMentionFieldTargetIds.problem} />
               <ReadSection
                 referenceContext={{ githubRepo: task.githubRepo }}
                 label="Zielbild"
                 value={draft.intendedOutcome}
                 anchorId={taskMentionFieldTargetIds.outcome}
-                emptyValue={flatReadOnly ? "Kein Zielbild hinterlegt." : undefined}
               />
               <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Umfang & Grenzen" value={draft.scopeConstraints} anchorId={taskMentionFieldTargetIds.scope} />
               <ReadSection
@@ -684,42 +606,20 @@ export function TaskOverviewPanel({
                 value={draft.acceptanceCriteria}
                 checklist
                 anchorId={taskMentionFieldTargetIds.acceptance}
-                emptyValue={flatReadOnly ? "Keine Abnahmekriterien hinterlegt." : undefined}
               />
-              {flatReadOnly ? (
-                <ReviewEvidenceSection
-                  taskId={task.id}
-                  verifiedEvidence={verifiedReviewEvidence}
-                  referenceContext={{ githubRepo: task.githubRepo }}
-                  key={task.id}
-                  evidenceLinks={evidenceLinks}
-                  evidenceRequired={draft.evidenceRequired}
-                  linkedPullRequests={linkedPullRequests}
-                  inherited={inherited}
-                  onOpenTask={onOpenTask}
-                />
-              ) : (
-                <ReadSection referenceContext={{ githubRepo: task.githubRepo }} label="Erforderlicher Nachweis" value={draft.evidenceRequired} anchorId={taskMentionFieldTargetIds["evidence-required"]} />
-              )}
-              {!flatReadOnly ? (
-                <section
-                  data-tour-id="task-evidence-links"
-                  className="border-b border-slate-100 py-5"
-                >
-                  <h3 className="text-sm font-semibold text-slate-950">Nachweis</h3>
-                  <EvidenceGroups key={task.id} evidenceLinks={evidenceLinks} linkedPullRequests={linkedPullRequests} inherited={inherited} onOpenTask={onOpenTask} />
-                </section>
-              ) : null}
-              {flatReadOnly ? riskContent : null}
-              <ReadSection
-                referenceContext={{ githubRepo: task.githubRepo }}
-                label="Qualitätsstandard"
-                value={draft.definitionOfDone}
-                checklist
-                anchorId={taskMentionFieldTargetIds["definition-of-done"]}
-                emptyValue={flatReadOnly ? "Kein Qualitätsstandard hinterlegt." : undefined}
-              />
-              {!flatReadOnly ? riskContent : null}
+              <section id={taskMentionFieldTargetIds["evidence-required"]} data-tour-id="task-evidence-links" tabIndex={-1} className="scroll-mt-6 border-b border-slate-100 py-5 outline-none">
+                <h3 className="text-sm font-semibold text-slate-950">Nachweis</h3>
+                <EvidenceGroups key={task.id} evidenceLinks={evidenceLinks} linkedPullRequests={linkedPullRequests} inherited={inherited} onOpenTask={onOpenTask} />
+                {onLoadChildEvidence && inherited.count === null ? (
+                  <div className="mt-3">
+                    {childEvidenceStatus === "unavailable" ? <UiNotice tone="danger" role="alert" className="mb-2">Nachweise aus Sub-Issues konnten nicht geladen werden.</UiNotice> : null}
+                    <UiButton type="button" size="lg" disabled={childEvidenceStatus === "loading" || childEvidenceStatus === "forbidden"} onClick={onLoadChildEvidence}>
+                      {childEvidenceStatus === "loading" ? "Nachweise werden geladen …" : childEvidenceStatus === "unavailable" ? "Nachweise erneut laden" : "Nachweise aus Sub-Issues laden"}
+                    </UiButton>
+                  </div>
+                ) : null}
+              </section>
+              {riskContent}
               <ReadSection label="Interne Notiz" value={draft.note} />
             </>
           )}

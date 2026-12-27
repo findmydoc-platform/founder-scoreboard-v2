@@ -37,6 +37,7 @@ function task(id, overrides = {}) {
   return {
     id,
     task_type: "deliverable",
+    project_id: "findmydoc-founder-execution",
     updated_at: "2026-08-12T10:00:00.000Z",
     owner: "owner-one",
     assignee: "owner-one",
@@ -285,6 +286,30 @@ test("Founder ownership and Accountable rights stay limited to outgoing blocked_
   assert.equal(incoming.error.code, "forbidden");
 });
 
+test("relationship writes use current profile ownership and ignore retired Review locks", async () => {
+  const model = await loadModel();
+  const founder = { ...actor, profileId: "owner-one", platformRole: "founder" };
+  const command = model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" });
+  const current = fixture({
+    source: task("source", { owner: "former-owner", assignee: founder.profileId }),
+    reviewLocked: true,
+    finalReviewLocked: true,
+  });
+  const allowed = await model.createPlanningRelationshipPlanningItems(current.client).run({ actor: founder, mode: "commit", command });
+  assert.equal(allowed.status, "committed");
+
+  const fallback = fixture({ source: task("source", { assignee: " " }) });
+  const allowedWithoutAssignee = await model.createPlanningRelationshipPlanningItems(fallback.client).run({ actor: founder, mode: "commit", command });
+  assert.equal(allowedWithoutAssignee.status, "committed");
+
+  for (const source of [task("source", { assignee: "other-founder" }), task("source", { owner: "Owner One", assignee: "" })]) {
+    const wrongOwner = fixture({ source });
+    const denied = await model.createPlanningRelationshipPlanningItems(wrongOwner.client).run({ actor: founder, mode: "commit", command });
+    assert.equal(denied.error.code, "forbidden");
+    assert.equal(wrongOwner.calls.filter(([name]) => name.startsWith("mutate_")).length, 0);
+  }
+});
+
 test("team dependency duplicate add is a successful no-op while UI and invalid states keep their guards", async () => {
   const model = await loadModel();
   const add = model.addPlanningRelationshipCommand("source", {
@@ -335,11 +360,10 @@ test("team dependency duplicate add is a successful no-op while UI and invalid s
   const cases = [
     [fixture(), add, "conflict", "revision"],
     [fixture({ existingRelation: relation() }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "conflict", "state"],
-    [fixture({ reviewLocked: true }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "conflict", "state"],
-    [fixture({ reviewLocked: true, finalReviewLocked: true }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "conflict", "state"],
     [fixture({ completedLocked: true }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "conflict", "state"],
     [fixture({ source: task("source", { trashed_at: "2026-08-12T11:00:00.000Z" }) }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "conflict", "state"],
     [fixture({ related: task("target", { trashed_at: "2026-08-12T11:00:00.000Z" }) }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "conflict", "state"],
+    [fixture({ related: task("target", { project_id: "other-project" }) }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "notFound", undefined],
     [fixture({ related: null }), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "target", note: "" }), "notFound", undefined],
     [fixture(), model.addPlanningRelationshipCommand("source", { relationType: "blocked_by", relatedTaskId: "source", note: "" }), "invalidCommand", undefined],
     [fixture({ currentRelation: null }), model.removePlanningRelationshipCommand("source", { relationId: 41 }), "notFound", undefined],

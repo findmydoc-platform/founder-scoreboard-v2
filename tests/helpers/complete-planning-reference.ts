@@ -1,9 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { PlanningBoardReadModel } from "@/features/planning/model/planning-board-read-model";
+import type { PlanningWorkspaceLoadContext } from "@/features/planning-items/model/planning-workspace-model";
 import { loadPlanningWorkspaceModel } from "@/features/planning-items/server/planning-workspace-read-source";
+import { projectPlanningBoard } from "./planning-board-reference";
 
-// Preserve the complete pre-selection TypeScript reference independently from
-// the SQL adapter. Mock-provider reference cases are not real SQL evidence.
-export function createCompletePlanningReference(supabase: SupabaseClient): PlanningBoardReadModel {
-  return { load: context => loadPlanningWorkspaceModel(supabase, { ...context, query: context.query || { view: "complete" } }) };
+// Test-only TypeScript reference. Production Kanban reads use SQL selection.
+export function createCompletePlanningReference(supabase: SupabaseClient) {
+  return { async load(context: PlanningWorkspaceLoadContext & { complete?: boolean }) {
+    const result = await loadPlanningWorkspaceModel(supabase, { ...context, complete: true });
+    return result.status === "ready" && !context.complete ? projectPlanningBoard(result.model, context) : result;
+  } };
 }

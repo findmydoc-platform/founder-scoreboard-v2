@@ -1,5 +1,6 @@
 import { observedSupabaseFetch } from "./observed-fetch";
 import "server-only";
+import { validGitHubDeliveryId } from "../../github-webhook-intake";
 import { createClient } from "@supabase/supabase-js";
 import type { GitHubInstallationAction } from "../types";
 import type { GitHubJobContext } from "../github-job-types";
@@ -21,7 +22,7 @@ export async function bindGitHubJob(value: GitHubJobContext, action: GitHubInsta
   if (!value || typeof value !== "object") denied();
   const claim = Object.freeze({ family: value.family, id: value.id, lockToken: value.lockToken });
   const resource = contract(claim.family, action);
-  if (typeof claim.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(claim.id) || typeof claim.lockToken !== "string" || !uuid.test(claim.lockToken) || (resource.id === "id" && !uuid.test(claim.id))) denied();
+  if (!validGitHubDeliveryId(claim.id) || typeof claim.lockToken !== "string" || !uuid.test(claim.lockToken) || (resource.id === "id" && !uuid.test(claim.id))) denied();
   const config = storage();
   const assertStorage = () => {
     const current = storage();

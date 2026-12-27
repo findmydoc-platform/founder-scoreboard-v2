@@ -26,12 +26,13 @@ import { useEffect, useState } from "react";
 import { TaskCommentCreationNotices } from "./task-comment-creation-notices";
 import { TaskCommentStatusHelp } from "@/features/tasks/atoms/task-comment-status-help";
 import type { TaskCommentCreationView } from "@/features/tasks/model/task-comment-creation";
+import { TaskReferenceLink } from "@/features/tasks/atoms/task-reference-link";
+import { parseEvidenceUrl } from "@/features/tasks/model/task-evidence-links";
 import { CommentBody } from "@/features/tasks/atoms/task-comment-body";
 import { describeTaskActivity, type TaskActivityIconKey, type TaskActivityTone } from "@/features/tasks/model/task-activity-presentation";
 import { taskCommentElementId } from "@/features/tasks/model/task-comment-target";
-import type { GitHubCommentDeliveryStatus, Profile, TaskActivity } from "@/lib/types";
+import type { GitHubCommentDeliveryStatus, Profile, Task, TaskActivity } from "@/lib/types";
 import { LinkifiedText } from "@/shared/atoms/linkified-text";
-import type { TaskReview } from "@/lib/types";
 import { UiEmptyState } from "@/shared/atoms/ui-primitives";
 import { classNames } from "@/shared/atoms/ui-primitives";
 
@@ -75,19 +76,6 @@ export type TaskCommentTimelineItem =
       htmlUrl: string;
       githubDeliveryStatus?: GitHubCommentDeliveryStatus;
       githubCommentUrl?: string;
-    }
-  | {
-      id: string;
-      type: "review";
-      createdAt: string;
-      review: TaskReview;
-      profileId: string;
-      comment: string;
-      authorLogin: string;
-      authorAvatarUrl: string;
-      htmlUrl: string;
-      githubDeliveryStatus?: GitHubCommentDeliveryStatus;
-      githubCommentUrl?: string;
     };
 
 function formatDateTime(value: string) {
@@ -95,6 +83,7 @@ function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("de-DE", {
     day: "2-digit",
     month: "short",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(value));
@@ -160,6 +149,8 @@ type TaskCommentTimelineProps = {
   onCheckCommentCreation?: (id: string) => void;
   onRetryCommentCreation?: (id: string) => void;
   labelsById?: ReadonlyMap<string, string>;
+  tasks?: readonly Pick<Task, "id" | "title">[];
+  onOpenTask?: (id: string) => void;
   loading?: boolean;
   profiles: Profile[];
   requestedCommentTarget?: string;
@@ -172,6 +163,8 @@ export function TaskCommentTimeline({
   onRetryCommentCreation,
   profiles,
   labelsById,
+  tasks = [],
+  onOpenTask,
   currentProfileId = "",
   error = "",
   loading = false,
@@ -265,31 +258,15 @@ export function TaskCommentTimeline({
               )}
             </div>
           </article>
-        ) : item.type === "review" ? (
-          <article id={taskCommentElementId(item.id)} key={item.id} className={classNames("flex min-w-0 gap-3 overflow-hidden rounded-md border bg-white px-3 py-3 text-sm transition", highlightedTarget === item.id ? "border-blue-300 ring-4 ring-blue-100" : "border-slate-200")}>
-            <ProfileAvatar profile={profileById(item.profileId)} />
-            <div className="min-w-0 flex-1 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-slate-900">
-                  {item.review.decision === "accepted" ? "Review angenommen" : item.review.decision === "partial" ? "Kleine Nacharbeit" : "Grundlegende Nacharbeit"}
-                </span>
-                <span className="text-xs text-slate-500">{formatDateTime(item.createdAt)}</span>
-              </div>
-              <div className="mt-1 text-xs text-slate-600">{item.review.points}/10 Punkte · {profileName(item.profileId)}</div>
-              {item.comment ? <CommentBody value={item.comment} /> : null}
-              {deliveryHint(item.githubDeliveryStatus) ? (
-                <div className="mt-2 text-xs font-medium text-amber-800">{deliveryHint(item.githubDeliveryStatus)}</div>
-              ) : null}
-              {item.githubDeliveryStatus === "delivered" && item.githubCommentUrl ? (
-                <a href={item.githubCommentUrl} target="_blank" rel="noreferrer" aria-label="Review in GitHub öffnen (öffnet in neuem Tab)" className="mt-2 inline-flex text-xs font-semibold text-blue-600 hover:text-blue-700">
-                  In GitHub öffnen
-                </a>
-              ) : null}
-            </div>
-          </article>
         ) : (() => {
           const activity = describeTaskActivity(item.activity, { labelsById });
           const Icon = activityIcons[activity.icon];
+          const completion = item.activity.action === "planning_item.completed" ? item.activity.afterData?.completionEvidence : undefined;
+          const proofUrl = completion && parseEvidenceUrl(completion.url);
+          const isDirectProof = completion?.sourceTaskId === item.activity.taskId;
+          const proofTask = completion && !isDirectProof
+            ? tasks.find(task => task.id === completion.sourceTaskId) || { id: completion.sourceTaskId, title: "Sub-Issue" }
+            : null;
           const actorName = item.activity.actorProfileId
             ? profileById(item.activity.actorProfileId)?.name || "Unbekannte Person"
             : "System";
@@ -301,8 +278,20 @@ export function TaskCommentTimeline({
               <div className="min-w-0 flex-1 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-slate-800">{activity.title}</span>
-                  <span className="text-xs text-slate-500">{formatDateTime(item.createdAt)}</span>
+                  <time dateTime={item.createdAt} className="text-xs text-slate-500">{formatDateTime(item.createdAt)}</time>
                 </div>
+                {proofUrl ? (
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm leading-6 text-slate-600">
+                    <a href={proofUrl.href} target="_blank" rel="noreferrer" className="coarse-touch-target inline-flex min-h-11 items-center font-semibold text-blue-700 underline-offset-2 hover:underline sm:min-h-0">
+                      Verwendeten Nachweis öffnen
+                    </a>
+                    {proofTask ? (
+                      <span>
+                        Quelle: <TaskReferenceLink task={proofTask} onOpenTask={onOpenTask} prefetch={false} showIcon={false} className="font-semibold text-blue-700 [overflow-wrap:anywhere]" />
+                      </span>
+                    ) : <span>Quelle: Dieses Deliverable</span>}
+                  </div>
+                ) : null}
                 {activity.detail && <div className="mt-1 text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]"><LinkifiedText value={activity.detail} /></div>}
                 <div className="mt-1 text-xs text-slate-500">durch {actorName}</div>
               </div>

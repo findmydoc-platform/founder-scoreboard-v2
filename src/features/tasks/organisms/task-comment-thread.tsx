@@ -10,8 +10,8 @@ import { TaskCommentComposer } from "@/features/tasks/molecules/task-comment-com
 import { TaskCommentTimeline } from "@/features/tasks/molecules/task-comment-timeline";
 import type { TaskCommentTimelineItem } from "@/features/tasks/molecules/task-comment-timeline";
 import { isReviewDecisionActivity, isUsefulActivity } from "@/features/tasks/model/task-comment-timeline-policy";
-import { githubTaskCommentTarget, localTaskCommentTarget, taskReviewTarget } from "@/features/tasks/model/task-comment-target";
-import type { Profile, Sprint, Task, TaskActivity, TaskComment, TaskExternalComment, TaskReview } from "@/lib/types";
+import { githubTaskCommentTarget, localTaskCommentTarget } from "@/features/tasks/model/task-comment-target";
+import type { Profile, Task, TaskActivity, TaskComment, TaskExternalComment } from "@/lib/types";
 
 type Props = {
   comments: TaskComment[];
@@ -27,10 +27,9 @@ type Props = {
   onRetryCommentCreation?: (id: string) => void;
   externalComments?: TaskExternalComment[];
   activities?: TaskActivity[];
-  reviews?: TaskReview[];
   profiles: Profile[];
   tasks?: Task[];
-  sprints?: Sprint[];
+  onOpenTask?: (id: string) => void;
   currentProfileId?: string;
   requestedCommentTarget?: string;
   error?: string;
@@ -48,7 +47,7 @@ type Props = {
   onUploadAttachment?: (file: File) => Promise<string>;
 };
 
-function buildTimeline(comments: TaskComment[], externalComments: TaskExternalComment[], activities: TaskActivity[], reviews: TaskReview[], creations: readonly TaskCommentCreationView[], currentProfileId: string): TaskCommentTimelineItem[] {
+function buildTimeline(comments: TaskComment[], externalComments: TaskExternalComment[], activities: TaskActivity[], creations: readonly TaskCommentCreationView[], currentProfileId: string): TaskCommentTimelineItem[] {
   const visibleActivities = activities.filter((activity) => isUsefulActivity(activity) && !isReviewDecisionActivity(activity));
   return [
     ...visibleActivities.map((activity) => ({
@@ -101,19 +100,6 @@ function buildTimeline(comments: TaskComment[], externalComments: TaskExternalCo
       githubDeliveryStatus: "delivered" as const,
       githubCommentUrl: comment.htmlUrl,
     })),
-    ...reviews.map((review) => ({
-      id: taskReviewTarget(review.id),
-      type: "review" as const,
-      createdAt: review.createdAt,
-      review,
-      profileId: review.reviewerProfileId,
-      comment: review.comment,
-      authorLogin: "",
-      authorAvatarUrl: "",
-      htmlUrl: "",
-      githubDeliveryStatus: review.githubDeliveryStatus,
-      githubCommentUrl: review.githubCommentUrl,
-    })),
   ].sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime());
 }
 
@@ -131,10 +117,9 @@ export function TaskCommentThread({
   onRetryCommentCreation,
   externalComments = [],
   activities = [],
-  reviews = [],
   profiles,
   tasks = [],
-  sprints = [],
+  onOpenTask,
   currentProfileId = "",
   requestedCommentTarget = "",
   error = "",
@@ -153,13 +138,12 @@ export function TaskCommentThread({
 }: Props) {
   const visibleActivities = activities.filter((activity) => isUsefulActivity(activity) && !isReviewDecisionActivity(activity));
   const commentCount = comments.length + externalComments.length + commentCreations.filter(view => view.phase !== "confirmed" && !comments.some(comment => comment.submissionId === view.id)).length;
-  const activityCount = visibleActivities.length + reviews.length;
-  const timeline = buildTimeline(comments, externalComments, visibleActivities, reviews, commentCreations, currentProfileId);
+  const activityCount = visibleActivities.length;
+  const timeline = buildTimeline(comments, externalComments, visibleActivities, commentCreations, currentProfileId);
   const labelsById = useMemo(() => new Map([
     ...profiles.map((profile) => [profile.id, profile.name] as const),
     ...tasks.map((task) => [task.id, task.title] as const),
-    ...sprints.map((sprint) => [sprint.id, sprint.name] as const),
-  ]), [profiles, sprints, tasks]);
+  ]), [profiles, tasks]);
 
   return (
     <section className="min-w-0 rounded-lg border border-slate-200 p-4">
@@ -230,6 +214,8 @@ export function TaskCommentThread({
         onRetryCommentCreation={readOnly ? undefined : onRetryCommentCreation}
         profiles={profiles}
         labelsById={labelsById}
+        tasks={tasks}
+        onOpenTask={onOpenTask}
         currentProfileId={currentProfileId}
         requestedCommentTarget={requestedCommentTarget}
         error={error}

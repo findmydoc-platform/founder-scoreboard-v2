@@ -83,7 +83,7 @@ function taskSummary(row: TaskSummaryRow): PlanningTrashTaskSummary {
     id: row.id,
     title: row.title,
     taskType,
-    approvalStatus: taskType === "initiative" || taskType === "deliverable" ? row.approval_status : null,
+    approvalStatus: taskType === "initiative" ? row.approval_status : null,
     trashed: Boolean(row.trashed_at),
   };
 }

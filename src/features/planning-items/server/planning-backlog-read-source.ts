@@ -4,16 +4,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BacklogLoadResult } from "@/features/backlog/model/backlog-read-model";
 import { validBacklogParentProgress, type BacklogSelectionQuery } from "@/features/backlog/model/backlog-selection";
 import type { PlanningWorkspaceLoadContext } from "../model/planning-workspace-model";
-import type { DbProfile, DbSprint, DbTask, DbPlanningItemStrategy } from "@/lib/planning-row-types";
+import type { DbProfile, DbTask, DbPlanningItemStrategy } from "@/lib/planning-row-types";
 import { taskRowColumns, taskRowSelect } from "@/lib/planning-row-types";
 import { mapTaskRow } from "@/lib/planning-task-mappers";
 import { mapProfile } from "@/lib/planning-profile-mappers";
-import { mapSprint } from "@/lib/planning-sprint-mappers";
+import { normalizeDeliveryStatus } from "@/lib/status";
 import { compactPlanningCard, planningCardOmittedFields } from "./planning-card-summary";
 
 type Cursor = { offset: number; source: string; observedAt: string; validUntil: string; deadline: number; binding: string };
-const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,weekly_capacity,profile_color";
-const sprintSelect = "id,name,status,start_date,end_date,review_due_at,score_locked,updated_at";
+const profileSelect = "id,name,platform_role,org_role,github_login,deputy_for,deputy_active_from,deputy_active_until,focus,profile_color";
 const ids = (value: unknown): value is string[] => Array.isArray(value) && value.every(id => typeof id === "string" && id.length > 0) && new Set(value).size === value.length;
 function boundedHydrationRows(value: unknown, columns: readonly string[], allowed: ReadonlySet<string>) {
   return Array.isArray(value) && value.every(row => row && typeof row === "object" && typeof row.id === "string" && allowed.has(row.id)
@@ -63,15 +62,20 @@ export async function loadPlanningBacklogSelection(supabase: SupabaseClient, con
     if (taskRows.some(row => !Array.isArray(row.task_dependencies) || row.task_dependencies.some(value=>typeof value.note !== "string")
       || row.task_notes !== null && (!row.task_notes || typeof row.task_notes.note !== "string"))) return { status: "unavailable" };
     const peopleIds = new Set(taskRows.flatMap(row=>[row.assignee,row.owner,row.created_by]).filter((id):id is string=>Boolean(id)));
-    const sprintIds = new Set(taskRows.map(row=>row.sprint_id).filter((id):id is string=>Boolean(id)));
     if (!boundedHydrationRows(selected.hydrated_people, profileSelect.split(","), peopleIds)
-      || !boundedHydrationRows(selected.hydrated_sprints, sprintSelect.split(","), sprintIds)) return { status: "unavailable" };
-    const peopleRows: DbProfile[] = selected.hydrated_people, sprintRows: DbSprint[] = selected.hydrated_sprints;
-    const people = peopleRows.map(mapProfile), rowById = new Map(taskRows.map(row=>[row.id,row]));
-    const hydrated = { items:selectedIds.map(id=>compactPlanningCard(mapTaskRow(rowById.get(id)!,people))),people,sprints:sprintRows.map(mapSprint) };
+      || selected.hydrated_sprints !== undefined && (!Array.isArray(selected.hydrated_sprints) || selected.hydrated_sprints.length > 0)) return { status: "unavailable" };
+    const people = (selected.hydrated_people as DbProfile[]).map(mapProfile);
+    const rowById = new Map(taskRows.map(row => [row.id, row]));
     const selectedType = query.section === "orphanInitiatives" ? "initiative" : query.section === "orphanDeliverables" ? "deliverable" : query.filters.level;
-    if (selected.item_ids.some((id: string) => hydrated.items.find(item => item.id === id)?.taskType !== selectedType
-      || query.section && hydrated.items.find(item => item.id === id)?.parentTaskId)) return { status: "unavailable" };
+    if (selected.item_ids.some((id: string) => {
+      const row = rowById.get(id);
+      return row?.task_type !== selectedType || selectedType === "deliverable" && row.placement !== "backlog"
+        || query.section && Boolean(row.parent_task_id);
+    })) return { status: "unavailable" };
+    const items = selectedIds.map(id => {
+      const item = mapTaskRow(rowById.get(id)!, people);
+      return compactPlanningCard(item.taskType === "deliverable" ? { ...item, status: normalizeDeliveryStatus(item.status) } : item);
+    });
     const publication = await context.publicationSource.read(context.signal);
     if (publication.status !== "ready") return { status: publication.status };
     if (context.signal?.aborted) return { status: "unavailable" };
@@ -81,8 +85,8 @@ export async function loadPlanningBacklogSelection(supabase: SupabaseClient, con
     const next = { offset, source: selected.source_revision, observedAt: selected.observed_at, validUntil: selected.valid_until, deadline };
     return { status: "ready", authorityDeadline: deadline, model: {
       revision: selected.source_revision, taskOmittedFields: planningCardOmittedFields,
-      coverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial", strategies: "partial", raci: "partial", links: "partial" },
-      ...hydrated, commitments: [],
+      coverage: { items: "partial", people: "partial", strategies: "partial", raci: "partial", links: "partial" },
+      items, people,
       selection: { query, parentProgressById: selected.parent_progress_by_id, itemIds: selected.item_ids, contextIds: selected.context_ids, rankById: selected.rank_by_id, total: selected.total,
         coverage: offset >= selected.total ? "complete" : "partial", continuation: offset >= selected.total ? null : Buffer.from(JSON.stringify({ ...next, binding: signature(context, query, next) })).toString("base64url"),
         sourceRevision: selected.source_revision, observedAt: selected.observed_at, validUntil: selected.valid_until,
@@ -103,19 +107,12 @@ export async function hydrateBacklogItems(supabase: SupabaseClient, context: Pla
   const rowById = new Map(taskRows.map(row => [row.id, row]));
   if (taskRows.length !== selectedIds.length || rowById.size !== selectedIds.length || selectedIds.some((id: string) => !rowById.has(id))) return null;
   const peopleIds = [...new Set(taskRows.flatMap(row => [row.assignee, row.owner, row.created_by]).filter((id): id is string => Boolean(id)))];
-  const sprintIds = [...new Set(taskRows.map(row => row.sprint_id).filter((id): id is string => Boolean(id)))];
-  const peopleRows: DbProfile[] = [], sprintRows: DbSprint[] = [];
+  const peopleRows: DbProfile[] = [];
   for (let from = 0; from < peopleIds.length; from += 50) {
     const read = supabase.from("profiles").select(profileSelect).in("id", peopleIds.slice(from, from + 50)).returns<DbProfile[]>();
     const rows = await (context.signal ? read.abortSignal(context.signal) : read);
     if (rows.error) return null;
     peopleRows.push(...rows.data || []);
-  }
-  for (let from = 0; from < sprintIds.length; from += 50) {
-    const read = supabase.from("sprints").select(sprintSelect).in("id", sprintIds.slice(from, from + 50)).returns<DbSprint[]>();
-    const rows = await (context.signal ? read.abortSignal(context.signal) : read);
-    if (rows.error) return null;
-    sprintRows.push(...rows.data || []);
   }
   const strategies: DbPlanningItemStrategy[] = [];
   if (options.hierarchyRoots) for (let from = 0; from < selectedIds.length; from += 50) {
@@ -126,5 +123,5 @@ export async function hydrateBacklogItems(supabase: SupabaseClient, context: Pla
   }
   const people = peopleRows.map(mapProfile), strategyById = new Map(strategies.map(row => [row.task_id, row]));
   const omitted = options.hierarchyRoots ? planningCardOmittedFields.filter(field => field !== "description" && field !== "strategy") : planningCardOmittedFields;
-  return { items: selectedIds.map(id => compactPlanningCard(mapTaskRow(rowById.get(id)!, people, { strategy: strategyById.get(id) }), omitted)), people, sprints: sprintRows.map(mapSprint) };
+  return { items: selectedIds.map(id => compactPlanningCard(mapTaskRow(rowById.get(id)!, people, { strategy: strategyById.get(id) }), omitted)), people };
 }

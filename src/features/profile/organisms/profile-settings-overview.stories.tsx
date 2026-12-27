@@ -9,7 +9,7 @@ import type { Profile, ProfileUiPreference } from "@/lib/types";
 import { ProfileSettingsOverview } from "./profile-settings-overview";
 
 const profile = { id: "profile-a", name: "Ada", focus: "Gespeicherter Fokus", color: "#64748b", platformRole: "founder", notificationsEnabled: true } as Profile;
-const preference: ProfileUiPreference = { profileId: profile.id, defaultWorkspace: "planning", defaultTaskView: "board", planningFilters: { ...defaultFilters(), review: "changes_requested", risk: "critical", sort: "sprint" }, expandedInitiativeIds: [], createdAt: "before", updatedAt: "before" };
+const preference: ProfileUiPreference = { profileId: profile.id, defaultWorkspace: "planning", planningFilters: { ...defaultFilters(), risk: "critical" }, createdAt: "before", updatedAt: "before" };
 const initial = { ...emptyPlanningShellState, profiles: [profile], profileUiPreferences: [preference] };
 function Fixture({ lost = false, foreign = false }: { lost?: boolean; foreign?: boolean }) {
   const [counts] = useState(() => ({ writes: 0, reads: 0 }));
@@ -71,11 +71,9 @@ export const RequiresConsciousSaveAfterOverlappingRefresh: Story = {
     await expect(canvas.getByRole("textbox")).toHaveValue("Mein Entwurf");
     await userEvent.click(canvas.getByRole("button", { name: "Speichern" }));
     await expect(canvas.getByText("Fremder Fokus")).toBeVisible();
-    await expect(canvas.getByText("Planung", { exact: true, selector: "dd" })).toBeVisible();
+    await expect(canvas.getByText("Kanban", { exact: true, selector: "dd" })).toBeVisible();
     await expect(canvas.queryByText("planning", { exact: true })).not.toBeInTheDocument();
-    await expect(canvas.getByText("Grundlegend überarbeiten", { selector: "dd" })).toBeVisible();
     await expect(canvas.getByText("Kritisch", { selector: "dd" })).toBeVisible();
-    await expect(canvas.getByText("Sprint", { exact: true, selector: "dd" })).toBeVisible();
     await expect(canvas.queryByText("changes_requested", { exact: true })).not.toBeInTheDocument();
     await expect(canvas.getByText("Writes: 0; reads: 2")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Speichern" })).toBeDisabled();

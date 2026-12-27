@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     const connected=await authorizeCredentialAction({credential:{kind:"github-oauth-request",request},action:"github.connection.complete"});
     next=connected.next;
     after(async () => {
-      await Promise.all([connected.resumePendingComments?.(), connected.resumePendingReviews?.()]).catch(() => undefined);
+      await connected.resumePendingComments?.().catch(() => undefined);
     });
 
     return NextResponse.redirect(new URL(next, request.url));

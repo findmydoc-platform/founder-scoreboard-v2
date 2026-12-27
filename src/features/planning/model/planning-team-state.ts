@@ -2,7 +2,7 @@ import type { Profile } from "@/lib/types";
 import type { PlanningReadStatus } from "./planning-state";
 import type { ProfileSettingsResult } from "@/features/profile/model/profile-settings-contract";
 
-export type TeamProfilePatch = Partial<Pick<Profile, "platformRole" | "orgRole" | "weeklyCapacity" | "deputyFor" | "deputyActiveFrom" | "deputyActiveUntil">>;
+export type TeamProfilePatch = Partial<Pick<Profile, "platformRole" | "orgRole" | "deputyFor" | "deputyActiveFrom" | "deputyActiveUntil">>;
 export type TeamProfileSaveView = {
   profileId: string;
   phase: "saving" | "saved" | "rejected" | "unconfirmed" | "conflict";

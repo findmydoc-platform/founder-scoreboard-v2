@@ -69,7 +69,7 @@ async function issueToken(configuration: BotConfiguration): Promise<AccessToken>
   let response: Response;
   try {
     response = await observedProviderFetch("google.oauth", tokenEndpoint, { method: "POST", redirect: "error", headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) });
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) }, undefined, () => requireCurrentBot(configuration));
   } catch { return failure("GoogleChatCredentialUnavailable", "Google Chat Token konnte nicht erstellt werden."); }
   if (!response.ok) failure("GoogleChatCredentialUnavailable", `Google Chat Token konnte nicht erstellt werden: ${response.status}`);
   let token: { access_token?: unknown; expires_in?: unknown; token_type?: unknown; scope?: unknown };
@@ -103,13 +103,20 @@ async function accessToken(configuration: BotConfiguration): Promise<AccessToken
   finally { if (issuing.get(configuration.fingerprint) === request) issuing.delete(configuration.fingerprint); }
 }
 
-async function dispatch(target: string, body: string, access?: { credential: AccessToken; fingerprint: string }) {
+async function dispatch(target: string, body: string, assertCurrent: () => void, access?: { credential: AccessToken; fingerprint: string }) {
   let response: Response;
+  let admitted = false;
   try {
     // A failed or lost response may follow a successful mutation. Never refresh and replay here.
     response = await observedProviderFetch("google.chat.mutation", target, { method: "POST", redirect: "error", headers: { "content-type": "application/json; charset=UTF-8",
-      ...(access ? { authorization: `Bearer ${access.credential.value}` } : {}) }, body });
-  } catch { return failure("GoogleChatDeliveryUnknown", access ? "Google Chat DM-Versand konnte nicht bestätigt werden." : "Google Chat Versand konnte nicht bestätigt werden."); }
+      ...(access ? { authorization: `Bearer ${access.credential.value}` } : {}) }, body }, undefined, () => {
+      assertCurrent();
+      admitted = true;
+    });
+  } catch (error) {
+    if (!admitted) throw error;
+    return failure("GoogleChatDeliveryUnknown", access ? "Google Chat DM-Versand konnte nicht bestätigt werden." : "Google Chat Versand konnte nicht bestätigt werden.");
+  }
   // Rejection invalidates only this exact entry. A late response cannot discard a newer token.
   if (response.status === 401 && access && tokens.get(access.fingerprint) === access.credential) tokens.delete(access.fingerprint);
   if (!response.ok) failure("GoogleChatDeliveryFailed", `${access ? "Google Chat DM-Versand" : "Google Chat Versand"} fehlgeschlagen: ${response.status}`);
@@ -124,10 +131,11 @@ export async function authorizeGoogleChat(input: GoogleChatDeliveryInput): Promi
       const body = JSON.stringify(message);
       const token = await accessToken(configuration);
       const assertAdmission = await reassertDeliveryAdmission();
-      requireCurrentBot(configuration);
-      if (Date.now() >= token.expiresAt) failure("GoogleChatCredentialExpired", "Google Chat Token ist abgelaufen.");
-      assertAdmission();
-      await dispatch(`https://chat.googleapis.com/v1/${target}/messages`, body, { credential: token, fingerprint: configuration.fingerprint });
+      await dispatch(`https://chat.googleapis.com/v1/${target}/messages`, body, () => {
+        requireCurrentBot(configuration);
+        if (Date.now() >= token.expiresAt) failure("GoogleChatCredentialExpired", "Google Chat Token ist abgelaufen.");
+        assertAdmission();
+      }, { credential: token, fingerprint: configuration.fingerprint });
     } } };
   }
   if (input.action === "google-chat.webhook.deliver" && input.credential.kind === "google-chat-webhook") {
@@ -135,9 +143,10 @@ export async function authorizeGoogleChat(input: GoogleChatDeliveryInput): Promi
     return { ok: true, chat: { send: async message => {
       const body = JSON.stringify(message);
       const assertAdmission = await reassertDeliveryAdmission();
-      requireCurrentWebhook(target);
-      assertAdmission();
-      await dispatch(target, body);
+      await dispatch(target, body, () => {
+        requireCurrentWebhook(target);
+        assertAdmission();
+      });
     } } };
   }
   return failure("GoogleChatCredentialDenied", "Keine Berechtigung für diese Google-Chat-Aktion.");

@@ -57,3 +57,12 @@ test("current-week publication guidance has a live thirty-day update, matching s
   assert.equal(screenshot.readUInt32BE(20), update.slides[0].image.height);
   assert.equal(productUpdateSelection.selectActiveProductUpdates([update], new Date("2026-11-15T00:00:00Z")).length, 0);
 });
+
+test("a scheduled update enters both the gallery and the unseen queue on its UTC release day", () => {
+  const update = { id: "scheduled", releasedAt: "2026-12-24", expiresAt: "2027-01-23" };
+  const before = new Date("2026-12-23T23:59:59.999Z");
+  const release = new Date("2026-12-24T00:00:00Z");
+  assert.deepEqual(productUpdateSelection.selectActiveProductUpdates([update], before), []);
+  assert.deepEqual(productUpdateSelection.selectUnseenProductUpdates([update], [], before), []);
+  assert.deepEqual(productUpdateSelection.selectUnseenProductUpdates([update], [], release), [update]);
+});

@@ -7,6 +7,12 @@ const projectFieldContext = await importTestModule("src/lib/github-sync/project-
 function projectValidationData(overrides = {}) {
   return {
     organization: {
+      issueFields: {
+        nodes: [
+          { name: "Priority", dataType: "SINGLE_SELECT" },
+          { name: "Target date", dataType: "DATE" },
+        ],
+      },
       projectV2: {
         id: "project-21",
         number: 21,
@@ -23,15 +29,9 @@ function projectValidationData(overrides = {}) {
         },
         fields: {
           nodes: [
-            { name: "Status", dataType: "SINGLE_SELECT" },
-            { name: "Sprint", dataType: "ITERATION" },
+            { name: "Status", dataType: "SINGLE_SELECT", options: ["Backlog", "Todo", "In Progress", "Blocked", "Done"].map((name) => ({ name })) },
             { name: "Workstream", dataType: "SINGLE_SELECT" },
-            { name: "Estimate hours", dataType: "NUMBER" },
             { name: "Evidence URL", dataType: "TEXT" },
-            { name: "Priority", dataType: "SINGLE_SELECT" },
-            { name: "Effort", dataType: "SINGLE_SELECT" },
-            { name: "Start date", dataType: "DATE" },
-            { name: "Target date", dataType: "DATE" },
           ],
         },
         ...overrides,
@@ -40,26 +40,7 @@ function projectValidationData(overrides = {}) {
   };
 }
 
-const projectConfig = {
-  FOUNDEROPS_GITHUB_PROJECT_FIELDS: [
-    { name: "Status", dataType: "SINGLE_SELECT" },
-    { name: "Sprint", dataType: "ITERATION" },
-    { name: "Workstream", dataType: "SINGLE_SELECT" },
-    { name: "Estimate hours", dataType: "NUMBER" },
-    { name: "Evidence URL", dataType: "TEXT" },
-    { name: "Priority", dataType: "SINGLE_SELECT" },
-    { name: "Effort", dataType: "SINGLE_SELECT" },
-    { name: "Start date", dataType: "DATE" },
-    { name: "Target date", dataType: "DATE" },
-  ],
-  FOUNDEROPS_GITHUB_REPOSITORIES: [
-    "findmydoc-platform/management",
-    "findmydoc-platform/website",
-    "findmydoc-platform/clinic-dashboard",
-  ],
-  validGitHubProjectOwner: (value) => typeof value === "string" && Boolean(value),
-  validGitHubProjectNumber: (value) => Number.isInteger(value) && value > 0,
-};
+const projectConfig = await importTestModule("src/lib/github-project-config.ts");
 
 test("GitHub Project validation requires all repositories and expected field types", async () => {
   const loadValidation = (data) => importTestModule("src/lib/github-project.ts", {
@@ -70,6 +51,11 @@ test("GitHub Project validation requires all repositories and expected field typ
   const result = await githubProject.validateFounderOpsGitHubProject("findmydoc-platform", 21, "token");
   assert.equal(result.id, "project-21");
   assert.equal(result.repositories.length, 3);
+
+  const withoutBacklog = projectValidationData();
+  withoutBacklog.organization.projectV2.fields.nodes[0].options.shift();
+  const invalidConfig = await loadValidation(withoutBacklog);
+  await assert.rejects(() => invalidConfig.validateFounderOpsGitHubProject("findmydoc-platform", 21, "token"), /Backlog/);
 
   const missingRepository = await loadValidation(projectValidationData({
     repositories: {

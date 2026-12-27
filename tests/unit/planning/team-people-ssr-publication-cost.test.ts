@@ -38,8 +38,8 @@ for (const boundary of ["current", "source", "actor", "deadline"] as const) {
     const directoryEntered = new Promise<void>(resolve => { enterDirectory = resolve; });
     const headerGate = new Promise<void>(resolve => { releaseHeader = resolve; });
     const people = [
-      { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", github_login: "", focus: "", weekly_capacity: 40 },
-      { id: "synthetic-founder", name: "Synthetic Founder", platform_role: "founder", org_role: "Operations", github_login: "", focus: "Delivery", weekly_capacity: 37 },
+      { id: "synthetic-profile", name: "Synthetic CEO", platform_role: "ceo", org_role: "CEO", github_login: "", focus: "" },
+      { id: "synthetic-founder", name: "Synthetic Founder", platform_role: "founder", org_role: "Operations", github_login: "", focus: "Delivery" },
     ];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init), url = new URL(request.url);
@@ -88,11 +88,11 @@ for (const boundary of ["current", "source", "actor", "deadline"] as const) {
       expect(page.props.initialCurrentProfile).toMatchObject({ id: "synthetic-profile", platformRole: "ceo" });
       expect(page.props.initialData.profiles).toHaveLength(2);
       expect(page.props.initialData.profiles.find((person: { id: string }) => person.id === "synthetic-founder")).toMatchObject({
-        name: "Synthetic Founder", orgRole: "Operations", weeklyCapacity: 37, focus: "Delivery",
-        persistenceBasis: { platform_role: "founder", org_role: "Operations", weekly_capacity: 37 },
+        name: "Synthetic Founder", orgRole: "Operations", focus: "Delivery",
+        persistenceBasis: { platform_role: "founder", org_role: "Operations" },
       });
       expect(page.props.initialData.tasks).toEqual([]);
-      expect(page.props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete", tasks: "partial" }, readAuthority: { deadline: expiry * 1000 } });
+      expect(page.props.initialWorkspaceRead).toMatchObject({ workspace: "team", scopeRevision: "42", coverage: { profiles: "complete" }, readAuthority: { deadline: expiry * 1000 } });
       const delivery = Children.toArray(page.props.children).find(child => isValidElement(child) && child.type === PlanningServerHeaderSlots);
       if (!isValidElement<{ read: PlanningServerHeaderRead; results: Record<PlanningServerHeaderSlot, Promise<PlanningServerHeaderResult>> }>(delivery)) throw new Error("Reserved Header delivery missing");
       expect(delivery.props.read).toMatchObject({ userId: page.props.initialWorkspaceRead.session.userId, sessionRevision: page.props.initialWorkspaceRead.session.revision, deadline: expiry * 1000 });

@@ -1,3 +1,4 @@
+import { emptyBoardSelection } from "../../helpers/empty-board-selection.mjs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { administratorProtocol } from "../../helpers/administrator-protocol.mjs";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
@@ -37,6 +38,8 @@ beforeEach(() => {
     if (url.hostname === "sts.googleapis.com") return Response.json({ access_token: "synthetic-exchange" });
     if (url.hostname === "iamcredentials.googleapis.com") return Response.json({ accessToken: "synthetic-directory", expireTime: new Date(Date.now() + 3600000).toISOString() });
     if (url.hostname === "admin.googleapis.com") return Response.json({ isMember: state.member ?? true });
+    if (name === "planning_board_publication_context") return Response.json({ profile_id: state.profileId, platform_role: protocol.state.role, source_revision: "42" });
+    if (name === "planning_deliverable_selection") return Response.json(emptyBoardSelection());
     if (url.pathname === "/rest/v1/rpc/planning_workspace_snapshot") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", scope_revision: "42" });
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/")) return Response.json([], { headers: { "content-range": "*/0" } });
     return fallback(request);
@@ -112,12 +115,11 @@ test.each(["ceo", "founder", "deputy", "viewer"])("%s retains Board reads and li
   expect(result.ok).toBe(true);
   expect((await result.planning.loadBoard()).status).toBe("ready");
   expect(names().filter(name => name === "workspace_calendar_entry")).toHaveLength(1);
-  expect(names().filter(name => name === "current_authenticated_profile")).toHaveLength(13);
-  expect(names().filter(name => name === "workspace_dispatch_prepare")).toHaveLength(13);
-  expect(names().filter(name => name === "workspace_release_permit")).toHaveLength(13);
-  expect(names().filter(name => name === "user")).toHaveLength(15);
-  expect(names().filter(name => name === "planning_workspace_snapshot")).toHaveLength(2);
-  for (const request of requests.filter(request => request.name === "current_authenticated_profile")) {
+  expect(names().filter(name => name === "planning_deliverable_selection")).toHaveLength(1);
+  expect(names().filter(name => name === "planning_board_publication_context")).toHaveLength(2);
+  expect(names().filter(name => name === "planning_workspace_snapshot")).toHaveLength(0);
+  expect(names().filter(name => name === "workspace_release_permit")).toHaveLength(names().filter(name => name === "workspace_dispatch_prepare").length);
+  for (const request of requests.filter(request => ["current_authenticated_profile", "planning_board_publication_context"].includes(request.name))) {
     expect(request.headers.get("x-founderops-workspace-permit")).toBeTruthy();
     expect(request.headers.get("authorization")).toBe(protocol.request().headers.get("authorization"));
   }
@@ -318,7 +320,7 @@ test("server Calendar and Board settle while Quick Links remains held, preservin
     expect(request.headers.get("authorization") === protocol.request().headers.get("authorization")).toBe(true);
     expect(request.headers.has("x-founderops-workspace-permit")).toBe(true);
   }
-  expect(names().filter(name => name === "workspace_release_permit").length).toBe(names().filter(name => name === "current_authenticated_profile").length);
+  expect(names().filter(name => name === "workspace_release_permit").length).toBe(names().filter(name => name === "workspace_dispatch_prepare").length);
 });
 
 test("revoked server Header admission returns sanitized independent errors without optional data dispatch", async () => {

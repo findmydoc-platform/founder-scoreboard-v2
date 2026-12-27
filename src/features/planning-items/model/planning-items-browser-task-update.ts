@@ -1,32 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { apiError } from "@/lib/api-response";
 import { requirePlanningContext, requirePlanningJsonContext } from "@/features/planning/server/planning-api-context";
-import type { TaskUpdatePayload } from "@/features/tasks/model/task-mutation-contract";
-import { taskAuditActionFromMessage } from "@/features/tasks/model/task-comment-timeline-policy";
+import { parseTaskUpdatePayload } from "@/features/tasks/model/task-mutation-contract";
 import { rejectClientGitHubSyncStatusUpdate } from "@/features/tasks/model/task-route-update-helpers";
-import {
-  isPlanningReviewRequestPayload, parsePlanningReviewRequestPayload,
-  planningReviewActivitiesFromResult, planningReviewError, planningReviewTaskFromResult,
-  requestPlanningReviewCommand,
-} from "./planning-items-review";
 import {
   changePlanningParentCommand, isPlanningTaskReparentPayload,
   parsePlanningTaskReparentPayload, planningReparentError, planningReparentTaskFromResult,
 } from "./planning-items-reparent";
 import { auditRequestMetadata } from "@/lib/api-input";
-import { mentionedProfileIds } from "@/lib/mentions";
 import {
   emptyEpicDeleteCommand, emptyEpicDeleteError, parseEmptyEpicDeletePayload,
 } from "./planning-items-empty-epic-delete";
-
-const taskUpdatePayloadFields = new Set<keyof TaskUpdatePayload>([
-  "expectedSprintUpdatedAt", "expectedUpdatedAt", "title", "description", "status", "ownerId", "reviewOwnerProfileId",
-  "priority", "problemStatement", "intendedOutcome", "scopeConstraints", "acceptanceCriteria",
-  "evidenceRequired", "definitionOfDone", "fixedDate", "dependsOn",
-  "evidenceLink", "evidenceLinks", "evidenceExceptionNote", "note", "reviewStatus", "scorePoints", "scoreFinal",
-  "sprintId", "parentTaskId", "targetDate", "strategy", "raciAssignments", "selfDodChecked",
-  "selfEvidenceChecked", "selfDocumentedChecked", "selfBlockersChecked",
-]);
 
 export async function handleBrowserTaskUpdate(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -34,51 +18,12 @@ export async function handleBrowserTaskUpdate(request: NextRequest, context: { p
   if (!apiContext.ok) return apiContext.response;
   const { permission, planning } = apiContext;
   const operationalCorrection = permission.authority?.capabilities.operationalCorrection === true;
-  const rawPayload = await request.json() as unknown;
-  if (!rawPayload || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
-    return apiError("Aufgabenänderung ist ungültig.", 400);
-  }
+  const rawPayload: unknown = await request.json().catch(() => undefined);
   const githubSyncStatusGuard = rejectClientGitHubSyncStatusUpdate(rawPayload);
   if (!githubSyncStatusGuard.ok) return apiError(githubSyncStatusGuard.error, githubSyncStatusGuard.status);
-  const unknownField = Object.keys(rawPayload).find((field) => !taskUpdatePayloadFields.has(field as keyof TaskUpdatePayload));
-  if (unknownField) return apiError(`Unbekanntes Feld: ${unknownField}.`, 400);
-  const payload = { ...rawPayload } as TaskUpdatePayload;
-  if (isPlanningReviewRequestPayload(rawPayload)) {
-    if (operationalCorrection) return apiError("Adminzugang darf keine Reviews starten oder finalisieren.", 403);
-    const parsed = parsePlanningReviewRequestPayload(rawPayload);
-    if (!parsed.ok) return apiError(parsed.error, parsed.status);
-    const { data: profiles, error: profilesError } = await planning.readMentionProfiles();
-    if (profilesError) return apiError("Erwähnungen konnten nicht aufgelöst werden.", 500);
-    const mentionRecipientProfileIds = mentionedProfileIds(
-      parsed.value.evidenceExceptionNote,
-      (profiles || []).map((profile) => ({ id: profile.id, name: profile.name, githubLogin: profile.github_login })),
-    );
-    const metadata = auditRequestMetadata(request);
-    const result = await planning.runReview({
-      command: requestPlanningReviewCommand(id, { ...parsed.value, mentionRecipientProfileIds }),
-      requestMetadata: {
-        requestIp: metadata.request_ip || undefined,
-        userAgent: metadata.user_agent || undefined,
-      },
-    });
-    if (!result.ok) {
-      const mapped = planningReviewError(result.error, "request");
-      return NextResponse.json({ error: mapped.message, ...(result.error.code === "conflict" && result.error.reason === "revision" ? { conflictReason: "revision" } : {}) }, { status: mapped.status });
-    }
-    const task = planningReviewTaskFromResult(result);
-    if (result.status !== "committed" || !task) return apiError("Aufgabe konnte nicht gespeichert werden.", 500);
-    const activities = planningReviewActivitiesFromResult(result).map((activity) => ({
-      id: activity.id,
-      taskId: activity.taskId,
-      action: taskAuditActionFromMessage(activity.message),
-      actorProfileId: permission.profile?.id || "",
-      message: activity.message,
-      beforeData: null,
-      afterData: { message: activity.message },
-      createdAt: activity.createdAt,
-    })).filter((activity) => activity.action);
-    return NextResponse.json({ ok: true, activities, task });
-  }
+  const parsedUpdate = parseTaskUpdatePayload(rawPayload);
+  if (!parsedUpdate.ok) return apiError(parsedUpdate.error, 400);
+  const { payload } = parsedUpdate;
   if (isPlanningTaskReparentPayload(rawPayload)) {
     if (operationalCorrection) return apiError("Adminzugang darf keine Parent-Zuordnung umgehen.", 403);
     const parsed = parsePlanningTaskReparentPayload(rawPayload);
@@ -99,8 +44,10 @@ export async function handleBrowserTaskUpdate(request: NextRequest, context: { p
         id,
         parentTaskId: task.parentTaskId || "",
         parentApprovalStatus: task.parentApprovalStatus ?? null,
-        approvalStatus: task.approvalStatus ?? null,
-        approvalRevision: Number(task.approvalRevision || 1),
+        ...(task.taskType === "initiative" ? {
+          approvalStatus: task.approvalStatus,
+          approvalRevision: task.approvalRevision,
+        } : {}),
         githubIssueSyncStatus: task.githubIssueSyncStatus || "not_synced",
         githubIssueSyncError: task.githubIssueSyncError || "",
         updatedAt: task.updatedAt,

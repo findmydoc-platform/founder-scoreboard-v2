@@ -3,6 +3,7 @@ import {
   TEAM_PLANNING_ITEM_SCOPES,
   type TeamPlanningItemScope,
 } from "@/features/planning-items/model/planning-items-contract";
+import { COMPLETION_EVIDENCE_REQUIRED_MESSAGE } from "@/features/planning-items/model/planning-item-domain";
 import { authorizeCredentialAction } from "@/lib/credentials";
 import type { PersonalPlanningCredentialResult } from "@/lib/credentials/types";
 
@@ -91,10 +92,9 @@ function publicCommitError(error: unknown, fallbackError: string, operation?: Pl
   if (code === "P0002") return planningItemsError("Planungselement wurde nicht gefunden.", 404);
   if (code === "P0003") return planningItemsError(operation === "planningItems.approve" && error instanceof Error ? error.message : "Idempotency-Key wurde mit anderen Daten wiederverwendet.", 409);
   if (code === "P0020") return planningItemsError("Idempotency-Key wurde mit anderen Daten wiederverwendet.", 409);
-  if (code === "P0009") return planningItemsError("Planungselement ist durch ein Review geschützt.", 409);
   if (code === "23514") return planningItemsError(operation === "planningItems.approve" && error instanceof Error ? error.message : "Planungselement erfüllt die erforderlichen Bedingungen nicht.", 409);
-  if (["P0008", "P0010"].includes(code)) return planningItemsError("Statusübergang ist wegen eines zwischenzeitlich geänderten Planungs- oder Review-Zustands nicht mehr zulässig.", 409);
-  if (code === "P0017") return planningItemsError("Ergänze vor der Review-Anfrage einen Evidence-Link oder dokumentiere das Ergebnis ohne Link.", 409);
+  if (["P0008", "P0009", "P0010"].includes(code)) return planningItemsError("Planungselement kann im aktuellen Zustand nicht geändert werden.", 409);
+  if (code === "P0017") return planningItemsError(COMPLETION_EVIDENCE_REQUIRED_MESSAGE, 409, { code: "COMPLETION_EVIDENCE_REQUIRED" });
   if (code === "P0004") {
     return planningItemsTokenInactiveError();
   }

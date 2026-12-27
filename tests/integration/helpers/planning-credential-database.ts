@@ -43,7 +43,8 @@ async function createFixture(mode: "legacy" | "linking") {
     const profileIds = Object.values(actors).map(actor => actor.profileId), userIds = Object.values(actors).map(actor => actor.userId);
     try {
       await db.query("delete from public.notification_events where actor_profile_id=any($1) or recipient_profile_id=any($1)", [profileIds]);
-      await db.query("delete from public.audit_log where actor_profile_id=any($1)", [profileIds]);
+      // Completion receipts are immutable. Removing the fixture profiles detaches their actor IDs.
+      await db.query("delete from public.audit_log where actor_profile_id=any($1) and action <> 'planning_item.completed'", [profileIds]);
       await db.query("select set_config('founderops.trash_lifecycle_write','on',false)");
       await db.query("delete from public.tasks where id like $1", [`${prefix}%`]);
       // API-created IDs and detached lifecycle rows share this fixture's unique UUID namespace.

@@ -25,7 +25,7 @@ type Context = {
 function upsert<T>(values: T[], saved: T, same: (item: T) => boolean) {
   return values.some(same) ? values.map(item => same(item) ? saved : item) : [...values, saved];
 }
-const governanceFields = ["platformRole", "orgRole", "weeklyCapacity", "deputyFor", "deputyActiveFrom", "deputyActiveUntil"] as const;
+const governanceFields = ["platformRole", "orgRole", "deputyFor", "deputyActiveFrom", "deputyActiveUntil"] as const;
 
 export function createProfileSettingsState(context: Context) {
   const ceoDemotions = new Map<string, Set<string>>();

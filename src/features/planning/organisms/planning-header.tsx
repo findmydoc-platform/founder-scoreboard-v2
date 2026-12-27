@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { RefreshCw, X } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
 import { ApplicationHeader } from "@/features/application-shell/organisms/application-header";
@@ -35,8 +35,8 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
     planningRemoteChangesAvailable, planningRemoteChangesRefreshing, refreshPlanningRemoteChanges,
     planningRemoteChangesUnverified, checkForPlanningRemoteChanges,
     saveError, setDevProfileId, setGithubSyncQueueOpen, setMobileNavOpen,
-    setStatusGuardNotice, setStatusGuardTaskId, signIn, signOut,
-    statusGuardNotice, toggleFocusMode, workspace,
+    signIn, signOut,
+    toggleFocusMode, workspace,
   } = controller;
   const githubSyncQueue = projectGitHubSyncQueue(data.tasks, data.taskComments);
   const availableTestProfiles = devRoleSwitchAvailable ? testProfilePersonas(data.profiles, devProfileId) : [];
@@ -49,7 +49,7 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
 
   return <>
     <ApplicationHeader
-      area={{ title: workspace === "planning" ? "Planung" : workspaceLabels[workspace], description: workspaceDescriptions[workspace], supportingContext: workspace === "planning" ? `${data.project.name} · ${data.project.range}` : undefined }}
+      area={{ title: workspaceLabels[workspace], description: workspaceDescriptions[workspace], supportingContext: workspace === "planning" ? `${data.project.name} · ${data.project.range}` : undefined }}
       navigation={{ mobileNavOpen, openMobileNav: () => setMobileNavOpen(true), navigate: href => router.push(href) }}
       lifecycle={{
         planningState: controller.planningState,
@@ -116,21 +116,13 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
             </div>
           )}
           {saveError && (
-            <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 lg:px-6">
+            <div role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 lg:px-6">
               {saveError}
             </div>
           )}
           {authNotice && (
             <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800 lg:px-6">
               {authNotice}
-            </div>
-          )}
-          {statusGuardNotice && (
-            <div className="flex items-start justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 lg:px-6">
-              <span>{statusGuardNotice}</span>
-              <button type="button" onClick={() => { setStatusGuardNotice(""); setStatusGuardTaskId(null); }} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-amber-700 hover:bg-amber-100" aria-label="Hinweis schließen">
-                <X size={14} />
-              </button>
             </div>
           )}
         </>

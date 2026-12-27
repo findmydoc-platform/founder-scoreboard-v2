@@ -6,7 +6,7 @@ import type { Profile } from "@/lib/types";
 import { TaskCommentThread } from "./task-comment-thread";
 
 const task = taskDetailStoryTask({ id: "reload-comment-task", title: "Reload recovery" });
-const profile: Profile = { id: "reload-author", name: "Author", platformRole: "ceo", orgRole: "CEO", githubLogin: "author", weeklyCapacity: 40 };
+const profile: Profile = { id: "reload-author", name: "Author", platformRole: "ceo", orgRole: "CEO", githubLogin: "author" };
 
 // A real HTTP boundary permits browser acceptance checks to hold POST across a full reload.
 function ReloadRecoveryFixture() {

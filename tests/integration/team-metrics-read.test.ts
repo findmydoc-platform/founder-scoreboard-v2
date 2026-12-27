@@ -5,32 +5,30 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 import { planningWorkspaceModelToPlanningShellState } from "@/features/planning-items/model/planning-shell-projection";
 import { teamMemberStats } from "@/features/team/model/team-profile-view-model";
 
-test("Team aggregates retain complete association, open-priority and all-hours scopes beyond the provider page", () => withPlanningCredentialDatabase(async f => {
-  const target = f.actors.other.profileId, foreign = f.actors.founder.profileId, sprint = `${f.prefix}-historical-sprint`;
+test("Team aggregates retain complete association, open and high-priority counts beyond the provider page", () => withPlanningCredentialDatabase(async f => {
+  const target = f.actors.other.profileId, foreign = f.actors.founder.profileId;
   // Equal display names cannot override distinct assignee/owner identities.
   await f.db.query("update public.profiles set name='Shared metric display name' where id=any($1)", [[target, foreign]]);
   const id = (index: number) => `${f.prefix}-metric-${String(index).padStart(4, "0")}`;
-  await f.db.query(`insert into public.sprints(id,project_id,name,status,start_date,end_date)
-    values($1,'findmydoc-founder-execution','Historical metric scope','planning','2020-01-06','2020-01-10')`, [sprint]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,estimate_hours,sprint_id)
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
     select $1||'-metric-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Associated metric work '||n,'deliverable',$2,
-      'Offen','P2','approved',$3,$3,2,case when n=1008 then $4 else null end
-    from generate_series(1,1008) n`, [f.prefix, f.initiativeId, target, sprint]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,estimate_hours,sprint_id)
-    values($1||'-metric-proposal','findmydoc-founder-execution','Associated proposal','deliverable',$2,'Offen','P0','proposed',$3,$3,3,null),
-      ($1||'-metric-done','findmydoc-founder-execution','Completed associated work','deliverable',$2,'Erledigt','P1','approved',$3,$3,5,null),
-      ($1||'-metric-child','findmydoc-founder-execution','Associated Sub-Issue','sub_issue',$5,'Offen','P1',null,$3,$3,7,null),
-      ($1||'-metric-owner','findmydoc-founder-execution','Owner fallback','deliverable',$2,'Offen','P0','approved',$3,null,11,null),
-      ($1||'-metric-foreign','findmydoc-founder-execution','Foreign assignee takes precedence','deliverable',$2,'Offen','P0','approved',$3,$4,13,null),
-      ($1||'-metric-old-done','findmydoc-founder-execution','Completed historical Sprint work','deliverable',$2,'Erledigt','P0','approved',$3,$3,17,$6)`,
-  [f.prefix, f.initiativeId, target, foreign, id(1), sprint]);
+      'Offen','P2','approved',$3,$3,case when n=1008 then 'board' else 'backlog' end
+    from generate_series(1,1008) n`, [f.prefix, f.initiativeId, target]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
+    values($1||'-metric-priority','findmydoc-founder-execution','Associated priority','deliverable',$2,'Offen','P0','approved',$3,$3,'board'),
+      ($1||'-metric-done','findmydoc-founder-execution','Completed associated work','deliverable',$2,'Erledigt','P1','approved',$3,$3,'board'),
+      ($1||'-metric-child','findmydoc-founder-execution','Associated Sub-Issue','sub_issue',$5,'Offen','P1',null,$3,$3,null),
+      ($1||'-metric-owner','findmydoc-founder-execution','Owner fallback','deliverable',$2,'Offen','P0','approved',$3,null,'backlog'),
+      ($1||'-metric-foreign','findmydoc-founder-execution','Foreign assignee takes precedence','deliverable',$2,'Offen','P0','approved',$3,$4,'board'),
+      ($1||'-metric-old-done','findmydoc-founder-execution','Completed priority work','deliverable',$2,'Erledigt','P0','approved',$3,$3,'board')`,
+  [f.prefix, f.initiativeId, target, foreign, id(1)]);
 
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,estimate_hours)
-    values($1,'findmydoc-founder-execution','No association','deliverable',$2,'Offen','P0','approved',null,null,19)`, [f.prefix+'-metric-unassigned',f.initiativeId]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,assignee,placement)
+    values($1,'findmydoc-founder-execution','No association','deliverable',$2,'Offen','P0','approved',null,null,'backlog')`, [f.prefix+'-metric-unassigned',f.initiativeId]);
 
   const { createCompletePlanningReference } = await importTestModule("tests/helpers/complete-planning-reference.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, query: { view: "complete" } });
+  const reference = await createCompletePlanningReference(client).load({ authorized: true, actorProfileId: f.actors.ceo.profileId, complete: true });
   expect(reference.status).toBe("ready");
   if (reference.status !== "ready") throw new Error("Complete Team metric reference unavailable");
   expect(reference.model.coverage?.items).toBe("complete");
@@ -40,14 +38,13 @@ test("Team aggregates retain complete association, open-priority and all-hours s
   const foreignTask = data.tasks.find(task => task.id === `${f.prefix}-metric-foreign`)!;
   expect(foreignTask).toMatchObject({ assigneeId: foreign, ownerId: target, assignee: profile.name });
   expect(data.tasks.find(task => task.id === `${f.prefix}-metric-unassigned`)).toMatchObject({ assigneeId: "", assignee: "", ownerId: "", owner: "" });
-  const expected = { openTasks: 1011, highPriorityTasks: 3, loadHours: 2059 };
+  const expected = { openTasks: 1011, highPriorityTasks: 3 };
   expect(teamMemberStats(data.tasks, profile)).toEqual(expected);
-  expect(data.tasks.find(task => task.id === id(1008))?.sprintId).toBe(sprint);
-  expect(data.sprints.find(value => value.id === sprint)?.endDate).toBe("2020-01-10");
-  expect(data.tasks.find(task => task.id === `${f.prefix}-metric-proposal`)?.approvalStatus).toBe("proposed");
+  expect(data.tasks.find(task => task.id === id(1008))?.placement).toBe("board");
+  expect(data.tasks.find(task => task.id === `${f.prefix}-metric-priority`)?.priority).toBe("P0");
   expect(data.tasks.find(task => task.id === `${f.prefix}-metric-child`)?.taskType).toBe("sub_issue");
-  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === foreign)!)).toEqual({ openTasks: 2, highPriorityTasks: 1, loadHours: 13 });
-  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === f.actors.ceo.profileId)!)).toEqual({ openTasks: 1, highPriorityTasks: 0, loadHours: 0 });
+  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === foreign)!)).toEqual({ openTasks: 2, highPriorityTasks: 1 });
+  expect(teamMemberStats(data.tasks, data.profiles.find(person => person.id === f.actors.ceo.profileId)!)).toEqual({ openTasks: 1, highPriorityTasks: 0 });
 
   const { GET } = await importTestModule("src/app/api/team-data/route.ts", { "server-only": {} });
   const before = f.observed.length;
@@ -80,7 +77,7 @@ test("Team metrics preserve mapped read roles and deny unmapped, unauthenticated
     expect(body.readAuthority.userId).toBe(f.actors[actor].userId);
     expect(body.readAuthority.deadline).toBeGreaterThan(Date.now());
     expect(body.model.coverage).toBe("complete");
-    expect(body.model.metricsByProfileId[f.actors.other.profileId]).toEqual({ openTasks: 0, highPriorityTasks: 0, loadHours: 0 });
+    expect(body.model.metricsByProfileId[f.actors.other.profileId]).toEqual({ openTasks: 0, highPriorityTasks: 0 });
   }
   const unmapped = await GET(f.request("unmapped", "/api/team-data?area=metrics"));
   expect(unmapped.status).toBe(403); expect(await unmapped.json()).not.toHaveProperty("model");
@@ -105,7 +102,7 @@ for (const boundary of ["role", "revocation", "source", "deadline"] as const) te
         changed = true;
         if (boundary === "role") await f.db.query("update public.profiles set platform_role='viewer' where id=$1", [f.actors.founder.profileId]);
         if (boundary === "revocation") await f.db.query("delete from auth.sessions where id=$1", [f.actors.founder.sessionId]);
-        if (boundary === "source") await f.db.query("update public.tasks set estimate_hours=9 where id=$1", [f.initiativeId]);
+        if (boundary === "source") await f.db.query("update public.tasks set priority=case when priority='P0' then 'P2' else 'P0' end where id=$1", [f.initiativeId]);
         if (boundary === "deadline") {
           const claims = JSON.parse(Buffer.from(f.actors.founder.token.split(".")[1], "base64url").toString());
           Date.now = () => claims.exp * 1000 + 1;

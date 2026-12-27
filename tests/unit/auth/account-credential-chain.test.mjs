@@ -124,7 +124,7 @@ it("binds CEO governance to its original target and excludes technical identity 
   expect(permission.ok).toBe(true);
   const result = await permission.account.updateGovernance({ platform_role: "founder", weekly_capacity: 31, github_login: "excluded", auth_user_id: "excluded" }, {});
   expect(result.error).toBeNull();
-  expect(protocol.calls).toEqual([{ name: "update_profile_governance_transaction", body: { p_profile_id: "bound-target", p_profile_patch: { platform_role: "founder", weekly_capacity: 31 }, p_request_ip: null, p_user_agent: null } }]);
+  expect(protocol.calls).toEqual([{ name: "update_profile_governance_transaction", body: { p_profile_id: "bound-target", p_profile_patch: { platform_role: "founder" }, p_request_ip: null, p_user_agent: null } }]);
 });
 
 it("keeps notification preference authority owner-bound with its exact channel and conflict key", async () => {
@@ -283,6 +283,30 @@ it("keeps settings original UI absence and event values distinct from defaults",
   expect(response.status).toBe(200);
   expect(requests[0].body.p_profile_patch).toEqual({ _expected: expected });
   expect(requests[0].body.p_notification_events).toEqual({ "task.blocker_reported": false });
+});
+
+it.each([{ weeklyCapacity: 30 }, { weekly_capacity: 30 }, { uiPreferences: { defaultWorkspace: "backlog" } },
+  { uiPreferences: { defaultWorkspace: "planning" }, expected: { profile: {}, ui: { default_workspace: "planning", default_task_view: "table", planning_filters: {}, expanded_item_ids: [null] } } },
+])("rejects unauthorized fields and preferences lacking the comparison basis before mutation", async payload => {
+  const { PATCH } = await importTestModule("src/app/api/profile-settings/route.ts", { "server-only": {} });
+  const response = await PATCH(protocol.request("/api/profile-settings", "PATCH", payload));
+  expect(response.status).toBe(400);
+  expect(requests).toHaveLength(0);
+});
+
+it("compares the original stored preferences and accepts only active display settings", async () => {
+  const { PATCH } = await importTestModule("src/app/api/profile-settings/route.ts", { "server-only": {} });
+  const basis = { default_workspace: "reviews", default_task_view: "table", planning_filters: { initiativeId: "previous", sprintId: "retired", status: "Review" }, expanded_item_ids: ["historical"] };
+  const response = await PATCH(protocol.request("/api/profile-settings", "PATCH", {
+    uiPreferences: { defaultWorkspace: "backlog", planningFilters: { query: "Neue Suche", initiativeId: "current", status: "Review", sprintId: "retired", quick: ["week", "mine"] }, defaultTaskView: "gantt", expandedInitiativeIds: ["must-not-write"] },
+    expected: { profile: {}, ui: basis, events: {} },
+  }));
+  expect(response.status).toBe(200);
+  expect(requests[0].body.p_profile_patch._expected.ui).toEqual(basis);
+  expect(requests[0].body.p_ui_preferences).toEqual({
+    default_workspace: "backlog", default_task_view: "board", expanded_item_ids: ["historical"],
+    planning_filters: { query: "Neue Suche", assignee: "Alle", status: "Alle", priority: "Alle", initiativeId: "current", workstream: "Alle", risk: "Alle", quick: ["mine"], targetFrom: "", targetTo: "" },
+  });
 });
 
 it("identifies an original settings comparison conflict without reporting a color collision", async () => {

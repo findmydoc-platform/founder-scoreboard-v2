@@ -43,9 +43,8 @@ export const Checked: Story = {
     labels: {
       profiles: [{ id: "person-id", name: "Mara" }],
       tasks: [{ id: "initiative-id", title: "Neue Kundensuche" }],
-      sprints: [{ id: "sprint-id", name: "Sprint Oktober" }],
     },
-    saves: [{ ...meta.args.saves[0], submitted: { title: "Mein abgesendeter Titel", assigneeId: "person-id", parentTaskId: "initiative-id", sprintId: "sprint-id", reviewStatus: "requested" }, checkStatus: "checked", serverTask: { ...task, assigneeId: "person-id", parentTaskId: "initiative-id", sprintId: "sprint-id", reviewStatus: "requested" } }],
+    saves: [{ ...meta.args.saves[0], submitted: { title: "Mein abgesendeter Titel", assigneeId: "person-id", parentTaskId: "initiative-id" }, checkStatus: "checked", serverTask: { ...task, assigneeId: "person-id", parentTaskId: "initiative-id" } }],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -54,21 +53,17 @@ export const Checked: Story = {
     const current = within(canvasElement.querySelector("details[open]") as HTMLElement);
     await expect(current.getByText("Mara", { selector: "dd" })).toBeVisible();
     await expect(current.getByText("Neue Kundensuche", { selector: "dd" })).toBeVisible();
-    await expect(current.getByText("Sprint Oktober", { selector: "dd" })).toBeVisible();
-    await expect(current.getByText("Review angefragt", { selector: "dd" })).toBeVisible();
     await expect(canvasElement).not.toHaveTextContent("person-id");
-    await expect(canvasElement).not.toHaveTextContent("sprint-id");
     await expect(canvasElement).not.toHaveTextContent("initiative-id");
     await expect(canvas.getByText(/Ob die Änderung vollständig gespeichert wurde, bleibt unklar/)).toBeVisible();
   },
 };
 export const MissingNamesKeepReferenceIdsHidden: Story = {
-  args: { saves: [{ ...meta.args.saves[0], submitted: { assigneeId: "missing-person", sprintId: "missing-sprint", parentTaskId: "missing-parent" } }] },
+  args: { saves: [{ ...meta.args.saves[0], submitted: { assigneeId: "missing-person", parentTaskId: "missing-parent" } }] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByText("Abgesendete Eingaben anzeigen"));
     await expect(canvas.getByText("Person nicht verfügbar")).toBeVisible();
-    await expect(canvas.getByText("Sprint nicht verfügbar")).toBeVisible();
     await expect(canvas.getByText("Aufgabe nicht verfügbar")).toBeVisible();
     await expect(canvasElement).not.toHaveTextContent("missing-");
   },

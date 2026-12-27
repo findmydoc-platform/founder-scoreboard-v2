@@ -67,20 +67,19 @@ async function projectIssue(sourceTask) {
   return { body: createdBody, labels: createdLabels };
 }
 
-test("github issue body does not reuse definition of done as acceptance criteria", async () => {
-  const { body } = await projectIssue(task());
-
-  assert.match(body, /## Acceptance Criteria\n_Nicht gesetzt\._/);
-  assert.match(body, /## Definition of Done\n- Document the result/);
-  assert.equal(body.match(/Document the result/g)?.length, 1);
-  assert.ok(body.indexOf("## Acceptance Criteria") < body.indexOf("## Definition of Done"));
-});
-
-test("github issue body keeps explicit acceptance criteria and definition of done separate", async () => {
-  const { body } = await projectIssue(task({ acceptanceCriteria: "User sees the saved result" }));
-
+test("GitHub body preserves all manual evidence links and the five brief fields", async () => {
+  const { body } = await projectIssue(task({
+    description: "Existing free text",
+    evidenceLinks: ["https://example.com/first", "https://example.com/second"],
+    acceptanceCriteria: "User sees the saved result",
+  }));
+  assert.match(body, /## Context\nExisting free text/);
+  assert.match(body, /## Problem Statement\nProblem/);
+  assert.match(body, /## Intended Outcome\nOutcome/);
+  assert.match(body, /## Scope & Constraints\n- Constraint/);
   assert.match(body, /## Acceptance Criteria\n- User sees the saved result/);
-  assert.match(body, /## Definition of Done\n- Document the result/);
+  assert.match(body, /## Evidence\n- https:\/\/example.com\/first\n- https:\/\/example.com\/second/);
+  assert.doesNotMatch(body, /Evidence Required|Definition of Done|Document the result/);
 });
 
 test("Sub-Issue GitHub projection contains only optional context and the FounderOps source", async () => {
@@ -100,7 +99,7 @@ test("Sub-Issue GitHub projection contains only optional context and the Founder
       priority: "P0",
     }));
 
-    assert.match(body, /^## Context\nCoordinate the rollout window\.\n\n---\nSource: \[FounderOps\]\(https:\/\/founder-ops\.findmydoc\.eu\/tasks\/task-body-sections\)\./);
+    assert.match(body, /## Context\nCoordinate the rollout window\.\n\n---\nSource: \[FounderOps\]\(https:\/\/founder-ops\.findmydoc\.eu\/tasks\/task-body-sections\)\./);
     assert.match(body, /<!-- founderops-task-id:task-body-sections -->$/);
     assert.doesNotMatch(body, /Problem Statement|Acceptance Criteria|Evidence Required|Definition of Done/);
     assert.deepEqual(labels, ["task", "sub-issue"]);
@@ -122,13 +121,12 @@ test("Sub-Issue GitHub projection writes every populated optional work-brief sec
     definitionOfDone: "Legacy completion",
   }));
 
-  assert.match(body, /^## Context\nLegacy problem/);
+  assert.match(body, /## Context\nLegacy problem/);
   assert.match(body, /## Problem Statement\nLegacy problem/);
   assert.match(body, /## Intended Outcome\nLegacy outcome/);
   assert.match(body, /## Scope & Constraints\n- Legacy scope/);
   assert.match(body, /## Acceptance Criteria\n- Legacy acceptance/);
-  assert.match(body, /## Evidence Required\nLegacy evidence/);
-  assert.match(body, /## Definition of Done\n- Legacy completion/);
+  assert.doesNotMatch(body, /Evidence Required|Definition of Done|Legacy evidence|Legacy completion/);
   assert.match(body, /<!-- founderops-task-id:task-body-sections -->$/);
 });
 
@@ -144,7 +142,7 @@ test("Sub-Issue GitHub projection omits empty optional work-brief sections", asy
     definitionOfDone: "",
   }));
 
-  assert.match(body, /^## Problem Statement\nOnly this problem is useful\./);
+  assert.match(body, /## Problem Statement\nOnly this problem is useful\./);
   assert.doesNotMatch(body, /## Context|## Intended Outcome|## Scope & Constraints|## Acceptance Criteria|## Evidence Required|## Definition of Done/);
   assert.doesNotMatch(body, /_Nicht gesetzt\._/);
 });
@@ -162,7 +160,7 @@ test("preserved Sub-Issue body is validated with its appended marker before PATC
       githubRequest: async () => { throw new Error("Unexpected request"); },
       githubJson: async (_url, options) => {
         if (options.method) { writes += 1; throw new Error("Unexpected mutation"); }
-        return { number: 42, title: "[Sub-Issue] Existing", labels: [], html_url: "https://github.com/findmydoc-platform/management/issues/42", body: "x".repeat(65_536) };
+        return { number: 42, title: "[Sub-Issue] Existing", labels: [], html_url: "https://github.com/findmydoc-platform/management/issues/42", body: `${"x".repeat(65_536)}\n<!-- founderops-task-id:task-body-sections -->` };
       },
     },
   });

@@ -51,7 +51,7 @@ export function canWithdrawPlanningRoot(
   profile?: PlanningTrashPermissionProfile | null,
   unrestricted = false,
 ) {
-  if (!isWithdrawableApprovalStatus(root.approvalStatus)) return false;
+  if (root.rootType !== "initiative" || !isWithdrawableApprovalStatus(root.approvalStatus)) return false;
   if (unrestricted) return true;
   if (!profile) return false;
   return isOperationalLeadRole(profile.platformRole) || Boolean(root.proposedById && root.proposedById === profile.id);

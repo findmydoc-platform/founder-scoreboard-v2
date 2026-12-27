@@ -53,7 +53,8 @@ for (const source of [
   "client.rpc('planning_table_risks');",
   "client.rpc('planning_initiative_candidates');",
   "client.rpc('planning_item_candidates');",
-  "client.rpc('planning_detail_source');",
+  "client.rpc('planning_detail_source');", "client.rpc('planning_task_timeline');",
+  "client.from('planning_visible_external_comments').select('id');",
   "client.rpc('planning_deliverable_review_basis');",
   "client.rpc('planning_sprint_assessment_snapshot');", "client.rpc('planning_sprint_assessment_publication_context');",
   "client.rpc('planning_sprint_completion_snapshot');", "client.rpc('planning_sprint_completion_publication_context');",
@@ -92,7 +93,7 @@ test("the scoped Notification reference reader is allowed while a neighboring fu
   });
 });
 
-for (const operation of ["planning_deliverable_query_plan", "planning_deliverable_column", "planning_deliverable_query_basis", "planning_deliverable_summaries", "planning_table_risks", "planning_board_publication_context", "planning_detail_source", "planning_detail_publication_context"])
+for (const operation of ["planning_deliverable_query_plan", "planning_deliverable_column", "planning_deliverable_query_basis", "planning_deliverable_summaries", "planning_table_risks", "planning_board_publication_context", "planning_detail_source", "planning_detail_publication_context", "planning_task_timeline", "preview_planning_delivery_evidence"])
   test(`only the exact accounted ${operation} expression is allowed`, () => {
     const source = `client.rpc('${operation}', { p_actor_profile_id: actor });`;
     fixture({ "src/adapter.ts": source }, root => {

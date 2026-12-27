@@ -1,13 +1,12 @@
-import type { LinkedPullRequest, Profile, Task, TaskReview } from "./types";
-import type { DbPlanningItemRaciAssignment, DbPlanningItemStrategy, DbTask, DbTaskLink, DbTaskReview } from "./planning-row-types";
+import type { LinkedPullRequest, Profile, Task } from "./types";
+import type { DbPlanningItemRaciAssignment, DbPlanningItemStrategy, DbTask, DbTaskLink } from "./planning-row-types";
 import { profileNameById } from "./planning-profile-mappers";
-import { normalizeSubIssueStatus } from "./status";
+import { normalizeDeliveryStatus } from "./status";
 
 export type TaskRowForMapping = Partial<DbTask>;
 type TaskProfileLookup = Profile[] | Map<string, string>;
 
 type MapTaskRowOptions = {
-  defaultSprintId?: string;
   taskLinks?: DbTaskLink[];
   strategy?: DbPlanningItemStrategy;
   raciAssignments?: DbPlanningItemRaciAssignment[];
@@ -80,16 +79,18 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
     : "deliverable";
   const isStrategic = taskType === "epic" || taskType === "initiative";
   const isDeliverable = taskType === "deliverable";
-  const approvalStatus = taskType === "epic" || taskType === "sub_issue"
+  const placement = isDeliverable && !row.trashed_at && (row.placement === "backlog" || row.placement === "board")
+    ? row.placement
+    : undefined;
+  const approvalStatus = taskType !== "initiative"
     ? null
     : row.approval_status || "proposed";
   const taskLinks = taskLinkProjection(row, options.taskLinks);
   const evidenceLinks = isStrategic ? [] : taskLinks.evidenceLinks;
-  // Sub-Issue evidence remains on its source; review and scoring stay
-  // Deliverable-only concerns.
+
   const linkedPullRequests = isStrategic ? [] : taskLinks.linkedPullRequests;
-  const status = taskType === "sub_issue"
-    ? normalizeSubIssueStatus(row.status || "Offen")
+  const status = !isStrategic
+    ? normalizeDeliveryStatus(row.status || "Offen")
     : row.status || "Offen";
   const description = taskType === "sub_issue" && !row.description?.trim()
     ? row.problem_statement || ""
@@ -115,9 +116,6 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
     intendedOutcome: row.intended_outcome || "",
     scopeConstraints: row.scope_constraints || "",
     acceptanceCriteria: row.acceptance_criteria || "",
-    evidenceRequired: row.evidence_required || "",
-    dodTemplateVersion: isDeliverable ? row.dod_template_version || "founder-deliverable-v2" : "",
-    definitionOfDone: row.definition_of_done || "",
     dependsOn: row.task_dependencies?.map((item) => item.note).join("; ") || "",
     evidenceLink: isStrategic ? "" : evidenceLinks[0] || row.evidence_link || "",
     evidenceLinks,
@@ -126,14 +124,6 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
     issueUrl: row.issue_url || "",
     note: row.task_notes?.note || "",
     watched: Boolean(row.watched),
-    hours: row.estimate_hours || 0,
-    sprintId: isDeliverable ? row.sprint_id || options.defaultSprintId || "" : "",
-    reviewStatus: isDeliverable ? row.review_status || "not_requested" : "not_requested",
-    reviewOwnerProfileId: isDeliverable ? row.review_owner_profile_id || "" : "",
-    reviewRequestedAt: isDeliverable ? row.review_requested_at || "" : "",
-    reviewEvidenceExceptionNote: isDeliverable ? row.review_evidence_exception_note || "" : "",
-    scorePoints: isDeliverable ? row.score_points || 0 : 0,
-    scoreFinal: isDeliverable && Boolean(row.score_final),
     githubRepo: isStrategic ? "" : row.github_repo || "findmydoc-platform/management",
     githubIssueNumber: isStrategic ? null : row.github_issue_number ?? null,
     githubIssueUrl: isStrategic ? "" : row.github_issue_url || row.issue_url || "",
@@ -141,6 +131,7 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
     githubIssueLastSyncedAt: isStrategic ? "" : row.github_issue_last_synced_at || "",
     githubIssueSyncError: isStrategic ? "" : row.github_issue_sync_error || "",
     taskType,
+    ...(placement ? { placement } : {}),
     parentTaskId: row.parent_task_id || "",
     strategy: taskType === "initiative" ? {
       goal: options.strategy?.goal || "",
@@ -155,24 +146,15 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
       }))
       : [],
     approvalStatus,
-    approvalRevision: Number(row.approval_revision || 1),
-    proposedById: row.proposed_by || "",
-    proposedAt: row.proposed_at || "",
-    decidedById: row.decided_by || "",
-    decidedAt: row.decided_at || "",
-    decisionNote: row.decision_note || "",
+    ...(taskType === "initiative" ? {
+      approvalRevision: Number(row.approval_revision || 1),
+      proposedById: row.proposed_by || "",
+      proposedAt: row.proposed_at || "",
+      decidedById: row.decided_by || "",
+      decidedAt: row.decided_at || "",
+      decisionNote: row.decision_note || "",
+    } : {}),
     parentApprovalStatus: null,
-    scoreRelevant: isDeliverable && approvalStatus === "approved" && row.score_relevant !== false,
-    originalSprintId: isDeliverable ? row.original_sprint_id || "" : "",
-    carriedFromTaskId: isDeliverable ? row.carried_from_task_id || "" : "",
-    carriedFromSprintId: isDeliverable ? row.carried_from_sprint_id || "" : "",
-    carryoverReason: isDeliverable ? row.carryover_reason || "" : "",
-    carryoverCount: isDeliverable ? row.carryover_count || 0 : 0,
-    sprintOutcome: isDeliverable ? row.sprint_outcome || "" : "",
-    selfDodChecked: isDeliverable && Boolean(row.self_dod_checked),
-    selfEvidenceChecked: isDeliverable && Boolean(row.self_evidence_checked),
-    selfDocumentedChecked: isDeliverable && Boolean(row.self_documented_checked),
-    selfBlockersChecked: isDeliverable && Boolean(row.self_blockers_checked),
     updatedAt: row.updated_at || "",
     createdAt: row.created_at || "",
     trashedAt: row.trashed_at || "",
@@ -190,26 +172,7 @@ export function mapTask(
   row: DbTask,
   profiles: Profile[],
   taskLinks: DbTaskLink[] = [],
-  options: Omit<MapTaskRowOptions, "defaultSprintId" | "taskLinks"> = {},
+  options: Omit<MapTaskRowOptions, "taskLinks"> = {},
 ): Task {
-  return mapTaskRow(row, profiles, { defaultSprintId: "sprint-1", taskLinks, ...options });
-}
-
-export function mapTaskReview(row: DbTaskReview): TaskReview {
-  const delivery = Array.isArray(row.task_review_github_deliveries)
-    ? row.task_review_github_deliveries[0]
-    : row.task_review_github_deliveries;
-  return {
-    id: row.id,
-    taskId: row.task_id,
-    sprintId: row.sprint_id || "",
-    reviewerProfileId: row.reviewer_profile_id || "",
-    decision: row.decision,
-    points: Number(row.points || 0),
-    comment: row.comment || "",
-    checklist: row.checklist || {},
-    githubDeliveryStatus: delivery?.status as TaskReview["githubDeliveryStatus"],
-    githubCommentUrl: delivery?.github_comment_url || "",
-    createdAt: row.created_at,
-  };
+  return mapTaskRow(row, profiles, { taskLinks, ...options });
 }

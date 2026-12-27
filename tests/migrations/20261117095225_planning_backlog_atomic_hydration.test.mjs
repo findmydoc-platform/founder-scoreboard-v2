@@ -1,7 +1,27 @@
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
-import { taskRowColumns } from "../../src/lib/planning-row-types.ts";
 import { applyMigration, resetLocalDatabaseTo, withLocalDatabase } from "./helpers/migration-test-harness.mjs";
+
+// This RPC predates Kanban placement and still returns Sprint, Review and scoring fields.
+const historicalTaskColumns = [
+  "id", "sort_order", "title", "description", "status", "priority",
+  "owner", "assignee", "created_by", "workstream", "target_date", "fixed_date",
+  "problem_statement", "intended_outcome", "scope_constraints", "acceptance_criteria",
+  "evidence_required", "dod_template_version", "definition_of_done", "evidence_link",
+  "issue_number", "issue_url", "watched", "estimate_hours", "sprint_id",
+  "review_status", "review_owner_profile_id", "review_requested_at", "review_evidence_exception_note",
+  "score_points", "score_final", "github_repo", "github_issue_number", "github_issue_url",
+  "github_issue_sync_status", "github_issue_last_synced_at", "github_issue_sync_error",
+  "task_type", "parent_task_id", "approval_status", "approval_revision",
+  "proposed_by", "proposed_at", "decided_by", "decided_at", "decision_note",
+  "trashed_at", "trashed_by", "trash_reason", "trash_cause", "purge_after",
+  "trash_root_type", "trash_root_id", "trash_revision", "score_relevant",
+  "original_sprint_id", "carried_from_task_id", "carried_from_sprint_id",
+  "carryover_reason", "carryover_count", "sprint_outcome", "self_dod_checked",
+  "self_evidence_checked", "self_documented_checked", "self_blockers_checked",
+  "updated_at", "created_at",
+];
+
 it("preserves version 70 records and selected receipts while adding only bounded existing hydration fields", { timeout: 120000 }, async () => {
   await resetLocalDatabaseTo("20261117081756");
   await withLocalDatabase(async client => {
@@ -20,7 +40,7 @@ it("preserves version 70 records and selected receipts while adding only bounded
     expect(await records()).toEqual(before);const current=await read();
     for(const key of Object.keys(old).filter(key=>key!=='observed_at'))expect(current[key]).toEqual(old[key]);
     expect(current.hydrated_items.map(row=>row.id)).toEqual([...old.item_ids,...old.context_ids]);
-    for(const row of current.hydrated_items)expect(Object.keys(row).sort()).toEqual([...taskRowColumns,'task_dependencies','task_notes'].sort());
+    for(const row of current.hydrated_items)expect(Object.keys(row).sort()).toEqual([...historicalTaskColumns,'task_dependencies','task_notes'].sort());
     expect(current.hydrated_items.find(row=>row.id==='atomic-open').task_dependencies).toEqual([{note:'Existing dependency'}]);
     expect(current.hydrated_items.find(row=>row.id==='atomic-open').task_notes).toEqual({note:'Existing private note'});
     expect(current.hydrated_people.map(row=>row.id)).toEqual(['atomic-founder']);

@@ -34,7 +34,7 @@ function configurationFingerprint() {
 }
 const settingsFields = new Set(["focus", "profile_color", "profile_color_duplicate_mode", "notifications_enabled"]);
 const uiFields = new Set(["default_workspace", "default_task_view", "planning_filters", "expanded_item_ids"]);
-const governanceFields = new Set(["platform_role", "org_role", "deputy_for", "deputy_active_from", "deputy_active_until", "weekly_capacity"]);
+const governanceFields = new Set(["platform_role", "org_role", "deputy_for", "deputy_active_from", "deputy_active_until"]);
 const notificationTypes = new Set<string>(googleChatDigestEventTypes);
 const previewExtensions: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 const pick = (value: object, fields: Set<string>) => Object.fromEntries(Object.entries(value).filter(([key]) => fields.has(key)));
@@ -179,7 +179,7 @@ export async function authorizeAccount(input: AccountCredentialInput) {
         assertCurrent();
         const [headerData, people] = await Promise.all([
           loadPlanningHeaderData(strictService, { currentProfileId: profile?.id || null, platformRole: profile?.platformRole || null, slots: options?.headerSlots, sharedSlotLoaders: planningHeaderSlotLoaders(strictService) }),
-          strictService.from("profiles").select("id,name,platform_role,org_role,github_login,weekly_capacity,profile_color", { count: "exact" }).order("id").limit(1000),
+          strictService.from("profiles").select("id,name,platform_role,org_role,github_login,profile_color", { count: "exact" }).order("id").limit(1000),
         ]);
         assertCurrent();
         const calendarProfiles = people.error || !Array.isArray(people.data) || people.count !== people.data.length
@@ -302,10 +302,13 @@ export async function authorizeAccount(input: AccountCredentialInput) {
       await service.from("audit_log").insert({ actor_profile_id: profile.id, action: "notification_preference.update", entity_type: "notification_preference", entity_id: `${snapshot.profileId}:${snapshot.eventType}`, after_data: { profile_id: snapshot.profileId, channel: "google_chat", event_type: snapshot.eventType, enabled: snapshot.enabled }, request_ip: snapshot.metadata.request_ip || null, user_agent: snapshot.metadata.user_agent || null });
       return { data: result.data, error: null };
     },
-    async updateGovernance(patch: Record<string, string | number | null>, metadata: { request_ip?: string | null; user_agent?: string | null }, expected?: Record<string, unknown>) {
+    async updateGovernance(patch: Record<string, string | null>, metadata: { request_ip?: string | null; user_agent?: string | null }, expected?: Record<string, unknown>) {
       const snapshot = structuredClone({ patch, metadata, expected });
       if (action !== "account.governance.update" || !userData) return { data: null, error: { code: "42501", message: "Nur der CEO kann fachliche Rollen verwalten." } };
       const cleanPatch = pick(snapshot.patch, governanceFields);
+      if (!Object.keys(cleanPatch).length) {
+        return { data: null, error: { code: "22023", message: "Ungültige Felder für die Profiländerung." } };
+      }
       const basis = governancePreconditions(snapshot.expected, cleanPatch);
       if (!basis.ok) return { data: null, error: { code: "22023", message: "Ungültige Vergleichswerte für die Profiländerung." } };
       return await userData.rpc("update_profile_governance_transaction", {

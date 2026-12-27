@@ -21,7 +21,7 @@ export type ProjectsFilterViewModel = {
 };
 
 export type ProjectsRiskFilter = "all" | "blocked" | "critical" | "github";
-export type ProjectsSort = "title" | "owner" | "status" | "priority" | "hours" | "date";
+export type ProjectsSort = "title" | "owner" | "status" | "priority" | "date";
 export type ProjectsTableFilters = {
   query: string;
   owner: string;
@@ -108,7 +108,6 @@ export function buildProjectsFilterViewModel({
     if (filters.sort === "owner") comparison = (left.assignee || "").localeCompare(right.assignee || "", "de");
     else if (filters.sort === "status") comparison = normalizeStatus(left.status).localeCompare(normalizeStatus(right.status), "de");
     else if (filters.sort === "priority") comparison = (priorityRank[left.priority] ?? 9) - (priorityRank[right.priority] ?? 9);
-    else if (filters.sort === "hours") comparison = left.hours - right.hours;
     else if (filters.sort === "date") comparison = (left.fixedDate || "").localeCompare(right.fixedDate || "");
     else comparison = left.title.localeCompare(right.title, "de");
     return direction * (comparison || left.order - right.order);

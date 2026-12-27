@@ -21,10 +21,11 @@ import {
   priorityOptions,
   relatedTaskOptions,
   taskRelationTypeOptions,
-  taskStatusOptions,
 } from "@/features/tasks/model/task-form-options";
 import { allowedGitHubRepositories, defaultGitHubRepository } from "@/lib/github-repositories";
 import { taskAssigneeOptions } from "@/lib/display";
+import { isOperationalLeadRole } from "@/lib/platform";
+import { evidenceLinkFields, normalizeEvidenceLinkList } from "@/features/tasks/model/task-evidence-links";
 import type { PlanningShellState, Profile, TaskRelationType, TaskStatus, TaskType } from "@/lib/types";
 import { initiativePlanningItems } from "@/features/planning/model/planning-app-model";
 import { UiDateField, UiSelectField } from "@/shared/atoms/form-controls";
@@ -39,7 +40,7 @@ export type NewTaskDraft = {
   intendedOutcome: string;
   scopeConstraints: string;
   acceptanceCriteria: string;
-  evidenceRequired: string;
+  evidenceLinks: string[];
   taskType: TaskType;
   parentTaskId: string;
   assignee: string;
@@ -48,11 +49,8 @@ export type NewTaskDraft = {
   workstream: string;
   fixedDate: string;
   targetDate: string;
-  hours: number;
-  definitionOfDone: string;
   createGitHubIssue: boolean;
   githubRepo: string;
-  approveNow: boolean;
   relationType: TaskRelationType;
   relatedTaskId: string;
   relationNote: string;
@@ -63,7 +61,7 @@ export type NewTaskCreateCallbacks = {
 };
 
 type DraftSetter = Dispatch<SetStateAction<NewTaskDraft>>;
-type TaskDialogData = Pick<PlanningShellState, "profiles" | "sprints" | "tasks">;
+type TaskDialogData = Pick<PlanningShellState, "profiles" | "tasks">;
 
 function SectionHeading({ children, accent = false }: { children: string; accent?: boolean }) {
   return (
@@ -130,36 +128,40 @@ function TaskBriefFields({ draft, profiles, setDraft, compact = false }: { draft
           placeholder="Ein Kriterium pro Zeile. Nur messbare Punkte, die zuständige Personen beeinflussen können."
         />
       </UiField>
-      <UiField>
-        Nachweis
-        <TaskMentionTextArea profiles={profiles}
-          value={draft.evidenceRequired}
-          onValueChange={(value) => setDraft((current) => ({ ...current, evidenceRequired: value }))}
-          minHeight={textAreaHeight}
-          inputPadding="md"
-          leading="relaxed"
-          placeholder="Welcher Nachweis muss am Ende verlinkt oder kommentiert sein?"
-        />
-      </UiField>
-      <UiField>
-        Qualitätsstandard
-        <TaskMentionTextArea profiles={profiles}
-          value={draft.definitionOfDone}
-          onValueChange={(value) => setDraft((current) => ({ ...current, definitionOfDone: value }))}
-          minHeight={textAreaHeight}
-          inputPadding="md"
-          leading="relaxed"
-          placeholder="Welche Qualität muss vor Abschluss erreicht sein?"
-        />
-      </UiField>
     </div>
   );
 }
 
-function ResponsibilityFields({ accent = false, draft, data, setDraft }: { accent?: boolean; draft: NewTaskDraft; data: TaskDialogData; setDraft: DraftSetter }) {
+function EvidenceFields({ draft, setDraft }: { draft: NewTaskDraft; setDraft: DraftSetter }) {
+  const links = evidenceLinkFields(draft.evidenceLinks);
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-2 text-sm font-semibold text-slate-950">Nachweis-Links (optional)</legend>
+      {links.map((value, index) => (
+        <UiTextInput
+          key={index}
+          aria-label={`Nachweis-Link ${index + 1}`}
+          inputMode="url"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={value}
+          placeholder="https://…"
+          className="h-11 w-full min-w-0"
+          onChange={(event) => {
+            const next = [...links];
+            next[index] = event.target.value;
+            setDraft((current) => ({ ...current, evidenceLinks: next }));
+          }}
+        />
+      ))}
+    </fieldset>
+  );
+}
+
+function ResponsibilityFields({ canSetPriority, draft, data, setDraft }: { canSetPriority: boolean; draft: NewTaskDraft; data: TaskDialogData; setDraft: DraftSetter }) {
   return (
     <section className="grid gap-3">
-      <SectionHeading accent={accent}>Verantwortung</SectionHeading>
+      <SectionHeading>Verantwortung</SectionHeading>
       <div className="grid gap-3 sm:grid-cols-2">
         <UiSelectField
           label="Zuständig"
@@ -167,12 +169,14 @@ function ResponsibilityFields({ accent = false, draft, data, setDraft }: { accen
           onChange={(value) => setDraft((current) => ({ ...current, assignee: value }))}
           options={taskAssigneeOptions(draft.taskType, data.profiles)}
         />
-        <UiSelectField
-          label="Priorität"
-          value={draft.priority}
-          onChange={(value) => setDraft((current) => ({ ...current, priority: value }))}
-          options={priorityOptions}
-        />
+        {canSetPriority ? (
+          <UiSelectField
+            label="Priorität"
+            value={draft.priority}
+            onChange={(value) => setDraft((current) => ({ ...current, priority: value }))}
+            options={priorityOptions}
+          />
+        ) : null}
       </div>
     </section>
   );
@@ -182,29 +186,6 @@ function PlanningFields({ accent = false, draft, setDraft }: { accent?: boolean;
   return (
     <section className="grid gap-3">
       <SectionHeading accent={accent}>Planung</SectionHeading>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <UiSelectField
-          label="Status"
-          value={draft.status}
-          onChange={(value) => setDraft((current) => ({ ...current, status: value }))}
-          options={taskStatusOptions}
-        />
-        <UiField>
-          Aufwand
-          <div className="relative">
-            <UiTextInput
-              type="number"
-              min={0}
-              max={200}
-              value={draft.hours}
-              onChange={(event) => setDraft((current) => ({ ...current, hours: Number(event.target.value) }))}
-              className="w-full pr-8"
-              textTone="muted"
-            />
-            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-xs font-normal text-slate-400">h</span>
-          </div>
-        </UiField>
-      </div>
       <UiField>
         Arbeitsbereich
         <UiTextInput
@@ -255,7 +236,7 @@ function RelationshipFields({ accent = false, draft, data, setDraft }: { accent?
 }
 
 function DeliverableForm({
-  canApproveNow,
+  canSetPriority,
   data,
   draft,
   onTitleBlur,
@@ -263,7 +244,7 @@ function DeliverableForm({
   titleError,
   titleValidationId,
 }: {
-  canApproveNow: boolean;
+  canSetPriority: boolean;
   data: TaskDialogData;
   draft: NewTaskDraft;
   onTitleBlur: () => void;
@@ -272,21 +253,10 @@ function DeliverableForm({
   titleValidationId: string;
 }) {
   const candidateOwner = usePlanningBusinessState();
-  const initiatives = initiativePlanningItems(data.tasks);
+  const initiatives = initiativePlanningItems(data.tasks).filter((initiative) => initiative.approvalStatus !== "rejected");
   const selectedInitiative = initiatives.find((initiative) => initiative.id === draft.parentTaskId);
   const selectedCandidate = candidateOwner?.candidate(draft.parentTaskId);
-  const initiativeApproved = (selectedCandidate || selectedInitiative)?.approvalStatus === "approved";
-  const githubHelpId = useId();
-
-  const selectInitiative = (parentTaskId: string) => {
-    const nextInitiative = candidateOwner?.candidate(parentTaskId) || initiatives.find((initiative) => initiative.id === parentTaskId);
-    setDraft((current) => ({
-      ...current,
-      parentTaskId,
-      approveNow: nextInitiative?.approvalStatus === "approved" ? current.approveNow : false,
-      createGitHubIssue: nextInitiative?.approvalStatus === "approved" ? current.createGitHubIssue : false,
-    }));
-  };
+  const selectInitiative = (parentTaskId: string) => setDraft((current) => ({ ...current, parentTaskId }));
 
   return (
     <div className="grid min-h-0 gap-0 lg:grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)]">
@@ -332,16 +302,17 @@ function DeliverableForm({
             placeholder="Relevante Hinweise, Hintergründe oder Absprachen"
           />
         </UiField>
+        <EvidenceFields draft={draft} setDraft={setDraft} />
       </div>
 
       <div className="grid content-start gap-5 bg-slate-50/40 p-5 sm:p-6">
         <section className="grid gap-3">
           <SectionHeading>Struktur</SectionHeading>
-          {candidateOwner ? <PlanningItemCandidateSelect owner={candidateOwner} value={draft.parentTaskId} selectedContext={selectedInitiative} onChange={selectInitiative} /> : <UiSelectField
+          {candidateOwner ? <PlanningItemCandidateSelect owner={candidateOwner} value={draft.parentTaskId} selectedContext={selectedInitiative} emptyLabel="Ohne Initiative" onChange={selectInitiative} /> : <UiSelectField
             label="Initiative"
             value={draft.parentTaskId}
             onChange={selectInitiative}
-            options={[{ value: "", label: "Ohne Initiative – als Vorschlag" }, ...initiativeOptions(initiatives)]}
+            options={[{ value: "", label: "Ohne Initiative" }, ...initiativeOptions(initiatives)]}
             aria-label="Initiative"
           />}
           {selectedInitiative && (!selectedCandidate || selectedCandidate.updatedAt === selectedInitiative.updatedAt) ? (
@@ -350,33 +321,23 @@ function DeliverableForm({
               <InitiativeRaciList initiative={selectedInitiative} profiles={data.profiles} className="mt-2 grid gap-1 text-xs text-slate-600" />
             </div>
           ) : null}
-          <div className="rounded-md border-b border-slate-200 px-2 py-2 text-xs text-slate-500">
-            <span className="block font-semibold text-slate-600">Sprint</span>
-            <span className="mt-1 block">Nach Freigabe zuweisen</span>
-          </div>
         </section>
 
-        <ResponsibilityFields draft={draft} data={data} setDraft={setDraft} />
+        <ResponsibilityFields canSetPriority={canSetPriority} draft={draft} data={data} setDraft={setDraft} />
         <PlanningFields draft={draft} setDraft={setDraft} />
         <RelationshipFields draft={draft} data={data} setDraft={setDraft} />
 
         <section className="grid gap-3">
-          <SectionHeading>Freigabe &amp; GitHub</SectionHeading>
+          <SectionHeading>GitHub</SectionHeading>
           <label className="flex min-h-11 items-start gap-3 rounded-md border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700">
             <input
               type="checkbox"
               checked={draft.createGitHubIssue}
-              disabled={!draft.approveNow}
-              aria-describedby={githubHelpId}
               onChange={(event) => setDraft((current) => ({ ...current, createGitHubIssue: event.target.checked }))}
               className="mt-0.5 h-4 w-4 rounded border-slate-300"
             />
-            <span>Zusätzlich als GitHub Issue anlegen</span>
+            <span>GitHub-Issue in {defaultGitHubRepository} erstellen</span>
           </label>
-          <p id={githubHelpId} className="text-xs leading-5 text-slate-500">
-            {draft.approveNow ? `GitHub Issue wird in ${defaultGitHubRepository} angelegt.` : "Verfügbar, sobald Erstellen und freigeben ausgewählt ist."}
-          </p>
-          {canApproveNow && !initiativeApproved ? <p className="text-xs font-semibold text-amber-700">Initiative zuerst freigeben</p> : null}
         </section>
       </div>
     </div>
@@ -567,10 +528,6 @@ function SubIssueForm({
         selectClassName="h-11 text-sm"
       />}
 
-      <p className="-mt-2 text-xs leading-5 text-slate-500">
-        Initiative, Epic und Freigabe werden vom Parent-Deliverable übernommen.
-      </p>
-
       <UiField>
         <RequiredLabel>Titel</RequiredLabel>
         <UiTextInput
@@ -611,6 +568,12 @@ function SubIssueForm({
         />
       </UiField>
 
+      <details className="rounded-lg border border-slate-200 p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-950">Aufgabenbrief (optional)</summary>
+        <div className="mt-3"><TaskBriefFields draft={draft} profiles={data.profiles} setDraft={setDraft} compact /></div>
+      </details>
+      <EvidenceFields draft={draft} setDraft={setDraft} />
+
       <div className="grid gap-5 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
         <section className="grid gap-3">
           <SectionHeading>GitHub-Repository</SectionHeading>
@@ -636,7 +599,6 @@ export function NewTaskDialog({
   pending,
   onClose,
   onCreate,
-  canApproveNow = false,
   currentProfileId = "",
   taskLifecycle = [],
   onCheckTaskLifecycle = async () => ({ outcome: "not-pending", readStatus: "not-needed" }),
@@ -646,13 +608,11 @@ export function NewTaskDialog({
   pending: boolean;
   onClose: () => void;
   onCreate: (draft: NewTaskDraft, callbacks?: NewTaskCreateCallbacks) => void;
-  canApproveNow?: boolean;
   currentProfileId?: string;
   taskLifecycle?: readonly PlanningTaskLifecycleView[];
   onCheckTaskLifecycle?: (id: string) => Promise<PlanningTaskSaveCheck>;
 }) {
-  const candidateOwner = usePlanningBusinessState();
-  const initiatives = initiativePlanningItems(data.tasks);
+  const canSetPriority = isOperationalLeadRole(data.profiles.find((profile) => profile.id === currentProfileId)?.platformRole);
   const dialogRef = useModalDialog<HTMLDivElement>({ open: true, onClose, closeDisabled: pending });
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -664,8 +624,6 @@ export function NewTaskDialog({
   const [titleTouched, setTitleTouched] = useState(false);
   const [draft, setDraft] = useState<NewTaskDraft>(() => {
     const fallbackAssignee = currentProfileId || data.profiles[0]?.id || "";
-    const initialInitiativeId = defaults.parentTaskId || initiatives[0]?.id || "";
-    const initialInitiativeApproved = initiatives.find((initiative) => initiative.id === initialInitiativeId)?.approvalStatus === "approved";
     const initialDraft: NewTaskDraft = {
       creationRequestId: defaults.creationRequestId || globalThis.crypto.randomUUID(),
       title: defaults.title || "",
@@ -674,79 +632,34 @@ export function NewTaskDialog({
       intendedOutcome: defaults.intendedOutcome || "",
       scopeConstraints: defaults.scopeConstraints || "",
       acceptanceCriteria: defaults.acceptanceCriteria || "",
-      evidenceRequired: defaults.evidenceRequired || "",
+      evidenceLinks: defaults.evidenceLinks || [],
       taskType: initialTaskType,
-      parentTaskId: defaults.parentTaskId || (initialTaskType === "deliverable" ? initialInitiativeId : ""),
+      parentTaskId: initialTaskType === "epic" ? "" : defaults.parentTaskId || "",
       assignee: defaults.assignee || fallbackAssignee,
-      priority: defaults.priority || "P2",
+      priority: initialTaskType === "sub_issue" || (initialTaskType === "deliverable" && !canSetPriority) ? "P2" : defaults.priority || "P2",
       status: defaults.status || "Offen",
       workstream: defaults.workstream || "",
       fixedDate: defaults.fixedDate || "",
       targetDate: defaults.targetDate || "",
-      hours: defaults.hours || 2,
-      definitionOfDone: defaults.definitionOfDone || "",
-      createGitHubIssue: initialTaskType === "deliverable" && canApproveNow && initialInitiativeApproved && Boolean(defaults.approveNow) && Boolean(defaults.createGitHubIssue),
+      createGitHubIssue: initialTaskType === "deliverable" && Boolean(defaults.createGitHubIssue),
       githubRepo: defaults.githubRepo || defaultGitHubRepository,
-      approveNow: initialTaskType === "deliverable" && canApproveNow && initialInitiativeApproved && Boolean(defaults.approveNow),
       relationType: defaults.relationType || "blocked_by",
       relatedTaskId: defaults.relatedTaskId || "",
       relationNote: defaults.relationNote || "",
     };
 
-    return initialTaskType === "sub_issue"
-      ? withSubIssueParentHierarchy({
-          ...initialDraft,
-          status: "Offen",
-          priority: "P2",
-          workstream: "",
-          fixedDate: "",
-          hours: 0,
-          problemStatement: "",
-          intendedOutcome: "",
-          scopeConstraints: "",
-          acceptanceCriteria: "",
-          evidenceRequired: "",
-          definitionOfDone: "",
-          createGitHubIssue: false,
-          approveNow: false,
-        }, data.tasks, initialDraft.parentTaskId)
-      : initialTaskType === "epic"
-        ? {
-            ...initialDraft,
-            parentTaskId: "",
-            priority: "",
-            fixedDate: "",
-            hours: 0,
-            createGitHubIssue: false,
-            approveNow: false,
-          }
-        : initialTaskType === "initiative"
-          ? {
-            ...initialDraft,
-              fixedDate: "",
-              hours: 0,
-              createGitHubIssue: false,
-              approveNow: false,
-            }
-          : initialDraft;
+    return initialDraft;
   });
 
   const creation = taskLifecycle.find(operation => operation.kind === "create" && operation.id === draft.creationRequestId);
   const creationLocked = Boolean(creation && creation.phase !== "rejected");
-  const selectedInitiative = initiatives.find((initiative) => initiative.id === draft.parentTaskId);
-  const deliverableNeedsStructure = false;
   const subIssueNeedsParent = draft.taskType === "sub_issue" && !draft.parentTaskId;
   const invalidTitle = codepointLength(draft.title.trim()) < 3;
-  const canCreate = !invalidTitle && !deliverableNeedsStructure && !subIssueNeedsParent;
+  const canCreate = !invalidTitle && !subIssueNeedsParent;
   const titleError = taskCreationTitleError(draft.title, titleTouched || submitAttempted);
-  const validationReason = submitAttempted && !invalidTitle
-    ? deliverableNeedsStructure
-      ? "Initiative auswählen."
-      : subIssueNeedsParent
-        ? "Übergeordnetes Deliverable auswählen."
-        : ""
+  const validationReason = submitAttempted && !invalidTitle && subIssueNeedsParent
+    ? "Übergeordnetes Deliverable auswählen."
     : "";
-  const canApproveSelectedInitiative = canApproveNow && (candidateOwner?.candidate(draft.parentTaskId) || selectedInitiative)?.approvalStatus === "approved";
   const title = draft.taskType === "sub_issue"
     ? "Neues Sub-Issue"
     : draft.taskType === "initiative"
@@ -797,8 +710,10 @@ export function NewTaskDialog({
           }
           const lengthErrors = validatePlanningFields({ ...draft, id: "" });
           if (lengthErrors.length) { setSubmitError(lengthErrors[0].message); return; }
+          const evidence = normalizeEvidenceLinkList(draft.evidenceLinks);
+          if (!evidence.ok) { setSubmitError(evidence.error); return; }
           setSubmitError("");
-          onCreate(draft, { onError: setSubmitError });
+          onCreate({ ...draft, evidenceLinks: evidence.links }, { onError: setSubmitError });
         }}
       >
         <header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:px-6">
@@ -851,7 +766,7 @@ export function NewTaskDialog({
               )
               : (
                 <DeliverableForm
-                  canApproveNow={canApproveNow}
+                  canSetPriority={canSetPriority}
                   data={data}
                   draft={draft}
                   onTitleBlur={() => setTitleTouched(true)}
@@ -864,25 +779,6 @@ export function NewTaskDialog({
 
         <footer className="flex flex-col gap-3 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="min-h-5">
-            {draft.taskType === "deliverable" && canApproveNow ? (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <label className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={draft.approveNow}
-                    disabled={!canApproveSelectedInitiative || pending}
-                    onChange={(event) => setDraft((current) => ({
-                      ...current,
-                      approveNow: event.target.checked,
-                      createGitHubIssue: event.target.checked ? current.createGitHubIssue : false,
-                    }))}
-                    className="h-4 w-4 rounded border-slate-300"
-                  />
-                  Erstellen und freigeben
-                </label>
-                {!canApproveSelectedInitiative ? <span className="text-xs font-medium text-amber-700">Initiative zuerst freigeben</span> : null}
-              </div>
-            ) : null}
             {validationReason ? <p aria-live="polite" className="text-xs font-semibold text-amber-700">{validationReason}</p> : null}
           </div>
           <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
@@ -896,9 +792,7 @@ export function NewTaskDialog({
                     ? "Epic erstellen"
                     : draft.taskType === "initiative"
                       ? "Initiative vorschlagen"
-                      : draft.approveNow
-                        ? "Erstellen und freigeben"
-                        : "Deliverable vorschlagen"}
+                      : "Deliverable erstellen"}
             </UiButton>
           </div>
         </footer>

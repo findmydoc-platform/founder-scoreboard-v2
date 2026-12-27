@@ -12,11 +12,11 @@ import {
   type TaskDetailRelationshipRow,
 } from "@/features/tasks/model/task-detail-operational-header-view";
 import { formatDate, taskAssigneeLabel } from "@/lib/display";
-import { priorityBadgeTone } from "@/lib/status";
+import { normalizeDeliveryStatus, priorityBadgeTone } from "@/lib/status";
 import type { Profile, Task, TaskStatus } from "@/lib/types";
 import { CustomDatePicker } from "@/shared/atoms/custom-date-picker";
 import { CustomSelect } from "@/shared/atoms/custom-select";
-import { classNames, UiBadge } from "@/shared/atoms/ui-primitives";
+import { classNames, UiBadge, UiButton } from "@/shared/atoms/ui-primitives";
 
 export type { TaskDetailRelationshipRow } from "@/features/tasks/model/task-detail-operational-header-view";
 
@@ -30,6 +30,10 @@ export type TaskDetailOperationalHeaderProps = {
   childProgress?: { completed: number; total: number } | null;
   statusOptions: TaskStatus[];
   canChangeStatus: boolean;
+  canChangePlacement?: boolean;
+  workflowEditing?: boolean;
+  onStatusChange?: (status: TaskStatus) => void;
+  onPlacementChange?: (placement: "board" | "backlog") => void;
   statusLockedReason?: string;
   canManageTaskMeta: boolean;
   pending?: boolean;
@@ -42,13 +46,11 @@ export type TaskDetailOperationalHeaderProps = {
 };
 
 export type TaskDetailDependencyBandProps = {
-  anchorId?: string;
   blocks: TaskDetailRelationshipRow[];
   className?: string;
   error?: string;
   loading?: boolean;
   onOpenTask: (taskId: string) => void;
-  variant?: "band" | "review";
   waitsOn: TaskDetailRelationshipRow[];
 };
 
@@ -156,77 +158,16 @@ function DependencyBandRow({
   );
 }
 
-function ReviewDependencyList({
-  icon,
-  label,
-  onOpenTask,
-  rows,
-}: {
-  icon: ReactNode;
-  label: string;
-  onOpenTask: (taskId: string) => void;
-  rows: Array<TaskDetailRelationshipRow & { task: Task }>;
-}) {
-  if (!rows.length) return null;
-  return (
-    <div>
-      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-        {icon}
-        <span>{label}</span>
-      </div>
-      <ul className="mt-2 grid gap-2">
-        {rows.map((row) => (
-          <li key={row.relation.id} className="flex min-h-9 items-center rounded-md bg-slate-50 px-3 py-2">
-            <DependencyLinkedTask task={row.task} onOpenTask={onOpenTask} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export function TaskDetailDependencyBand({
-  anchorId,
   blocks,
   className,
   error = "",
   loading = false,
   onOpenTask,
-  variant = "band",
   waitsOn,
 }: TaskDetailDependencyBandProps) {
   const activeWaitsOn = activeTaskDetailDependencyRows(waitsOn);
   const activeBlocks = activeTaskDetailDependencyRows(blocks);
-
-  if (variant === "review") {
-    return (
-      <section id={anchorId} tabIndex={-1} className={classNames("scroll-mt-6 border-b border-slate-100 py-5 outline-none", className)} aria-label="Abhängigkeiten">
-        <h3 className="text-sm font-semibold text-slate-950">Abhängigkeiten</h3>
-        {error ? (
-          <p role="alert" className="mt-2 text-sm font-medium text-red-700">Zusätzliche Item-Daten konnten nicht geladen werden. {error}</p>
-        ) : loading ? (
-          <div className="mt-2 h-12 animate-pulse rounded-md bg-slate-100" aria-label="Abhängigkeiten werden geladen" aria-busy="true" />
-        ) : !activeWaitsOn.length && !activeBlocks.length ? (
-          <p className="mt-2 text-[15px] leading-7 text-slate-500">Keine offene Abhängigkeit erfasst.</p>
-        ) : (
-          <div className="mt-3 grid gap-4">
-            <ReviewDependencyList
-              label="Wartet auf"
-              rows={activeWaitsOn}
-              icon={<Hourglass size={15} aria-hidden="true" />}
-              onOpenTask={onOpenTask}
-            />
-            <ReviewDependencyList
-              label="Andere warten hierauf"
-              rows={activeBlocks}
-              icon={<Flag size={15} aria-hidden="true" />}
-              onOpenTask={onOpenTask}
-            />
-          </div>
-        )}
-      </section>
-    );
-  }
 
   if (error) {
     return (
@@ -288,6 +229,10 @@ export function TaskDetailOperationalHeader({
   childProgress,
   statusOptions,
   canChangeStatus,
+  canChangePlacement,
+  workflowEditing = false,
+  onStatusChange,
+  onPlacementChange,
   statusLockedReason,
   canManageTaskMeta,
   pending = false,
@@ -298,6 +243,10 @@ export function TaskDetailOperationalHeader({
   onUpdate,
   onEditingStart,
 }: TaskDetailOperationalHeaderProps) {
+  const isDeliverable = task.taskType === "deliverable";
+  const isDelivery = isDeliverable || task.taskType === "sub_issue";
+  const status = isDelivery ? normalizeDeliveryStatus(task.status) : task.status;
+  const parked = task.placement === "backlog";
   const generatedTitleId = useId();
   const resolvedTitleId = titleId || generatedTitleId;
   const updatedAt = task.updatedAt ? new Date(task.updatedAt) : null;
@@ -365,16 +314,32 @@ export function TaskDetailOperationalHeader({
         <div className="flex min-h-10 min-w-0 items-center">
           <TaskStatusControl
             onEditingStart={onEditingStart}
-            status={task.status}
-            canChange={canChangeStatus && !pending}
-            lockedReason={pending ? "Änderung wird gespeichert." : statusLockedReason}
+            status={status}
+            canChange={canChangeStatus && !pending && !workflowEditing}
+            lockedReason={pending ? "Änderung wird gespeichert." : workflowEditing ? "Die Übersicht wird bearbeitet." : statusLockedReason}
             showLockedReason={false}
             options={statusOptions}
             selectClassName="h-10 w-36 text-sm"
             compact
-            onChange={(status) => onUpdate({ status })}
+            onChange={onStatusChange || (status => onUpdate({ status }))}
           />
         </div>
+
+        {isDeliverable && task.placement ? (
+          <OperationalFact label="Platzierung" icon={null}>
+            {canChangePlacement && onPlacementChange ? (
+              <UiButton
+                type="button"
+                size="sm"
+                className="min-h-10"
+                disabled={pending || workflowEditing}
+                onClick={() => onPlacementChange(parked ? "board" : "backlog")}
+              >
+                {parked ? "Aufs Board" : "Ins Backlog"}
+              </UiButton>
+            ) : <UiBadge>{parked ? "Backlog" : "Kanban"}</UiBadge>}
+          </OperationalFact>
+        ) : null}
 
         {canManageTaskMeta ? (
           <OperationalFact label="Zuständig" emphasized icon={<UserRound size={16} />}>

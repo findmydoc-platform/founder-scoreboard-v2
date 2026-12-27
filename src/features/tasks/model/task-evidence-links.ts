@@ -1,3 +1,5 @@
+import type { Task } from "@/lib/types";
+
 export const MAX_EVIDENCE_LINKS = 20;
 
 export type EvidenceLinkProvider = "github" | "notion" | "web";
@@ -52,8 +54,49 @@ export function normalizeEvidenceLinkList(value: unknown): EvidenceLinkNormaliza
   return { ok: true, links };
 }
 
+export type StoredTaskEvidenceLink = Readonly<{
+  type: string;
+  url: string;
+  metadata?: unknown;
+}>;
+
+export function storedTaskEvidenceLinkIsValid(link: StoredTaskEvidenceLink) {
+  if (!parseEvidenceUrl(link.url)) return false;
+  if (link.type === "evidence") return true;
+  if (link.type !== "github_pull_request") return false;
+  const metadata = link.metadata && typeof link.metadata === "object" && !Array.isArray(link.metadata)
+    ? link.metadata as Record<string, unknown>
+    : {};
+  const number = typeof metadata.number === "number" || typeof metadata.number === "string" ? Number(metadata.number) : NaN;
+  return typeof metadata.repository === "string"
+    && Boolean(metadata.repository.trim())
+    && Number.isInteger(number)
+    && number > 0
+    && ["open", "merged", "closed"].includes(String(metadata.status || ""));
+}
+
+export function storedTaskEvidenceIsValid(
+  legacyEvidenceLink: string | null | undefined,
+  links: readonly StoredTaskEvidenceLink[],
+) {
+  return Boolean(parseEvidenceUrl(legacyEvidenceLink || ""))
+    || links.some(storedTaskEvidenceLinkIsValid);
+}
+
+export function taskManualEvidenceLinks(task: Pick<Task, "evidenceLinks" | "evidenceLink">) {
+  const links = [...(task.evidenceLinks || []), task.evidenceLink || ""];
+  const distinct = new Map<string, string>();
+  for (const link of links) {
+    const value = link.trim();
+    if (!value) continue;
+    const key = (parseEvidenceUrl(value)?.href || value).toLowerCase();
+    if (!distinct.has(key)) distinct.set(key, value);
+  }
+  return [...distinct.values()];
+}
+
 export function evidenceLinkFields(values: string[]) {
-  const fields = values.slice(0, MAX_EVIDENCE_LINKS);
+  const fields = [...values];
   while (fields.length > 1 && !fields.at(-1)?.trim() && !fields.at(-2)?.trim()) {
     fields.pop();
   }

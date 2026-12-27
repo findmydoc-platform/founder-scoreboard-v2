@@ -23,8 +23,9 @@ export function productUpdateIsActive(
   now = new Date(),
 ) {
   if (update.draft) return false;
+  const releasedAt = new Date(`${update.releasedAt}T00:00:00.000Z`);
   const expiresAt = new Date(`${update.expiresAt}T23:59:59.999Z`);
-  return Number.isFinite(expiresAt.getTime()) && expiresAt >= now;
+  return releasedAt <= now && now <= expiresAt;
 }
 
 export function selectActiveProductUpdates(

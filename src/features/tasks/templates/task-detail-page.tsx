@@ -3,8 +3,6 @@
 import { TaskGitHubSyncNotice } from "@/features/tasks/molecules/task-github-sync-notice";
 import { hasGitHubIssue } from "@/lib/platform";
 
-import { TaskReviewOperationNotice } from "@/features/reviews/molecules/task-review-operation-notice";
-
 import type { User } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -25,7 +23,6 @@ import { safeTaskDetailReturnTo } from "@/features/tasks/model/task-detail-retur
 import { TaskDiscardChangesDialog } from "@/features/tasks/molecules/task-discard-changes-dialog";
 import { TaskGitHubSyncQueue } from "@/features/tasks/organisms/task-github-sync-queue";
 import { TaskDetailSurface } from "@/features/tasks/organisms/task-detail-surface";
-import { clearTaskReviewDraft } from "@/features/reviews/hooks/use-task-review-draft";
 import { taskDetailModelToPlanningShellState } from "@/features/tasks/model/task-detail-planning-shell-projection";
 import { initiativeForPlanningItem } from "@/features/planning/model/planning-app-model";
 import type { TaskDetailModel } from "@/features/tasks/model/task-detail-read-model";
@@ -127,12 +124,6 @@ export function TaskDetailPage({
   const currentInitiative = initiativeForPlanningItem(controller.data.tasks, task);
   const selectedRelations = controller.data.taskRelations.filter((relation) => relation.taskId === task.id || relation.relatedTaskId === task.id);
   const githubSyncQueue = projectGitHubSyncQueue(controller.data.tasks, controller.data.taskComments);
-  const discardChanges = () => {
-    if (task.reviewStatus === "requested") {
-      clearTaskReviewDraft(task.id, task.reviewRequestedAt || "", controller.currentProfile?.id || "");
-    }
-    discardGuard.discard();
-  };
 
   return (
     <PlanningBusinessStateContext.Provider value={controller.planningState}>{children}<main className="app-sidebar-main min-h-screen bg-white text-slate-950">
@@ -172,7 +163,6 @@ export function TaskDetailPage({
 
       <div className="mx-auto max-w-[1392px] px-6 py-6 sm:px-8">
         {controller.planningState.taskGitHubSync(task.id)?<TaskGitHubSyncNotice view={controller.planningState.taskGitHubSync(task.id)!} onCheck={()=>{void controller.planningState.checkTaskGitHubSync(task.id);}} onRetry={()=>controller.syncTaskToGitHub(task,{createIfMissing:!hasGitHubIssue(task)})}/>:null}
-        {controller.planningState.taskReviewOperations(task.id).map(operation=><TaskReviewOperationNotice profiles={controller.data.profiles} key={operation.id} operation={operation} onCheck={id=>{void controller.planningState.checkTaskReview(id);}} />)}
         <TaskDetailSurface
           detailReadMode={detailHydration ? "scoped" : "complete"}
           surface="page"
@@ -180,11 +170,9 @@ export function TaskDetailPage({
           comments={controller.data.taskComments.filter((comment) => comment.taskId === task.id)}
           externalComments={controller.data.taskExternalComments.filter((comment) => comment.taskId === task.id)}
           activities={controller.data.taskActivity.filter((activity) => activity.taskId === task.id)}
-          reviews={controller.data.taskReviews.filter((review) => review.taskId === task.id)}
           blockers={controller.data.taskBlockers.filter((blocker) => blocker.taskId === task.id)}
           subIssues={controller.data.tasks.filter((item) => item.parentTaskId === task.id)}
           teamProfiles={controller.data.profiles}
-          sprints={controller.data.sprints}
           initiative={currentInitiative}
           allTasks={controller.data.tasks}
           relations={selectedRelations}
@@ -236,12 +224,7 @@ export function TaskDetailPage({
           onOpenTask={controller.openTaskPanel}
           onOpenHierarchyTask={(parentTaskId) => router.push(`/tasks/${encodeURIComponent(parentTaskId)}`)}
           onSyncGitHub={(options) => controller.syncTaskToGitHub(task, options)}
-          onReview={controller.reviewTask}
-          onReopenReview={controller.reopenReviewTask}
-          onWithdrawReview={controller.withdrawReviewTask}
-          onWithdraw={(reason) => {
-            if (controller.withdrawTask(task, reason)) router.replace("/planning");
-          }}
+
           onAddRelation={(payload, basis) => controller.addTaskRelation(basis || task, payload)}
           onRemoveRelation={(relation) => controller.removeTaskRelation(task, relation)}
           onDecideApproval={(action, note, basis) => controller.decideTaskApproval(basis || task, action, note)}
@@ -273,7 +256,7 @@ export function TaskDetailPage({
       <TaskDiscardChangesDialog
         open={discardGuard.open}
         busy={discardGuard.busy}
-        onDiscard={discardChanges}
+        onDiscard={discardGuard.discard}
         onKeepEditing={discardGuard.keepEditing}
       />
     </main></PlanningBusinessStateContext.Provider>

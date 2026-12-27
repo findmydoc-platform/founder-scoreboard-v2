@@ -12,7 +12,7 @@ test("Epic discovery orders the complete authorized scope before paging and reso
     from generate_series(1,1008) n`, [f.prefix, search, f.actors.founder.profileId]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
   const client = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const reference = await loadPlanningWorkspaceModel(client, { authorized: true, actorProfileId: f.actors.founder.profileId, query: { view: "complete" } });
+  const reference = await loadPlanningWorkspaceModel(client, { authorized: true, actorProfileId: f.actors.founder.profileId, complete: true });
   expect(reference.status).toBe("ready");
   if (reference.status !== "ready") throw new Error("Complete Epic reference was unavailable");
   const epics = reference.model.items.filter((item: { taskType: string }) => item.taskType === "epic");

@@ -46,9 +46,11 @@ export function useModalDialog<T extends HTMLElement = HTMLElement>({
     const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>(focusableSelector) || [])
       .filter((element) => !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true");
 
-    window.requestAnimationFrame(() => {
-      const preferred = dialog?.querySelector<HTMLElement>("[data-autofocus]");
-      (preferred || focusable()[0] || dialog)?.focus({ preventScroll: true });
+    const initialFocusFrame = window.requestAnimationFrame(() => {
+      if (!dialog?.isConnected || (manageEnvironment && !isTopModal(dialog))) return;
+      if (dialog.contains(document.activeElement)) return;
+      const preferred = dialog.querySelector<HTMLElement>("[data-autofocus]");
+      (preferred || focusable()[0] || dialog).focus({ preventScroll: true });
     });
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -84,6 +86,7 @@ export function useModalDialog<T extends HTMLElement = HTMLElement>({
 
     document.addEventListener("keydown", handleKeyDown, true);
     return () => {
+      window.cancelAnimationFrame(initialFocusFrame);
       document.removeEventListener("keydown", handleKeyDown, true);
       const { nextTopModal, wasTopModal } = dialog && manageEnvironment
         ? unregisterModal(dialog)

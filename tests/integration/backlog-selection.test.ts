@@ -9,17 +9,17 @@ test("selected Backlog searches the full authorized description scope before pag
   await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee)
     select $1||'-selected-deliverable-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Selected Backlog Item '||n,$2,'deliverable',$3,'Offen','P2',n*2,'approved',$4,$4
     from generate_series(1,1008) n`, [f.prefix,query,f.initiativeId,f.actors.founder.profileId]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner)
-    values($1,'findmydoc-founder-execution','Unmatched rank context','Different description','deliverable',$3,'Offen','P2',1,'approved',$4),
-    ($2,'findmydoc-founder-execution','Completed matching history',$5,'deliverable',$3,'Erledigt','P2',0,'approved',$4)`, [`${f.prefix}-rank-decoy`,`${f.prefix}-completed-match`,f.initiativeId,f.actors.founder.profileId,query]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,placement)
+    values($1,'findmydoc-founder-execution','Unmatched rank context','Different description','deliverable',$3,'Offen','P2',1,'approved',$4,'backlog'),
+    ($2,'findmydoc-founder-execution','Completed matching history',$5,'deliverable',$3,'Erledigt','P2',0,'approved',$4,'board')`, [`${f.prefix}-rank-decoy`,`${f.prefix}-completed-match`,f.initiativeId,f.actors.founder.profileId,query]);
   // Context completion occurs after its descendants are created; no parent-lock bypass.
   await f.db.query("update public.tasks set status='Erledigt',updated_at='2000-01-01T00:00:00Z' where id=$1", [epicId]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", {"server-only":{}});
   const client = createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,query:{view:"complete"}});
+  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete Backlog reference was unavailable");
   const filters = {...DEFAULT_BACKLOG_FILTERS,query};
-  const full = buildBacklogTableViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete",people:"complete",sprints:"complete",commitments:"complete"}},filters);
+  const full = buildBacklogTableViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,coverage:{items:"complete",people:"complete"}},filters);
   const expected=Array.from({length:1008},(_,i)=>`${f.prefix}-selected-deliverable-${String(i+1).padStart(4,"0")}`);
   expect(full.visibleItems.map(item=>item.task.id)).toEqual(expected);
   const ranks=Object.fromEntries(full.allItems.map(item=>[item.task.id,item.rank]));
@@ -154,10 +154,10 @@ test("selected Initiative Backlog searches beyond 1000 rows and includes complet
   await f.db.query("update public.tasks set status='Erledigt' where id=$1", [`${f.prefix}-selected-initiative-1008`]);
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", {"server-only":{}});
   const client = createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,query:{view:"complete"}});
+  const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete strategic Backlog reference was unavailable");
   const filters = {...DEFAULT_BACKLOG_FILTERS,level:"initiative" as const,query,epic:epicId};
-  const full = buildBacklogOverviewViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,sprints:reference.model.sprints,commitments:[],coverage:{items:"complete",people:"complete",sprints:"complete",commitments:"complete"}},filters,false);
+  const full = buildBacklogOverviewViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,coverage:{items:"complete",people:"complete"}},filters,false);
   const expected=Array.from({length:1008},(_,i)=>`${f.prefix}-selected-initiative-${String(i+1).padStart(4,"0")}`);
   expect(full.visibleLevelTasks.map(item=>item.id)).toEqual(expected);
   const {GET}=await importTestModule("src/app/api/backlog-data/route.ts",{"server-only":{}});
@@ -209,11 +209,10 @@ test("filtered Backlog returns exact bounded Parent progress without hydrating i
 }),120_000);
 
 test("selected Backlog hydrates bounded references with one fresh pre-RPC admission and no separate data HTTP dispatches", () => withPlanningCredentialDatabase(async f => {
-  const query=`${f.prefix} atomic hydration`,sprintId=`${f.prefix}-hydration-sprint`;
-  await f.db.query("insert into public.sprints(id,project_id,name,status,start_date,end_date) values($1,'findmydoc-founder-execution','Bounded reference Sprint','planning','2026-11-16','2026-11-29')",[sprintId]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee,created_by,sprint_id)
-    select $1||'-atomic-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Bounded hydration Item '||n,$2,'deliverable',$3,'Offen','P2',n,'approved',$4,$4,$5,$6
-    from generate_series(1,21) n`,[f.prefix,query,f.initiativeId,f.actors.founder.profileId,f.actors.ceo.profileId,sprintId]);
+  const query=`${f.prefix} atomic hydration`;
+  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee,created_by,placement)
+    select $1||'-atomic-'||lpad(n::text,4,'0'),'findmydoc-founder-execution','Bounded hydration Item '||n,$2,'deliverable',$3,'Offen','P2',n,'approved',$4,$4,$5,'backlog'
+    from generate_series(1,21) n`,[f.prefix,query,f.initiativeId,f.actors.founder.profileId,f.actors.ceo.profileId]);
   const expected=Array.from({length:21},(_,index)=>`${f.prefix}-atomic-${String(index+1).padStart(4,'0')}`),selectedIds=[...expected.slice(0,20),`${f.prefix}-epic`,f.initiativeId];
   const {hydrateBacklogItems}=await importTestModule("src/features/planning-items/server/planning-backlog-read-source.ts",{"server-only":{}});
   const client=createClient(f.local.API_URL,f.local.SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
@@ -228,8 +227,8 @@ test("selected Backlog hydrates bounded references with one fresh pre-RPC admiss
   expect(new Set(body.model.selection.contextIds)).toEqual(new Set([`${f.prefix}-epic`,f.initiativeId]));
   expect(body.model.items).toEqual(reference!.items);
   const byId=(rows:{id:string}[])=>[...rows].sort((left,right)=>left.id.localeCompare(right.id));
-  expect(byId(body.model.people)).toEqual(byId(reference!.people));expect(byId(body.model.sprints)).toEqual(byId(reference!.sprints));
-  expect(body.model.items).toHaveLength(22);expect(body.model.sprints.map((row:{id:string})=>row.id)).toEqual([sprintId]);
+  expect(byId(body.model.people)).toEqual(byId(reference!.people));
+  expect(body.model.items).toHaveLength(22);expect(body.model).not.toHaveProperty("sprints");expect(body.model).not.toHaveProperty("commitments");
   expect(body.readActor).toEqual({profileId:f.actors.founder.profileId,platformRole:"founder"});expect(body.readAuthority.deadline).toBeGreaterThan(Date.now());
   expect(body.model.selection.sourceRevision).toBeTruthy();expect(Date.parse(body.model.selection.validUntil)).toBeGreaterThan(Date.now());
   const next=await GET(f.request("founder",`/api/backlog-data?scope=${encodeURIComponent(JSON.stringify({...scope,continuation:body.model.selection.continuation}))}`));expect(next.status).toBe(200);const second=await next.json();

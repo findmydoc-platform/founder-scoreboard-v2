@@ -26,6 +26,7 @@ const failureParams = {
   taskId: "task-1",
   errorMessage: "GitHub unavailable",
   activityMessage: "GitHub sync failed",
+  expectedRevision: "2026-12-24T05:30:00.123456+00:00",
 };
 
 test("persists the failure state on the first attempt", async () => {
@@ -40,7 +41,8 @@ test("persists the failure state on the first attempt", async () => {
   assert.deepEqual(result, { ok: true, data: { id: "task-1" }, attempts: 1 });
   assert.equal(calls.length, 1);
   assert.deepEqual(delays, []);
-  assert.equal(calls[0].name, "fail_github_issue_sync_transaction");
+  assert.equal(calls[0].name, "fail_github_issue_sync_transaction_cas");
+  assert.equal(calls[0].params.p_expected_updated_at, failureParams.expectedRevision);
 });
 
 test("retries bounded failure persistence and succeeds on the third attempt", async () => {
@@ -102,4 +104,12 @@ test("uses the client sync start instead of an old task revision for optimistic 
     ...optimisticPending,
     githubIssueSyncPendingSince: "2026-07-13T15:20:00.000Z",
   }, now), true);
+});
+
+
+test("a changed Task revision stops failure bookkeeping without a second write", async () => {
+  const { client, calls } = rpcClient([{ data: null, error: { code: "P0001", message: "Revision changed" } }]);
+  const result = await failurePersistence.persistGitHubSyncFailure(client, failureParams);
+  assert.deepEqual(result, { ok: false, stale: true, error: "Revision changed", attempts: 1 });
+  assert.equal(calls.length, 1);
 });

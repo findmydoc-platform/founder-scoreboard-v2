@@ -1,5 +1,5 @@
 import type { LinkedPullRequest, Task } from "@/lib/types";
-import { parseEvidenceUrl } from "./task-evidence-links";
+import { parseEvidenceUrl, storedTaskEvidenceLinkIsValid, taskManualEvidenceLinks } from "./task-evidence-links";
 
 type EvidenceSource = Pick<Task, "id" | "title">;
 
@@ -15,8 +15,10 @@ export type SubIssueEvidenceGroup = {
 };
 
 export type SubIssueEvidenceReadContext = Readonly<{ membershipComplete?: boolean }>;
+export type CompleteSubIssueEvidence = { count: number; groups: SubIssueEvidenceGroup[] };
+
 export type SubIssueEvidenceSummary =
-  | { count: number; groups: SubIssueEvidenceGroup[] }
+  | CompleteSubIssueEvidence
   | { count: null; coverage: "partial" | "unknown"; knownCount: number; groups: SubIssueEvidenceGroup[]; retainedGroups: SubIssueEvidenceGroup[] };
 
 export function subIssueEvidenceSummary(
@@ -38,10 +40,12 @@ export function subIssueEvidenceSummary(
     if (!current || !hasPullRequests || !hasEvidenceLinks) incomplete = true;
     const entries = current ? currentEntries : retainedEntries;
     // Missing fields establish no negative evidence. Present stale fields remain
-    // visible separately and cannot certify a current review prerequisite.
+    // visible separately and cannot certify a current completion prerequisite.
     const links = [
-      ...(hasPullRequests ? child.linkedPullRequests.map((pullRequest) => ({ url: pullRequest.url, pullRequest })) : []),
-      ...(hasEvidenceLinks ? child.evidenceLinks.map((url) => ({ url, pullRequest: undefined })) : []),
+      ...(hasPullRequests ? child.linkedPullRequests
+        .filter(pullRequest => storedTaskEvidenceLinkIsValid({ type: "github_pull_request", url: pullRequest.url, metadata: pullRequest }))
+        .map(pullRequest => ({ url: pullRequest.url, pullRequest })) : []),
+      ...taskManualEvidenceLinks(child).map(url => ({ url, pullRequest: undefined })),
     ];
     for (const link of links) {
       const url = parseEvidenceUrl(link.url)?.href;

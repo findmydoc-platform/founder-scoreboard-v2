@@ -4,12 +4,11 @@ import type { AppWorkspace } from "../workspace-routes";
 export type PlanningReadCoverage = Partial<Record<keyof PlanningShellState, "complete" | "partial">>;
 export function workspaceReadCoverage(workspace: AppWorkspace): PlanningReadCoverage {
   switch (workspace) {
-    case "planning": case "projects": return { project: "complete", profiles: "partial", tasks: "partial", sprints: "partial", taskRelations: "partial", profileUiPreferences: "partial" };
-    case "backlog": return { tasks: "partial", profiles: "partial", sprints: "partial", sprintCommitments: "partial" };
-    case "sprint": return { project: "complete", profiles: "partial", tasks: "partial", sprints: "partial", sprintCommitments: "partial", founderSprintScores: "partial", founderStrikeStates: "partial", strikeEvents: "partial", scoreObjections: "partial", meetings: "partial", meetingAttendance: "partial" };
+    case "planning": case "projects": return { project: "complete", profiles: "partial", tasks: "partial", taskRelations: "partial", profileUiPreferences: "partial" };
+    case "backlog": return { tasks: "partial", profiles: "partial" };
     case "events": return { profiles: "partial", events: "partial" };
     case "tools": return { profiles: "partial", fmdTools: "partial" };
-    case "team": return { profiles: "partial", tasks: "partial" };
+    case "team": return { profiles: "partial" };
     case "profile": return { project: "complete", profiles: "partial", tasks: "partial", notificationPreferences: "partial", profileUiPreferences: "partial" };
     case "notifications": return { profiles: "partial", tasks: "partial", notificationEvents: "partial", notificationDeliveries: "partial" };
     default: return {};

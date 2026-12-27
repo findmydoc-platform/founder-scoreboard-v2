@@ -261,8 +261,8 @@ export async function commitTeamPlanningDependency({
     if (code === "P0001") return { ok: false, status: 409, error: "Planungselement wurde zwischenzeitlich geändert." };
     if (code === "P0002") return { ok: false, status: 404, error: "Abhängigkeit oder Aufgabe wurde nicht gefunden." };
     if (code === "P0003") return { ok: false, status: 409, error: "Idempotency-Key wurde mit anderen Daten wiederverwendet." };
-    if (["P0008", "P0009", "P0016"].includes(code)) {
-      return { ok: false, status: 409, error: "Planungselement oder übergeordnete Aufgabe ist gesperrt." };
+    if (code === "P0016") {
+      return { ok: false, status: 409, error: "Eine betroffene Aufgabe oder übergeordnete Aufgabe ist erledigt. Öffne sie wieder, bevor du die Abhängigkeit änderst." };
     }
     if (["P0010", "P0011"].includes(code)) {
       return { ok: false, status: 409, error: "Aufgabe wurde gelöscht und kann nicht geändert werden." };

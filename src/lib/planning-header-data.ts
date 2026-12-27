@@ -12,6 +12,7 @@ import type {
   PlanningHeaderData,
   PlatformRole,
 } from "@/lib/types";
+import { isVisibleNotification, visibleNotificationFilter } from "@/lib/notification-catalog";
 import { reconcileNotificationEvents } from "@/lib/notification-resolution";
 import { notificationLeadRecipientFilter } from "@/lib/notification-recipient-filter";
 import { isOperationalLeadRole } from "@/lib/platform";
@@ -257,7 +258,7 @@ export function projectHeaderNotifications(
   platformRole?: PlatformRole | null,
 ): HeaderNotificationsData {
   const pending = events
-    .filter((event) => event.status === "pending" && !event.seenAt)
+    .filter((event) => event.status === "pending" && !event.seenAt && isVisibleNotification(event.type, event.entityType))
     .filter((event) => !currentProfileId
       || event.recipientProfileId === currentProfileId
       || !event.recipientProfileId && Boolean(platformRole && isOperationalLeadRole(platformRole)))
@@ -369,6 +370,7 @@ async function loadHeaderNotifications(
     .select(headerNotificationSelect, { count: "exact" })
     .eq("status", "pending")
     .is("seen_at", null)
+    .or(visibleNotificationFilter)
     .order("created_at", { ascending: false })
     .limit(maxHeaderNotifications);
   query = platformRole && isOperationalLeadRole(platformRole)

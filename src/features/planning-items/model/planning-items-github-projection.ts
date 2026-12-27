@@ -7,13 +7,16 @@ import type {
   PlanningItemGitHubSyncResult,
   TeamPlanningItemType,
 } from "@/features/planning-items/model/planning-items-contract";
-import { executeClaimedPlanningItemGitHubSyncs } from "@/features/planning-items/model/planning-items-github-sync";
+import { executeClaimedPlanningItemGitHubSyncs, type ClaimedPlanningGitHubExecution } from "@/features/planning-items/model/planning-items-github-sync";
 
 type ProjectionRequest = Readonly<{
   id: string;
   planning_operation_id: string;
   task_id: string;
   actor_profile_id: string | null;
+  source_kind: "command" | "github_webhook";
+  source_revision_token: string;
+  persisted_projection_result?: ClaimedPlanningGitHubExecution | null;
   create_if_missing: boolean;
   status: "pending" | "processing" | "retry_scheduled" | "completed" | "failed";
   result: PlanningItemGitHubSyncResult | null;
@@ -54,18 +57,36 @@ async function finalize(
   supabase: SupabaseClient,
   request: ProjectionRequest,
   lockToken: string,
-  result: PlanningItemGitHubSyncResult,
+  { result, revision }: ClaimedPlanningGitHubExecution,
 ) {
-  const succeeded = result.status !== "failed";
+  const succeeded = request.source_kind === "github_webhook"
+    ? result.status === "synced"
+    : result.status !== "failed";
+  const message = "error" in result ? result.error : "GitHub hat die Korrektur nicht bestätigt.";
   const { data, error } = await supabase.rpc("finalize_planning_github_projection_request", {
     p_request_id: request.id,
     p_lock_token: lockToken,
     p_succeeded: succeeded,
-    p_result: result,
-    p_error_message: succeeded ? null : result.error,
+    p_result: { ...result, ...revision },
+    p_error_message: succeeded ? null : message,
   });
   if (error) throw new Error(`GitHub-Projektionsstatus konnte nicht gespeichert werden: ${error.message}`);
   return data as ProjectionRequest;
+}
+
+async function executeProjection(supabase: SupabaseClient, request: ProjectionRequest, lockToken: string) {
+  const executed = await executeClaimedPlanningItemGitHubSyncs({
+    claim: Object.freeze({ family: "planning-projection", id: request.id, lockToken }),
+    supabase,
+    actorProfileId: request.actor_profile_id || "",
+    targets: [{
+      itemId: request.task_id,
+      itemType: "deliverable",
+      command: { createIfMissing: request.create_if_missing },
+      ...(request.source_kind === "github_webhook" ? { correctionSourceRevision: request.source_revision_token } : {}),
+    }],
+  });
+  return executed.get(request.task_id) || { result: failure("GitHub-Sync lieferte kein Ergebnis.") };
 }
 
 export async function dispatchPlanningGitHubProjections({
@@ -94,29 +115,20 @@ export async function dispatchPlanningGitHubProjections({
   if (requests.length) {
     for (const sourceRequest of requests) {
       const request = Object.freeze({ ...sourceRequest });
-      let result: PlanningItemGitHubSyncResult;
+      let execution: ClaimedPlanningGitHubExecution;
       try {
-        const executed = await executeClaimedPlanningItemGitHubSyncs({
-          claim: Object.freeze({ family: "planning-projection", id: request.id, lockToken }),
-          supabase,
-          actorProfileId: request.actor_profile_id || "",
-          targets: [{
-            itemId: request.task_id,
-            itemType: "deliverable",
-            command: { createIfMissing: request.create_if_missing },
-          }],
-        });
-        result = executed.get(request.task_id) || failure("GitHub-Sync lieferte kein Ergebnis.");
+        execution = request.persisted_projection_result ?? await executeProjection(supabase, request, lockToken);
       } catch (executionError) {
-        result = failure(executionError);
+        execution = { result: failure(executionError) };
       }
-      results.set(request.task_id, result);
       try {
-        const finalized = await finalize(supabase, request, lockToken, result);
+        const finalized = await finalize(supabase, request, lockToken, execution);
+        results.set(request.task_id, finalized.result || accepted);
         if (finalized.status === "completed") completed += 1;
         else if (finalized.status === "retry_scheduled") retryScheduled += 1;
         else failed += 1;
-      } catch {
+      } catch (finalizationError) {
+        results.set(request.task_id, failure(finalizationError));
         failed += 1;
       }
     }

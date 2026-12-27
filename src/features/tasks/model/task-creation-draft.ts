@@ -15,12 +15,15 @@ type TaskCreationRequestDraft = TaskCreationHierarchy & {
   relatedTaskId: string;
   relationNote: string;
   priority: string;
+  workstream: string;
+  fixedDate: string;
   status: string;
   targetDate: string;
+  problemStatement: string;
   intendedOutcome: string;
   acceptanceCriteria: string;
   scopeConstraints: string;
-  createGitHubIssue?: boolean;
+  evidenceLinks: string[];
 };
 
 export const SUB_ISSUE_CREATE_REQUEST_FIELDS = [
@@ -31,8 +34,7 @@ export const SUB_ISSUE_CREATE_REQUEST_FIELDS = [
   "intendedOutcome",
   "scopeConstraints",
   "acceptanceCriteria",
-  "evidenceRequired",
-  "definitionOfDone",
+  "evidenceLinks",
   "taskType",
   "parentTaskId",
   "ownerId",
@@ -76,18 +78,18 @@ export function resolveTaskCreationHierarchy<T extends TaskCreationHierarchy>(dr
   return withSubIssueParentHierarchy(draft, tasks, draft.parentTaskId);
 }
 
-export function taskCreationRequestPayload<T extends TaskCreationRequestDraft>(draft: T) {
-  const { assignee, createGitHubIssue, ...canonicalDraft } = draft;
-  void createGitHubIssue;
-  if (draft.taskType === "deliverable") return { ...canonicalDraft, ownerId: assignee };
+export function taskCreationRequestPayload(draft: TaskCreationRequestDraft) {
+  const common = {
+    creationRequestId: draft.creationRequestId,
+    title: draft.title,
+    description: draft.description,
+    taskType: draft.taskType,
+    parentTaskId: draft.parentTaskId,
+    ownerId: draft.assignee,
+  };
   if (draft.taskType === "epic" || draft.taskType === "initiative") {
     return {
-      creationRequestId: draft.creationRequestId,
-      title: draft.title,
-      description: draft.description,
-      taskType: draft.taskType,
-      parentTaskId: draft.parentTaskId,
-      ownerId: assignee,
+      ...common,
       priority: draft.priority,
       status: draft.status,
       targetDate: draft.targetDate,
@@ -99,15 +101,20 @@ export function taskCreationRequestPayload<T extends TaskCreationRequestDraft>(d
     };
   }
   return {
-    creationRequestId: draft.creationRequestId,
-    title: draft.title,
-    description: draft.description,
-    taskType: draft.taskType,
-    parentTaskId: draft.parentTaskId,
-    ownerId: assignee,
+    ...common,
+    problemStatement: draft.problemStatement,
+    intendedOutcome: draft.intendedOutcome,
+    acceptanceCriteria: draft.acceptanceCriteria,
+    scopeConstraints: draft.scopeConstraints,
+    evidenceLinks: draft.evidenceLinks,
     githubRepo: draft.githubRepo,
     relationType: draft.relationType,
     relatedTaskId: draft.relatedTaskId,
     relationNote: draft.relationNote,
+    ...(draft.taskType === "deliverable" ? {
+      priority: draft.priority,
+      workstream: draft.workstream,
+      fixedDate: draft.fixedDate,
+    } : {}),
   };
 }

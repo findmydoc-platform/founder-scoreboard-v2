@@ -74,6 +74,8 @@ test("reconstructs a stored Sub-Issue work brief instead of preserving stale Git
     "## Acceptance Criteria",
     "- Existing detail remains available.",
     "",
+    "---",
+    "Source: FounderOps.",
     githubMarker(task.id),
   ].join("\n");
   const { github, requests } = await loadGitHub({
@@ -86,7 +88,7 @@ test("reconstructs a stored Sub-Issue work brief instead of preserving stale Git
   await github.projectTaskGitHubIssue({ task, token: "installation-token" });
 
   assert.deepEqual(requests.map((request) => request.method || "GET"), ["GET", "PATCH"]);
-  assert.match(requests[1].body.body, /^## Context\nKeep this established GitHub description\./);
+  assert.match(requests[1].body.body, /## Context\nKeep this established GitHub description\./);
   assert.match(requests[1].body.body, /## Problem Statement\nKeep this established GitHub description\./);
   assert.doesNotMatch(requests[1].body.body, /Existing detail remains available/);
 });
@@ -106,13 +108,15 @@ test("projects compact context when no optional work brief is stored", async () 
       "## Problem Statement",
       "Legacy description.",
       "",
+      "---",
+      "Source: FounderOps.",
       githubMarker(task.id),
     ].join("\n"),
   });
 
   await github.projectTaskGitHubIssue({ task, token: "installation-token" });
 
-  assert.match(requests[1].body.body, /^## Context\nNew compact context\./);
+  assert.match(requests[1].body.body, /## Context\nNew compact context\./);
   assert.doesNotMatch(requests[1].body.body, /Legacy description/);
 });
 
@@ -143,7 +147,7 @@ test("updates compact context containing a legacy-looking Markdown heading", asy
 
   await github.projectTaskGitHubIssue({ task, token: "installation-token" });
 
-  assert.match(requests[1].body.body, /^## Context\nUpdated context\./);
+  assert.match(requests[1].body.body, /## Context\nUpdated context\./);
   assert.doesNotMatch(requests[1].body.body, /Old context/);
 });
 
@@ -207,6 +211,8 @@ test("clears a managed Sub-Issue body after all optional context and work-brief 
         "## Problem Statement",
         "Removed brief.",
         "",
+        "---",
+        "Source: FounderOps.",
         githubMarker(task.id),
       ].join("\n"),
     });
@@ -215,6 +221,8 @@ test("clears a managed Sub-Issue body after all optional context and work-brief 
 
     assert.deepEqual(requests.map((request) => request.method || "GET"), ["GET", "PATCH"]);
     assert.equal(requests[1].body.body, [
+      "<!-- founderops-managed-brief -->",
+      "",
       "---",
       `Source: [FounderOps](${process.env.APP_URL}/tasks/${task.id}).`,
       githubMarker(task.id),
@@ -268,7 +276,7 @@ test("rejects pull requests before patching", async () => {
   assert.deepEqual(requests.map((request) => request.method || "GET"), ["GET"]);
 });
 
-test("allows a legacy link only when the issue title matches exactly", async () => {
+test("rejects title-only ownership even before the first sync", async () => {
   const task = sourceTask();
   const { github, requests } = await loadGitHub({
     number: 42,
@@ -277,8 +285,8 @@ test("allows a legacy link only when the issue title matches exactly", async () 
     body: "Legacy issue without a FounderOps marker",
   });
 
-  await github.projectTaskGitHubIssue({ task, token: "installation-token" });
-  assert.deepEqual(requests.map((request) => request.method || "GET"), ["GET", "PATCH"]);
+  await assert.rejects(() => github.projectTaskGitHubIssue({ task, token: "installation-token" }), /gehört nicht zu dieser FounderOps-Aufgabe/);
+  assert.deepEqual(requests.map((request) => request.method || "GET"), ["GET"]);
 });
 
 test("rejects a title-only legacy match after the task was synced before", async () => {
@@ -400,3 +408,19 @@ test("rejects an unrelated issue even when its number and repository match", asy
 function githubMarker(taskId) {
   return `<!-- founderops-task-id:${taskId} -->`;
 }
+
+
+test("correction replaces a damaged footer without duplicating managed markers or removing surrounding notes", async () => {
+  const task = sourceTask({ description: "Current FounderOps context" });
+  const { github, requests } = await loadGitHub({
+    number: 42, html_url: task.githubIssueUrl, title: "[Deliverable] Validate linked target",
+    body: ["Notes preceding the managed brief.", "", "<!-- founderops-managed-brief -->", "Outdated content", githubMarker(task.id), "", "## GitHub notes", "Keep this."].join("\n"),
+  });
+  await github.projectTaskGitHubIssue({ task, token: "installation-token" });
+  const body = requests[1].body.body;
+  assert.equal(body.match(/<!-- founderops-managed-brief -->/g).length, 1);
+  assert.match(body, /Notes preceding the managed brief/);
+  assert.match(body, /## Context\nCurrent FounderOps context/);
+  assert.match(body, /## GitHub notes\nKeep this/);
+  assert.doesNotMatch(body, /Outdated content/);
+});

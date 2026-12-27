@@ -7,14 +7,14 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { TaskStatus } from "@/lib/types";
 
 const query = normalizePlanningBoardQuery({ view: "board", filters: {} });
-const cardIds = ["summary-open", "summary-review"];
+const cardIds = ["summary-open", "summary-blockiert"];
 const authority = { userId: "reader", deadline: 9_000_000_000_000 };
 const progress = { completed: 1, total: 2, unfinished: 1, percentage: 50 };
 
-function read(column?: "Offen" | "Review"): PlanningWorkspaceRead {
+function read(column?: "Offen" | "Blockiert"): PlanningWorkspaceRead {
   const cards = column ? [taskDetailStoryTask({ id: column === "Offen" ? cardIds[0] : cardIds[1], status: column })] : [];
-  const columns = Object.fromEntries((["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"] as TaskStatus[]).map(status => {
-    const total = status === "Offen" || status === "Review" ? 1 : 0;
+  const columns = Object.fromEntries((["Offen", "In Arbeit", "Blockiert", "Erledigt"] as TaskStatus[]).map(status => {
+    const total = status === "Offen" || status === "Blockiert" ? 1 : 0;
     return [status, { total, loaded: status === column ? 1 : 0, availability: total && status !== column ? "not-loaded" : "ready",
       completeness: total && status !== column ? "partial" : "complete", continuation: null } satisfies PlanningBoardColumn];
   })) as Record<TaskStatus, PlanningBoardColumn>;
@@ -41,10 +41,10 @@ function deferred<T>() {
 }
 
 function nativeOwner(adapter: Partial<PlanningStateAdapter> = {}) {
-  const open = read("Offen"), review = read("Review"), data = { ...open.data, tasks: [...open.data.tasks, ...review.data.tasks] };
+  const open = read("Offen"), review = read("Blockiert"), data = { ...open.data, tasks: [...open.data.tasks, ...review.data.tasks] };
   const session = { userId: "reader", user: { id: "reader" }, revision: "original-session", expiresAt: authority.deadline / 1000 };
   const board = { ...open.board!, column: undefined, cardIds,
-    columns: { ...open.board!.columns, Review: review.board!.columns.Review },
+    columns: { ...open.board!.columns, Blockiert: review.board!.columns.Blockiert },
     childProgressById: Object.fromEntries(cardIds.map(id => [id, null])), attentionById: Object.fromEntries(cardIds.map(id => [id, null])),
     delivery: { id: "independent-summary", columns: [] as TaskStatus[] } };
   return createPlanningState({ userId: "reader", initialData: data, initialSession: session,
@@ -160,7 +160,7 @@ test("a complete early summary survives later selected-card columns with unknown
     emit!({ kind: "basis", readId: "independent-summary", read: read() });
     emit!({ kind: "outcome", outcome: { ...summaries(), attentionById: Object.fromEntries(cardIds.map(id => [id, []])) } });
     expect(owner.planning.board().result!.summaryRequests?.[0].status).toBe("current");
-    for (const column of ["Offen", "Review"] as const) {
+    for (const column of ["Offen", "Blockiert"] as const) {
       const selected = read(column);
       emit!({ kind: "outcome", outcome: { kind: "column", readId: "independent-summary", column,
         scopeRevision: "42", queryRevision: "same-source", observedAt: summaries().observedAt, validUntil: null,
@@ -194,7 +194,7 @@ test("the existing owner retains ready cards after a summary failure and coalesc
   try {
     expect(emit).toBeTypeOf("function");
     emit!({ kind: "basis", readId: "independent-summary", read: read() });
-    for (const column of ["Offen", "Review"] as const) emit!({ kind: "column", readId: "independent-summary", column, read: read(column) });
+    for (const column of ["Offen", "Blockiert"] as const) emit!({ kind: "column", readId: "independent-summary", column, read: read(column) });
     emit!({ kind: "outcome", outcome: { kind: "failure", readId: "independent-summary", area: "summaries", token: "original-summary-batch", status: 503, error: "Synthetic summary unavailable" } });
     finish(null); await pending;
     expect(state.board().tasks.map(task => task.id)).toEqual(cardIds);
@@ -212,19 +212,19 @@ test("the existing owner retains ready cards after a summary failure and coalesc
 });
 
 test("a successful page batch preserves earlier missing demand and known summaries for its targeted retry", async () => {
-  const openRead = read("Offen"), reviewRead = read("Review"), newId = "summary-next-page";
+  const openRead = read("Offen"), reviewRead = read("Blockiert"), newId = "summary-next-page";
   const knownEmpty = { completed: 0, total: 0, unfinished: 0, percentage: 0 };
   const initial: PlanningWorkspaceRead = { ...reviewRead, data: { ...reviewRead.data, tasks: [...openRead.data.tasks, ...reviewRead.data.tasks] },
     board: { ...reviewRead.board!, column: undefined, cardIds,
       columns: { ...reviewRead.board!.columns, Offen: openRead.board!.columns.Offen,
-        Review: { total: 2, loaded: 1, availability: "ready", completeness: "partial", continuation: "next-page" } },
+        Blockiert: { total: 2, loaded: 1, availability: "ready", completeness: "partial", continuation: "next-page" } },
       metrics: { total: 3, open: 3, done: 0, blocked: 0 },
       childProgressById: { [cardIds[0]]: progress, [cardIds[1]]: null }, attentionById: { [cardIds[0]]: [], [cardIds[1]]: null },
       summaryRequests: [{ token: "original-summary-batch", cardIds, status: "unavailable" }],
     } };
-  const page: PlanningWorkspaceRead = { ...reviewRead, data: { ...reviewRead.data, tasks: [taskDetailStoryTask({ id: newId, status: "Review" })] },
+  const page: PlanningWorkspaceRead = { ...reviewRead, data: { ...reviewRead.data, tasks: [taskDetailStoryTask({ id: newId, status: "Blockiert" })] },
     board: { ...reviewRead.board!, cardIds: [newId], columns: { ...reviewRead.board!.columns,
-      Review: { total: 2, loaded: 1, availability: "ready", completeness: "complete", continuation: null } },
+      Blockiert: { total: 2, loaded: 1, availability: "ready", completeness: "complete", continuation: null } },
       metrics: { total: 3, open: 3, done: 0, blocked: 0 },
       childProgressById: { [newId]: knownEmpty }, attentionById: { [newId]: [] },
       summaryRequests: [{ token: "page-summary-batch", cardIds: [newId], status: "current" }],
@@ -244,7 +244,7 @@ test("a successful page batch preserves earlier missing demand and known summari
   } }).planning;
   expect(await state.ensureBoardQuery(query)).toBe(true);
   expect(state.board().result!.childProgressById[cardIds[0]]).toEqual(progress);
-  expect(await state.loadBoardColumn("Review")).toBe(true);
+  expect(await state.loadBoardColumn("Blockiert")).toBe(true);
   expect(state.board().tasks.map(task => task.id)).toEqual([...cardIds, newId]);
   expect(state.board().result!.summaryRequests?.map(request => [request.token, request.status])).toEqual([
     ["original-summary-batch", "unavailable"], ["page-summary-batch", "current"],

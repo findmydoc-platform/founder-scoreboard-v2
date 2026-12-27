@@ -17,6 +17,9 @@ export type GitHubWebhookResult = {
   code: string;
   message: string;
 } | {
+  kind: "journaled";
+  duplicate: boolean;
+} | {
   kind: "accepted";
   duplicate: boolean;
   delivery: GitHubWebhookDeliveryRecord;

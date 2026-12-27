@@ -1,3 +1,4 @@
+import { emptyBoardSelection } from "../../helpers/empty-board-selection.mjs";
 import { afterEach, expect, test, vi } from "vitest";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
 import { administratorProtocol } from "../../helpers/administrator-protocol.mjs";
@@ -10,7 +11,7 @@ test.each([
   ["user", "supabase.user", "board.authorization"],
   ["workspace_dispatch_prepare", "workspace.dispatch.prepare", "board.authorization"],
   ["workspace_release_permit", "workspace.permit.release", "board.authorization"],
-  ["sprints", "supabase.db.planning.read", "board.sprints"],
+  ["planning_deliverable_selection", "supabase.db.rpc", "board.selection"],
 ])("Board completion attributes delayed %s to its own ancestor chain", async (target, operation, owner) => {
   const protocol = administratorProtocol({ role: "viewer", claims: { amr: [{ method: "oauth" }] } });
   vi.stubEnv("RUNTIME_LOG_DETAIL_PERCENT", "0");
@@ -37,7 +38,8 @@ test.each([
     if (url.hostname === "sts.googleapis.com") return Response.json({ access_token: "synthetic-exchange" });
     if (url.hostname === "iamcredentials.googleapis.com") return Response.json({ accessToken: "synthetic-directory", expireTime: new Date(Date.now() + 3600000).toISOString() });
     if (url.hostname === "admin.googleapis.com") return Response.json({ isMember: true });
-    if (name === "planning_workspace_snapshot") return Response.json({ id: "findmydoc-founder-execution", name: "Synthetic board", scope_revision: "42" });
+    if (name === "planning_board_publication_context") return Response.json({ profile_id: "synthetic-profile", platform_role: "viewer", source_revision: "42" });
+    if (name === "planning_deliverable_selection") return Response.json(emptyBoardSelection("Synthetic board"));
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/")) return Response.json([], { headers: { "content-range": "*/0" } });
     return fallback(request);
   });
@@ -55,11 +57,11 @@ test.each([
   expect(ancestors).toContain(owner);
   expect(ancestors.at(-1)).toBe("request.workflow");
   expect(requests.filter(name => name === "workspace_calendar_entry")).toHaveLength(1);
-  expect(requests.filter(name => name === "user")).toHaveLength(15);
-  expect(requests.filter(name => name === "workspace_dispatch_prepare")).toHaveLength(13);
-  expect(requests.filter(name => name === "workspace_release_permit")).toHaveLength(13);
-  expect(requests.filter(name => name === "planning_workspace_snapshot")).toHaveLength(2);
-  expect(requests.filter(name => name === "sprints")).toHaveLength(1);
+  expect(requests.filter(name => name === "workspace_release_permit")).toHaveLength(requests.filter(name => name === "workspace_dispatch_prepare").length);
+  expect(requests.filter(name => name === "planning_deliverable_selection")).toHaveLength(1);
+  expect(requests.filter(name => name === "planning_board_publication_context")).toHaveLength(2);
+  expect(requests).not.toContain("planning_workspace_snapshot");
+  expect(requests).not.toContain("sprints");
   expect(completion.externalCalls.total).toBe(requests.length);
   expect(JSON.stringify(completion)).not.toMatch(/seeded-private|synthetic-profile|synthetic-subject|synthetic-exchange|synthetic-directory|example\.test/);
 });

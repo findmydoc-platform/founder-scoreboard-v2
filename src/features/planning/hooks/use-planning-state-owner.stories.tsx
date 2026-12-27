@@ -13,10 +13,11 @@ import { emptyPlanningShellState } from "../model/planning-shell-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import { getProtectedPlanningShellStateCache } from "@/features/planning/model/internal/planning-protected-cache";
-import type { TaskComment } from "@/lib/types";
+import type { Profile, TaskComment } from "@/lib/types";
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 
 const task = taskDetailStoryTask({ id: "owner-task", title: "Before", updatedAt: "r1" });
+const storyProfile = { id: "story-profile", platformRole: "ceo" } as Profile;
 const initial = { ...emptyPlanningShellState, tasks: [task], taskComments: [{ id: 1, taskId: task.id, profileId: "story-profile", comment: "Loaded discussion", githubDeliveryStatus: "not_applicable", githubCommentUrl: "", createdAt: "2026-10-28T00:00:00Z" } satisfies TaskComment] };
 function PlanningOwnerStory() {
   const [lifetime]=useState(()=>createBrowserPlanningLifetime({current:async()=>({userId:"owner-story",revision:"owner-story-session",expiresAt:Math.floor(Date.now()/1000)+3600,user:{id:"owner-story"}}),subscribe:()=>()=>{}}));
@@ -38,9 +39,8 @@ function PlanningOwnerContent() {
   const [, setError] = useState("");
   const { updateTask } = useTaskUpdateCommand({
     planningState: owner.planningState, data: owner.data,
-    currentProfile: null, canChangeTaskStatus: () => true, canCorrectOperationally: true, canManageFinalTaskStatus: true, canManageTaskMeta: true,
-    githubInstallationAvailable: false, setSaveError: setError, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {},
-    refreshCurrentWorkspaceModel: async () => { await owner.planningState.refreshWorkspace("planning"); },
+    currentProfile: storyProfile, canChangeTaskStatus: () => true,
+    githubInstallationAvailable: false, setSaveError: setError,
     syncTaskToGitHub: () => {}, startTransition: operation => operation(),
   });
   return <main>
@@ -53,7 +53,7 @@ function PlanningOwnerContent() {
     <button onClick={() => { void owner.planningState.refreshWorkspace("planning"); }}>Refresh Board</button>
     <button onClick={() => { void updateTask(owner.data.tasks[0], { title: "Saved task" }); }}>Save task</button>
     <button onClick={() => network.pending.get("save")?.({ response: new Response(null), body: { task: { id: task.id, title: "Saved task", updatedAt: "r2" } } })}>Confirm save</button>
-    <button onClick={() => network.pending.get("read")?.({ response: new Response(null), body: { model: { revision: "old", project: initial.project, items: initial.tasks, people: [], sprints: [], relationships: [], preferences: [] } } })}>Complete old refresh</button>
+    <button onClick={() => network.pending.get("read")?.({ response: new Response(null), body: { model: { revision: "old", project: initial.project, items: initial.tasks, people: [], relationships: [], preferences: [] } } })}>Complete old refresh</button>
     <button onClick={() => owner.acceptProtectedData({ ...initial, tasks: [{ ...task, title: "Old page task" }], taskComments: [] }, "owner-story")}>Hydrate old page</button>
     <button onClick={owner.clearPlanningState}>End session</button>
   </main>;
@@ -82,18 +82,21 @@ export const ConfirmedTaskSurvivesOlderRefresh: Story = {
   },
 };
 
-function BoardEditingStory({ loseResponse = false }: { loseResponse?: boolean }) {
+function BoardEditingStory({ loseResponse = false, missingEvidence = false }: { loseResponse?: boolean; missingEvidence?: boolean }) {
   const [attempts, setAttempts] = useState(0);
   const [server] = useState(() => {
-    let current = taskDetailStoryTask({ id: "board-conflict", title: "Board-Konflikt", status: "Offen", approvalStatus: "approved", updatedAt: "opaque/r1" });
+    let current = taskDetailStoryTask({ id: "board-conflict", title: "Board-Konflikt", status: "Offen", placement: "board", approvalStatus: "approved", updatedAt: "opaque/r1" });
     return { read: () => current, replace: (next: typeof current) => { current = next; } };
   });
   const [owner] = useState(() => createPlanningState({ userId: "board-story", initialData: { ...emptyPlanningShellState, tasks: [server.read(), ...(loseResponse ? [{ ...server.read(), id: "independent", title: "Andere Aufgabe" }] : [])] }, adapter: {
     readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [server.read()] } }),
-    readTaskDetail: async () => ({ model: { revision: "detail", project: initial.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }),
+    readTaskDetail: async () => ({ model: { revision: "detail", project: initial.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }),
     async saveTask(basis, patch) {
       setAttempts(count => count + 1);
       if (basis.id === "independent") return { task: { ...patch, updatedAt: "opaque/independent" } };
+      if (missingEvidence && patch.status === "Erledigt") {
+        throw Object.assign(new Error("Hinterlege einen Nachweis-Link."), { status: 409, code: "COMPLETION_EVIDENCE_REQUIRED" });
+      }
       if (loseResponse) { server.replace({ ...server.read(), ...patch, updatedAt: "opaque/r2" }); throw new Error("Antwort verloren"); }
       if (basis.updatedAt !== server.read().updatedAt) throw Object.assign(new Error("Andere Version"), { status: 409, kind: "versionConflict" });
       server.replace({ ...server.read(), ...patch, updatedAt: "opaque/r3" });
@@ -106,12 +109,16 @@ function BoardEditingStory({ loseResponse = false }: { loseResponse?: boolean })
     window.addEventListener("planning-story-background", background);
     return () => window.removeEventListener("planning-story-background", background);
   }, [owner, server]);
-  const [, setError] = useState("");
-  const { updateTask } = useTaskUpdateCommand({ planningState: owner.planning, data, currentProfile: null, canChangeTaskStatus: () => true, canCorrectOperationally: true, canManageFinalTaskStatus: true, canManageTaskMeta: true, githubInstallationAvailable: false, setSaveError: setError, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {}, refreshCurrentWorkspaceModel: async () => {}, syncTaskToGitHub: () => {}, startTransition: action => action() });
-  const board = usePlanningBoardState({ planningState: owner.planning, data, canChangeTaskStatus: () => true, updateTask, setStatusGuardNotice: () => {}, setStatusGuardTaskId: () => {} });
+  const [error, setError] = useState("");
+  const { updateTask } = useTaskUpdateCommand({ planningState: owner.planning, data, currentProfile: storyProfile, canChangeTaskStatus: () => true, githubInstallationAvailable: false, setSaveError: setError, syncTaskToGitHub: () => {}, startTransition: action => action() });
+  const board = usePlanningBoardState({ planningState: owner.planning, data, canChangeTaskStatus: () => true, updateTask, setSaveError: setError });
   const openTaskPanel = () => {};
-  const controller = { ...board, planningState: owner.planning, data, visibleTasks: data.tasks, canChangeTaskStatus: () => true, canManageFinalTaskStatus: true, canManageTaskMeta: true, filters: { initiativeId: "Alle" }, filtersAvailable: true, openTaskPanel, startTaskPanel: openTaskPanel, planningLevel: "deliverable", planningParentFilterId: "all", selectedTaskId: null, setFilters: () => {}, setTaskDialogDefaults: () => {}, setView: () => {}, viewerOpenSubIssueIdsByDeliverableId: {}, view: "board" } as unknown as PlanningAppController;
-  return <><output aria-label="Board write attempts">{attempts}</output><PlanningTaskViewRenderer controller={controller} /></>;
+  const controller = { ...board, planningState: owner.planning, data, currentProfile: storyProfile, visibleTasks: data.tasks, canChangeTaskStatus: () => true, canManageFinalTaskStatus: true, canManageTaskMeta: true, filters: { initiativeId: "Alle" }, filtersAvailable: true, openTaskPanel, startTaskPanel: openTaskPanel, planningLevel: "deliverable", planningParentFilterId: "all", selectedTaskId: null, setFilters: () => {}, setTaskDialogDefaults: () => {}, setView: () => {}, viewerOpenSubIssueIdsByDeliverableId: {}, view: "board" } as unknown as PlanningAppController;
+  return <>
+    <output aria-label="Board write attempts">{attempts}</output>
+    {error && <p role="alert">{error}</p>}
+    <PlanningTaskViewRenderer controller={controller} />
+  </>;
 }
 export const BoardMenuKeepsItsOpeningBasis: Story = {
   render: () => <BoardEditingStory />,
@@ -211,5 +218,24 @@ export const BoardDragCleansUpCancellationRepeatedDragsAndLeaving: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Board verlassen" }));
     await expect(canvas.getByText("Board geschlossen")).toBeVisible();
     await expect(within(document.body).queryByRole("link", { name: "Board-Konflikt" })).not.toBeInTheDocument();
+  },
+};
+
+export const RejectedCompletionKeepsTheCardInItsColumn: Story = {
+  render: () => <BoardEditingStory missingEvidence />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = canvas.getByRole("article");
+    const transfer = new DataTransfer();
+    fireEvent.dragStart(card, { dataTransfer: transfer, clientX: 150, clientY: 100 });
+    await waitFor(() => expect(card).toHaveStyle({ opacity: "0.55" }));
+    fireEvent.drop(canvas.getByRole("region", { name: /^Erledigt,/ }), { dataTransfer: transfer });
+    fireEvent.dragEnd(card, { dataTransfer: transfer });
+
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Hinterlege einen Nachweis-Link.");
+    await expect(canvas.getByRole("region", { name: /^Offen,/ })).toContainElement(canvas.getByRole("article"));
+    await expect(canvas.getByRole("region", { name: /^Erledigt,/ })).not.toContainElement(canvas.getByRole("article"));
+    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
+    await expect(canvas.getByLabelText("Board write attempts")).toHaveTextContent("1");
   },
 };

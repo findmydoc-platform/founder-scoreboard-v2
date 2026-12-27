@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { useModalDialog } from "@/shared/hooks/use-modal-dialog";
 import { notificationBadgeTone, notificationTypeLabel } from "@/features/notifications/model/notification-display";
+import { isVisibleNotification } from "@/lib/notification-catalog";
 import { notificationTarget } from "@/features/notifications/model/notification-target";
 import { formatDate } from "@/lib/display";
 import type { HeaderDataSlot, HeaderNotification, HeaderNotificationsData } from "@/lib/types";
@@ -37,7 +38,7 @@ export function NotificationInbox({
   const countSlot = count ?? { ...notifications, data: notifications.data.unreadCount };
   const unreadCount = countSlot.state === "ready" ? countSlot.data : null;
   const countStale = countSlot.freshness === "stale";
-  const items = notifications.data.items;
+  const items = notifications.data.items.filter(event => isVisibleNotification(event.type, event.entityType));
   const loading = (open && notifications.state === "idle") || notifications.state === "loading";
 
   useEffect(() => {

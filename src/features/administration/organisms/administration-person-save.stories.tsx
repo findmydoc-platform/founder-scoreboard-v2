@@ -63,7 +63,7 @@ function AuthorityPage({ page, network }: {
     network: ReturnType<typeof authorityNetwork>;
 }) {
     const access = useAdministratorAccessController({ apiClient: network.client, initialAccess: network.initial, platformRole: actor.platformRole });
-    const owner = usePlanningStateOwner({ initialData: { ...emptyPlanningShellState, tasks: [retainedTask], profiles: [{ ...actor, orgRole: "Founder", weeklyCapacity: 10 }] }, initialHeaderData: emptyPlanningHeaderData, initialUserId: "authority-user", initialCurrentProfile: actor, initialWorkspace: page, initialAdministratorAccess: network.initial });
+    const owner = usePlanningStateOwner({ initialData: { ...emptyPlanningShellState, tasks: [retainedTask], profiles: [{ ...actor, orgRole: "Founder" }] }, initialHeaderData: emptyPlanningHeaderData, initialUserId: "authority-user", initialCurrentProfile: actor, initialWorkspace: page, initialAdministratorAccess: network.initial });
     useEffect(() => { owner.configure(network.client, page, actor, access.administratorAccess); }, [owner, network, page, access.administratorAccess]);
     const state = owner.planningState.administration();
     return <section aria-label={page}>

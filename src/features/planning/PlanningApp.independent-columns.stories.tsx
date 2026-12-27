@@ -15,17 +15,22 @@ import { taskStatuses } from "@/lib/status";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 import { mockAccountLifecycle } from "../../../tests/helpers/account-lifecycle-browser-fixture";
 
-const profile: Profile = { id: "independent-person", name: "Synthetic Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+const profile: Profile = { id: "independent-person", name: "Synthetic Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "" };
 const user = { id: "independent-user", email: "independent@example.test" } as User;
 const session = { user, userId: user.id, revision: "independent-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
-const open = taskDetailStoryTask({ id: "independent-open", title: "Synthetic ready open card", status: "Offen", assigneeId: profile.id, ownerId: profile.id });
-const review = taskDetailStoryTask({ id: "independent-review", title: "Synthetic independently usable review", status: "Review", assigneeId: profile.id, ownerId: profile.id });
+const open = taskDetailStoryTask({ id: "independent-open", placement: "board", title: "Synthetic ready open card", status: "Offen", assigneeId: profile.id, ownerId: profile.id });
+const blocked = taskDetailStoryTask({ id: "independent-blocked", placement: "board", title: "Synthetic independently usable card", status: "Blockiert", assigneeId: profile.id, ownerId: profile.id });
+const done = taskDetailStoryTask({ id: "independent-done", placement: "board", title: "Synthetic ready completed card", status: "Erledigt" });
 function page(input: PlanningBoardQueryInput = {}): PlanningWorkspaceModel {
   const query = normalizePlanningBoardQuery(input), column = input.column || "Offen";
-  const cards = column === "Offen" ? [open] : column === "Review" ? [review] : [];
-  const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, { total: status === column ? cards.length : null, loaded: status === column ? cards.length : 0, availability: status === column ? "ready" : "not-loaded", completeness: status === column ? "complete" : "partial", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
-  return { revision: "independent-source", scopeRevision: "42", query, project: emptyPlanningShellState.project, items: cards, people: [profile], sprints: [], relationships: [], blockers: [], preferences: [], coverage: { items: "partial", people: "complete", sprints: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
-    board: { query, column, queryKey: planningBoardQueryKey(query), revision: "independent-source", observedAt: "2026-11-13T12:00:00Z", cardIds: cards.map(card => card.id), columns, metrics: { total: 2, open: 2, done: 0, blocked: null }, childProgressById: Object.fromEntries(cards.map(card => [card.id, null])), attentionById: Object.fromEntries(cards.map(card => [card.id, null])), viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 2, latestUpdatedAt: "independent-source" } },
+  const cards = !input.column ? [open, done] : column === "Blockiert" ? [blocked] : [];
+  const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => {
+    const loaded = cards.filter(task => task.status === status).length;
+    const known = status === column || status === "Erledigt" || status === "Pausiert";
+    return [status, { total: known ? loaded : null, loaded, availability: known ? "ready" : "not-loaded", completeness: known ? "complete" : "partial", continuation: null } satisfies PlanningBoardColumn];
+  })) as Record<TaskStatus, PlanningBoardColumn>;
+  return { revision: "independent-source", scopeRevision: "42", query, project: emptyPlanningShellState.project, items: cards, people: [profile], relationships: [], blockers: [], preferences: [], coverage: { items: "partial", people: "complete", relationships: "partial", blockers: "partial", preferences: "complete" },
+    board: { query, column, queryKey: planningBoardQueryKey(query), revision: "independent-source", observedAt: "2026-11-13T12:00:00Z", cardIds: cards.map(card => card.id), columns, metrics: { total: 3, open: 2, done: 1, blocked: null }, childProgressById: Object.fromEntries(cards.map(card => [card.id, null])), attentionById: Object.fromEntries(cards.map(card => [card.id, null])), viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 3, latestUpdatedAt: "independent-source" } },
   };
 }
 const initial = page();
@@ -71,14 +76,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 async function operateLaterCard(canvasElement: HTMLElement, failed: boolean) {
-  const canvas = within(canvasElement), title = await canvas.findByRole("link", { name: review.title });
+  const canvas = within(canvasElement), title = await canvas.findByRole("link", { name: blocked.title });
   const card = title.closest("article")!, board = canvas.getByRole("region", { name: "Board nach Status" });
   const earlier = board.querySelector<HTMLElement>('[data-board-column-status="In Arbeit"]')!;
   await expect(earlier).toHaveAttribute("data-collapsed", "false");
   await expect(within(earlier).getByText("In Arbeit wird geladen …")).toBeVisible();
   await expect(within(card).getByText("Kindfortschritt unbekannt")).toBeVisible();
   await expect(within(card).getByText("Signale unbekannt")).toBeVisible();
-  const control = within(card).getByRole("button", { name: `Status für ${review.title} ändern` });
+  const control = within(card).getByRole("button", { name: `Status für ${blocked.title} ändern` });
   await userEvent.click(control); await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(control).toHaveFocus());
   board.scrollTo({ left: 420 });
@@ -98,7 +103,7 @@ async function operateLaterCard(canvasElement: HTMLElement, failed: boolean) {
   else await expect(earlier).toHaveAttribute("data-collapsed", "false");
   await expect(canvas.getByLabelText("Frühere Leseversuche")).toHaveTextContent("1");
   await expect(canvas.getByLabelText("Versteckte Spaltenabrufe")).toHaveTextContent("0");
-  await expect(canvas.getByRole("link", { name: review.title })).toBeInTheDocument();
+  await expect(canvas.getByRole("link", { name: blocked.title })).toBeInTheDocument();
 }
 export const EarlierEmptyWaitsForCardInteraction: Story = { play: async ({ canvasElement }) => operateLaterCard(canvasElement, false) };
 export const EarlierFailureKeepsLaterCardUsable: Story = { args: { failEarlier: true }, play: async ({ canvasElement }) => operateLaterCard(canvasElement, true) };

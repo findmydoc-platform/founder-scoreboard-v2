@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { normalizePlanningBoardQuery, planningBoardQueryKey } from "../model/planning-board-query";
-import { normalizePlanningGanttQuery, planningGanttQueryKey } from "../model/planning-gantt-query";
 import { usePlanningBootstrapState, type PlanningBootstrapStateOptions } from "@/features/planning/hooks/use-planning-bootstrap-state";
 import { usePlanningCommandRegistry } from "@/features/planning/hooks/use-planning-command-registry";
 import { usePlanningDerivedState } from "@/features/planning/hooks/use-planning-derived-state";
@@ -71,7 +70,6 @@ export function usePlanningAppController({
     devRoleSwitchAvailable,
     filters,
     focusModeActive,
-    hasPlanningBoardUrlState,
     hasPlanningFilterUrlState,
     githubConnectionState,
     githubInstallationAvailable,
@@ -85,8 +83,6 @@ export function usePlanningAppController({
     epicDeleteTarget,
     epicDialogDefaults,
     mobileNavOpen,
-    planningLevel,
-    planningParentFilterId,
     planningRemoteChangesAvailable,
     planningRemoteChangesUnverified,
     checkForPlanningRemoteChanges,
@@ -103,27 +99,17 @@ export function usePlanningAppController({
     setEpicDeleteTarget,
     setEpicDialogDefaults,
     setMobileNavOpen,
-    setPlanningLevel,
-    setPlanningParentFilterId,
     setSaveError,
     setSelectedTaskId,
     setShowFilters,
-    setSprintPlanningOptions,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setTaskDialogDefaults,
-    setView,
     setWorkspace,
     showFilters,
     signIn,
     signOut,
-    sprintPlanningOptions,
     startTransition,
-    statusGuardNotice,
-    statusGuardTaskId,
     taskDialogDefaults,
     toggleFocusMode,
-    view,
     workspace,
     navigateWorkspaceHref,
   } = bootstrap;
@@ -166,72 +152,24 @@ export function usePlanningAppController({
   });
 
   const planningBoard = planningState.board();
-  const activeGantt = workspace === "planning" && view === "gantt";
-  const ganttScopeKey = planningGanttQueryKey({ view: "gantt", filters });
-  const ganttQuery = useMemo(() => normalizePlanningGanttQuery(JSON.parse(ganttScopeKey)), [ganttScopeKey]);
-  const submitGanttRead = useRef<(() => Promise<boolean>) | null>(null);
-  const previousGanttSearch = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!activeGantt) return;
-    const release = planningState.activateGantt();
-    return () => {
-      previousGanttSearch.current = undefined;
-      release();
-    };
-  }, [activeGantt, planningState]);
-  useEffect(() => {
-    if (!activeGantt || !protectedDataLoaded || !ganttQuery) return;
-    const abort = new AbortController();
-    const search = ganttQuery.filters.query;
-    const previousSearch = previousGanttSearch.current;
-    previousGanttSearch.current = search;
-    const load = () => planningState.loadGantt(ganttQuery, { signal: abort.signal });
-    const timer = previousSearch !== undefined && previousSearch !== search ? setTimeout(() => { void load(); }, 250) : undefined;
-    if (timer === undefined) void load();
-    submitGanttRead.current = () => {
-      clearTimeout(timer);
-      return load();
-    };
-    return () => {
-      clearTimeout(timer);
-      abort.abort();
-      submitGanttRead.current = null;
-    };
-  }, [activeGantt, ganttQuery, planningState, protectedDataLoaded]);
-  useEffect(() => {
-    if (!activeGantt || !protectedDataLoaded) return;
-    const release = planningState.activateStructureControls();
-    const abort = new AbortController();
-    void planningState.loadStructureControls({ signal: abort.signal });
-    return () => { abort.abort(); release(); };
-  }, [activeGantt, planningState, protectedDataLoaded]);
-  const selectedGantt = activeGantt ? planningState.gantt() : undefined;
-  const ganttReady = Boolean(selectedGantt?.selection && ganttQuery
-    && selectedGantt.selection.queryKey === planningGanttQueryKey(ganttQuery));
-
-  const planningQuery = useMemo(() => normalizePlanningBoardQuery({ view: view === "table" ? "table" : view === "structure" ? "complete" : "board", level: planningLevel, parentId: planningParentFilterId, filters }), [view, planningLevel, planningParentFilterId, filters]);
+  const planningQuery = useMemo(() => normalizePlanningBoardQuery({ filters }), [filters]);
   const planningQueryKey = planningBoardQueryKey(planningQuery);
   const usesScopedBoard = Boolean(planningBoard.queryKey) || planningBoard.requiresQueryRead === true;
   useEffect(() => {
-    if (workspace === "planning" && view !== "structure" && view !== "gantt" && usesScopedBoard && !planningBoard.requiresQueryRead) void planningState.scheduleBoardQuery(planningQuery);
-  }, [planningState, planningQuery, workspace, usesScopedBoard, planningBoard.requiresQueryRead, view]);
-  const planningQueryReady = view === "structure" || view === "gantt" || !usesScopedBoard || (planningBoard.queryKey === planningQueryKey && JSON.stringify(planningBoard.query) === JSON.stringify(planningQuery));
+    if (workspace === "planning" && usesScopedBoard && !planningBoard.requiresQueryRead) void planningState.scheduleBoardQuery(planningQuery);
+  }, [planningState, planningQuery, workspace, usesScopedBoard, planningBoard.requiresQueryRead]);
+  const planningQueryReady = !usesScopedBoard || (planningBoard.queryKey === planningQueryKey && JSON.stringify(planningBoard.query) === JSON.stringify(planningQuery));
   const displayedPlanningQuery = !planningQueryReady ? planningBoard.query : undefined;
-  const loadCurrentGantt = () => submitGanttRead.current?.() ?? Promise.resolve(false);
 
   const derivedState = usePlanningDerivedState({
     currentProfile,
     data,
     workspaceTasks: planningState.workspace(workspace).tasks,
     boardResult: workspace === "planning" ? planningBoard.result : undefined,
-    tableResult: workspace === "planning" ? planningBoard.table : undefined,
     filters: displayedPlanningQuery?.filters || filters,
-    planningLevel: displayedPlanningQuery?.level || planningLevel,
     setInitiativeDialogDefaults,
     setEpicDialogDefaults,
     setTaskDialogDefaults,
-    statusGuardTaskId,
-    view: displayedPlanningQuery && displayedPlanningQuery.view !== "complete" ? displayedPlanningQuery.view : view,
     workspace,
   });
   const commandRegistry = usePlanningCommandRegistry({
@@ -239,17 +177,13 @@ export function usePlanningAppController({
     commandContext,
     currentProfileId,
     data,
-    hasPlanningBoardUrlState,
     hasPlanningFilterUrlState,
     openTaskPanel,
     refreshCurrentWorkspaceModel,
     selectedTask,
     setFilters,
     setInitiativeDialogDefaults,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setTaskDialogDefaults,
-    setView,
     setWorkspace,
     workspace,
   });
@@ -267,10 +201,8 @@ export function usePlanningAppController({
     planningState,
     planningQueryReady,
     displayedPlanningQuery,
-    submitPlanningSearch: () => activeGantt ? loadCurrentGantt() : planningState.scheduleBoardQuery(planningQuery, { immediate: true }),
-    retryPlanningQuery: () => activeGantt ? loadCurrentGantt() : planningState.ensureBoardQuery(planningQuery),
-    selectedGantt,
-    ganttReady,
+    submitPlanningSearch: () => planningState.scheduleBoardQuery(planningQuery, { immediate: true }),
+    retryPlanningQuery: () => planningState.ensureBoardQuery(planningQuery),
     planningBoard,
     beginTaskEdit: planningState.beginTaskEdit,
     authAvailable,
@@ -306,8 +238,6 @@ export function usePlanningAppController({
     isPending,
     metrics: derivedState.metrics,
     mobileNavOpen,
-    planningLevel,
-    planningParentFilterId,
     planningRemoteChangesAvailable,
     planningRemoteChangesUnverified,
     checkForPlanningRemoteChanges,
@@ -340,25 +270,15 @@ export function usePlanningAppController({
     setEpicDeleteTarget,
     setEpicDialogDefaults,
     setMobileNavOpen,
-    setPlanningLevel,
-    setPlanningParentFilterId,
     setShowFilters,
-    setSprintPlanningOptions,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setTaskDialogDefaults,
-    setView,
     showFilters,
     sidebarRef,
     signIn,
     signOut,
-    sprintPlanningOptions,
     source,
-    statusGuardNotice,
-    statusGuardTask: derivedState.statusGuardTask,
     taskDialogDefaults,
     toggleFocusMode,
-    view,
     viewerOpenSubIssueIdsByDeliverableId: derivedState.viewerOpenSubIssueIdsByDeliverableId,
     visibleTasks: derivedState.visibleTasks,
     workspace,
@@ -371,7 +291,6 @@ export function usePlanningAppController({
     ...commandRegistry.notificationCommands,
     ...commandRegistry.ownProfileSettingsCommands,
     ...commandRegistry.profileSettingsCommands,
-    ...commandRegistry.reviewCommands,
     ...commandRegistry.taskCollaborationCommands,
     ...commandRegistry.taskMutationCommands,
   };

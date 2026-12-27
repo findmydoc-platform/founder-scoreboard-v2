@@ -26,15 +26,15 @@ export async function loadPlanningBacklogRankTarget(supabase: SupabaseClient, co
       || basis.noop && basis.placement !== null) return { status: "unavailable" };
     const deadline = Math.min(context.authorityDeadline, Date.parse(basis.valid_until));
     const hydrated = await hydrateBacklogItems(supabase, context, basis.noop ? [] : [basis.target_id]);
-    if (!hydrated || hydrated.items.some(item => item.taskType !== "deliverable")) return { status: "unavailable" };
+    if (!hydrated || hydrated.items.some(item => item.taskType !== "deliverable" || item.placement !== "backlog" || item.status === "Erledigt")) return { status: "unavailable" };
     const publication = await context.publicationSource.read(context.signal);
     if (publication.status !== "ready") return { status: publication.status };
     if (publication.revision !== basis.source_revision) return { status: "staleContinuation" };
     if (context.signal?.aborted || deadline <= Date.now()) return { status: "unavailable" };
     return { status: "ready", authorityDeadline: deadline, model: {
       revision: basis.source_revision, taskOmittedFields: planningCardOmittedFields,
-      coverage: { items: "partial", people: "partial", sprints: "partial", commitments: "partial", strategies: "partial", raci: "partial", links: "partial" },
-      ...hydrated, commitments: [], rankTarget: { ...query, targetId: basis.target_id, placement: basis.placement, noop: basis.noop,
+      coverage: { items: "partial", people: "partial", strategies: "partial", raci: "partial", links: "partial" },
+      ...hydrated, rankTarget: { ...query, targetId: basis.target_id, placement: basis.placement, noop: basis.noop,
         scopeRevision: createHash("sha256").update(JSON.stringify([query, basis.source_revision])).digest("hex"),
         observedAt: basis.observed_at, validUntil: new Date(deadline).toISOString() },
     } };

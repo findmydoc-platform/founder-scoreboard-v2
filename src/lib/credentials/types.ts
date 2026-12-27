@@ -92,11 +92,10 @@ export type GitHubUserCapability = Readonly<{
 }>;
 export type GitHubAuthoredCredentialInput =
   | { credential: {kind:"github-comment-delivery";commentId:number;claimToken:string};action:"github.comment.deliver" }
-  | { credential: {kind:"github-comment-preview";commentId:number;request:NextRequest};action:"github.comment.preview" }
-  | { credential: {kind:"github-review-delivery";reviewId:number;claimToken:string};action:"github.review.deliver" };
+  | { credential: {kind:"github-comment-preview";commentId:number;request:NextRequest};action:"github.comment.preview" };
 export type GitHubAuthoredCredentialResult = {ok:true;github:GitHubUserCapability};
 export type GitHubConnectionInput = {[Action in "github.connection.start"|"github.connection.complete"]:{credential:{kind:"github-oauth-request";request:NextRequest};action:Action}}["github.connection.start"|"github.connection.complete"];
-export type GitHubConnectionResult = {ok:true;next:string;profileId:string;redirect?:string; resumePendingComments?: () => Promise<unknown>; resumePendingReviews?: () => Promise<unknown>};
+export type GitHubConnectionResult = {ok:true;next:string;profileId:string;redirect?:string; resumePendingComments?: () => Promise<unknown>};
 export type GitHubSessionInput = {[Action in "github.connection.status"|"github.connection.disconnect"]:{credential:{kind:"session-request";request:NextRequest};action:Action}}["github.connection.status"|"github.connection.disconnect"];
 export type GitHubConnectionStatus = {connected:boolean;needsReconnect:boolean;expiresAt:string|null};
 export type GitHubAttachmentInput = {
@@ -147,10 +146,10 @@ export type AdministratorCredentialInput =
 export type AdministratorCredentialResult = Awaited<ReturnType<typeof import("./internal/administrator").authorizeAdministrator>>;
 
 type PlanningRequestAction = {
-  action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.review.basis.read" | "planning.review.request" | "planning.review.decide" | "planning.review.withdraw" | "planning.review.reopen" | "planning.backlog.read" | "planning.sprint.read" | "planning.task.read" | "planning.task.update" | "planning.relationship.add" | "planning.relationship.remove" | "planning.task.delete" | "planning.task.create" | "planning.sprint.commitment.write" | "planning.sprint.update" | "planning.sprint.plan" | "planning.sprint.lock" | "planning.sprint.review-window" | "planning.sprint.objection.create" | "planning.sprint.objection.process" | "planning.sprint.assign" | "planning.backlog.move" | "planning.approval.decide" | "planning.trash.withdraw" | "planning.trash.restore" | "planning.focus.write" | "planning.focus.delete" | "planning.attendance.write" | "planning.comment.create" | "planning.blocker.report" | "planning.attachment.write" | "planning.github-comments.import" | "planning.github-sync.apply" | "workweek.publish" | "workweek.restart" | "workweek.conflict.read" | "workweek.conflict.resolve" | "workweek.reconcile";
+  action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.backlog.read" | "planning.task.read" | "planning.task.update" | "planning.relationship.add" | "planning.relationship.remove" | "planning.task.delete" | "planning.task.create" | "planning.backlog.move" | "planning.approval.decide" | "planning.trash.withdraw" | "planning.trash.restore" | "planning.focus.write" | "planning.focus.delete" | "planning.comment.create" | "planning.blocker.report" | "planning.attachment.write" | "planning.github-comments.import" | "planning.github-sync.apply" | "workweek.publish" | "workweek.restart" | "workweek.conflict.read" | "workweek.conflict.resolve" | "workweek.reconcile";
 };
 export type PlanningCredentialInput = (
   | { credential: { kind: "session-request"; request: NextRequest }; action: PlanningRequestAction["action"] }
-  | { credential: { kind: "server-cookies" }; action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.backlog.read" | "planning.sprint.read" | "planning.task.read" }
+  | { credential: { kind: "server-cookies" }; action: "planning.revision.read" | "planning.board.read" | "planning.header.read" | "planning.backlog.read" | "planning.task.read" }
 ) & { targetId?: string; targetIds?: readonly string[] };
 export type PlanningCredentialResult = Awaited<ReturnType<typeof import("./internal/planning").authorizePlanning>>;

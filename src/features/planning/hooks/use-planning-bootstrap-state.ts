@@ -12,6 +12,8 @@ import { usePlanningViewState } from "@/features/planning/hooks/use-planning-vie
 import { usePlanningWorkspace } from "@/features/planning/hooks/use-planning-workspace";
 import { normalizePlanningShellState } from "@/features/planning/model/planning-app-model";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
+import { isStrategicPlanningItem } from "@/features/tasks/model/planning-item-capabilities";
+import { taskDetailPermissions } from "@/features/tasks/model/task-detail-permissions";
 import { normalizePlanningHeaderData } from "@/lib/planning-header-data";
 import { taskBelongsToProfile } from "@/lib/platform";
 import { normalizeStatus } from "@/lib/status";
@@ -65,15 +67,11 @@ export function usePlanningBootstrapState({
   const viewState = usePlanningViewState({
     planningState,
     workspace,
-    initialData: safeInitialData,
     initialQuery: initialWorkspaceRead?.query || initialWorkspaceRead?.board?.query,
-    initialView: safeInitialData.profileUiPreferences.find(item => item.profileId === initialCurrentProfile?.id)?.defaultTaskView,
   });
   const { setSelectedTaskId } = viewState;
   const [isPending, startTransition] = useTransition();
   const [saveError, setSaveError] = useState("");
-  const [statusGuardNotice, setStatusGuardNotice] = useState("");
-  const [statusGuardTaskId, setStatusGuardTaskId] = useState<string | null>(null);
   const [githubSyncQueueOpen, setGithubSyncQueueOpen] = useState(false);
 
   const clearSelectedTask = useCallback(() => setSelectedTaskId(null), [setSelectedTaskId]);
@@ -94,11 +92,9 @@ export function usePlanningBootstrapState({
   });
 
   const authAvailable = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
-  const currentGithubLogin = String(auth.authUser?.githubLogin || "");
   const requestContext = usePlanningRequestContext({
     source,
     profiles: data.profiles,
-    currentGithubLogin,
     currentProfileId: auth.serverCurrentProfile?.id || "",
   });
   useEffect(() => {
@@ -109,12 +105,13 @@ export function usePlanningBootstrapState({
   const canManageTaskMeta = requestContext.currentProfile?.platformRole === "ceo" || requestContext.currentProfile?.platformRole === "deputy";
   const canCorrectOperationally = operationalCorrection;
   const canManageFinalTaskStatus = requestContext.currentProfile?.platformRole === "ceo";
-  const canChangeTaskStatus = useCallback((task: Task) => (
-    task.reviewStatus !== "requested"
-    &&
-    (normalizeStatus(task.status) !== "Erledigt" || canManageFinalTaskStatus)
-    && (canManageTaskMeta || canCorrectOperationally || taskBelongsToProfile(task, requestContext.currentProfile))
-  ), [canCorrectOperationally, canManageFinalTaskStatus, canManageTaskMeta, requestContext.currentProfile]);
+  const canChangeTaskStatus = useCallback((task: Task) => {
+    if (!isStrategicPlanningItem(task)) {
+      return taskDetailPermissions({ task, profile: requestContext.currentProfile }).canUpdateStatus;
+    }
+    return (normalizeStatus(task.status) !== "Erledigt" || canManageFinalTaskStatus)
+      && (canManageTaskMeta || canCorrectOperationally || taskBelongsToProfile(task, requestContext.currentProfile));
+  }, [canCorrectOperationally, canManageFinalTaskStatus, canManageTaskMeta, requestContext.currentProfile]);
   const dataRefresh = useCurrentWorkspaceModelRefresh({
     planningState,
     authUser: auth.authUser,
@@ -158,13 +155,9 @@ export function usePlanningBootstrapState({
     saveError,
     setGithubSyncQueueOpen,
     setSaveError,
-    setStatusGuardNotice,
-    setStatusGuardTaskId,
     setWorkspace,
     source,
     startTransition,
-    statusGuardNotice,
-    statusGuardTaskId,
     workspace,
     navigateWorkspaceHref,
   };

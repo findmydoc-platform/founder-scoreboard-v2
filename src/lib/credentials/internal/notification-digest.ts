@@ -1,26 +1,24 @@
 import "server-only";
 import { authorizeDeliveryAdmission, deliveryStore, DeliveryAdmissionDenied } from "./delivery-admission";
-import type { NotificationDigestInput } from "../notification-delivery-types";
+import type { NotificationDigestCandidate, NotificationDigestInput } from "../notification-delivery-types";
 import { deliveryLimit } from "./notification-delivery";
 import { ACTIVE_TASKS_TABLE } from "../../planning-read-model";
-import { createNotificationPayload, type NotificationType } from "../../notification-catalog";
-type Candidate = {
-  type: NotificationType;
-  actorProfileId: string | null;
-  recipientProfileId: string | null;
-  entityType: string;
-  entityId: string;
-  title: string;
-  body: string;
-  dedupeKey: string;
-};
+import { createNotificationPayload } from "../../notification-catalog";
+
+const digestEntities = new Map([
+  ["task.deadline_overdue", "task"],
+  ["task.blocker_reported", "task"],
+  ["initiative.proposed", "initiative"],
+  ["event.upcoming", "founder_event"],
+]);
+
 export async function authorizeNotificationDigest(input: NotificationDigestInput) {
   const limit = deliveryLimit(input.limit), dryRun = input.dryRun === true;
   const admission = await authorizeDeliveryAdmission(input.credential.request, "notifications.digest.generate");
   if (!admission.ok)
     return admission;
   const data = deliveryStore(admission);
-  let sourceIds: Record<string, Set<string>> | undefined;
+  let sourceIds: Map<string, Set<string>> | undefined;
   let profiles = new Set<string>();
   let keys: Set<string> | undefined;
   let insertedEventIds = new Set<number>();
@@ -29,9 +27,8 @@ export async function authorizeNotificationDigest(input: NotificationDigestInput
   return { ok: true as const, digest: Object.freeze({
       async sources() {
         const results = await Promise.all([
-          data.from(ACTIVE_TASKS_TABLE).select("id,title,description,status,priority,assignee,owner,fixed_date,review_status,review_owner_profile_id,task_type,approval_status,score_relevant,score_final").order("updated_at", { ascending: false }).limit(200),
+          data.from(ACTIVE_TASKS_TABLE).select("id,title,description,status,priority,assignee,owner,fixed_date,task_type,approval_status,proposed_by,approval_revision").order("updated_at", { ascending: false }).limit(200),
           data.from("task_blockers").select("id,task_id,profile_id,reason,impact,status").eq("status", "open").order("created_at", { ascending: false }).limit(100),
-          data.from("sprints").select("id,name,status,review_due_at").in("status", ["active", "review"]).order("review_due_at", { ascending: true }).limit(20),
           data.from("founder_events").select("id,title,category,starts_at,ends_at,location,description,audience_mode,participant_profile_ids,reminder_days_before,reminder_generated_at,status").eq("status", "planned").is("reminder_generated_at", null).order("starts_at", { ascending: true }).limit(100),
           data.from("profiles").select("id,platform_role").neq("platform_role", "viewer").limit(100),
         ] as const);
@@ -39,11 +36,19 @@ export async function authorizeNotificationDigest(input: NotificationDigestInput
           const assert = await admission.reassert();
           assert();
         }
-        sourceIds = { task: new Set((results[0].data || []).map(row => String(row.id))), sprint: new Set((results[2].data || []).map(row => String(row.id))), founder_event: new Set((results[3].data || []).map(row => String(row.id))) };
+        const [tasks, blockers, founderEvents, activeProfiles] = results;
+        const taskRows = tasks.data || [];
+        const taskIds = new Set(taskRows.map(row => String(row.id)));
+        sourceIds = new Map([
+          ["task.deadline_overdue", new Set(taskRows.filter(row => row.task_type === "deliverable" && row.fixed_date).map(row => String(row.id)))],
+          ["task.blocker_reported", new Set((blockers.data || []).map(row => String(row.task_id)).filter(id => taskIds.has(id)))],
+          ["initiative.proposed", new Set(taskRows.filter(row => row.task_type === "initiative" && row.approval_status === "proposed").map(row => String(row.id)))],
+          ["event.upcoming", new Set((founderEvents.data || []).map(row => String(row.id)))],
+        ]);
         profiles = new Set([
-          ...(results[4].data || []).map(row => String(row.id)),
-          ...(results[0].data || []).flatMap(row => [row.assignee, row.owner, row.review_owner_profile_id]).filter((id): id is string => Boolean(id)),
-          ...(results[3].data || []).flatMap(row => row.participant_profile_ids || []),
+          ...(activeProfiles.data || []).map(row => String(row.id)),
+          ...taskRows.flatMap(row => [row.assignee, row.owner]).filter((id): id is string => Boolean(id)),
+          ...(founderEvents.data || []).flatMap(row => row.participant_profile_ids || []),
         ]);
         return results;
       },
@@ -59,12 +64,12 @@ export async function authorizeNotificationDigest(input: NotificationDigestInput
         }
         return result;
       },
-      async create(candidates: readonly Candidate[]) {
+      async create(candidates: readonly NotificationDigestCandidate[]) {
         const selected = structuredClone(candidates);
         if (dryRun || insertionStarted || !sourceIds || !keys || selected.length > limit)
           denied();
         for (const row of selected)
-          if (!["task.review_requested", "task.review_rework", "task.proposed", "task.deadline_overdue", "task.blocker_reported", "sprint.review_due", "event.upcoming"].includes(row.type) || !keys!.has(row.dedupeKey) || !sourceIds![row.entityType]?.has(row.entityId) || (row.recipientProfileId && !profiles.has(row.recipientProfileId)))
+          if (digestEntities.get(row.type) !== row.entityType || !keys!.has(row.dedupeKey) || !sourceIds!.get(row.type)?.has(row.entityId) || (row.recipientProfileId && !profiles.has(row.recipientProfileId)))
             denied();
         insertionStarted = true;
         const result = await data.from("notification_events").insert(selected.map(candidate => createNotificationPayload(candidate.type, candidate)));

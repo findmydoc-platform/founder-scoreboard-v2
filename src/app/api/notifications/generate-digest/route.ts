@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authorizeCredentialAction } from "@/lib/credentials";
 import { apiError, authzError, supabaseUnavailable } from "@/lib/api-response";
-import { type NotificationType } from "@/lib/notification-catalog";
+import type { NotificationDigestCandidate } from "@/lib/credentials/notification-delivery-types";
+import { initiativeNotificationKey } from "@/lib/notification-catalog";
+import { normalizeStatus } from "@/lib/status";
 
 type TaskRow = {
   id: string;
@@ -12,12 +14,10 @@ type TaskRow = {
   assignee: string | null;
   owner: string | null;
   fixed_date: string | null;
-  review_status: string | null;
-  review_owner_profile_id: string | null;
   task_type: string | null;
-  score_relevant: boolean | null;
-  score_final: boolean | null;
   approval_status: string | null;
+  proposed_by: string | null;
+  approval_revision: number;
 };
 
 type BlockerRow = {
@@ -27,13 +27,6 @@ type BlockerRow = {
   reason: string;
   impact: string | null;
   status: string;
-};
-
-type SprintRow = {
-  id: string;
-  name: string;
-  status: string;
-  review_due_at: string | null;
 };
 
 type FounderEventRow = {
@@ -54,17 +47,6 @@ type FounderEventRow = {
 type ProfileRow = {
   id: string;
   platform_role: string | null;
-};
-
-type ReminderCandidate = {
-  type: NotificationType;
-  actorProfileId: string | null;
-  recipientProfileId: string | null;
-  entityType: string;
-  entityId: string;
-  title: string;
-  body: string;
-  dedupeKey: string;
 };
 
 const groupRecipient = "space";
@@ -98,11 +80,6 @@ function isReminderWindowReached(event: FounderEventRow, now: Date) {
   const reminderAt = new Date(startsAt);
   reminderAt.setDate(reminderAt.getDate() - event.reminder_days_before);
   return reminderAt.getTime() <= now.getTime() && startsAt.getTime() >= now.getTime();
-}
-
-function isDoneTask(task: TaskRow) {
-  const status = (task.status || "").toLowerCase();
-  return status.includes("erledigt") || Boolean(task.score_final);
 }
 
 function dedupeKey(type: string, entityType: string, entityId: string, dateKey: string, recipient = groupRecipient) {
@@ -139,63 +116,33 @@ async function generateDigest(request: NextRequest) {
   const [
     taskResult,
     blockerResult,
-    sprintResult,
     eventResult,
     profileResult,
   ] = await digest.sources();
 
-  const firstError = [taskResult, blockerResult, sprintResult, eventResult, profileResult].find((result) => result.error)?.error;
+  const firstError = [taskResult, blockerResult, eventResult, profileResult].find((result) => result.error)?.error;
   if (firstError) return apiError(firstError.message, 500);
 
   const tasks = (taskResult.data || []) as TaskRow[];
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
 
-  const candidates: ReminderCandidate[] = [];
+  const candidates: NotificationDigestCandidate[] = [];
   for (const task of tasks) {
-    if (isDoneTask(task)) continue;
-    const assignee = task.assignee || task.owner;
-
-    if (task.review_status === "requested") {
-      const reviewOwnerProfileId = task.review_owner_profile_id || null;
+    if (task.task_type === "initiative" && task.approval_status === "proposed") {
       candidates.push({
-        type: "task.review_requested",
-        actorProfileId: assignee,
-        recipientProfileId: reviewOwnerProfileId,
-        entityType: "task",
-        entityId: task.id,
-        title: `Review offen: ${task.title}`,
-        body: taskBody(task, reviewOwnerProfileId ? "Dieses Deliverable wartet auf deine Accountable-Review." : "Dieses Deliverable wartet auf Review, hat aber keinen Review Owner."),
-        dedupeKey: dedupeKey("task.review_requested", "task", task.id, today, reviewOwnerProfileId || groupRecipient),
-      });
-    }
-
-    if (task.review_status === "changes_requested" || task.status === "Nacharbeit") {
-      candidates.push({
-        type: "task.review_rework",
-        actorProfileId: assignee,
-        recipientProfileId: assignee,
-        entityType: "task",
-        entityId: task.id,
-        title: `Nacharbeit offen: ${task.title}`,
-        body: taskBody(task, "Für dieses Deliverable ist Nacharbeit offen."),
-        dedupeKey: dedupeKey("task.review_rework", "task", task.id, today, assignee || groupRecipient),
-      });
-    }
-
-    if (task.approval_status === "proposed") {
-      candidates.push({
-        type: "task.proposed",
-        actorProfileId: assignee,
+        type: "initiative.proposed",
+        actorProfileId: task.proposed_by || null,
         recipientProfileId: null,
-        entityType: "task",
+        entityType: "initiative",
         entityId: task.id,
-        title: `Deliverable-Vorschlag offen: ${task.title}`,
-        body: taskBody(task, "Dieses Deliverable braucht eine Freigabeentscheidung."),
-        dedupeKey: dedupeKey("task.proposed", "task", task.id, today),
+        title: `Freigabe offen: ${task.title}`,
+        body: "Diese Initiative wartet auf eine Freigabeentscheidung.",
+        dedupeKey: initiativeNotificationKey("initiative.proposed", task.id, task.approval_revision),
       });
     }
 
-    if (task.task_type === "deliverable" && isDueTodayOrOverdue(task.fixed_date, today)) {
+    const assignee = task.assignee || task.owner;
+    if (task.task_type === "deliverable" && assignee && normalizeStatus(task.status || "") !== "Erledigt" && isDueTodayOrOverdue(task.fixed_date, today)) {
       candidates.push({
         type: "task.deadline_overdue",
         actorProfileId: assignee,
@@ -203,8 +150,8 @@ async function generateDigest(request: NextRequest) {
         entityType: "task",
         entityId: task.id,
         title: `Überfällig: ${task.title}`,
-        body: taskBody(task, `Fixtermin war ${task.fixed_date}. Bitte Status, Review oder Blocker klären.`),
-        dedupeKey: dedupeKey("task.deadline_overdue", "task", task.id, today, assignee || groupRecipient),
+        body: taskBody(task, `Der Fixtermin war am ${task.fixed_date}. Bitte prüfe den aktuellen Stand.`),
+        dedupeKey: dedupeKey("task.deadline_overdue", "task", task.id, today, assignee),
       });
     }
   }
@@ -221,20 +168,6 @@ async function generateDigest(request: NextRequest) {
       title: `Blocker offen: ${task?.title || blocker.task_id}`,
       body: `${blocker.reason}${blocker.impact ? ` Impact: ${blocker.impact}` : ""}`.slice(0, 700),
       dedupeKey: dedupeKey("task.blocker_reported", "task", blocker.task_id, today),
-    });
-  }
-
-  for (const sprint of (sprintResult.data || []) as SprintRow[]) {
-    if (!isDueTodayOrOverdue(sprint.review_due_at, today)) continue;
-    candidates.push({
-      type: "sprint.review_due",
-      actorProfileId: null,
-      recipientProfileId: null,
-      entityType: "sprint",
-      entityId: sprint.id,
-      title: `Sprint-Review fällig: ${sprint.name}`,
-      body: sprint.review_due_at ? `Review-Frist: ${sprint.review_due_at.slice(0, 10)}.` : "Sprint-Review ist fällig.",
-      dedupeKey: dedupeKey("sprint.review_due", "sprint", sprint.id, today),
     });
   }
 

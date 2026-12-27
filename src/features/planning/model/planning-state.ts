@@ -1,10 +1,8 @@
 import type { PlanningCandidateAccess } from "@/features/planning-items/model/planning-item-candidates";
 import type { PlanningHierarchy } from "@/features/projects/model/hierarchy-state";
-import type { PlanningMeetingAttendance } from "@/features/sprint/model/meeting-attendance-state";
 import type { PlanningTaskRelationships } from "@/features/tasks/model/task-relationship-change";
 import type { PlanningTaskGitHubSync } from "@/features/tasks/model/task-github-sync-state";
 import type { PlanningTaskAttachments } from "@/features/tasks/model/task-attachment-upload";
-import type { PlanningTaskReviews } from "@/features/reviews/model/planning-task-review";
 import type { PlanningTaskGitHubImports } from "@/features/tasks/model/task-github-comment-import";
 import type { PlanningTaskComments } from "@/features/tasks/model/task-comment-creation";
 import type { PlanningTaskCommentDrafts } from "@/features/tasks/model/task-comment-draft";
@@ -12,7 +10,7 @@ import type { PlanningTaskBlockerReports } from "@/features/tasks/model/task-blo
 import type { GoogleWorkspacePlanningState } from "@/features/team-workweek/model/google-workspace-state";
 import type { PrivateWorkweekPlanningState } from "@/features/team-workweek/model/private-workweek-planning-state";
 import type { PublishedWorkweekCalendars } from "@/features/team-workweek/model/published-workweek-calendar-state";
-import type { Task, TaskComment, TaskExternalComment, TaskBlocker, TaskRelation, TaskActivity, TaskReview } from "@/lib/types";
+import type { Task, TaskComment, TaskExternalComment, TaskBlocker, TaskRelation, TaskActivity } from "@/lib/types";
 import type { AppWorkspace } from "./workspace-routes";
 import type { TaskUpdateResult } from "@/features/tasks/hooks/task-mutation-command-types";
 
@@ -45,13 +43,17 @@ export type PlanningTaskSaveCheck = {
 export type PlanningTaskSaveStatus = "saved" | "saving" | "rejected" | "unconfirmed";
 export type PlanningSourceStatus = "current" | "checking" | "changed" | "unverified";
 export type PlanningSourceObservation = "unchanged" | "changed" | "unverified" | "session-ended" | "content-read";
-export type PlanningBoardView = { table?: import("./planning-table-result").PlanningTableResult; query?: import("./planning-board-query").PlanningBoardQuery; sourceStatus?: PlanningSourceStatus; requiresQueryRead?: boolean; scopeRevision?: string; deniedChildListIds?: readonly string[]; tasks: readonly Task[]; freshness: "current" | "stale"; result?: import("./planning-board-query").PlanningBoardResult; queryKey?: string; pageStatus?: PlanningReadStatus; columnReadStatus?: Partial<Record<import("@/lib/types").TaskStatus, PlanningReadStatus>>; readStatus?: PlanningReadStatus };
+export type PlanningBoardView = { query?: import("./planning-board-query").PlanningBoardQuery; sourceStatus?: PlanningSourceStatus; requiresQueryRead?: boolean; scopeRevision?: string; deniedChildListIds?: readonly string[]; tasks: readonly Task[]; freshness: "current" | "stale"; result?: import("./planning-board-query").PlanningBoardResult; queryKey?: string; pageStatus?: PlanningReadStatus; columnReadStatus?: Partial<Record<import("@/lib/types").TaskStatus, PlanningReadStatus>>; readStatus?: PlanningReadStatus };
 export type PlanningReadStatus = "not-loaded" | "loading" | "current" | "stale" | "unavailable" | "forbidden";
 export type PlanningTaskDetailView = {
   removed: boolean;
   children: readonly Task[];
   childrenReadStatus: PlanningReadStatus;
   childrenCoverage: "not-loaded" | "loading" | "partial" | "complete" | "complete-empty" | "stale" | "failed" | "forbidden";
+  childEvidence?: {
+    status: PlanningReadStatus;
+    summary?: import("@/features/tasks/model/sub-issue-evidence").CompleteSubIssueEvidence;
+  };
   childProgress: ReturnType<typeof import("@/features/tasks/model/task-card-presentation").taskChildProgress> | null;
   scopedRead?: boolean;
   areaReadStatus?: Record<"discussion" | "timeline" | "relationships", PlanningReadStatus>;
@@ -64,7 +66,6 @@ export type PlanningTaskDetailView = {
   blockers: readonly TaskBlocker[];
   relationships: readonly TaskRelation[];
   activities: readonly TaskActivity[];
-  reviews: readonly TaskReview[];
 };
 
 export type PlanningWorkspaceView = {
@@ -80,10 +81,10 @@ import type { PlanningToolsState } from "@/features/tools/model/tool-state";
 import type { PlanningEventsState } from "@/features/events/model/event-state";
 import type { PlanningNotificationsState } from "./planning-notifications-state";
 
-export type PlanningConfirmedSnapshot = { readonly [Key in "tasks" | "profiles" | "sprints" | "notificationPreferences" | "profileUiPreferences" | "profileFeatureTourAcknowledgements"]: import("@/lib/types").PlanningShellState[Key] extends readonly (infer Item)[] ? readonly Readonly<Item>[] : Readonly<import("@/lib/types").PlanningShellState[Key]> };
+export type PlanningConfirmedSnapshot = { readonly [Key in "tasks" | "profiles" | "notificationPreferences" | "profileUiPreferences" | "profileFeatureTourAcknowledgements"]: import("@/lib/types").PlanningShellState[Key] extends readonly (infer Item)[] ? readonly Readonly<Item>[] : Readonly<import("@/lib/types").PlanningShellState[Key]> };
 
 import type { AdministrationPeopleState } from "@/features/administration/model/administration-state";
-export interface PlanningState extends PlanningCandidateAccess, PlanningHierarchy, PlanningTaskGitHubSync, PlanningMeetingAttendance, PlanningTaskRelationships, PlanningTaskReviews, GoogleWorkspacePlanningState, PlanningTaskAttachments, PlanningTaskGitHubImports, AdministrationPeopleState, PlanningTaskComments, PlanningTaskCommentDrafts, PlanningTaskBlockerReports, PrivateWorkweekPlanningState, PublishedWorkweekCalendars, PlanningNotificationsState, PlanningEventsState, PlanningToolsState {
+export interface PlanningState extends PlanningCandidateAccess, PlanningHierarchy, PlanningTaskGitHubSync, PlanningTaskRelationships, GoogleWorkspacePlanningState, PlanningTaskAttachments, PlanningTaskGitHubImports, AdministrationPeopleState, PlanningTaskComments, PlanningTaskCommentDrafts, PlanningTaskBlockerReports, PrivateWorkweekPlanningState, PublishedWorkweekCalendars, PlanningNotificationsState, PlanningEventsState, PlanningToolsState {
   decisionLog(): import("./planning-decision-log").PlanningDecisionLogView;
   loadDecisionLog(): Promise<boolean>;
   checkPlanningSource(workspace?: "planning" | "backlog"): Promise<PlanningSourceObservation>;
@@ -95,59 +96,11 @@ export interface PlanningState extends PlanningCandidateAccess, PlanningHierarch
   beginBacklogOrder(tasks: readonly Task[], options?: { complete?: boolean }): import("@/features/backlog/model/backlog-ordering").BacklogOrderEditor;
   backlogOrders(): readonly import("@/features/backlog/model/backlog-ordering").BacklogOrderView[];
   resumeBacklogOrder(id: string): import("@/features/backlog/model/backlog-ordering").BacklogOrderEditor | null;
-  beginBacklogAssignment(tasks: readonly Task[], sprints: readonly import("@/lib/types").Sprint[], bulk: boolean): import("@/features/backlog/model/backlog-assignment").BacklogAssignmentEditor;
-  backlogAssignments(): readonly import("@/features/backlog/model/backlog-assignment").BacklogAssignmentView[];
-  resumeBacklogAssignment(id: string): import("@/features/backlog/model/backlog-assignment").BacklogAssignmentEditor | null;
   moveBacklogRelative(source: Task, action: import("@/features/backlog/model/backlog-ordering").BacklogMoveAction, options?: { signal?: AbortSignal }): Promise<import("@/features/backlog/model/backlog-ordering").BacklogOrderResult | null>;
-  activateGantt(): () => void;
-  loadGantt(query: import("./planning-gantt-query").PlanningGanttQuery, options?: { signal?: AbortSignal; refresh?: boolean }): Promise<boolean>;
-  gantt(): { readStatus: PlanningReadStatus; selection?: import("./planning-gantt-result").PlanningGanttResult; tasks: readonly Task[]; items: readonly Task[]; sprints: readonly import("@/lib/types").Sprint[]; relationships: readonly import("@/lib/types").TaskRelation[] };
-  activateStructureControls(): () => void;
-  loadStructureControls(options?: { signal?: AbortSignal; refresh?: boolean }): Promise<boolean>;
-  structureControls(): { readStatus: PlanningReadStatus; controls?: import("./planning-structure-controls").PlanningStructureControls };
-  activateStructure(query: import("./planning-structure-query").PlanningStructureQuery): () => void;
-  loadStructure(query: import("./planning-structure-query").PlanningStructureQuery, options?: { signal?: AbortSignal; append?: boolean; refresh?: boolean }): Promise<boolean>;
-  structure(query: import("./planning-structure-query").PlanningStructureQuery): { readStatus: PlanningReadStatus; selection?: import("./planning-structure-query").PlanningStructureSelection };
   loadLegacyBacklog(): Promise<boolean>;
   loadBacklogSupport(query: import("@/features/backlog/model/backlog-support").BacklogSupportQuery, options?: { signal?: AbortSignal }): Promise<boolean>;
   loadBacklogSelection(query: import("@/features/backlog/model/backlog-selection").BacklogSelectionQuery, options?: { immediate?: boolean; signal?: AbortSignal; refresh?: boolean; append?: boolean }): Promise<boolean>;
-  backlog(): { parentMembershipCompleteIds: readonly string[]; invalidationEpoch: number; orphanReadStatus: Record<import("@/features/backlog/model/backlog-selection").BacklogOrphanSection, PlanningReadStatus>; supportReadStatus: { controls: PlanningReadStatus; sprints: PlanningReadStatus }; model: import("@/features/backlog/model/backlog-read-model").BacklogModel; readStatus: PlanningReadStatus };
-  sprintCommitmentEdits(sprintId: string, profileId: string): readonly import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentEditView[];
-  resumeSprintCommitmentEdit(sprintId: string, profileId: string, includeHoursDraft?: boolean): import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentEditor | null;
-  scoreObjectionScore(sprintId: string, profileId: string): { score: import("@/lib/types").FounderSprintScore | null; complete: boolean };
-  beginScoreObjectionCreation(sprintId: string, profileId: string): import("@/features/sprint/model/score-objection-state").ScoreObjectionCreationEditor;
-  resumeScoreObjectionCreation(id: string): import("@/features/sprint/model/score-objection-state").ScoreObjectionCreationEditor | null;
-  resumeScoreObjectionReview(id: string): import("@/features/sprint/model/score-objection-state").ScoreObjectionEditor | null;
-  scoreObjectionOperations(sprintId: string): readonly import("@/features/sprint/model/score-objection-state").ScoreObjectionOperation[];
-  beginScoreObjectionReview(shown: import("@/lib/types").ScoreObjection, score: import("@/lib/types").FounderSprintScore | null): import("@/features/sprint/model/score-objection-state").ScoreObjectionEditor;
-  beginSprintCommitmentEdit(shown: import("@/lib/types").SprintCommitment): import("@/features/sprint/model/sprint-commitment-editing").SprintCommitmentEditor;
-  beginSprintLock(sprint: import("@/lib/types").Sprint, tasks: readonly Task[], completionRevision?: number): import("@/features/sprint/model/sprint-lock").SprintLockEditor;
-  sprintLocks(sprintId: string): readonly import("@/features/sprint/model/sprint-lock").SprintLockView[];
-  resumeSprintLock(sprintId: string): import("@/features/sprint/model/sprint-lock").SprintLockEditor | null;
-
-  sprintPlan(): import("@/features/sprint/model/sprint-plan").SprintPlanView;
-  checkSprintPlan(): Promise<PlanningTaskSaveCheck>;
-  resumeSprintPlan(): import("@/features/sprint/model/sprint-plan").SprintPlanEditor | null;
-  beginSprintPlan(): import("@/features/sprint/model/sprint-plan").SprintPlanEditor;
-  checkReviewWindowSave(): Promise<PlanningTaskSaveCheck>;
-  reviewWindow(): import("@/features/sprint/model/review-window-editing").ReviewWindowView;
-  resumeReviewWindowEdit(): import("@/features/sprint/model/review-window-editing").ReviewWindowEditor | null;
-  beginReviewWindowEdit(displayedHours: number): import("@/features/sprint/model/review-window-editing").ReviewWindowEditor;
-  cancelSprintCollection(query: import("@/features/sprint/model/sprint-scoped-read").SprintScopedQuery): void;
-  selectedSprintScope(): import("./internal/sprint-collection-reads").SprintCollectionView | null;
-  sprintCollection(query: import("@/features/sprint/model/sprint-scoped-read").SprintScopedQuery): import("./internal/sprint-collection-reads").SprintCollectionView;
-  loadSprintCollection(query: import("@/features/sprint/model/sprint-scoped-read").SprintScopedQuery): Promise<boolean>;
-  loadSharedSprintSearch(query: import("@/features/sprint/model/sprint-scoped-read").SprintScopedQuery): Promise<boolean>;
-  sprintCompletion(sprintId: string): import("./internal/sprint-completion-state").SprintCompletionView | undefined;
-  loadSprintCompletion(sprintId: string, options?: { signal?: AbortSignal; refresh?: boolean }): Promise<boolean>;
-  checkSprintCompletion(sprintId: string, options?: { signal?: AbortSignal }): Promise<boolean>;
-  sprintAssessment(sprintId: string): import("./internal/sprint-assessment-state").SprintAssessmentView;
-  loadSprintAssessment(sprintId: string, options?: { signal?: AbortSignal; refresh?: boolean }): Promise<boolean>;
-  checkSprintAssessment(sprintId: string, options?: { signal?: AbortSignal }): Promise<boolean>;
-  sprintWorkspace(): { model: import("@/features/sprint/model/sprint-read-model").SprintWorkspaceModel & { coverage: import("@/features/sprint/model/sprint-read-model").SprintReadCoverage }; readStatus: PlanningReadStatus };
-  checkSprintSave(sprintId: string): Promise<PlanningTaskSaveCheck>;
-  sprintEdits(sprintId: string): readonly import("@/features/sprint/model/sprint-editing").SprintEditorView[];
-  beginSprintEdit(sprint: import("@/lib/types").Sprint): import("@/features/sprint/model/sprint-editing").SprintEditor;
+  backlog(): { parentMembershipCompleteIds: readonly string[]; invalidationEpoch: number; orphanReadStatus: Record<import("@/features/backlog/model/backlog-selection").BacklogOrphanSection, PlanningReadStatus>; supportReadStatus: { controls: PlanningReadStatus }; model: import("@/features/backlog/model/backlog-read-model").BacklogModel; readStatus: PlanningReadStatus };
   createTask(input: import("./planning-task-lifecycle").PlanningTaskCreationInput): Promise<import("./planning-task-lifecycle").PlanningTaskCreationResult>;
   withdrawTask(task: Task, reason: string): Promise<import("./planning-task-lifecycle").PlanningTaskRemovalResult>;
   rejectTask(task: Task, reason: string): Promise<import("./planning-task-lifecycle").PlanningTaskRemovalResult>;
@@ -155,6 +108,8 @@ export interface PlanningState extends PlanningCandidateAccess, PlanningHierarch
   taskLifecycle(): readonly import("./planning-task-lifecycle").PlanningTaskLifecycleView[];
   beginOwnProfileEdit(shown: import("@/features/profile/model/profile-settings-contract").OwnProfileEditingSnapshot): import("@/features/profile/model/profile-settings-contract").OwnProfileEditor;
   beginTeamProfileEdit(shown: import("@/lib/types").Profile): import("./planning-team-state").TeamProfileEditor;
+  initiativeApprovalOperations(taskId?: string): readonly import("./internal/initiative-approval-operations").InitiativeApprovalOperation[];
+  checkInitiativeApproval(id: string): Promise<PlanningTaskSaveCheck>;
   team(): import("./planning-team-state").PlanningTeamView;
   teamMetrics(): { enabled: boolean; readStatus: PlanningReadStatus; metricsByProfileId: Readonly<Record<string, Readonly<import("@/features/team/model/team-profile-view-model").TeamMemberStats>>> };
   loadTeamMetrics(): Promise<boolean>;
@@ -175,10 +130,7 @@ export interface PlanningState extends PlanningCandidateAccess, PlanningHierarch
   scheduleBoardQuery(query: import("./planning-board-query").PlanningBoardQueryInput, options?: { immediate?: boolean }): Promise<boolean>;
   acceptServerBoardColumn(readId: string, outcome: import("./planning-board-delivery").PlanningBoardColumnOutcome): Promise<boolean>;
   acceptServerBoardSummary(readId: string, outcome: import("./planning-board-delivery").PlanningBoardSummaryOutcome): Promise<boolean>;
-  refreshTableRisks(): Promise<boolean>;
   refreshBoardSummaries(): Promise<boolean>;
-  loadTablePage(): Promise<boolean>;
-  refreshTablePage(): Promise<boolean>;
   loadCompletedHistory(): Promise<boolean>;
   loadBoardColumn(status: import("@/lib/types").TaskStatus): Promise<boolean>;
   refreshBoardColumn(status: import("@/lib/types").TaskStatus): Promise<boolean>;

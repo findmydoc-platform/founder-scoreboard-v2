@@ -27,7 +27,7 @@ test("empty Epic deletion fences old reads and late child creation without rever
  expect(planning.taskDetail(other.id).task?.title).toBe("Confirmed independent");
 });
 
-const initiative=taskDetailStoryTask({id:"initiative",taskType:"initiative",parentTaskId:epic.id,updatedAt:"original/source"});
+const initiative=taskDetailStoryTask({id:"initiative",taskType:"initiative",parentTaskId:epic.id,approvalStatus:"proposed",approvalRevision:1,updatedAt:"original/source"});
 const initiativeDraft={id:initiative.id,expectedUpdatedAt:initiative.updatedAt,creationRequestId:"initiative-form",title:"Changed initiative",parentTaskId:epic.id,ownerId:"owner",accountableProfileId:"owner",responsibleProfileIds:["owner"],consultedProfileIds:[],informedProfileIds:[],priority:"P2",status:"planned" as const,targetDate:"",goal:"Confirmed goal",successCriteria:"Observable outcome",scopeConstraints:"Bounded scope",approveNow:false};
 test("unchanged Initiative parent is omitted from the ordinary strategic save",async()=>{
  const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[epic,initiative]},adapter:{readWorkspace:async()=>null,saveTask:async(basis,patch)=>{expect(basis.updatedAt).toBe("original/source");expect(patch).not.toHaveProperty("parentTaskId");return{task:{...patch,updatedAt:"content/accepted"}};}}});
@@ -57,7 +57,7 @@ test("unknown reparent retains entire submitted Initiative intent across navigat
 test("Initiative approval propagates only derived direct-child context without inventing child revisions",async()=>{
  const child=taskDetailStoryTask({id:"deliverable",taskType:"deliverable",parentTaskId:initiative.id,parentApprovalStatus:"proposed",updatedAt:"child/original"});
  const sub=taskDetailStoryTask({id:"sub",taskType:"sub_issue",parentTaskId:child.id,parentApprovalStatus:"draft",updatedAt:"sub/original"});
- const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative,child,sub]},adapter:{saveTask:async()=>{throw new Error("Unexpected save");},readWorkspace:async()=>null,decideTaskApproval:async basis=>{expect(basis.approvalRevision).toBe(initiative.approvalRevision);return{task:{id:initiative.id,approvalStatus:"approved",approvalRevision:initiative.approvalRevision+1,updatedAt:"approval/actual"}};}}});
+ const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative,child,sub]},adapter:{saveTask:async()=>{throw new Error("Unexpected save");},readWorkspace:async()=>null,decideInitiativeApproval:async basis=>{expect(basis.approvalRevision).toBe(initiative.approvalRevision);return{task:{id:initiative.id,approvalStatus:"approved",approvalRevision:2,updatedAt:"approval/actual"}};}}});
  expect(await planning.decideInitiativeApproval(initiative,"approve")).toMatchObject({ok:true});
  expect(planning.taskDetail(child.id).task).toMatchObject({parentApprovalStatus:"approved",updatedAt:"child/original"});
  expect(planning.taskDetail(sub.id).task).toMatchObject({parentApprovalStatus:"draft",updatedAt:"sub/original"});
@@ -65,7 +65,7 @@ test("Initiative approval propagates only derived direct-child context without i
 
 test("a delayed direct-child creation cannot restore the old Initiative approval context",async()=>{
  let finish!:(receipt:import("@/features/planning/model/planning-task-lifecycle").PlanningTaskCreationConfirmation)=>void;
- const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative]},adapter:{readWorkspace:async()=>null,saveTask:async()=>{throw new Error("Unexpected save");},createTask:()=>new Promise(resolve=>{finish=resolve;}),decideTaskApproval:async()=>({task:{id:initiative.id,approvalStatus:"approved",approvalRevision:initiative.approvalRevision+1,updatedAt:"root/approved"}})}});
+ const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[initiative]},adapter:{readWorkspace:async()=>null,saveTask:async()=>{throw new Error("Unexpected save");},createTask:()=>new Promise(resolve=>{finish=resolve;}),decideInitiativeApproval:async()=>({task:{id:initiative.id,approvalStatus:"approved",approvalRevision:2,updatedAt:"root/approved"}})}});
  const pending=planning.createTask({creationRequestId:"late-creation",taskType:"deliverable",parentTaskId:initiative.id,title:"Child",description:"Goal",ownerId:""});
  await planning.decideInitiativeApproval(initiative,"approve");
  finish({task:taskDetailStoryTask({id:"late-child",taskType:"deliverable",parentTaskId:initiative.id,parentApprovalStatus:"proposed",updatedAt:"actual/child"})});await pending;
@@ -76,7 +76,7 @@ test("opening a summary Initiative loads required detail fields while keeping th
  const shown={...initiative,detailAvailability:"summary" as const,strategy:undefined,raciAssignments:[]};
  const actual={...initiative,updatedAt:"detail/newer",strategy:{goal:"Read full goal",successCriteria:"Full criteria",scopeConstraints:"Full scope"},raciAssignments:[{profileId:"accountable",role:"accountable" as const,sortOrder:0},{profileId:"responsible",role:"responsible" as const,sortOrder:0}]};
  let reads=0,writes=0;const opened:{draft:Partial<InitiativeDraft>|null}={draft:null};
- const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[epic,shown]},adapter:{readWorkspace:async()=>null,saveTask:async()=>{writes++;return{task:{updatedAt:"unexpected"}};},readTaskDetail:async()=>{reads++;return{model:{revision:"detail",project:emptyPlanningShellState.project,item:actual,ancestors:[epic],children:[],relatedItems:[],people:[],sprints:[],discussion:{comments:[],externalComments:[]},blockers:[],relationships:[],activity:[],reviews:[]}};}}});
+ const {planning}=createPlanningState({userId:"user",initialData:{...emptyPlanningShellState,tasks:[epic,shown]},adapter:{readWorkspace:async()=>null,saveTask:async()=>{writes++;return{task:{updatedAt:"unexpected"}};},readTaskDetail:async()=>{reads++;return{model:{revision:"detail",project:emptyPlanningShellState.project,item:actual,ancestors:[epic],children:[],relatedItems:[],people:[],discussion:{comments:[],externalComments:[]},blockers:[],relationships:[],activity:[]}};}}});
  const commands=useInitiativeCommands({planningState:planning,currentProfile:null,setSaveError:()=>{},setInitiativeDialogDefaults:value=>{opened.draft=typeof value==="function"?value(opened.draft):value;}});
  await commands.editInitiative(shown);
  expect(opened.draft).toMatchObject({expectedUpdatedAt:"original/source",goal:"Read full goal",accountableProfileId:"accountable",responsibleProfileIds:["responsible"]});

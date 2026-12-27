@@ -15,7 +15,6 @@ import { createEmptyEpicDeletePlanningItems } from "@/features/planning-items/mo
 import { hasCanonicalTeamPlanningItem } from "@/features/planning-items/model/planning-items-team-canonical-item";
 import { enqueueTeamPlanningGitHubProjection, dispatchAndLoadPlanningGitHubProjections } from "@/features/planning-items/model/planning-items-github-projection";
 import type { PlanningInvocation } from "@/features/planning-items/model/planning-items";
-import { runPlanningApprovalLifecycle } from "@/features/planning-items/model/planning-items-approval";
 
 const operationScopes: Record<PersonalPlanningCredentialInput["operation"], TeamPlanningItemScope> = {
   "planningContext.read": "read:planning-context",
@@ -32,7 +31,6 @@ const approvalConstraintMessages: Record<string, string> = {
   "planning item parent was not found": "Das übergeordnete Element wurde nicht gefunden oder befindet sich im Papierkorb.",
   "initiative parent must be an epic": "Eine Initiative benötigt ein Epic als übergeordnetes Element.",
   "initiative approval requires one accountable and at least one responsible RACI assignment": "Die Initiative benötigt genau eine accountable und mindestens eine responsible RACI-Zuordnung.",
-  "deliverable approval requires an approved initiative": "Ein Deliverable benötigt eine freigegebene Initiative als übergeordnetes Element.",
   "planning item is not proposed": "Planungselement ist nicht zur Freigabe vorgeschlagen.",
   "planning item is trashed": "Planungselement befindet sich im Papierkorb.",
 };
@@ -86,16 +84,10 @@ export async function authorizePersonalPlanning(input: PersonalPlanningCredentia
         if (result.error) throw Object.assign(new Error(approvalConstraintMessages[result.error.message] || "Freigabevoraussetzungen sind nicht erfüllt."), { code: result.error.code });
         const transaction = result.data as { task?: Record<string, unknown>; replayed?: boolean } | null;
         if (!transaction?.task || typeof transaction.replayed !== "boolean") throw new Error("Freigabe lieferte kein gültiges Ergebnis.");
-        let lifecycle: { attempted: boolean; completed: boolean } | null = null;
-        if (transaction.task.task_type === "deliverable") {
-          try {
-            const outcome = await runPlanningApprovalLifecycle(supabase, itemId);
-            lifecycle = { attempted: outcome.attempted, completed: outcome.completed };
-          } catch {
-            lifecycle = { attempted: false, completed: false };
-          }
+        if (transaction.task.task_type !== "initiative") {
+          throw Object.assign(new Error("Initiative wurde nicht gefunden."), { code: "P0002" });
         }
-        return { task: transaction.task, replayed: transaction.replayed, lifecycle };
+        return { task: transaction.task, replayed: transaction.replayed };
       },
       requireGitHubSync() {
         const scopes = TEAM_PLANNING_ITEM_SCOPES.filter(value => value === scope || value === "write:planning-items:github-sync");

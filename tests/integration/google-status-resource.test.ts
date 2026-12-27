@@ -68,7 +68,9 @@ it("complete Google status preserves its response and controlled HTTP budget", (
     refreshedAt: null, lastUsedAt: null, accessTokenExpiresAt: "2099-01-01T00:00:00+00:00",
   }, disconnectPending: false });
   // Direct Bearer route, real Auth/JWKS/REST and synthetic Google protocols; no cookie proxy.
-  expect(f.attempts).toHaveLength(36);
+  const maintenance = "/rest/v1/rpc/production_maintenance_active";
+  expect(f.attempts.filter(entry => entry.path !== maintenance)).toHaveLength(36);
+  expect(f.attempts.filter(entry => entry.path === maintenance)).toHaveLength(25);
   expect(f.attempts.filter(x => x.path === "/auth/v1/user")).toHaveLength(6);
   expect(f.attempts.filter(x => x.path === "/rest/v1/rpc/workspace_linking_session_allowed")).toHaveLength(2);
   expect(f.attempts.filter(x => x.path === "/rest/v1/google_workspace_connections")).toHaveLength(3);
@@ -76,7 +78,8 @@ it("complete Google status preserves its response and controlled HTTP budget", (
   expect(f.attempts.filter(x => x.path === "/calendar/v3/calendars/primary/events")).toHaveLength(1);
   f.attempts.length = 0;
   expect((await f.get()).status).toBe(200);
-  expect(f.attempts).toHaveLength(32);
+  expect(f.attempts.filter(entry => entry.path !== maintenance)).toHaveLength(32);
+  expect(f.attempts.filter(entry => entry.path === maintenance)).toHaveLength(22);
 }), 30_000);
 
 it.each(["ceo", "deputy", "founder", "viewer"])("%s retains Google status access", role => withStatus(async f => {

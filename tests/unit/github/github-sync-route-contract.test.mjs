@@ -10,6 +10,7 @@ async function workflow({ kind = "deliverable", outage = false, missing = false 
   const protocol = planningRouteProtocol({ role: "founder", tables: {
     active_tasks: () => outage ? Response.json({ code: "08006", message: "Unavailable" }, { status: 503 }) : missing ? null : task,
     tasks: task,
+    task_links: [],
   } });
   let tokenCalls = 0;
   const authFetch = globalThis.fetch;

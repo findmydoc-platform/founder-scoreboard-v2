@@ -67,6 +67,46 @@ test("a bound delivery capability cannot replay or substitute event IDs",async()
  await expect(claim.send("direct_dm","spaces/synthetic-dm",[99],{text:"Forbidden"})).rejects.toMatchObject({status:409});
  await claim.send("direct_dm","spaces/synthetic-dm",[7],{text:"Synthetic confirmed send"});await expect(claim.send("direct_dm","spaces/synthetic-dm",[7],{text:"Forbidden replay"})).rejects.toMatchObject({status:409});expect(fixture.delivery.messages).toHaveLength(1);
 });
+test.each([
+  ["task.review_requested", "task"],
+  ["sprint.task_carried_over", "task"],
+  ["meeting.attendance_updated", "meeting"],
+  ["planning_item.rejected", "task"],
+])("a bound delivery capability cannot send a retired %s event or write a delivery audit", async (type, entityType) => {
+  Object.assign(fixture.delivery.events[0], { type, entity_type: entityType, recipient_profile_id: null });
+  const { authorizeCredentialAction } = await seam();
+  const permission = await authorizeCredentialAction({ credential: { kind: "notification-delivery-request", request: fixture.request() }, action: "notifications.delivery.run", selection: { eventIds: [7] } });
+  const { claim } = await permission.delivery.reserve();
+  await claim.load();
+
+  await expect(claim.send("webhook_digest", "founder-ops-space", [7], { text: "Retired" })).rejects.toMatchObject({ status: 409 });
+  expect(fixture.delivery.messages).toHaveLength(0);
+  expect(fixture.delivery.records).toHaveLength(0);
+});
+
+test("manual delivery rejects a mislabeled deliverable even when the claim says initiative", async () => {
+  Object.assign(fixture.delivery.events[0], { type: "planning_item.approved", entity_type: "initiative" });
+  fixture.delivery.tasks = [{ id: "synthetic-task", task_type: "deliverable", approval_status: "approved", approval_revision: 2 }];
+  const api = await route();
+  const response = await api.POST(fixture.request());
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ sent: 0 });
+  expect(fixture.delivery.messages).toHaveLength(0);
+  expect(fixture.delivery.records).toHaveLength(0);
+});
+
+test("a delivery capability cannot dispatch an event with a confirmed delivery", async () => {
+  fixture.delivery.existing = [{ event_id: 7, status: "sent" }];
+  const { authorizeCredentialAction } = await seam();
+  const permission = await authorizeCredentialAction({ credential: { kind: "notification-delivery-request", request: fixture.request() }, action: "notifications.delivery.run", selection: { eventIds: [7] } });
+  const { claim } = await permission.delivery.reserve();
+  await claim.load();
+
+  await expect(claim.send("direct_dm", "spaces/synthetic-dm", [7], { text: "Repeated" })).rejects.toMatchObject({ status: 409 });
+  expect(fixture.delivery.tokens).toBe(0);
+  expect(fixture.delivery.messages).toHaveLength(0);
+});
+
 test("target changes while Chat token issuance waits cannot redirect the claimed event",async()=>{
  fixture.delivery.delayToken=async()=>{fixture.delivery.profiles[0].google_chat_dm_space="spaces/changed";};const api=await route();const response=await api.POST(fixture.request());expect(response.status).toBe(409);expect(fixture.delivery.messages).toHaveLength(0);
 });

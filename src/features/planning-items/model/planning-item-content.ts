@@ -1,3 +1,5 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { parseEvidenceUrl } from "@/features/tasks/model/task-evidence-links";
 import {
   codepointLength,
   contentLengthError,
@@ -15,8 +17,6 @@ const briefFieldLabels = {
   intendedOutcome: "Zielbild",
   scopeConstraints: "Umfang & Grenzen",
   acceptanceCriteria: "Abnahmekriterien",
-  evidenceRequired: "Erforderlicher Nachweis",
-  definitionOfDone: "Qualitätsstandard",
 } as const;
 
 export function planningText(value: unknown): string {
@@ -25,6 +25,41 @@ export function planningText(value: unknown): string {
 
 export function planningCriteria(value: unknown): string {
   return Array.isArray(value) ? value.map(planningText).filter(Boolean).join("\n") : planningText(value);
+}
+
+type BriefMarkdownNode = {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: readonly BriefMarkdownNode[];
+};
+
+function briefMarkdownLinks(value: string) {
+  const links = new Set<string>();
+  const include = (raw: string) => {
+    const url = parseEvidenceUrl(raw);
+    if (url) links.add(url.href);
+  };
+  const visit = (node: BriefMarkdownNode) => {
+    if (node.url) include(node.url);
+    if (node.type === "text" && node.value) {
+      for (const match of node.value.matchAll(/https?:\/\/[^\s<>"\]]+/gi)) {
+        const candidate = match[0].replace(/[.,;:!?]+$/, "");
+        include(candidate.endsWith(")") && !candidate.includes("(") ? candidate.slice(0, -1) : candidate);
+      }
+    }
+    node.children?.forEach(visit);
+  };
+  visit(fromMarkdown(value));
+  return links;
+}
+
+export function preserveBriefLinks(previous: unknown, replacement: unknown) {
+  const text = typeof replacement === "string" ? replacement : "";
+  if (typeof previous !== "string" || !previous || previous === text || !/https?:\/\//i.test(previous)) return replacement;
+  const updatedLinks = briefMarkdownLinks(text);
+  const restored = [...briefMarkdownLinks(previous)].filter((link) => !updatedLinks.has(link));
+  return restored.length ? [text, ...restored.map((url) => `<${url}>`)].filter(Boolean).join("\n\n") : replacement;
 }
 
 export function validatePlanningFields(task: IssueContentTask): ContentLengthError[] {
@@ -55,7 +90,10 @@ export function validatePlanningContent(task: IssueContentTask, context: IssueCo
   return errors;
 }
 
-export function planningContentFromRow(row: Record<string, unknown>): IssueContentTask {
+export function planningContentFromRow(row: Record<string, unknown>): IssueContentTask & { evidenceLinks: string[] } {
+  const evidenceLinks = Array.isArray(row.evidence_links)
+    ? row.evidence_links.filter((link): link is string => typeof link === "string")
+    : typeof row.evidence_link === "string" && row.evidence_link ? [row.evidence_link] : [];
   return {
     id: String(row.id || ""),
     title: String(row.title || ""),
@@ -65,9 +103,8 @@ export function planningContentFromRow(row: Record<string, unknown>): IssueConte
     intendedOutcome: String(row.intended_outcome || ""),
     scopeConstraints: String(row.scope_constraints || ""),
     acceptanceCriteria: String(row.acceptance_criteria || ""),
-    evidenceRequired: String(row.evidence_required || ""),
-    definitionOfDone: String(row.definition_of_done || ""),
-    evidenceLink: String(row.evidence_link || ""),
+    evidenceLink: evidenceLinks[0] || "",
+    evidenceLinks,
     githubRepo: String(row.github_repo || ""),
   };
 }

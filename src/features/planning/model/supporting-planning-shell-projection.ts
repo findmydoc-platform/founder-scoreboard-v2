@@ -24,13 +24,13 @@ export function supportingWorkspaceModelToPlanningShellState(workspace: Supporti
   }
   if (workspace === "team") {
     const teamModel = model as TeamWorkspaceModel;
-    return { ...emptyPlanningShellState, profiles: [...teamModel.people], tasks: [...teamModel.items] };
+    return { ...emptyPlanningShellState, profiles: [...teamModel.people] };
   }
   if (workspace === "profile") {
     const profileModel = model as ProfileWorkspaceModel;
     return {
       ...emptyPlanningShellState,
-      project: profileModel.project,
+      project: { ...emptyPlanningShellState.project, ...profileModel.project },
       profiles: [...profileModel.people],
       tasks: [...profileModel.initiatives],
       notificationPreferences: [...profileModel.notificationPreferences],

@@ -1,5 +1,6 @@
 export type {
   Deliverable,
+  DeliverablePlacement,
   DeliverableStatus,
   Epic,
   GitHubProjection,
@@ -15,17 +16,15 @@ export type {
   PlanningParentReference,
   PlanningRaciAssignment,
   PlanningRaciRole,
-  PlanningReview,
-  PlanningReviewStatus,
   PlanningRevision,
   PlanningStrategy,
   ProfileId,
-  SprintId,
   StrategicPlanningStatus,
   SubIssue,
   SubIssueStatus,
 } from "./planning-item-domain";
 export {
+  DELIVERABLE_PLACEMENTS,
   DELIVERABLE_STATUSES,
   GITHUB_PROJECTION_STATUSES,
   isPlanningItemStatus,
@@ -33,14 +32,11 @@ export {
   PLANNING_APPROVAL_STATUSES,
   PLANNING_ITEM_KINDS,
   PLANNING_RACI_ROLES,
-  PLANNING_REVIEW_STATUSES,
   STRATEGIC_PLANNING_STATUSES,
   SUB_ISSUE_STATUSES,
   supportsGitHubProjection,
   supportsPlanningApproval,
   supportsPlanningRaci,
-  supportsPlanningReview,
-  supportsPlanningSprint,
 } from "./planning-item-domain";
 export type {
   ActorContext,

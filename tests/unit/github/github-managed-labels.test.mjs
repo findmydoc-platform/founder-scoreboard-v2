@@ -77,25 +77,25 @@ test("preserves labels that are not managed by FounderOps", async () => {
 
 test("replaces stale FounderOps status and priority labels", async () => {
   const fixture = await projectWithLabels(
-    ["task", "deliverable", "blocked", "P0-Urgent", "manual-label"],
-    { status: "Review", priority: "P3" },
+    ["task", "deliverable", "blocked", "review:ready", "changes-requested", "P0-Urgent", "manual-label"],
+    { status: "In Arbeit", priority: "P3" },
   );
   await fixture.project();
   assert.deepEqual(
     fixture.patchBody().labels,
-    ["manual-label", "task", "deliverable", "review:ready", "P3-Low"],
+    ["manual-label", "task", "deliverable", "P3-Low"],
   );
 });
 
 test("matches and deduplicates labels case-insensitively while ignoring empty labels", async () => {
   const fixture = await projectWithLabels(
     [{ name: "BLOCKED" }, { name: "Manual-Label" }, { name: "manual-label" }, { name: null }],
-    { status: "Nacharbeit", priority: "P4" },
+    { status: "In Arbeit", priority: "P4" },
   );
   await fixture.project();
   assert.deepEqual(
     fixture.patchBody().labels,
-    ["Manual-Label", "task", "deliverable", "changes-requested"],
+    ["Manual-Label", "task", "deliverable"],
   );
 });
 

@@ -10,8 +10,9 @@ const actor = {
   credential: { kind: "session" },
 };
 
-async function loadBacklogOrderRoute(fail = false) {
-  const source = row("source", 10, "2026-08-12T10:00:00.000Z"), target = row("target", 20, "2026-08-12T10:01:00.000Z");
+async function loadBacklogOrderRoute(fail = false, targetPlacement = "backlog") {
+  const source = row("source", 10, "2026-08-12T10:00:00.000Z");
+  const target = row("target", 20, "2026-08-12T10:01:00.000Z", { placement: targetPlacement });
   const protocol = planningRouteProtocol({ role: "ceo", tables: { tasks: [source, target], active_tasks: [source, target] }, responses: {
     move_backlog_task_transaction: () => fail ? Response.json({ code: "P0001", message: "Conflict" }, { status: 409 })
       : Response.json([{ id: "source", sortOrder: 20, updatedAt: "2026-08-12T12:00:00.000Z" }]),
@@ -40,9 +41,10 @@ async function loadBacklogMoveModule() {
 function row(id, sortOrder, updatedAt, overrides = {}) {
   return {
     id,
-    project_id: "project-1",
+    project_id: "findmydoc-founder-execution",
     task_type: "deliverable",
     status: "Offen",
+    placement: "backlog",
     sort_order: sortOrder,
     updated_at: updatedAt,
     trashed_at: null,
@@ -61,10 +63,12 @@ function supabaseFixture({ requested, active, rpcResult = { data: [], error: nul
             if (table === "tasks") {
               return { async in() { return { data: requested, error: null }; } };
             }
+            const filters = [];
             const orderedQuery = {
-              eq() { return orderedQuery; },
-              neq() { return orderedQuery; },
-              async order() { return { data: active, error: null }; },
+              eq(column, value) { filters.push(entry => entry[column] === value); return orderedQuery; },
+              neq(column, value) { filters.push(entry => entry[column] !== value); return orderedQuery; },
+              order() { return orderedQuery; },
+              then(resolve) { return resolve({ data: active.filter(entry => filters.every(filter => filter(entry))), error: null }); },
             };
             return orderedQuery;
           },
@@ -95,16 +99,28 @@ test("Browser adapter preserves validation, invocation metadata, and response sh
   } });
 });
 
+test("Browser rank action rejects a board Deliverable as its neighbor", async () => {
+  const protocol = await loadBacklogOrderRoute(false, "board");
+  const response = await protocol.PATCH({
+    taskId: "source", targetTaskId: "target", placement: "after",
+    expectedTaskUpdatedAt: "2026-08-12T10:00:00.000Z",
+    expectedTargetUpdatedAt: "2026-08-12T10:01:00.000Z",
+  });
+  assert.equal(response.status, 409);
+  assert.equal(protocol.calls.length, 0);
+});
+
 test("module uses identical Preview and Commit policy and commits through one RPC", async () => {
   const model = await loadBacklogMoveModule();
   const sourceRevision = "2026-08-12T10:00:00.000Z";
   const targetRevision = "2026-08-12T10:01:00.000Z";
   const source = row("source", 10, sourceRevision);
   const targetRow = row("target", 20, targetRevision);
-  const other = row("other", 30, "2026-08-12T10:02:00.000Z");
+  const board = row("board", 15, "2026-08-12T10:02:00.000Z", { placement: "board", status: "In Arbeit" });
+  const other = row("other", 30, "2026-08-12T10:03:00.000Z", { status: "Blockiert" });
   const fixture = supabaseFixture({
     requested: [source, targetRow],
-    active: [source, targetRow, other],
+    active: [source, board, targetRow, other],
     rpcResult: {
       data: [
         { id: "target", sortOrder: 10, updatedAt: "2026-08-12T12:00:00.000Z" },
@@ -131,6 +147,10 @@ test("module uses identical Preview and Commit policy and commits through one RP
   });
 
   assert.equal(preview.status, "previewed");
+  assert.deepEqual(preview.changes[0].after, [
+    { id: "target", before: 20, after: 10 },
+    { id: "source", before: 10, after: 20 },
+  ]);
   assert.equal(committed.status, "committed");
   assert.equal(fixture.rpcCalls.length, 1);
   assert.deepEqual(fixture.rpcCalls[0], ["move_backlog_task_transaction", {
@@ -181,6 +201,30 @@ test("module denies role, stale revision, and inactive state before the writer",
   assert.deepEqual(inactive, { ok: false, error: { code: "conflict", reason: "state" } });
   assert.equal(fixture.rpcCalls.length, 0);
   assert.equal(inactiveFixture.rpcCalls.length, 0);
+});
+
+test("rank revisions accept equivalent offsets and reject a one-microsecond difference", async () => {
+  const model = await loadBacklogMoveModule();
+  const source = row("source", 10, "2026-08-12 10:00:00.000123+00");
+  const targetRow = row("target", 20, "2026-08-12T10:01:00Z");
+  const fixture = supabaseFixture({ requested: [source, targetRow], active: [source, targetRow] });
+  const planning = model.createBacklogMovePlanningItems(fixture.client);
+  const move = {
+    taskId: source.id,
+    targetTaskId: targetRow.id,
+    placement: "after",
+    expectedTaskUpdatedAt: "2026-08-12T12:00:00.000123+02:00",
+    expectedTargetUpdatedAt: targetRow.updated_at,
+  };
+  const equivalent = await planning.run({ actor, mode: "preview", command: model.backlogMoveCommand(move) });
+  assert.equal(equivalent.status, "previewed");
+  const stale = await planning.run({
+    actor,
+    mode: "commit",
+    command: model.backlogMoveCommand({ ...move, expectedTaskUpdatedAt: "2026-08-12T12:00:00.000124+02:00" }),
+  });
+  assert.deepEqual(stale, { ok: false, error: { code: "conflict", reason: "revision" } });
+  assert.equal(fixture.rpcCalls.length, 0);
 });
 
 test("Browser error mapping remains stable", async () => {

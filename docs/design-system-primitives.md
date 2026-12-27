@@ -17,8 +17,8 @@ Use supported variants rather than repeating the same Tailwind recipes. Preserve
 
 ## Ownership boundaries
 
-`src/shared` contains reusable presentation and generic interaction controls. Tasks, Sprints, Review, meetings, hierarchy and notifications keep their domain rules, status/tone mapping, permissions and mutations in their owning features.
+`src/shared` contains reusable presentation and generic interaction controls. Tasks, meetings, hierarchy and notifications keep their domain rules, status and tone mapping, permissions and mutations in their owning features.
 
-Table rows, calendar grids, Gantt geometry and board layouts remain feature-owned. Shared select/date controls retain their existing portal and focus behavior. Authenticated images and GitHub action composites keep their own loading/error behavior; a shared panel does not own provider acquisition or connection policy.
+Table rows, calendar grids and board layouts remain feature-owned. Shared select/date controls retain their existing portal and focus behavior. Authenticated images and GitHub action composites keep their own loading/error behavior; a shared panel does not own provider acquisition or connection policy.
 
 See [Planning Item UI](planning-item-ui.md) for item-specific interaction and [Table filtering](table-filtering.md) for operational table composition. Follow repository responsive and accessibility rules when using these controls.

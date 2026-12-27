@@ -15,11 +15,11 @@ import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardC
 import { taskStatuses } from "@/lib/status";
 import { planningBoardStoryResponse } from "./model/planning-board-story-stream";
 
-const profile: Profile = { id: "history-person", name: "History Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person", weeklyCapacity: 40 };
+const profile: Profile = { id: "history-person", name: "History Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person" };
 const user = { id: "history-user", email: "history@example.com" } as User;
 const session = { user, userId: user.id, revision: "history-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
-const active = taskDetailStoryTask({ id: "history-active", title: "Active work stays visible", status: "Blockiert", priority: "P0", order: 10, assigneeId: profile.id, ownerId: profile.id });
-const completed = ["Offen", "Review", "Erledigt"].flatMap(status => Array.from({ length: 25 }, (_, index) => taskDetailStoryTask({ id: `${status}-${index}`, title: `${status} work ${index + 1}`, status: status as TaskStatus, updatedAt: "2026-11-01T00:00:00Z", order: index, assigneeId: profile.id, ownerId: profile.id })));
+const active = taskDetailStoryTask({ id: "history-active", placement: "board", title: "Active work stays visible", status: "Blockiert", priority: "P0", order: 10, assigneeId: profile.id, ownerId: profile.id });
+const completed = ["Offen", "In Arbeit", "Erledigt"].flatMap(status => Array.from({ length: 25 }, (_, index) => taskDetailStoryTask({ id: `${status}-${index}`, placement: "board", title: `${status} work ${index + 1}`, status: status as TaskStatus, updatedAt: "2026-11-01T00:00:00Z", order: index, assigneeId: profile.id, ownerId: profile.id })));
 completed.forEach(task => { task.priority = task.order === 1 ? "P0" : "P2"; });
 completed.find(task => task.id === "Offen-24")!.workstream = "Unloaded workstream";
 function page(input: PlanningBoardQueryInput = {}, currentActive = active) {
@@ -32,8 +32,8 @@ function page(input: PlanningBoardQueryInput = {}, currentActive = active) {
     const partial = (input.column === status && input.continuation ? 20 : 0) + loaded < total;
     return [status, { total, loaded, completeness: partial ? "partial" : "complete", continuation: partial ? `next-${status}` : null } satisfies PlanningBoardColumn];
   })) as Record<TaskStatus, PlanningBoardColumn>;
-  return { revision: "history-r1", query, project: emptyPlanningShellState.project, items: cards, people: [profile], sprints: [], relationships: [], preferences: [], coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", sprints: "complete", relationships: "complete", preferences: "complete" } as const,
-    board: { query, column: input.column, queryKey: planningBoardQueryKey(query), revision: "history-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: [...cards].sort((left, right) => left.priority.localeCompare(right.priority) || left.order - right.order || left.id.localeCompare(right.id)).map(task => task.id), workstreams: ["Unloaded workstream"], childProgressById: {}, columns, metrics: { total: matches.length, open: matches.filter(task => task.status !== "Erledigt").length, blocked: matches.filter(task => task.status === "Blockiert").length, done: matches.filter(task => task.status === "Erledigt").length }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 76, latestUpdatedAt: "history-r1" } },
+  return { revision: "history-r1", query, project: emptyPlanningShellState.project, items: cards, people: [profile], relationships: [], preferences: [], coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", relationships: "complete", preferences: "complete" } as const,
+    board: { query, column: input.column, queryKey: planningBoardQueryKey(query), revision: "history-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: [...cards].sort((left, right) => left.priority.localeCompare(right.priority) || left.order - right.order || left.id.localeCompare(right.id)).map(task => task.id), initiativeOptions: [{ id: "history-parent", title: "Website veröffentlichen" }], levelTotals: { deliverable: 130 }, workstreams: ["Unloaded workstream"], childProgressById: {}, columns, metrics: { total: matches.length, open: matches.filter(task => task.status !== "Erledigt").length, blocked: matches.filter(task => task.status === "Blockiert").length, done: matches.filter(task => task.status === "Erledigt").length }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 76, latestUpdatedAt: "history-r1" } },
   };
 }
 const initial = page();
@@ -77,9 +77,8 @@ function ActiveColumnsFlow({ holdColumnPage = false, failRefresh = false }: { ho
         const query: PlanningBoardQueryInput = JSON.parse(url.searchParams.get("scope") || "{}");
         setReads(value => [...value, query]);
         if (failRefresh && query.column && !query.continuation && ++refreshAttempts === 1) return Response.json({ error: "Refresh unavailable" }, { status: 503 });
-        if (query.view === "complete") return Response.json({ readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: { ...page(query, currentActive), board: undefined, items: [currentActive, ...completed], coverage: { ...initial.coverage, items: "complete" } }, currentProfile: profile });
         if (query.column === "Offen" && query.continuation && ++attempts === 1) return Response.json({ error: "History unavailable" }, { status: 503 });
-        if (holdColumnPage && query.column === "Review" && query.continuation) return new Promise<Response>(resolve => setReleasePage(() => () => { resolve(Response.json({ readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile })); setReleasePage(null); }));
+        if (holdColumnPage && query.column === "In Arbeit" && query.continuation) return new Promise<Response>(resolve => setReleasePage(() => () => { resolve(Response.json({ readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile })); setReleasePage(null); }));
         return planningBoardStoryResponse(input, init, { readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile });
       }
       if (url.pathname === `/api/tasks/${active.id}` && init?.method === "PATCH") {
@@ -94,12 +93,104 @@ function ActiveColumnsFlow({ holdColumnPage = false, failRefresh = false }: { ho
     queueMicrotask(() => setReady(true));
     return () => { restore(); if (previous === null) localStorage.removeItem(seenKey); else localStorage.setItem(seenKey, previous); };
   }, [holdColumnPage, failRefresh]);
-  return <>{releasePage ? <button type="button" onClick={releasePage}>Seitenantwort fortsetzen</button> : null}<output aria-label="Column reads">{reads.filter(query => query.column).length}</output><output aria-label="Board reads">{reads.filter(query => !query.column && query.view !== "complete").length}</output><output aria-label="Board views">{reads.filter(query => !query.column).map(query => query.view).join(",")}</output><output aria-label="Complete reads">{reads.filter(query => query.view === "complete").length}</output><output aria-label="Column continuations">{reads.filter(query => query.column).map(query => query.continuation || "start").join(",")}</output>{ready ? <PlanningStateProvider><PlanningApp initialWorkspace="planning" initialWorkspaceRead={planningWorkspaceHydration("planning", initial, session, { userId: session.userId, deadline: session.expiresAt * 1000 })} initialData={{ ...emptyPlanningShellState, tasks: initial.items, profiles: [profile] }} initialHeaderData={emptyPlanningHeaderData} initialAuthUser={user} initialCurrentProfile={profile} initialProtectedDataLoaded authRequired source="supabase" /></PlanningStateProvider> : null}</>;
+  return <>{releasePage ? <button type="button" onClick={releasePage}>Seitenantwort fortsetzen</button> : null}<output aria-label="Column reads">{reads.filter(query => query.column).length}</output><output aria-label="Board reads">{reads.filter(query => !query.column && query.view === "board").length}</output><output aria-label="Board views">{reads.filter(query => !query.column).map(query => query.view).join(",")}</output><output aria-label="Complete reads">{reads.filter(query => (query.view as string | undefined) === "complete").length}</output><output aria-label="Column continuations">{reads.filter(query => query.column).map(query => query.continuation || "start").join(",")}</output>{ready ? <PlanningStateProvider><PlanningApp initialWorkspace="planning" initialWorkspaceRead={planningWorkspaceHydration("planning", initial, session, { userId: session.userId, deadline: session.expiresAt * 1000 })} initialData={{ ...emptyPlanningShellState, tasks: initial.items, profiles: [profile] }} initialHeaderData={emptyPlanningHeaderData} initialAuthUser={user} initialCurrentProfile={profile} initialProtectedDataLoaded authRequired source="supabase" /></PlanningStateProvider> : null}</>;
 }
 const meta = { title: "Planning/Active columns flow", component: ActiveColumnsFlow, parameters: { layout: "fullscreen", nextjs: { appDirectory: true, navigation: { pathname: "/planning" } } } } satisfies Meta<typeof ActiveColumnsFlow>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const InitialActiveColumns: Story = {};
+
+function expectSearchHintToFit(search: HTMLInputElement) {
+  const style = getComputedStyle(search);
+  const context = document.createElement("canvas").getContext("2d")!;
+  context.font = style.font;
+  const usableWidth = search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  return expect(context.measureText(search.placeholder).width).toBeLessThanOrEqual(usableWidth);
+}
+
+export const DesktopWithExpandedNavigation: Story = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { viewport: { options: { desktop: { name: "Desktop", styles: { width: "1440px", height: "900px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    const expand = canvas.queryByRole("button", { name: "Navigation ausklappen" });
+    if (expand) await userEvent.click(expand);
+    const navigation = canvas.getByRole("navigation", { name: "Hauptnavigation" });
+    await waitFor(() => expect(navigation.getBoundingClientRect().width).toBeGreaterThan(200));
+    const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" }) as HTMLInputElement;
+    const initiative = canvas.getByRole("combobox", { name: "Nach Initiative filtern" });
+    await expect(search.clientWidth).toBeGreaterThan(initiative.clientWidth);
+    await expectSearchHintToFit(search);
+    await expect(board.scrollWidth).toBe(board.clientWidth);
+    await expect(within(board).getAllByRole("region")).toHaveLength(4);
+    const status = canvas.getByRole("button", { name: `Status für ${active.title} ändern` });
+    const park = canvas.getByRole("button", { name: `${active.title} ins Backlog verschieben` });
+    const card = park.closest("article")!;
+    const label = within(status).getByText(active.status);
+    const expectActionsToFit = async () => {
+      const statusBox = status.getBoundingClientRect();
+      const parkBox = park.getBoundingClientRect();
+      await expect(statusBox.bottom).toBeGreaterThan(parkBox.top);
+      await expect(statusBox.right).toBeLessThanOrEqual(parkBox.left);
+      await expect(parkBox.right).toBeLessThanOrEqual(card.getBoundingClientRect().right);
+      await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      await expect(park.scrollWidth).toBeLessThanOrEqual(park.clientWidth);
+      await expect(park.scrollHeight).toBeLessThanOrEqual(park.clientHeight);
+    };
+    await expectActionsToFit();
+    // Exercise wider fallback glyphs even on systems with a narrow default UI font.
+    const originalFont = board.style.fontFamily;
+    const originalPadding = board.style.paddingRight;
+    try {
+      board.style.fontFamily = "Verdana, DejaVu Sans, sans-serif";
+      await expectActionsToFit();
+      // Reserve room for a classic scrollbar with wide glyphs on every platform.
+      board.style.paddingRight = "20px";
+      board.style.fontFamily = "monospace";
+      await expect(board.scrollWidth).toBe(board.clientWidth);
+      await expectActionsToFit();
+    } finally {
+      board.style.fontFamily = originalFont;
+      board.style.paddingRight = originalPadding;
+    }
+  },
+};
+
+export const PhoneKeepsScrollingInsideTheBoard: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    await expect(board.scrollWidth).toBeGreaterThan(board.clientWidth);
+    board.focus();
+    await userEvent.keyboard("[End]");
+    await expect(board).toHaveFocus();
+    await expect(board.scrollLeft).toBeGreaterThan(0);
+    const done = within(board).getByRole("region", { name: /^Erledigt,/ });
+    // The column uses fractional viewport units while Chromium snaps its scroll offset to pixels.
+    await waitFor(() => expect(Math.round(done.getBoundingClientRect().right)).toBeLessThanOrEqual(Math.round(board.getBoundingClientRect().right)));
+    // A reserved scrollbar gutter can make scrollWidth - clientWidth exceed the reachable offset.
+    const end = board.scrollLeft;
+    board.scrollBy({ left: board.clientWidth, behavior: "instant" });
+    await expect(board.scrollLeft).toBe(end);
+    await expect(board).toHaveFocus();
+    await userEvent.keyboard("[Home]");
+    await waitFor(() => expect(board.scrollLeft).toBe(0));
+    await expect(board).toHaveFocus();
+    const open = within(board).getByRole("region", { name: /^Offen,/ });
+    await expect(open.getBoundingClientRect().left).toBeGreaterThanOrEqual(board.getBoundingClientRect().left);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    await userEvent.click(canvas.getByRole("button", { name: "Filter" }));
+    const search = await canvas.findByRole("searchbox", { name: "Aufgaben durchsuchen" }) as HTMLInputElement;
+    await expectSearchHintToFit(search);
+    await userEvent.keyboard("[Escape]");
+    await expect(canvas.queryByRole("dialog", { name: "Planung filtern" })).not.toBeInTheDocument();
+  },
+};
+
 export const UnloadedWorkstreamCanBeSelectedBeforeLoadingMore: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -135,7 +226,7 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   const canvas = within(canvasElement);
   const board = await canvas.findByRole("region", { name: "Board nach Status" });
   const card = within(board).getByRole("link", { name: active.title }).closest("article")!;
-  const target = within(board).getByRole("region", { name: /In Arbeit, 0/ });
+  const target = within(board).getByRole("region", { name: /Offen, 25/ });
   const transfer = new DataTransfer();
   fireEvent.dragStart(card, { dataTransfer: transfer });
   fireEvent.dragOver(target, { dataTransfer: transfer });
@@ -151,18 +242,24 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   await waitFor(() => expect(within(region).queryByRole("alert")).not.toBeInTheDocument());
   await expect(canvas.getByLabelText("Column continuations")).toHaveTextContent(/^start,start$/);
   await expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^0$/);
-  const review = within(board).getByRole("region", { name: /Review,/ });
-  await expect(within(review).getByRole("button", { name: "Review aktualisieren" })).toBeVisible();
+  const inProgress = within(board).getByRole("region", { name: /In Arbeit,/ });
+  await expect(within(inProgress).getByRole("button", { name: "In Arbeit aktualisieren" })).toBeVisible();
   const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
+  // The last blocked card moves away on either the column retry or the later board refresh.
+  const blocked = within(board).getByRole("region", { name: /^Blockiert,/ });
+  const finishCollapse = () => Promise.all(blocked.getAnimations().map(animation => animation.finished));
+  await finishCollapse();
   search.focus();
-  board.scrollLeft = 80;
-  const scroll = board.scrollLeft;
+  const scroll = 80;
+  board.scrollLeft = scroll;
+  await expect(board.scrollLeft).toBe(scroll);
   quietRefreshClock.advance(499);
   await expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^0$/);
   quietRefreshClock.advance(1);
   await waitFor(() => expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^1$/));
-  await waitFor(() => expect(within(review).queryByRole("button", { name: "Review aktualisieren" })).not.toBeInTheDocument());
+  await waitFor(() => expect(within(inProgress).queryByRole("button", { name: "In Arbeit aktualisieren" })).not.toBeInTheDocument());
   await expect(within(target).getByRole("link", { name: active.title })).toBeVisible();
+  await finishCollapse();
   await expect(search).toHaveFocus();
   await expect(board.scrollLeft).toBe(scroll);
   quietRefreshClock.advance(10_000);
@@ -172,12 +269,17 @@ async function retryStaleColumn(canvasElement: HTMLElement, column: "Offen" | "B
   await expect(canvas.getByLabelText("Board views")).toHaveTextContent(/^board$/);
   await expect(canvas.getByLabelText("Complete reads")).toHaveTextContent(/^0$/);
 }
+// Keep the search visible and allow horizontal scrolling after the last blocked card moves away.
+const scrollableRefreshBoard: Story["decorators"] = [Story => <div style={{ maxWidth: 1100 }}><Story /></div>];
+
 export const FailedPartialRefreshRetriesFromStart: Story = {
+  decorators: scrollableRefreshBoard,
   args: { failRefresh: true },
   beforeEach: controlQuietRefreshClock,
   play: async ({ canvasElement }) => retryStaleColumn(canvasElement, "Offen"),
 };
 export const FailedCompleteRefreshRetriesFromStart: Story = {
+  decorators: scrollableRefreshBoard,
   args: { failRefresh: true },
   beforeEach: controlQuietRefreshClock,
   play: async ({ canvasElement }) => retryStaleColumn(canvasElement, "Blockiert"),
@@ -187,24 +289,24 @@ export const ColumnsLoadAndRetryIndependently: Story = {
     const canvas = within(canvasElement);
     const board = await canvas.findByRole("region", { name: "Board nach Status" });
     const open = within(board).getByRole("region", { name: /Offen, 25/ });
-    const review = within(board).getByRole("region", { name: /Review, 25/ });
+    const inProgress = within(board).getByRole("region", { name: /In Arbeit, 25/ });
     await expect(within(open).getByText("20 von 25 geladen")).toBeVisible();
-    await expect(within(review).getByText("20 von 25 geladen")).toBeVisible();
+    await expect(within(inProgress).getByText("20 von 25 geladen")).toBeVisible();
     await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("0");
     const more = within(open).getByRole("button", { name: "Weitere Karten in Offen laden" });
     more.focus();
     await userEvent.keyboard("[Enter]");
     await waitFor(() => expect(within(open).getByRole("button", { name: "Offen erneut laden" })).toBeVisible());
     await expect(within(open).getByRole("button", { name: "Offen erneut laden" })).toHaveFocus();
-    await userEvent.click(within(review).getByRole("button", { name: "Weitere Karten in Review laden" }));
-    const reviewScroll = board.scrollLeft;
-    await waitFor(() => expect(within(review).getByText("25 von 25 geladen")).toBeVisible());
-    await expect(board.scrollLeft).toBe(reviewScroll);
+    await userEvent.click(within(inProgress).getByRole("button", { name: "Weitere Karten in In Arbeit laden" }));
+    const inProgressScroll = board.scrollLeft;
+    await waitFor(() => expect(within(inProgress).getByText("25 von 25 geladen")).toBeInTheDocument());
+    await expect(board.scrollLeft).toBe(inProgressScroll);
     await expect(within(open).getByText("20 von 25 geladen")).toBeVisible();
     await expect(within(board).getByText("Active work stays visible")).toBeVisible();
     await userEvent.click(within(open).getByRole("button", { name: "Offen erneut laden" }));
-    await waitFor(() => expect(within(open).getByText("25 von 25 geladen")).toBeVisible());
-    await expect(within(open).getByRole("button", { name: "Offen vollständig geladen" })).toHaveFocus();
+    await waitFor(() => expect(within(open).getByText("25 von 25 geladen")).toBeInTheDocument());
+    await expect(open).toHaveFocus();
     await expect(within(open).getByText("Offen work 25")).toBeVisible();
     await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("3");
   },
@@ -216,11 +318,11 @@ export const StatusDragRemainsAvailableWhileAnotherColumnLoads: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const board = await canvas.findByRole("region", { name: "Board nach Status" });
-    const review = within(board).getByRole("region", { name: /Review, 25/ });
-    await userEvent.click(within(review).getByRole("button", { name: "Weitere Karten in Review laden" }));
-    await expect(within(review).getByRole("button", { name: "Review wird geladen …" })).toHaveAttribute("aria-disabled", "true");
+    const inProgress = within(board).getByRole("region", { name: /In Arbeit, 25/ });
+    await userEvent.click(within(inProgress).getByRole("button", { name: "Weitere Karten in In Arbeit laden" }));
+    await expect(within(inProgress).getByRole("button", { name: "In Arbeit wird geladen …" })).toHaveAttribute("aria-disabled", "true");
     const card = within(board).getByRole("link", { name: active.title }).closest("article")!;
-    const target = within(board).getByRole("region", { name: /In Arbeit, 0/ });
+    const target = within(board).getByRole("region", { name: /Offen, 25/ });
     const transfer = new DataTransfer();
     fireEvent.dragStart(card, { dataTransfer: transfer });
     fireEvent.dragOver(target, { dataTransfer: transfer });
@@ -229,9 +331,9 @@ export const StatusDragRemainsAvailableWhileAnotherColumnLoads: Story = {
     await waitFor(() => expect(within(target).getByRole("link", { name: active.title })).toBeVisible());
     const scroll = board.scrollLeft;
     await userEvent.click(canvas.getByRole("button", { name: "Seitenantwort fortsetzen" }));
-    await waitFor(() => expect(within(review).getByRole("button", { name: "Review aktualisieren" })).toBeVisible());
-    await expect(within(review).getByText("20 von 25 geladen")).toBeVisible();
-    await expect(within(review).queryByText("Review work 25")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(inProgress).getByRole("button", { name: "In Arbeit aktualisieren" })).toBeVisible());
+    await expect(within(inProgress).getByText("20 von 25 geladen")).toBeVisible();
+    await expect(within(inProgress).queryByText("In Arbeit work 25")).not.toBeInTheDocument();
     await expect(board.scrollLeft).toBe(scroll);
     await expect(within(target).getByRole("link", { name: active.title })).toBeVisible();
     await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("1");

@@ -138,8 +138,14 @@ test("PATCH permits sync-only commands and keeps mode-command coupling strict", 
     { expectedUpdatedAt, sprintId: "sprint-1", evidenceLink: "https://example.com" },
     { allowWebhookProjectionFields: true },
   );
-  assert.equal(internal.ok, true);
-  assert.deepEqual(internal.presentFields, ["sprintId", "evidenceLink"]);
+  assert.equal(internal.ok, false);
+  assert.match(internal.error, /sprintId/);
+  const placement = update.parsePlanningItemPatchPayload(
+    { expectedUpdatedAt, placement: "board", evidenceLink: "  " },
+    { allowWebhookProjectionFields: true },
+  );
+  assert.equal(placement.ok, true);
+  assert.deepEqual(placement.presentFields, ["placement"]);
 });
 
 test("create idempotency hash includes GitHub mode and per-item decisions", () => {

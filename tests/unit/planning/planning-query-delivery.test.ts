@@ -6,12 +6,12 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import type { TaskStatus } from "@/lib/types";
 
 type Progress = { kind: "basis"; readId: string; read: PlanningWorkspaceRead } | { kind: "column"; readId: string; column: TaskStatus; read: PlanningWorkspaceRead } | { kind: "failure"; readId: string; column?: TaskStatus; error: { status: number; code?: string } };
-const statuses: TaskStatus[] = ["Offen", "In Arbeit", "Review", "Nacharbeit", "Blockiert", "Erledigt", "Pausiert"];
+const statuses: TaskStatus[] = ["Offen", "In Arbeit", "Blockiert", "Erledigt"];
 const query = normalizePlanningBoardQuery({ view: "board", filters: {} });
 function read(input: PlanningBoardQuery, column?: TaskStatus, deadline?: number): PlanningWorkspaceRead {
   const cards = column ? [taskDetailStoryTask({ id: `${input.filters.query || "first"}-${column}`, status: column })] : [];
   const columns = Object.fromEntries(statuses.map(status => {
-    const total = status === "Offen" || status === "Review" ? 1 : 0;
+    const total = status === "Offen" || status === "Blockiert" ? 1 : 0;
     const ready = total === 0 || status === column;
     return [status, { total: column && status !== column ? null : total, loaded: status === column ? cards.length : 0, availability: ready ? "ready" : "not-loaded", completeness: ready ? "complete" : "partial", continuation: null } satisfies PlanningBoardColumn];
   })) as Record<TaskStatus, PlanningBoardColumn>;
@@ -38,18 +38,18 @@ test("one owner query accepts a later streamed column while the first is pending
     expect(emit, "The existing owner must consume progress before the transport completes").toBeTypeOf("function");
     emit!({ kind: "basis", readId: "owned-read", read: read(query) });
     expect(state.board().columnReadStatus?.Offen).toBe("loading");
-    emit!({ kind: "column", readId: "owned-read", column: "Review", read: read(query, "Review") });
-    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Review"]);
-    expect(state.board().columnReadStatus?.Review).toBe("current");
+    emit!({ kind: "column", readId: "owned-read", column: "Blockiert", read: read(query, "Blockiert") });
+    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Blockiert"]);
+    expect(state.board().columnReadStatus?.Blockiert).toBe("current");
     expect(state.board().columnReadStatus?.Offen).toBe("loading");
     emit!({ kind: "failure", readId: "owned-read", column: "Offen", error: { status: 503 } });
     transport.resolve(null); await pending;
     expect(state.board().columnReadStatus?.Offen).toBe("unavailable");
-    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Review"]);
+    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Blockiert"]);
     expect(calls).toBe(1);
     expect(await state.refreshBoardColumn("Offen")).toBe(true);
     expect(calls).toBe(2);
-    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Review", "first-Offen"]);
+    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Blockiert", "first-Offen"]);
   } finally { transport.resolve(null); await pending; }
 });
 
@@ -69,9 +69,9 @@ test("a new query cancels shared delivery and rejects obsolete column frames wit
     expect(deliveries[0].signal?.aborted).toBe(true);
     expect(deliveries[1].emit).toBeTypeOf("function");
     deliveries[1].emit!({ kind: "basis", readId: "replacement", read: read(nextQuery) });
-    deliveries[1].emit!({ kind: "column", readId: "replacement", column: "Review", read: read(nextQuery, "Review") });
+    deliveries[1].emit!({ kind: "column", readId: "replacement", column: "Blockiert", read: read(nextQuery, "Blockiert") });
     deliveries[0].emit!({ kind: "column", readId: "first", column: "Offen", read: read(query, "Offen") });
-    expect(state.board().tasks.map(task => task.id)).toEqual(["replacement-Review"]);
+    expect(state.board().tasks.map(task => task.id)).toEqual(["replacement-Blockiert"]);
     expect(state.board().query?.filters.query).toBe("replacement");
   } finally { for (const delivery of deliveries) delivery.gate.resolve(null); await first; await second; }
 });
@@ -91,8 +91,8 @@ test("streamed later evidence never extends the original query authority deadlin
     expect(emit).toBeTypeOf("function");
     emit!({ kind: "basis", readId: "deadline", read: read(query, undefined, epoch + 1000) });
     now = epoch + 100;
-    emit!({ kind: "column", readId: "deadline", column: "Review", read: read(query, "Review", epoch + 1000) });
-    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Review"]);
+    emit!({ kind: "column", readId: "deadline", column: "Blockiert", read: read(query, "Blockiert", epoch + 1000) });
+    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Blockiert"]);
     now = epoch + 1000;
     emit!({ kind: "column", readId: "deadline", column: "Offen", read: read(query, "Offen", epoch + 5000) });
     expect(state.board().tasks).toEqual([]);
@@ -109,8 +109,8 @@ test.each([403, 409] as const)("a fatal %s stream outcome invalidates the whole 
   const pending = state.ensureBoardQuery(query);
   try {
     emit!({ kind: "basis", readId: "fatal", read: read(query) });
-    emit!({ kind: "column", readId: "fatal", column: "Review", read: read(query, "Review") });
-    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Review"]);
+    emit!({ kind: "column", readId: "fatal", column: "Blockiert", read: read(query, "Blockiert") });
+    expect(state.board().tasks.map(task => task.id)).toEqual(["first-Blockiert"]);
     emit!({ kind: "failure", readId: "fatal", column: "Offen", error: { status, ...(status === 409 ? { code: "stale_continuation" } : {}) } });
     expect(signal?.aborted).toBe(true);
     if (status === 403) {
@@ -140,13 +140,13 @@ test("a targeted retry supersedes its initial stream token without cancelling or
   const pending = state.ensureBoardQuery(query);
   try {
     emit!({ kind: "basis", readId: "retry", read: read(query) });
-    emit!({ kind: "column", readId: "retry", column: "Review", read: read(query, "Review") });
+    emit!({ kind: "column", readId: "retry", column: "Blockiert", read: read(query, "Blockiert") });
     expect(await state.refreshBoardColumn("Offen")).toBe(true);
     expect(signal?.aborted).toBe(false);
     const obsolete = read(query, "Offen");
     emit!({ kind: "column", readId: "retry", column: "Offen", read: { ...obsolete, data: { ...obsolete.data, tasks: obsolete.data.tasks.map(task => ({ ...task, title: "Obsolete initial stream", updatedAt: "2099-01-01T00:00:00Z" })) } } });
     expect(state.board().tasks.find(task => task.id === "first-Offen")?.title).toBe("Current authorized retry");
-    expect(state.board().tasks.some(task => task.id === "first-Review")).toBe(true);
+    expect(state.board().tasks.some(task => task.id === "first-Blockiert")).toBe(true);
     expect(calls).toBe(2);
   } finally { transport.resolve(null); await pending; }
 });
@@ -155,10 +155,10 @@ test("native column receipts cannot reserve an unsolicited read or reenter a rep
   const epoch = Date.parse("2026-11-13T12:00:00Z"), basis = read(query);
   const session = { userId: "reader", user: { id: "reader" }, revision: "native-session", expiresAt: (epoch + 3_600_000) / 1000 };
   const initial = { workspace: "planning" as const, queryKey: planningBoardQueryKey(query), query, scopeRevision: "42", queryRevision: "same-source", revision: "same-source",
-    board: { ...basis.board!, delivery: { id: "native", columns: ["Offen", "Review"] as TaskStatus[] } }, session,
+    board: { ...basis.board!, delivery: { id: "native", columns: ["Offen", "Blockiert"] as TaskStatus[] } }, session,
     readAuthority: { userId: "reader", deadline: epoch + 10_000 }, coverage: { tasks: "partial" as const }, taskOmittedFields: [] };
   const state = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState, initialWorkspaceRead: initial, initialSession: session,
-    adapter: { now: () => epoch, saveTask: async task => ({ task }), readWorkspace: async (_workspace, input) => read(normalizePlanningBoardQuery(input), "Review", epoch + 10_000) },
+    adapter: { now: () => epoch, saveTask: async task => ({ task }), readWorkspace: async (_workspace, input) => read(normalizePlanningBoardQuery(input), "Blockiert", epoch + 10_000) },
   }).planning;
   const column = read(query, "Offen");
   const packet = { kind: "column" as const, readId: "native", column: "Offen" as const, scopeRevision: "42", queryRevision: "same-source", observedAt: "2026-11-13T12:00:00Z", validUntil: null,
@@ -168,13 +168,13 @@ test("native column receipts cannot reserve an unsolicited read or reenter a rep
   const next = normalizePlanningBoardQuery({ view: "board", filters: { query: "replacement" } });
   expect(await state.ensureBoardQuery(next)).toBe(true);
   expect(await state.acceptServerBoardColumn("native", packet)).toBe(false);
-  expect(state.board().tasks.map(task => task.id)).toEqual(["replacement-Review"]);
+  expect(state.board().tasks.map(task => task.id)).toEqual(["replacement-Blockiert"]);
 });
 
 test("a same-query streamed refresh retains an operated card until the interaction ends", async () => {
   let emit: ((event: Progress) => void) | undefined, calls = 0;
   const transport = deferred<PlanningWorkspaceRead | null>();
-  const initial = read(query, "Review");
+  const initial = read(query, "Blockiert");
   const state = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState, adapter: {
     saveTask: async task => ({ task }), readWorkspace: async (_workspace, _query, options) => {
       calls++;
@@ -185,7 +185,7 @@ test("a same-query streamed refresh retains an operated card until the interacti
   } }).planning;
   expect(await state.ensureBoardQuery(query)).toBe(true);
   const original = state.board().tasks[0];
-  expect(original.id).toBe("first-Review");
+  expect(original.id).toBe("first-Blockiert");
   const release = state.beginBoardInteraction();
   const refreshed = state.refreshWorkspace("planning");
   try {
@@ -193,8 +193,8 @@ test("a same-query streamed refresh retains an operated card until the interacti
     emit!({ kind: "basis", readId: "same-query-refresh", read: read(query) });
     expect(state.board().freshness).toBe("stale");
     expect(state.board().tasks).toEqual([original]);
-    const replacement = read(query, "Review");
-    emit!({ kind: "column", readId: "same-query-refresh", column: "Review", read: {
+    const replacement = read(query, "Blockiert");
+    emit!({ kind: "column", readId: "same-query-refresh", column: "Blockiert", read: {
       ...replacement, data: { ...replacement.data, tasks: replacement.data.tasks.map(task => ({ ...task, title: "Authorized replacement" })) },
     } });
     transport.resolve(null);
@@ -211,7 +211,7 @@ test.each([403, 409] as const)("a fatal %s frame invalidates a same-query refres
   const transport = deferred<PlanningWorkspaceRead | null>();
   const state = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState, adapter: {
     saveTask: async task => ({ task }), readWorkspace: async (_workspace, _query, options) => {
-      if (++calls === 1) return read(query, "Review");
+      if (++calls === 1) return read(query, "Blockiert");
       emit = options?.onBoardStream as typeof emit; signal = options?.signal;
       return transport.promise;
     },
@@ -245,8 +245,8 @@ test("a new query cancels a held refresh and rejects its deferred basis and late
   const state = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState, adapter: {
     saveTask: async task => ({ task }), readWorkspace: async (_workspace, input, options) => {
       calls++;
-      if (input?.filters?.query === "replacement") return read(next, "Review");
-      if (calls === 1) return read(query, "Review");
+      if (input?.filters?.query === "replacement") return read(next, "Blockiert");
+      if (calls === 1) return read(query, "Blockiert");
       emit = options?.onBoardStream as typeof emit; signal = options?.signal;
       return transport.promise;
     },
@@ -262,7 +262,7 @@ test("a new query cancels a held refresh and rejects its deferred basis and late
     emit!({ kind: "column", readId: "held-obsolete", column: "Offen", read: read(query, "Offen") });
     release(); transport.resolve(null); await refreshed;
     expect(state.board().query?.filters.query).toBe("replacement");
-    expect(state.board().tasks.map(task => task.id)).toEqual(["replacement-Review"]);
+    expect(state.board().tasks.map(task => task.id)).toEqual(["replacement-Blockiert"]);
     expect(calls).toBe(3);
   } finally { release(); transport.resolve(null); await refreshed; }
 });
@@ -274,7 +274,7 @@ test("a held refresh cannot extend the earlier original authority when its basis
   const state = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState,
     initialSession: { userId: "reader", user: { id: "reader" }, revision: "same-session", expiresAt: (epoch + 3_600_000) / 1000 },
     adapter: { now: () => now, saveTask: async task => ({ task }), readWorkspace: async (_workspace, _query, options) => {
-      if (++calls === 1) return read(query, "Review", epoch + 1000);
+      if (++calls === 1) return read(query, "Blockiert", epoch + 1000);
       emit = options?.onBoardStream as typeof emit;
       return transport.promise;
     } },

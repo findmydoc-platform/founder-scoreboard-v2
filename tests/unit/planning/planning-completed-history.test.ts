@@ -12,11 +12,11 @@ import { createCompletePlanningReference } from "../../helpers/complete-planning
 vi.mock("server-only", () => ({}));
 
 function fixture(history = 45, cap = 7) {
-  const rows = Array.from({ length: history }, (_, index) => ({ id: `done-${String(index).padStart(4, "0")}`, title: `History ${index}`, description: index === history - 1 ? "Unloaded search needle" : "", task_type: "deliverable", approval_status: "approved", status: "Erledigt", updated_at: "2026-11-01T00:00:00Z", sort_order: index, parent_task_id: "initiative" }));
+  const rows = Array.from({ length: history }, (_, index) => ({ id: `done-${String(index).padStart(4, "0")}`, title: `History ${index}`, description: index === history - 1 ? "Unloaded search needle" : "", task_type: "deliverable", placement: "board", approval_status: "approved", status: "Erledigt", updated_at: "2026-11-01T00:00:00Z", sort_order: index, parent_task_id: "initiative" }));
   const data: Record<string, unknown> = {
     projects: { id: "findmydoc-founder-execution", name: "Planning" }, profiles: [],
-    active_tasks: [{ id: "initiative", task_type: "initiative", title: "Parent", approval_status: "approved" }, { id: "active", title: "Current work", task_type: "deliverable", approval_status: "approved", status: "Offen", parent_task_id: "initiative" }, ...rows],
-    planning_item_strategy: [], planning_item_raci_assignments: [], task_links: [], task_blockers: [], sprints: [], task_relationship_edges: [], profile_ui_preferences: [],
+    active_tasks: [{ id: "initiative", task_type: "initiative", title: "Parent", approval_status: "approved" }, { id: "active", title: "Current work", task_type: "deliverable", placement: "board", approval_status: "approved", status: "Offen", parent_task_id: "initiative" }, ...rows],
+    planning_item_strategy: [], planning_item_raci_assignments: [], task_links: [], task_blockers: [], task_relationship_edges: [], profile_ui_preferences: [],
   };
   return { data, client: { rpc() { return Promise.resolve({ data: { ...(data.projects as object), scope_revision: "42" }, error: null }); }, from(table: string) {
     let from = 0, to = Infinity;
@@ -132,10 +132,15 @@ test("supported searchable fields find complete history and quick filters keep O
   const old = rows.find(row => row.id === "done-0044")!;
   Object.assign(old, { assignee: "reader", definition_of_done: "Unique completion checklist", workstream: "Unique workstream", priority: "P0", sprint_id: "sprint", review_owner_profile_id: "reviewer", github_issue_number: 9827, issue_number: "9827", github_repo: "synthetic/unique-repository", fixed_date: "2026-01-02" });
   const reader = createCompletePlanningReference(source.client);
-  for (const query of ["Unloaded search needle", "Unique completion checklist", "Unique historical Sprint", "Unique review owner", "#9827", "unique-repository", "2026-01-02", "Unique workstream"]) {
+  for (const query of ["Unloaded search needle", "#9827", "unique-repository", "2026-01-02", "Unique workstream"]) {
     const result = await reader.load({ ...context, query: { filters: { query } } });
     if (result.status !== "ready") throw new Error("Expected searchable history");
     expect(result.model.board?.cardIds, query).toEqual(["done-0044"]);
+  }
+  for (const query of ["Unique completion checklist", "Unique historical Sprint", "Unique review owner"]) {
+    const result = await reader.load({ ...context, query: { filters: { query } } });
+    if (result.status !== "ready") throw new Error("Expected an empty authorized result");
+    expect(result.model.board?.cardIds, query).toEqual([]);
   }
   const combined = await reader.load({ ...context, query: { filters: { quick: ["mine", "open"], priority: "P0" } } });
   if (combined.status !== "ready") throw new Error("Expected combined filters");
@@ -147,7 +152,7 @@ test("waiting and Blocker context and exact child progress do not depend on filt
   source.data.profiles = [{ id: "reader", name: "Reader", platform_role: "founder" }];
   const rows = source.data.active_tasks as Array<Record<string, unknown>>;
   Object.assign(rows.find(row => row.id === "active")!, { assignee: "reader", priority: "P1" });
-  rows.push({ id: "outside", task_type: "deliverable", title: "Unloaded dependency", approval_status: "approved", status: "Offen", priority: "P2" });
+  rows.push({ id: "outside", task_type: "deliverable", placement: "board", title: "Unloaded dependency", approval_status: "approved", status: "Offen", priority: "P2" });
   rows.push({ id: "child-open", task_type: "sub_issue", parent_task_id: "active", title: "Open child", status: "Offen" }, { id: "child-done", task_type: "sub_issue", parent_task_id: "active", title: "Done child", status: "Erledigt" });
   source.data.task_relationship_edges = [{ id: 1, task_id: "active", related_task_id: "outside", relation_type: "blocked_by" }];
   source.data.task_blockers = [{ id: 1, task_id: "active", status: "open", reason: "Synthetic Blocker" }];
@@ -204,56 +209,21 @@ test("a late response from a previous filter cannot replace the current bounded 
   expect(owner.planning.board().tasks.map(task => task.id)).toEqual(["done-0044"]);
 });
 
-test("complete views retain required history, parents, Sprints and relationships beyond an upstream cap", async () => {
-  const source = fixture(1027, 173);
-  const rows = source.data.active_tasks as Array<Record<string, unknown>>;
-  rows.find(row => row.id === "done-1026")!.sprint_id = "historical-sprint";
-  source.data.sprints = [{ id: "historical-sprint", name: "Historical Sprint", start_date: "2026-01-01", end_date: "2026-01-14" }];
-  source.data.task_relationship_edges = [{ id: 1, task_id: "done-1026", related_task_id: "active", relation_type: "blocked_by" }];
-  const reader = createCompletePlanningReference(source.client);
-  const board = await reader.load({ ...context, query: { view: "board" } });
-  const complete = await reader.load({ ...context, query: { view: "complete" } });
-  if (board.status !== "ready" || complete.status !== "ready") throw new Error("Expected complete alternative coverage");
-  expect(board.model.board?.cardIds).not.toContain("done-1026");
-  expect(complete.model.items.filter(task => task.taskType === "deliverable")).toHaveLength(1028);
-  expect(complete.model.items.find(task => task.id === "done-1026")).toMatchObject({ parentTaskId: "initiative", sprintId: "historical-sprint" });
-  expect(complete.model.items.find(task => task.id === "initiative")?.title).toBe("Parent");
-  expect(complete.model.sprints[0]).toMatchObject({ id: "historical-sprint", startDate: "2026-01-01", endDate: "2026-01-14" });
-  expect(hasOpenWaitingRelation("done-1026", [...complete.model.items], [...complete.model.relationships])).toBe(true);
-  expect(complete.model.board).toBeUndefined();
-  expect(complete.model.queryRevision).toBe(board.model.board?.revision);
-});
-
-test("persisted view defaults do not invalidate unchanged Board coverage but planning data does", async () => {
-  const source = fixture();
-  source.data.profile_ui_preferences = [{ profile_id: "reader", default_workspace: "planning", default_task_view: "board", planning_filters: {}, expanded_item_ids: [], updated_at: "r1" }];
-  const reader = createCompletePlanningReference(source.client);
-  const board = await reader.load({ ...context, query: { view: "board" } });
-  Object.assign((source.data.profile_ui_preferences as Array<Record<string, unknown>>)[0], { default_task_view: "table", expanded_item_ids: ["initiative"], updated_at: "r2" });
-  const complete = await reader.load({ ...context, query: { view: "complete" } });
-  if (board.status !== "ready" || complete.status !== "ready") throw new Error("Expected unchanged source coverage");
-  expect(complete.model.queryRevision).toBe(board.model.board?.revision);
-  (source.data.active_tasks as Array<Record<string, unknown>>).find(row => row.id === "done-0044")!.description = "Changed searchable planning content";
-  const changed = await reader.load({ ...context, query: { view: "complete" } });
-  if (changed.status !== "ready") throw new Error("Expected changed source coverage");
-  expect(changed.model.queryRevision).not.toBe(complete.model.queryRevision);
-});
-
 test("active status columns have independent bounded pages and deterministic priority/manual order", async () => {
   const source = fixture(0, 173);
   const rows = source.data.active_tasks as Array<Record<string, unknown>>;
   rows.splice(1);
-  for (const status of ["Offen", "In Arbeit", "Review"]) for (let index = 1026; index >= 0; index--) rows.push({ id: `${status}-${String(index).padStart(4, "0")}`, task_type: "deliverable", approval_status: "approved", title: `Active ${status} ${index}`, status, priority: index === 1026 ? "P0" : "P2", sort_order: 0, parent_task_id: "initiative" });
+  for (const status of ["Offen", "In Arbeit", "Blockiert"]) for (let index = 1026; index >= 0; index--) rows.push({ id: `${status}-${String(index).padStart(4, "0")}`, task_type: "deliverable", placement: "board", approval_status: "approved", title: `Active ${status} ${index}`, status, priority: index === 1026 ? "P0" : "P2", sort_order: 0, parent_task_id: "initiative" });
   const reader = createCompletePlanningReference(source.client);
   const first = await reader.load({ ...context, query: { limit: 1000 } });
   if (first.status !== "ready") throw new Error("Expected bounded active Board");
   expect(first.model.board?.cardIds).toHaveLength(60);
   expect(first.model.board?.columns.Offen).toMatchObject({ total: 1027, loaded: 20, completeness: "partial" });
-  expect(first.model.board?.columns.Review).toMatchObject({ total: 1027, loaded: 20, completeness: "partial" });
+  expect(first.model.board?.columns.Blockiert).toMatchObject({ total: 1027, loaded: 20, completeness: "partial" });
   expect(first.model.board!.cardIds.slice(0, 3)).toEqual(["Offen-1026", "Offen-0000", "Offen-0001"]);
   const ids = first.model.board!.cardIds.filter(id => id.startsWith("Offen-"));
   let continuation = first.model.board!.columns.Offen.continuation;
-  const foreignStatus = await reader.load({ ...context, query: { column: "Review", continuation: continuation! } });
+  const foreignStatus = await reader.load({ ...context, query: { column: "Blockiert", continuation: continuation! } });
   expect(foreignStatus.status).toBe("staleContinuation");
   while (continuation) {
     const result = await reader.load({ ...context, query: { column: "Offen", continuation } });
@@ -273,7 +243,7 @@ test("active status columns have independent bounded pages and deterministic pri
 test("the owner accepts concurrent independent columns, coalesces identical pages and retries only a failed column", async () => {
   const source = fixture(25);
   const rows = source.data.active_tasks as Array<Record<string, unknown>>;
-  rows.push(...Array.from({ length: 44 }, (_, index) => ({ id: `open-${index}`, title: `Open ${index}`, task_type: "deliverable", approval_status: "approved", status: "Offen", parent_task_id: "initiative" })));
+  rows.push(...Array.from({ length: 44 }, (_, index) => ({ id: `open-${index}`, title: `Open ${index}`, task_type: "deliverable", placement: "board", approval_status: "approved", status: "Offen", parent_task_id: "initiative" })));
   const reader = createCompletePlanningReference(source.client);
   const initial = await reader.load({ ...context, query: {} });
   if (initial.status !== "ready") throw new Error("Expected bounded Board");
@@ -311,7 +281,7 @@ test("the owner accepts concurrent independent columns, coalesces identical page
 test("concurrent successful status pages keep both columns current when their context overlaps", async () => {
   const source = fixture(25);
   const rows = source.data.active_tasks as Array<Record<string, unknown>>;
-  rows.push(...Array.from({ length: 24 }, (_, index) => ({ id: `open-${index}`, title: `Open ${index}`, task_type: "deliverable", approval_status: "approved", status: "Offen", parent_task_id: "initiative" })));
+  rows.push(...Array.from({ length: 24 }, (_, index) => ({ id: `open-${index}`, title: `Open ${index}`, task_type: "deliverable", placement: "board", approval_status: "approved", status: "Offen", parent_task_id: "initiative" })));
   const reader = createCompletePlanningReference(source.client);
   const initial = await reader.load({ ...context, query: {} });
   if (initial.status !== "ready") throw new Error("Expected Board");
@@ -350,7 +320,7 @@ test.each(["query", "session"])("a late column page cannot re-enter an ended %s 
   } });
   const old = owner.planning.loadBoardColumn("Erledigt");
   if (boundary === "query") {
-    const selected = owner.planning.ensureBoardQuery({ parentId: "another-parent" });
+    const selected = owner.planning.ensureBoardQuery({ filters: { initiativeId: "another-parent" } });
     await pending[1](); await selected;
   } else sessionChanged(null);
   await pending[0]();
@@ -391,7 +361,7 @@ test("a stale continuation refreshes only its status membership and marks other 
 
 test("a column page preserves confirmed edits and pending work in shared dependency context", async () => {
   const source = fixture(25);
-  (source.data.active_tasks as Array<Record<string, unknown>>).push({ id: "pending-work", title: "Before pending", task_type: "deliverable", approval_status: "approved", status: "Offen", parent_task_id: "initiative" });
+  (source.data.active_tasks as Array<Record<string, unknown>>).push({ id: "pending-work", title: "Before pending", task_type: "deliverable", placement: "board", approval_status: "approved", status: "Offen", parent_task_id: "initiative" });
   source.data.task_relationship_edges = [{ id: 1, task_id: "done-0020", related_task_id: "active", relation_type: "blocked_by" }, { id: 2, task_id: "done-0020", related_task_id: "pending-work", relation_type: "blocked_by" }];
   const reader = createCompletePlanningReference(source.client);
   const initial = await reader.load({ ...context, query: {} });

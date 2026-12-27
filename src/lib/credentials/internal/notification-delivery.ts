@@ -5,8 +5,9 @@ import { runWithDeliveryAdmission } from "./delivery-admission-scope";
 import { authorizeGoogleChat } from "./google-chat";
 import type { GoogleChatMessage } from "../google-chat-types";
 import type { NotificationDeliveryInput, NotificationDeliveryRow, NotificationDeliveryProfile, NotificationDeliveryPreference, DeliveryRecordRow } from "../notification-delivery-types";
-import { shouldSendToGoogleChatDm } from "../../notification-policy";
-import { reconcileNotificationEvents } from "../../notification-resolution";
+import { canDeliverNotificationInGoogleChat, googleChatDigestEventTypes, initiativeNotificationStatuses, isRetiredNotification, shouldSendToGoogleChatDm, visibleNotificationFilter } from "../../notification-catalog";
+import { initiativeNotificationResolution, reconcileNotificationEvents } from "../../notification-resolution";
+import { ACTIVE_TASKS_TABLE } from "../../planning-read-model";
 export function deliveryLimit(value: unknown) { const n = Number(value || 20); return Number.isFinite(n) ? Math.max(1, Math.min(50, Math.round(n))) : 20; }
 function eventIds(value: unknown): number[] { return Array.isArray(value) ? [...new Set(value.map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 20) : []; }
 function claimFailure(message = "Zustellauftrag ist nicht mehr exklusiv reserviert."): never { throw new DeliveryAdmissionDenied({ ok: false, status: 409, error: message }); }
@@ -23,7 +24,8 @@ export async function authorizeNotificationDelivery(input: NotificationDeliveryI
   const book = bookkeepingStore(admission);
   if (action === "notifications.delivery.inspect")
     return { ok: true as const, inspection: Object.freeze({ async pending() {
-          const { count, error } = await data.from("notification_events").select("id", { count: "exact", head: true }).eq("status", "pending");
+          const { count, error } = await data.from("notification_events").select("id", { count: "exact", head: true }).eq("status", "pending")
+            .in("type", googleChatDigestEventTypes).or(visibleNotificationFilter);
           if (error) {
             const assert = await admission.reassert();
             assert();
@@ -60,6 +62,7 @@ export async function authorizeNotificationDelivery(input: NotificationDeliveryI
     const reserved = Object.freeze([...ids]);
     let loaded: NotificationDeliveryRow[] = [];
     let profiles: NotificationDeliveryProfile[] = [];
+    let alreadySent = new Set<number>();
     let loadStarted = false;
     let loadedReady = false;
     const attempted = new Map<number, boolean>();
@@ -100,19 +103,42 @@ export async function authorizeNotificationDelivery(input: NotificationDeliveryI
         loadStarted = true;
         const assert = await restrictSend();
         assert();
-        const events = await data.from("notification_events").select("id,type,actor_profile_id,recipient_profile_id,entity_type,entity_id,title,body,created_at").eq("status", "pending").in("id", [...reserved]).order("created_at", { ascending: true }).limit(reserved.length);
+        const events = await data.from("notification_events").select("id,type,actor_profile_id,recipient_profile_id,entity_type,entity_id,title,body,created_at,dedupe_key").eq("status", "pending").in("id", [...reserved]).order("created_at", { ascending: true }).limit(reserved.length);
         if (events.error)
           return { ok: false as const, error: events.error };
         loaded = structuredClone(events.data || []) as NotificationDeliveryRow[];
         if (loaded.some(row => !reserved.includes(row.id)))
           claimFailure();
+        const decisions = loaded.filter(row => row.entity_type === "initiative" && initiativeNotificationStatuses.has(row.type));
+        const retiredIds = loaded.filter(row => isRetiredNotification(row.type, row.entity_type)).map(row => row.id);
+        if (decisions.length) {
+          const sources = await data.from(ACTIVE_TASKS_TABLE).select("id,task_type,approval_status,approval_revision,proposed_by")
+            .in("id", [...new Set(decisions.map(row => row.entity_id))]);
+          if (sources.error || !Array.isArray(sources.data)) return { ok: false as const, error: sources.error || { message: "Freigabe konnte nicht geprüft werden." } };
+          for (const decision of decisions) {
+            const source = sources.data.find(task => task.id === decision.entity_id);
+            const current = source && { id: source.id, taskType: source.task_type, approvalStatus: source.approval_status, approvalRevision: source.approval_revision, proposedById: source.proposed_by };
+            if (initiativeNotificationResolution(decision.type, decision.recipient_profile_id, decision.dedupe_key, current || null))
+              retiredIds.push(decision.id);
+          }
+        }
+        if (retiredIds.length) {
+          const retirement = await data.from("notification_events")
+            .update({ status: "resolved", resolved_at: new Date().toISOString(), resolution_reason: "notification_retired" })
+            .in("id", retiredIds).eq("status", "pending");
+          if (retirement.error)
+            return { ok: false as const, error: retirement.error };
+          loaded = loaded.filter(row => !retiredIds.includes(row.id));
+        }
         const ids = loaded.map(row => row.id);
         const deliveries = ids.length ? await data.from("notification_deliveries").select("event_id,status").eq("channel", "google_chat").in("event_id", ids) : { data: [], error: null };
         const profileIds = [...new Set(loaded.flatMap(row => [row.actor_profile_id, row.recipient_profile_id]).filter((v): v is string => Boolean(v)))];
         const profileResult = profileIds.length ? await data.from("profiles").select("id,name,google_chat_user_id,google_chat_dm_space,notifications_enabled").in("id", profileIds) : { data: [], error: null };
-        const preferences = profileIds.length ? await data.from("notification_preferences").select("profile_id,event_type,enabled").eq("channel", "google_chat").in("profile_id", profileIds) : { data: [], error: null };
-        if (deliveries.error || preferences.error)
-          return { ok: false as const, error: deliveries.error || preferences.error! };
+        const preferences = profileIds.length ? await data.from("notification_preferences").select("profile_id,event_type,enabled").eq("channel", "google_chat").in("event_type", googleChatDigestEventTypes).in("profile_id", profileIds) : { data: [], error: null };
+        const loadError = deliveries.error || preferences.error || profileResult.error;
+        if (loadError)
+          return { ok: false as const, error: loadError };
+        alreadySent = new Set((deliveries.data || []).filter(row => row.status === "sent").map(row => row.event_id));
         profiles = structuredClone(profileResult.data || []) as NotificationDeliveryProfile[];
         loadedReady = true;
         return { ok: true as const, events: structuredClone(loaded), existingDeliveries: deliveries.data || [], profiles: structuredClone(profiles), preferences: (preferences.data || []) as NotificationDeliveryPreference[] };
@@ -127,7 +153,9 @@ export async function authorizeNotificationDelivery(input: NotificationDeliveryI
           claimFailure();
         for (const id of sendIds) {
           const row = loaded.find(row => row.id === id);
-          if (!row || attempted.has(id))
+          if (!row || attempted.has(id) || alreadySent.has(id) || !canDeliverNotificationInGoogleChat(row.type, row.entity_type))
+            claimFailure();
+          if (row.type === "google_chat.test" && (selection.testDelivery !== mode || reserved.length !== 1 || (row.recipient_profile_id || null) !== (mode === "direct_dm" ? selection.profileId : null)))
             claimFailure();
           const recipient = profiles.find(profile => profile.id === row.recipient_profile_id);
           if (mode === "direct_dm" ? !row.recipient_profile_id || !shouldSendToGoogleChatDm(row.type) || recipient?.google_chat_dm_space !== target : Boolean(row.recipient_profile_id && shouldSendToGoogleChatDm(row.type)))

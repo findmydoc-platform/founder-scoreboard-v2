@@ -56,7 +56,10 @@ export async function authorizeReleaseIngest(input: ReleaseIngestCredentialInput
           dispatchDenial = current();
           if (request.method !== "POST" || url.origin !== expected.origin || url.pathname !== "/rest/v1/rpc/ingest_platform_release_v1") dispatchDenial = unavailable();
           if (dispatchDenial) return Promise.resolve(Response.json({ message: dispatchDenial.error }, { status: dispatchDenial.status }));
-          return observedSupabaseFetch(request, { cache: "no-store", redirect: "manual" });
+          return observedSupabaseFetch(request, { cache: "no-store", redirect: "manual" }, () => {
+            dispatchDenial = current();
+            if (dispatchDenial) throw new Error("Release admission expired.");
+          });
         } },
       });
       const result = await client.rpc("ingest_platform_release_v1", { p_manifest: validation.manifest });

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { createPlanningState, type PlanningWorkspaceRead } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import type { Task } from "@/lib/types";
-const task = { id: "backlog-task", title: "Original", updatedAt: "r1", sprintId: "", strategy: { goal: "Keep goal", successCriteria: "Success", scopeConstraints: "Scope" }, raciAssignments: [{ profileId: "p", role: "accountable", sortOrder: 1 }], evidenceLinks: ["https://evidence.example.test/"], note: "Known detail" } as unknown as Task;
+const task = { id: "backlog-task", title: "Original", updatedAt: "r1", strategy: { goal: "Keep goal", successCriteria: "Success", scopeConstraints: "Scope" }, raciAssignments: [{ profileId: "p", role: "accountable", sortOrder: 1 }], evidenceLinks: ["https://evidence.example.test/"], note: "Known detail" } as unknown as Task;
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { promise, resolve }; }
 test("Backlog projects the common confirmed task and protects its revision against an older read", async () => {
  const old = deferred<PlanningWorkspaceRead>();

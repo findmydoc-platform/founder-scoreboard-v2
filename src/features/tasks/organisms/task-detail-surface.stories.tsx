@@ -2,20 +2,17 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState, useTransition, useSyncExternalStore } from "react";
 import { useTaskDetailDataLoader } from "@/features/tasks/hooks/use-task-detail-data-loader";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
-import { PlanningBusinessStateContext } from "@/features/planning/hooks/use-planning-business-state";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
-import type { Profile, Task } from "@/lib/types";
+import type { Profile } from "@/lib/types";
 import { allowedGitHubRepositories } from "@/lib/github-repositories";
 import { TaskDetailSurface } from "./task-detail-surface";
-import type { TaskUpdateResult } from "@/features/tasks/hooks/task-mutation-command-types";
-import type { ReviewEvidenceSubmission } from "@/features/reviews/model/review-evidence";
 
 const profiles: Profile[] = [
-  { id: "sebastian", name: "Sebastian Schütze", platformRole: "ceo", orgRole: "CEO", githubLogin: "SebastianSchuetze", weeklyCapacity: 40 },
-  { id: "volkan", name: "Mehmet Volkan Kablan", platformRole: "founder", orgRole: "Engineering", githubLogin: "MehmetVolkan", weeklyCapacity: 40 },
-  { id: "volker", name: "Volker Beispiel", platformRole: "founder", orgRole: "Operations", githubLogin: "volker", weeklyCapacity: 32 },
+  { id: "sebastian", name: "Sebastian Schütze", platformRole: "ceo", orgRole: "CEO", githubLogin: "SebastianSchuetze" },
+  { id: "volkan", name: "Mehmet Volkan Kablan", platformRole: "founder", orgRole: "Engineering", githubLogin: "MehmetVolkan" },
+  { id: "volker", name: "Volker Beispiel", platformRole: "founder", orgRole: "Operations", githubLogin: "volker" },
 ];
 
 const task = taskDetailStoryTask({
@@ -26,8 +23,6 @@ const task = taskDetailStoryTask({
   intendedOutcome: "Review, Kommentar und Zustellung sind in einer Aktivität nachvollziehbar.",
   scopeConstraints: "Keine neue Navigation und keine Änderung an bestehenden Rollen.",
   acceptanceCriteria: "Review-Kommentare unterstützen Erwähnungen\nBenachrichtigungen springen an die Fundstelle",
-  evidenceRequired: "Screenshot der Aktivität und erfolgreiche GitHub-Zustellung",
-  definitionOfDone: "Desktop und Mobile geprüft\nKontraste erfüllen WCAG 2.2 AA",
   assignee: "sebastian",
   owner: "sebastian",
   githubRepo: "findmydoc-platform/management",
@@ -35,15 +30,6 @@ const task = taskDetailStoryTask({
   githubIssueUrl: "https://github.com/findmydoc-platform/management/issues/418",
   githubIssueSyncStatus: "synced",
   githubIssueLastSyncedAt: "2026-09-24T09:30:00.000Z",
-});
-
-const reviewTask = taskDetailStoryTask({
-  ...task,
-  id: "mention-review-task",
-  status: "Review",
-  reviewStatus: "requested",
-  reviewOwnerProfileId: "sebastian",
-  reviewRequestedAt: "2026-09-24T11:30:00.000Z",
 });
 
 const meta = {
@@ -79,11 +65,9 @@ const meta = {
       message: "Status geändert: Offen → In Arbeit",
       createdAt: "2026-09-24T09:45:00.000Z",
     }],
-    reviews: [],
     blockers: [],
     subIssues: [],
     teamProfiles: profiles,
-    sprints: [],
     allTasks: [task],
     relations: [],
     currentProfile: { id: "sebastian", name: "Sebastian Schütze", platformRole: "ceo" },
@@ -98,10 +82,6 @@ const meta = {
     onCreateSubIssue: fn(),
     onOpenTask: fn(),
     onSyncGitHub: fn(),
-    onReview: fn(),
-    onReopenReview: fn(),
-    onWithdrawReview: fn(),
-    onWithdraw: fn(),
     onAddRelation: fn(async () => ({ ok: true as const })),
     onRemoveRelation: fn(),
     onDecideApproval: fn(),
@@ -154,6 +134,46 @@ export const CommentDraftSurvivesTabsItemsAndDetailSurfaces: Story = {
   },
 };
 
+function initiativeWithDeliverable(approvalStatus: "proposed" | "approved" | "rejected") {
+  const initiative = taskDetailStoryTask({
+    id: "initiative",
+    title: "Onboarding verbessern",
+    taskType: "initiative",
+    approvalStatus,
+  });
+  const deliverable = taskDetailStoryTask({
+    id: "deliverable",
+    title: "Einstieg testen",
+    parentTaskId: initiative.id,
+    parentApprovalStatus: approvalStatus,
+  });
+  return { task: initiative, allTasks: [initiative, deliverable], subIssues: [deliverable] };
+}
+
+export const RejectedInitiativeKeepsExistingDeliverables: Story = {
+  args: { ...initiativeWithDeliverable("rejected"), surface: "modal" },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button", { name: "Deliverable hinzufügen" })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("link", { name: "Einstieg testen" }));
+    await expect(args.onOpenTask).toHaveBeenCalledWith("deliverable");
+  },
+};
+
+export const ProposedInitiativeAllowsNewDeliverables: Story = {
+  args: initiativeWithDeliverable("proposed"),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable hinzufügen" }));
+    await expect(args.onCreateSubIssue).toHaveBeenCalledOnce();
+  },
+};
+
+export const ApprovedInitiativeAllowsNewDeliverables: Story = {
+  args: initiativeWithDeliverable("approved"),
+  play: ProposedInitiativeAllowsNewDeliverables.play,
+};
+
 export const StoredUpdateTimestamp: Story = {
   args: {
     task: { ...task, updatedAt: "2026-11-05T14:51:00", fixedDate: "2026-11-19" },
@@ -195,23 +215,6 @@ export const ActivityMentionPicker: Story = {
     await userEvent.type(textbox, "@");
     await expect(canvas.getByRole("listbox", { name: "Person erwähnen" })).toBeVisible();
     await expect(canvas.getByRole("option", { name: "@all, Alle Personen in FounderOps, 3 Personen" })).toBeVisible();
-  },
-};
-
-export const ReviewMentionPicker: Story = {
-  args: {
-    task: reviewTask,
-    allTasks: [reviewTask],
-  },
-  parameters: {
-    a11y: { test: "todo" },
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const textbox = await canvas.findByRole("textbox", { name: "Review-Kommentar" });
-    await userEvent.type(textbox, "@");
-    canvasElement.ownerDocument.defaultView?.scrollTo({ top: 390 });
-    await expect(canvas.getByRole("listbox", { name: "Person erwähnen" })).toBeVisible();
   },
 };
 
@@ -282,8 +285,8 @@ function SummaryRefreshHarness({ failFirst = false, failSave = false, ...args }:
           if (failFirst && attempts === 1) throw new Error("Details vorübergehend nicht verfügbar.");
           return { model: {
             revision: "revision", project: emptyPlanningShellState.project, item: task,
-            ancestors: [], children: [], relatedItems: [], people: [], sprints: [],
-            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+            ancestors: [], children: [], relatedItems: [], people: [],
+            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
           } };
         },
       },
@@ -354,7 +357,7 @@ export const PlainTextUrls: Story = {
       title: "Arbeitsbrief prüfen: https://example.com/title.",
       problemStatement: "Prüfgrundlage steht unter https://example.com/problem.",
       acceptanceCriteria: "- [ ] Kriterien unter https://example.com/criteria, prüfen",
-      evidenceRequired: "Nachweis: https://example.com/evidence.",
+      evidenceLinks: ["https://example.com/evidence"],
     },
     comments: [{
       id: 2,
@@ -380,12 +383,11 @@ export const PlainTextUrls: Story = {
     await userEvent.click(canvas.getByRole("tab", { name: "Übersicht" }));
     const taskTitle = canvas.getByRole("heading", { level: 1 });
     const problemLink = canvas.getByRole("link", { name: "https://example.com/problem (öffnet in neuem Tab)" });
-    const evidenceLink = canvas.getByRole("link", { name: "https://example.com/evidence (öffnet in neuem Tab)" });
 
     await expect(taskTitle).toHaveTextContent("Arbeitsbrief prüfen: https://example.com/title.");
     await expect(within(taskTitle).queryByRole("link")).not.toBeInTheDocument();
     await expect(problemLink).toHaveAttribute("href", "https://example.com/problem");
-    await expect(evidenceLink).toHaveAttribute("href", "https://example.com/evidence");
+    await expect(canvas.getByRole("link", { name: /-Nachweis öffnen: https:\/\/example\.com\/evidence/ })).toHaveAttribute("href", "https://example.com/evidence");
     await userEvent.click(canvas.getByRole("tab", { name: /Aktivität/ }));
     await expect(canvas.getByRole("link", { name: "https://example.com/comment (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://example.com/comment");
     await expect(canvas.getByRole("link", { name: "https://example.com/activity (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://example.com/activity");
@@ -395,9 +397,8 @@ export const PlainTextUrls: Story = {
 const evidenceParent = taskDetailStoryTask({
   ...task, id: "evidence-parent", title: "Kontaktwege für den Launch prüfen",
   problemStatement: "Alle Kontaktwege sollen zum richtigen Formular führen.",
-  intendedOutcome: "", scopeConstraints: "", evidenceRequired: "", evidenceLinks: [], linkedPullRequests: [],
+  intendedOutcome: "", scopeConstraints: "", evidenceLinks: [], linkedPullRequests: [],
   acceptanceCriteria: "Alle definierten Kontaktwege führen zum richtigen Formular.\nWeiterleitungen funktionieren auf allen relevanten Endgeräten.",
-  definitionOfDone: "Funktionierende Kontaktwege sind mit einem kurzen Test dokumentiert.",
 });
 const sharedPR = { title: "Kontaktformular anbinden", repository: "example/web", number: 42,
   url: "https://github.com/example/web/pull/42", status: "merged" as const };
@@ -424,39 +425,6 @@ export const InheritedEvidenceWithoutParentLink: Story = {
   },
 };
 
-export const RequestReviewWithInheritedEvidence: Story = {
-  args: {
-    ...InheritedEvidenceWithoutParentLink.args,
-    task: { ...evidenceParent, reviewOwnerProfileId: "volkan" },
-    onUpdate: fn(),
-  },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
-    await userEvent.click(page.getByRole("option", { name: /^Review$/ }));
-    await expect(args.onUpdate).toHaveBeenCalledWith({ status: "Review" });
-    await expect(page.queryByRole("heading", { name: "Nachweis vor Review" })).not.toBeInTheDocument();
-  },
-};
-
-export const RequestReviewWithoutEvidence: Story = {
-  args: {
-    ...InheritedEvidenceWithoutParentLink.args,
-    task: { ...evidenceParent, reviewOwnerProfileId: "volkan" },
-    subIssues: [],
-    onUpdate: fn(),
-  },
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
-    await userEvent.click(page.getByRole("option", { name: /^Review$/ }));
-    await expect(page.getByRole("heading", { name: "Nachweis vor Review" })).toBeVisible();
-    await expect(args.onUpdate).not.toHaveBeenCalled();
-  },
-};
-
 function ConflictEditingHarness(args: React.ComponentProps<typeof TaskDetailSurface>) {
   const [attempts, setAttempts] = useState(0);
   const [server] = useState(() => {
@@ -468,7 +436,7 @@ function ConflictEditingHarness(args: React.ComponentProps<typeof TaskDetailSurf
     initialData: { ...emptyPlanningShellState, tasks: [server.read()] },
     adapter: {
       readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [server.read()] } }),
-      readTaskDetail: async () => ({ model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }),
+      readTaskDetail: async () => ({ model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }),
       async saveTask(basis, patch) {
         setAttempts(count => count + 1);
         if (basis.updatedAt !== server.read().updatedAt) throw Object.assign(new Error("Aufgabe wurde zwischenzeitlich geändert."), { status: 409, kind: "versionConflict" });
@@ -528,7 +496,7 @@ function UnconfirmedEditingHarness(args: React.ComponentProps<typeof TaskDetailS
     readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [server.read()] } }),
     readTaskDetail: async () => {
       setReads(count => count + 1);
-      return { model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } };
+      return { model: { revision: "detail", project: emptyPlanningShellState.project, item: server.read(), ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } };
     },
     saveTask: async (_, patch) => {
       setWrites(count => count + 1);
@@ -579,7 +547,7 @@ function RetainedFieldBasisHarness(args: React.ComponentProps<typeof TaskDetailS
   const [writes, setWrites] = useState(0);
   const [owner] = useState(() => createPlanningState({ userId: "field-story", initialData: { ...emptyPlanningShellState, tasks: [{ ...task, updatedAt: "r1" }] }, adapter: {
     readWorkspace: async () => ({ data: { ...emptyPlanningShellState, tasks: [{ ...task, updatedAt: "r2", problemStatement: "", detailAvailability: "summary" }] }, taskOmittedFields: ["problemStatement"] }),
-    readTaskDetail: async () => ({ model: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", problemStatement: "Fremder vollständiger Problemstand" }, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }),
+    readTaskDetail: async () => ({ model: { revision: "read", project: emptyPlanningShellState.project, item: { ...task, updatedAt: "r2", problemStatement: "Fremder vollständiger Problemstand" }, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }),
     saveTask: async (_, patch) => { setWrites(count => count + 1); return { task: { ...patch, updatedAt: "r3" } }; },
   } }));
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
@@ -606,7 +574,7 @@ export const RetainedDetailNeedsConsciousComparison: Story = {
 
 export const FullGitHubReferences: Story = {
   args: {
-    task: { ...task, title: "other-org/title#4", problemStatement: "Änderung other-org/outside-repo#123 und `other-org/code#9`", intendedOutcome: "findmydoc-platform/founder-scoreboard-v2#397", scopeConstraints: "[manual other-org/fixed#7](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe other-org/checklist#22\n```\nother-org/code#23\n```", evidenceRequired: "other-org/evidence#8", definitionOfDone: "other-org/done#9", note: "other-org/note#5" },
+    task: { ...task, title: "other-org/title#4", problemStatement: "Änderung other-org/outside-repo#123 und `other-org/code#9`", intendedOutcome: "findmydoc-platform/founder-scoreboard-v2#397", scopeConstraints: "[manual other-org/fixed#7](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe other-org/checklist#22\n```\nother-org/code#23\n```", note: "other-org/note#5" },
     comments: [], activities: [],
   },
   play: async ({ canvasElement, args }) => {
@@ -615,8 +583,6 @@ export const FullGitHubReferences: Story = {
     await expect(canvas.getByRole("link", { name: "other-org/outside-repo#123 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/other-org/outside-repo/issues/123");
     await expect(canvas.getByRole("link", { name: "findmydoc-platform/founder-scoreboard-v2#397 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/findmydoc-platform/founder-scoreboard-v2/issues/397");
     await expect(canvas.getByRole("link", { name: "other-org/checklist#22 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/other-org/checklist/issues/22");
-    await expect(canvas.getByRole("link", { name: "other-org/evidence#8 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/other-org/evidence/issues/8");
-    await expect(canvas.getByRole("link", { name: "other-org/done#9 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/other-org/done/issues/9");
     for (const excluded of ["other-org/title#4", "other-org/code#9", "other-org/code#23", "other-org/fixed#7", "other-org/note#5"]) {
       await expect(canvas.queryByRole("link", { name: `${excluded} (öffnet in neuem Tab)` })).not.toBeInTheDocument();
     }
@@ -642,7 +608,7 @@ export const StrategicReferencesRemainText: Story = {
 
 export const RepositoryGitHubReferences: Story = {
   args: {
-    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/clinic-dashboard", title: "Repositoryverweise im Aufgabenbrief", problemStatement: "Änderung management#361 und unknown#361", intendedOutcome: "Vergleiche website#12 mit other-org/outside-repo#123", scopeConstraints: "`management#9` und [management#10](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe management#22\n```\nmanagement#23\n```", evidenceRequired: "website#8", definitionOfDone: "management#24", note: "management#25" },
+    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/clinic-dashboard", title: "Repositoryverweise im Aufgabenbrief", problemStatement: "Änderung management#361 und unknown#361", intendedOutcome: "Vergleiche website#12 mit other-org/outside-repo#123", scopeConstraints: "`management#9` und [management#10](https://example.com/fixed#comment)", acceptanceCriteria: "- [ ] Prüfe management#22\n```\nmanagement#23\n```", note: "management#25" },
     comments: [], activities: [],
   },
   play: async ({ canvasElement, args }) => {
@@ -652,8 +618,6 @@ export const RepositoryGitHubReferences: Story = {
     await expect(canvas.getByRole("link", { name: "website#12 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/findmydoc-platform/website/issues/12");
     await expect(canvas.getByRole("link", { name: "other-org/outside-repo#123 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/other-org/outside-repo/issues/123");
     await expect(canvas.getByRole("link", { name: "management#22 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/findmydoc-platform/management/issues/22");
-    await expect(canvas.getByRole("link", { name: "website#8 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/findmydoc-platform/website/issues/8");
-    await expect(canvas.getByRole("link", { name: "management#24 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/findmydoc-platform/management/issues/24");
     for (const token of ["unknown#361", "management#9", "management#10", "management#23", "management#25"]) {
       await expect(canvas.queryByRole("link", { name: `${token} (öffnet in neuem Tab)` })).not.toBeInTheDocument();
     }
@@ -684,14 +648,14 @@ export const AmbiguousRepositoryReferencesRemainText: Story = {
 
 export const RelativeGitHubReferences: Story = {
   args: {
-    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/website", title: "Relative #4", description: "Kontext #122", problemStatement: "Änderung #123, management#361 und other-org/outside-repo#123; `#9`; unknown#361", intendedOutcome: "Prüfe #124", scopeConstraints: "#125", acceptanceCriteria: "- [ ] Prüfe #126\n```\n#23\n```", evidenceRequired: "#127", definitionOfDone: "#128", note: "#5" },
+    task: { ...task, taskType: "sub_issue", githubRepo: "findmydoc-platform/website", title: "Relative #4", description: "Kontext #122", problemStatement: "Änderung #123, management#361 und other-org/outside-repo#123; `#9`; unknown#361", intendedOutcome: "Prüfe #124", scopeConstraints: "#125", acceptanceCriteria: "- [ ] Prüfe #126\n```\n#23\n```", note: "#5" },
     comments: [], activities: [],
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("tab", { name: "Übersicht" }));
     await expect(canvas.getByRole("link", { name: "management#361 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/findmydoc-platform/management/issues/361");
-    for (const number of [122, 123, 124, 125, 126, 127, 128]) {
+    for (const number of [122, 123, 124, 125, 126]) {
       await expect(canvas.getByRole("link", { name: `#${number} (öffnet in neuem Tab)` })).toHaveAttribute("href", `https://github.com/findmydoc-platform/website/issues/${number}`);
     }
     await expect(canvas.getByRole("link", { name: "other-org/outside-repo#123 (öffnet in neuem Tab)" })).toHaveAttribute("href", "https://github.com/other-org/outside-repo/issues/123");
@@ -762,225 +726,111 @@ export const PanelChildOpeningControls: Story = {
 };
 
 
-const unknownReviewParent = { ...evidenceParent, status: "Offen" as const, reviewStatus: "not_requested" as const, reviewOwnerProfileId: "volkan", updatedAt: "2026-11-02T12:00:00.000Z" };
-const unknownReviewChild = taskDetailStoryTask({ id: "unknown-review-child", taskType: "sub_issue", parentTaskId: unknownReviewParent.id, detailAvailability: "summary" });
-Reflect.deleteProperty(unknownReviewChild, "evidenceLinks"); Reflect.deleteProperty(unknownReviewChild, "linkedPullRequests");
-const rejectedReviewMessage = "Review-Anfrage wurde serverseitig abgelehnt.";
-let releaseUnknownReview: (() => Promise<void>) | undefined;
-function resetUnknownReview() { releaseUnknownReview = undefined; }
-
-function UnknownReviewHarness({ held = false, initialError = "", ...args }: React.ComponentProps<typeof TaskDetailSurface> & { held?: boolean; initialError?: string }) {
-  const [current, setCurrent] = useState(args.task);
-  const [saveError, setSaveError] = useState(initialError);
-  const [calls, setCalls] = useState(0);
-  const apply = (result: TaskUpdateResult, subject: string) => {
-    setSaveError(result.ok ? "" : result.error);
-    if (result.ok) setCurrent(value => value.id === subject ? { ...value, ...result.task } : value);
-    return result;
-  };
-  return <>
-    <output aria-label="Review command calls">{calls}</output>
-    <output aria-label="Review task status">{current.status}</output>
-    <button type="button" onClick={() => setCurrent(taskDetailStoryTask({ ...unknownReviewParent, id: "other-review-task", title: "Neu ausgewähltes Deliverable" }))}>Anderes Deliverable öffnen</button>
-    <TaskDetailSurface {...args} task={current} error={saveError}
-      subIssues={current.id === args.task.id ? args.subIssues : []}
-      allTasks={[current, ...args.subIssues]}
-      onUpdate={(patch, options) => {
-        setCalls(value => value + 1);
-        const subject = current.id;
-        const result = options ? args.onUpdate(patch, options) : args.onUpdate(patch);
-        if (!result) return;
-        if (held) return new Promise<TaskUpdateResult>(resolve => { releaseUnknownReview = async () => { resolve(apply(await result, subject)); }; });
-        return result.then(outcome => apply(outcome, subject));
-      }}
-      onReopenReview={(subject, submission) => {
-        setCalls(value => value + 1);
-        const applyReopen = (accepted: boolean) => {
-          setSaveError(accepted ? "" : rejectedReviewMessage);
-          if (accepted) setCurrent(value => value.id === subject.id ? { ...value, status: "Review", reviewStatus: "requested" } : value);
-          return accepted;
-        };
-        const result = args.onReopenReview(subject, submission);
-        if (typeof result === "boolean") return applyReopen(result);
-        if (result) return result.then(applyReopen);
-      }}
-    />
-  </>;
-}
-const unknownReviewArgs = { task: unknownReviewParent, subIssues: [unknownReviewChild], allTasks: [unknownReviewParent, unknownReviewChild], comments: [], activities: [] };
-async function requestUnknownReview(canvasElement: HTMLElement) {
-  const canvas = within(canvasElement), page = within(canvasElement.ownerDocument.body);
-  await expect(canvas.getByText("Der aktuelle Stand der Nachweise aus Sub-Issues ist noch nicht vollständig bestätigt.")).toBeVisible();
-  await expect(canvas.queryByLabelText("Nachweise aus Sub-Issues: 0")).not.toBeInTheDocument();
-  await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
-  await userEvent.click(page.getByRole("option", { name: /^Review$/ }));
-  return { canvas, page };
-}
-
-export const UnknownReviewUsesTheAuthoritativeServerCommand: Story = {
-  args: { ...unknownReviewArgs, onUpdate: fn(async (patch: Partial<Task>) => ({ ok: true as const, task: { ...patch, status: "Review" as const, reviewStatus: "requested" as const } })) },
-  render: args => <UnknownReviewHarness {...args} />,
+export const ParkedOwnerCompletionShowsInlineRejection: Story = {
+  args: {
+    task: taskDetailStoryTask({
+      id: "parked-contact-form",
+      title: "Kontaktformular nach dem Umbau prüfen",
+      problemStatement: "Die Weiterleitungen des Kontaktformulars wurden geändert.",
+      intendedOutcome: "Anfragen erreichen das zuständige Team.",
+      acceptanceCriteria: "Eine Testanfrage kommt über jeden Kontaktweg an.",
+      placement: "backlog",
+      status: "In Arbeit",
+      approvalStatus: "draft",
+      assigneeId: "alex",
+      assignee: "Alex Beispiel",
+    }),
+    currentProfile: { id: "alex", name: "Alex Beispiel", platformRole: "founder" },
+    teamProfiles: [],
+    allTasks: [],
+    githubInstallationAvailable: false,
+    onUpdate: fn(async () => ({
+      ok: false as const,
+      status: 409,
+      code: "COMPLETION_EVIDENCE_REQUIRED",
+      error: "Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt.",
+    })),
+  },
   play: async ({ canvasElement, args }) => {
-    const { canvas, page } = await requestUnknownReview(canvasElement);
-    await waitFor(() => expect(canvas.getByLabelText("Review task status")).toHaveTextContent("Review"));
-    await expect(args.onUpdate).toHaveBeenCalledWith({ status: "Review" });
-    await expect(canvas.getByLabelText("Review command calls")).toHaveTextContent("1");
-    await expect(page.queryByRole("heading", { name: "Nachweis vor Review" })).not.toBeInTheDocument();
-    await expect(canvas.queryByRole("button", { name: "Nachweis ergänzen" })).not.toBeInTheDocument();
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Aufs Board" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
+    await userEvent.click(within(canvasElement.ownerDocument.body).getByRole("option", { name: "Erledigt" }));
+    await expect(args.onUpdate).toHaveBeenCalledWith({ status: "Erledigt", placement: "board" });
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt.");
+    await expect(canvas.getByRole("combobox", { name: "Status ändern" })).toHaveTextContent("In Arbeit");
+    await expect(canvas.getByRole("button", { name: "Aufs Board" })).toBeVisible();
+    await expect(canvas.queryByRole("dialog")).toBeNull();
   },
 };
 
-export const UnknownReviewRejectKeepsStatusAndOffersEvidenceRetry: Story = {
-  args: { ...unknownReviewArgs, onUpdate: fn(async (patch: Partial<Task>) => patch.reviewEvidenceExceptionNote
-    ? { ok: true as const, task: { ...patch, status: "Review" as const, reviewStatus: "requested" as const } }
-    : { ok: false as const, error: rejectedReviewMessage, kind: "rejected" as const }) },
-  render: args => <UnknownReviewHarness {...args} />,
-  play: async ({ canvasElement, args }) => {
-    const { canvas, page } = await requestUnknownReview(canvasElement);
-    const capture = await canvas.findByRole("button", { name: "Nachweis ergänzen" });
-    await expect(canvas.getByRole("alert")).toHaveTextContent(rejectedReviewMessage);
-    await expect(canvas.getByLabelText("Review task status")).toHaveTextContent("Offen");
-    await expect(canvas.getByRole("combobox", { name: "Status ändern" })).toHaveTextContent("Offen");
-    await expect(page.queryByRole("heading", { name: "Nachweis vor Review" })).not.toBeInTheDocument();
-    await userEvent.click(capture);
-    await expect(page.getByRole("heading", { name: "Nachweis vor Review" })).toBeVisible();
-    await expect(page.getByText("Für die Review-Anfrage braucht dieses Deliverable einen Nachweis.")).toBeVisible();
-    await expect(page.queryByText(/Nachweis fehlt/)).not.toBeInTheDocument();
-    await userEvent.type(page.getByRole("textbox", { name: /Begründung/ }), "Das Ergebnis wurde gemeinsam nachvollziehbar abgenommen.");
-    await userEvent.click(page.getByRole("button", { name: "In Review verschieben" }));
-    await waitFor(() => expect(canvas.getByLabelText("Review task status")).toHaveTextContent("Review"));
-    await expect(canvas.getByLabelText("Review command calls")).toHaveTextContent("2");
-    await expect(args.onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ status: "Review", reviewStatus: "requested", reviewEvidenceExceptionNote: "Das Ergebnis wurde gemeinsam nachvollziehbar abgenommen." }));
-    await expect(canvas.queryByRole("button", { name: "Nachweis ergänzen" })).not.toBeInTheDocument();
+export const RemovedPullRequestStaysInCompletionHistory: Story = {
+  args: {
+    task: taskDetailStoryTask({
+      id: "closed-contact-form",
+      title: "Kontaktformular nach dem Umbau prüfen",
+      status: "Erledigt",
+      placement: "board",
+      assignee: "Alex Beispiel",
+    }),
+    subIssues: [taskDetailStoryTask({ id: "proof-sub-issue", title: "Messung prüfen", taskType: "sub_issue", parentTaskId: "closed-contact-form", status: "Erledigt" })],
+    currentProfile: { id: "viewer", name: "Lesende Person", platformRole: "viewer" },
+    teamProfiles: [{ id: "alex", name: "Alex Beispiel", platformRole: "founder", orgRole: "", githubLogin: "" }],
+    githubInstallationAvailable: false,
+    comments: [],
+    activities: [{
+      id: 8,
+      taskId: "closed-contact-form",
+      action: "planning_item.completed",
+      actorProfileId: "alex",
+      message: "",
+      createdAt: "2026-12-24T10:15:00Z",
+      afterData: { completionEvidence: { url: "https://github.com/example/project/pull/42", sourceTaskId: "proof-sub-issue" } },
+    }],
   },
-};
-
-export const LateUnknownReviewRejectCannotOfferEvidenceForAnotherTask: Story = {
-  args: { ...unknownReviewArgs, onUpdate: fn(async () => ({ ok: false as const, error: rejectedReviewMessage, kind: "rejected" as const })) },
-  render: args => <UnknownReviewHarness {...args} held />,
-  play: async ({ canvasElement, args }) => {
-    resetUnknownReview();
-    const { canvas, page } = await requestUnknownReview(canvasElement);
-    await waitFor(() => expect(releaseUnknownReview).toBeDefined());
-    await expect(args.onUpdate).toHaveBeenCalledTimes(1);
-    await userEvent.click(canvas.getByRole("button", { name: "Anderes Deliverable öffnen" }));
-    await expect(canvas.getByRole("heading", { name: "Neu ausgewähltes Deliverable", level: 1 })).toBeVisible();
-    await releaseUnknownReview?.();
-    await waitFor(() => expect(canvas.getByRole("alert")).toHaveTextContent(rejectedReviewMessage));
-    await expect(canvas.getByLabelText("Review task status")).toHaveTextContent("Offen");
-    await expect(canvas.queryByRole("button", { name: "Nachweis ergänzen" })).not.toBeInTheDocument();
-    await expect(page.queryByRole("heading", { name: "Nachweis vor Review" })).not.toBeInTheDocument();
-  },
-};
-
-export const UnknownReopenRejectUsesTheExistingEvidenceDialog: Story = {
-  args: { ...unknownReviewArgs, task: { ...unknownReviewParent, status: "Erledigt", reviewStatus: "accepted" },
-    onReopenReview: fn((_subject: Task, submission?: ReviewEvidenceSubmission) => Boolean(submission?.evidenceExceptionNote)) },
-  render: args => <UnknownReviewHarness {...args} />,
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement), page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(canvas.getByRole("button", { name: "Review wieder öffnen" }));
-    const capture = await canvas.findByRole("button", { name: "Nachweis ergänzen" });
-    await expect(canvas.getByLabelText("Review task status")).toHaveTextContent("Erledigt");
-    await expect(args.onReopenReview).toHaveBeenCalledTimes(1);
-    await expect(page.queryByRole("heading", { name: "Nachweis vor Review" })).not.toBeInTheDocument();
-    await userEvent.click(capture);
-    await userEvent.type(page.getByRole("textbox", { name: /Begründung/ }), "Ergebnis und erneute Prüfung wurden dokumentiert.");
-    await userEvent.click(page.getByRole("button", { name: "In Review verschieben" }));
-    await waitFor(() => expect(canvas.getByLabelText("Review task status")).toHaveTextContent("Review"));
-    await expect(args.onReopenReview).toHaveBeenCalledTimes(2);
-    await expect(canvas.queryByRole("button", { name: "Nachweis ergänzen" })).not.toBeInTheDocument();
-  },
-};
-
-export const UnknownVoidResultIsNotARejectedReview: Story = {
-  args: { ...unknownReviewArgs, onUpdate: fn() },
-  render: args => <UnknownReviewHarness {...args} initialError="Unveränderte frühere Meldung." />,
-  play: async ({ canvasElement, args }) => {
-    const { canvas, page } = await requestUnknownReview(canvasElement);
-    await expect(args.onUpdate).toHaveBeenCalledWith({ status: "Review" });
-    await expect(canvas.getByLabelText("Review task status")).toHaveTextContent("Offen");
-    await expect(canvas.getByRole("alert")).toHaveTextContent("Unveränderte frühere Meldung.");
-    await expect(canvas.queryByRole("button", { name: "Nachweis ergänzen" })).not.toBeInTheDocument();
-    await expect(page.queryByRole("heading", { name: "Nachweis vor Review" })).not.toBeInTheDocument();
-  },
-};
-
-const scopedReviewTask = { ...reviewTask, id: "scoped-review-story", updatedAt: "2026-10-28T10:00:00Z" };
-const scopedReviewEvidenceUrl = "https://example.com/verified-sub-issue-evidence";
-let rejectScopedReviewBasis: (() => void) | undefined;
-function ScopedReviewBasisHarness(args: React.ComponentProps<typeof TaskDetailSurface>) {
-  const [opened, setOpened] = useState(false);
-  const [reads, setReads] = useState<string[]>([]);
-  const [owner] = useState(() => {
-    let attempt = 0;
-    const observed = Date.now(), deadline = observed + 60_000;
-    return createPlanningState({
-      userId: "review-story", initialCurrentProfile: args.currentProfile ? { ...args.currentProfile, githubLogin: "" } : null,
-      initialSession: { userId: "review-story", user: { id: "review-story" }, revision: "story-session", expiresAt: 4102444800 },
-      initialData: { ...emptyPlanningShellState, tasks: [scopedReviewTask], profiles },
-      adapter: {
-        saveTask: async () => ({ task: {} }),
-        readWorkspace: async () => { throw new Error("Unrelated Review collection unavailable"); },
-        readTaskReviewBasis: async id => {
-          setReads(current => [...current, id]);
-          if (++attempt === 1) await new Promise<void>((_, reject) => {
-            rejectScopedReviewBasis = () => reject(Object.assign(new Error("Evidence unavailable"), { status: 503 }));
-          });
-          return {
-            taskId: id, taskUpdatedAt: scopedReviewTask.updatedAt, sourceRevision: "review-story-source",
-            evaluatedAt: new Date(observed).toISOString(), validUntil: new Date(deadline).toISOString(),
-            readAuthority: { userId: "review-story", deadline },
-            readActor: { profileId: "sebastian", platformRole: "ceo" },
-            evidence: {
-              status: "present", hasException: false, exceptionNote: null,
-              links: [
-                { taskId: "unloaded-child", title: "Nachweis aus Sub-Issue", kind: "evidence", url: scopedReviewEvidenceUrl },
-                { taskId: "unloaded-child", title: "Nachweis aus Sub-Issue", kind: "github_pull_request", url: "https://github.com/example/review/pull/42",
-                  pullRequest: { repository: "example/review", number: 42, title: "Rendering fix", status: "merged", url: "https://github.com/example/review/pull/42" } },
-              ],
-            },
-            sprintLock: { sprintId: null, locked: false },
-            decision: { status: "allowed", token: "review-story-basis" },
-          };
-        },
-      },
-    });
-  });
-  useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
-  return <PlanningBusinessStateContext.Provider value={owner.planning}>
-    <output aria-label="Geladene Review-Aufgaben">{reads.join(",") || "Keine"}</output>
-    <button type="button" onClick={() => setOpened(true)}>Deliverable zur Prüfung öffnen</button>
-    {opened ? <TaskDetailSurface {...args} task={scopedReviewTask} allTasks={[scopedReviewTask]} subIssues={[]} /> : null}
-  </PlanningBusinessStateContext.Provider>;
-}
-export const ReviewBasisRetryShowsVerifiedEvidence: Story = {
-  args: { task: scopedReviewTask },
-  render: args => <ScopedReviewBasisHarness {...args} />,
-  beforeEach: () => {
-    rejectScopedReviewBasis = undefined;
-    window.sessionStorage.removeItem(`founderops:task-review-draft:v2:${scopedReviewTask.id}:${encodeURIComponent(scopedReviewTask.reviewRequestedAt!)}:sebastian`);
-  },
+  render: args => <TaskDetailSurface {...args} allTasks={[args.task, ...args.subIssues!]} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByLabelText("Geladene Review-Aufgaben")).toHaveTextContent("Keine");
-    await userEvent.click(canvas.getByRole("button", { name: "Deliverable zur Prüfung öffnen" }));
-    await waitFor(() => expect(canvas.getByLabelText("Geladene Review-Aufgaben")).toHaveTextContent(scopedReviewTask.id));
-    const finish = canvas.getByRole("button", { name: "Review abschließen" });
-    await expect(finish).toHaveAttribute("aria-disabled", "true");
-    const draft = canvas.getByRole("textbox", { name: "Review-Kommentar" });
-    await userEvent.type(draft, "Mein Entwurf bleibt");
-    rejectScopedReviewBasis?.();
-    const retry = await canvas.findByRole("button", { name: "Grundlage neu laden" });
-    await expect(draft).toHaveFocus();
-    await expect(finish).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(retry);
-    await expect(await canvas.findByRole("heading", { name: "Nachweis aus Sub-Issue" })).toBeVisible();
-    await expect(canvas.getByRole("link", { name: /verified-sub-issue-evidence/ })).toHaveAttribute("href", scopedReviewEvidenceUrl);
-    await expect(canvas.getByRole("link", { name: /Pull Request example\/review Nummer 42: Rendering fix, Status Gemergt/ })).toBeVisible();
-    await waitFor(() => expect(finish).not.toHaveAttribute("aria-disabled"));
-    await expect(finish).toHaveFocus();
-    await expect(draft).toHaveValue("Mein Entwurf bleibt");
-    await expect(canvas.getByLabelText("Geladene Review-Aufgaben")).toHaveTextContent(`${scopedReviewTask.id},${scopedReviewTask.id}`);
+    await expect(canvas.queryByRole("link", { name: "Verwendeten Nachweis öffnen" })).toBeNull();
+    await userEvent.click(canvas.getByRole("tab", { name: /Aktivität/ }));
+    await expect(canvas.getByRole("tab", { name: /Aktivität/ })).toHaveAttribute("aria-selected", "true");
+    await expect(canvas.getByRole("tab", { name: "Übersicht" })).toHaveAttribute("aria-selected", "false");
+    const historyEntry = canvas.getByText("Deliverable abgeschlossen").closest("article")!;
+    const receipt = within(historyEntry);
+    await expect(receipt.getByRole("link", { name: "Verwendeten Nachweis öffnen" })).toHaveAttribute("href", "https://github.com/example/project/pull/42");
+    await expect(receipt.getByRole("link", { name: "Messung prüfen" })).toHaveAttribute("href", "/tasks/proof-sub-issue");
+    await expect(historyEntry.querySelector("time")).toHaveAttribute("datetime", "2026-12-24T10:15:00Z");
+  },
+};
+
+function ReopenAndParkDetail(args: React.ComponentProps<typeof TaskDetailSurface>) {
+  const [current, setCurrent] = useState(args.task);
+  return (
+    <TaskDetailSurface {...args} task={current} onUpdate={async patch => {
+      args.onUpdate(patch);
+      setCurrent(value => ({ ...value, ...patch }));
+      return { ok: true, task: patch };
+    }} />
+  );
+}
+
+export const ReopenBeforeParking: Story = {
+  args: {
+    task: { ...task, placement: "board", status: "Erledigt", assigneeId: "volkan" },
+    currentProfile: profiles[1],
+    onUpdate: fn(),
+  },
+  render: args => <ReopenAndParkDetail {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(canvas.queryByRole("button", { name: "Ins Backlog" })).toBeNull();
+    await userEvent.click(canvas.getByRole("combobox", { name: "Status ändern" }));
+    await userEvent.click(page.getByRole("option", { name: "Offen" }));
+    await expect(args.onUpdate).toHaveBeenNthCalledWith(1, { status: "Offen" });
+    await userEvent.click(canvas.getByRole("button", { name: "Ins Backlog" }));
+    await expect(args.onUpdate).toHaveBeenNthCalledWith(2, { placement: "backlog" });
+    await expect(canvas.getByRole("combobox", { name: "Status ändern" })).toHaveTextContent("Offen");
+    await expect(canvas.getByRole("button", { name: "Aufs Board" })).toBeVisible();
   },
 };

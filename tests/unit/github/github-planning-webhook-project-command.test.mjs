@@ -31,10 +31,6 @@ const processor = await importTestModule("src/lib/github-planning-webhook.ts", {
       return { claimed: 1, completed: 1, retryScheduled: 0, failed: 0, results: new Map() };
     },
   },
-  "@/features/planning-items/model/planning-items-review": {
-    createPlanningReviewPlanningItems: () => ({ run: async () => ({ ok: true, status: "committed" }) }),
-    requestPlanningReviewCommand: (itemId, input) => ({ itemId, input }),
-  },
   "@/features/planning-items/model/planning-items-reparent": {
     changePlanningParentCommand: (itemId, parentId, expectedRevision) => ({ kind: "reparent", itemId, parentId, expectedRevision }),
     createPlanningReparentPlanningItems: () => ({
@@ -134,11 +130,10 @@ function fixture(options = {}) {
   const store = {
     claim: async () => options.delivery || delivery(),
     resolveTask: async () => options.mapping || { kind: "found", taskId: "task-one" },
-    resolveSprint: async () => ({ kind: "found", taskId: "sprint-two" }),
     resolveActor: async (githubUserId) => githubUserId && options.actor !== null
       ? { profileId: "founder-one", name: "Founder One", platformRole: "founder" }
       : null,
-    loadTask: async () => taskSnapshot(),
+    loadTask: async () => ({ ...taskSnapshot(), ...options.task }),
     findBlockedByRelationship: async () => options.relationship || null,
     enqueueProjection: async (_deliveryId, _lockToken, taskId) => {
       calls.enqueued.push(taskId);
@@ -195,6 +190,7 @@ test("Project field changes use the same FounderOps authorization and immediate 
       issueNumber: 17,
       projectNodeId: "PVT_project",
       projectItemNodeId: "PVTI_item",
+      contentNodeId: "I_issue",
       projectItemActive: true,
       projectItemUpdatedAt: "2026-08-16T12:01:00.000Z",
       changedFieldName: "Workstream",
@@ -235,6 +231,7 @@ test("an unmapped Project actor cannot mutate FounderOps", async () => {
       issueNumber: 17,
       projectNodeId: "PVT_project",
       projectItemNodeId: "PVTI_item",
+      contentNodeId: "I_issue",
       projectItemActive: true,
       projectItemUpdatedAt: "2026-08-16T12:01:00.000Z",
       changedFieldName: "Workstream",
@@ -246,7 +243,7 @@ test("an unmapped Project actor cannot mutate FounderOps", async () => {
   assert.equal(project.calls.finalized.at(-1).statusReason, "actor_not_mapped");
 });
 
-test("a missing or newer Project item is corrected without mutating FounderOps", async () => {
+test("a superseded Project edit leaves the current item to the newer delivery", async () => {
   policyDecision = { kind: "update", patch: { workstream: "Operations" } };
   for (const observation of [
     { projectItemActive: false, projectItemUpdatedAt: null },
@@ -277,13 +274,51 @@ test("a missing or newer Project item is corrected without mutating FounderOps",
         issueNumber: 17,
         projectNodeId: "PVT_project",
         projectItemNodeId: "PVTI_item",
+        contentNodeId: "I_issue",
         ...observation,
         changedFieldName: null,
         changedFieldValue: null,
       }),
     });
-    assert.deepEqual(result, { kind: "processed", reason: "corrected_in_github" });
+    assert.deepEqual(result, { kind: "ignored", reason: "superseded" });
     assert.equal(project.calls.finalized.at(-1).statusReason, "superseded");
+    assert.deepEqual(project.calls.enqueued, []);
   }
   assert.equal(domainRuns.length, 0);
+});
+
+
+test("only a verified project status transition can reach the mutation command", async () => {
+  policyDecision = { kind: "update", patch: { placement: "board", status: "In Arbeit" } };
+  const baseDelivery = delivery({
+    eventName: "projects_v2_item", action: "edited", projectNodeId: "PVT_project", projectItemNodeId: "PVTI_item",
+    projectContentNodeId: "I_issue", projectFieldNodeId: "PVTF_status", projectItemUpdatedAt: "2026-08-16T12:01:00Z",
+    changedFields: ["field_value", "select_from:backlog-id", "select_to:progress-id"],
+  });
+  const source = {
+    repositoryFullName: "findmydoc-platform/management", issueNumber: 17, projectNodeId: "PVT_project",
+    projectItemNodeId: "PVTI_item", contentNodeId: "I_issue", projectItemActive: true,
+    projectItemUpdatedAt: "2026-08-16T12:01:00Z", changedFieldName: "Status", changedFieldValue: "In Progress",
+    changedFieldOptionId: "progress-id", changedFieldOptions: [
+      { id: "backlog-id", name: "Backlog" }, { id: "progress-id", name: "In Progress" },
+    ],
+  };
+  for (const [options, observation] of [
+    [{ delivery: { ...baseDelivery, changedFields: ["field_value"] } }, source],
+    [{ delivery: baseDelivery }, { ...source, changedFieldOptionId: "other-id" }],
+    [{ delivery: baseDelivery, task: { updatedAt: "2026-08-16T12:01:00.001Z" } }, source],
+    [{ delivery: baseDelivery }, { ...source, contentNodeId: "I_other" }],
+    [{ delivery: { ...baseDelivery, senderType: "Bot" } }, source],
+  ]) {
+    const project = fixture({ task: { placement: "backlog" }, ...options });
+    await processor.processGitHubPlanningWebhookDelivery({
+      deliveryId: "delivery-one", supabase: {}, store: project.store, loadProject: async () => observation,
+    });
+  }
+  assert.equal(domainRuns.length, 0);
+  const project = fixture({ delivery: baseDelivery, task: { placement: "backlog" } });
+  await processor.processGitHubPlanningWebhookDelivery({
+    deliveryId: "delivery-one", supabase: {}, store: project.store, loadProject: async () => source,
+  });
+  assert.deepEqual(domainRuns.map(({ patch }) => patch), [{ placement: "board", status: "In Arbeit" }]);
 });

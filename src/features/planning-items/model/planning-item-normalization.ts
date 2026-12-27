@@ -41,12 +41,6 @@ export function intakePriority(value: unknown) {
   return priorities.has(priority) ? priority : "P2";
 }
 
-export function intakeHours(value: unknown) {
-  const hours = Number(value || 0);
-  if (!Number.isFinite(hours)) return 0;
-  return Math.max(0, Math.min(200, Math.round(hours)));
-}
-
 export function intakeStringList(value: unknown, maxLength = 120) {
   return Array.isArray(value)
     ? [...new Set(value.map((entry) => intakeText(entry, maxLength)).filter(Boolean))]
@@ -83,9 +77,7 @@ export function validatePlanningItemField(key: PlanningItemFieldKey, value: unkn
       ? ""
       : "muss ein gültiges Datum im Format YYYY-MM-DD sein";
   }
-  return typeof value === "number" && Number.isFinite(value) && value >= rule.minimum && value <= rule.maximum
-    ? ""
-    : `muss eine Zahl zwischen ${rule.minimum} und ${rule.maximum} sein`;
+
 }
 
 export type StrictPatchNormalization<T> =
@@ -140,13 +132,6 @@ export function normalizePatchTaskStatus(value: unknown): StrictPatchNormalizati
     return { ok: false, error: `muss ${TEAM_PLANNING_TASK_STATUSES.join(", ")} sein` };
   }
   return { ok: true, value: status };
-}
-
-export function normalizePatchHours(value: unknown): StrictPatchNormalization<number | null> {
-  if (value === null) return { ok: true, value: null };
-  if (typeof value !== "number" || !Number.isFinite(value)) return { ok: false, error: "muss eine Zahl oder null sein" };
-  if (value < 0 || value > 200) return { ok: false, error: "muss zwischen 0 und 200 liegen" };
-  return { ok: true, value: Math.round(value) };
 }
 
 export function normalizePatchId(value: unknown, required = false): StrictPatchNormalization<string | null> {

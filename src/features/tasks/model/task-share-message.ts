@@ -24,18 +24,16 @@ export function buildTaskShareUrl(taskId: string, origin: string) {
   return new URL(`/tasks/${encodeURIComponent(taskId)}`, origin).toString();
 }
 
-export function taskShareRequestLabel(task: Pick<Task, "approvalStatus" | "reviewStatus" | "status" | "taskType">) {
-  if (task.reviewStatus === "requested" || task.status === "Review") {
-    return "Bitte prüfen und den Review freigeben.";
-  }
-  if ((task.taskType === "initiative" || task.taskType === "deliverable")
+export function taskShareRequestLabel(task: Pick<Task, "approvalStatus" | "taskType">) {
+
+  if (task.taskType === "initiative"
     && (task.approvalStatus === "proposed" || !task.approvalStatus)) {
     return "Bitte den Vorschlag prüfen und bei Zustimmung freigeben, damit er eingeplant werden kann.";
   }
   return "Bitte ansehen und bei Bedarf kurz Rückmeldung geben.";
 }
 
-export function buildTaskShareMessage(task: Pick<Task, "approvalStatus" | "fixedDate" | "priority" | "reviewStatus" | "status" | "targetDate" | "taskType" | "title">, taskUrl: string) {
+export function buildTaskShareMessage(task: Pick<Task, "approvalStatus" | "fixedDate" | "priority" | "status" | "targetDate" | "taskType" | "title">, taskUrl: string) {
   const date = task.taskType === "deliverable" ? task.fixedDate : task.targetDate;
   const metadata = [
     taskShareTypeLabel(task.taskType),

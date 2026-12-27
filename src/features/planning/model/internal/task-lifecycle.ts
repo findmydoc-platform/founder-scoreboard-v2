@@ -22,14 +22,14 @@ function temporaryTask(input: PlanningTaskCreationInput, data: PlanningShellStat
     id: `pending:${input.creationRequestId}`, order: 0, title: input.title, description: input.description,
     status: input.status || "Offen", priority: input.priority || "P2", assignee: owner?.name || input.ownerId, assigneeId: input.ownerId,
     owner: owner?.name || input.ownerId, ownerId: input.ownerId, workstream: input.workstream || "", fixedDate: input.fixedDate || "",
-    definitionOfDone: input.definitionOfDone || "", dependsOn: "", evidenceLink: "", evidenceLinks: [], linkedPullRequests: [], issueNumber: "", issueUrl: "", note: "", watched: false,
-    hours: input.hours || 0, sprintId: "", reviewStatus: "not_requested", scorePoints: 0, scoreFinal: false,
+    dependsOn: "", evidenceLink: input.evidenceLinks?.[0] || "", evidenceLinks: input.evidenceLinks || [], linkedPullRequests: [], issueNumber: "", issueUrl: "", note: "", watched: false,
     githubRepo: input.githubRepo || "", githubIssueNumber: null, githubIssueUrl: "", githubIssueSyncStatus: "not_synced", githubIssueLastSyncedAt: "", githubIssueSyncError: "",
     taskType: input.taskType, parentTaskId: input.parentTaskId, targetDate: input.targetDate, strategy: input.strategy, raciAssignments: input.raciAssignments,
-    approvalStatus: input.taskType === "deliverable" || input.taskType === "initiative" ? "proposed" : null,
+    ...(input.taskType === "deliverable" ? { placement: "backlog" as const } : {}),
+    approvalStatus: input.taskType === "initiative" ? "proposed" : null,
     approvalRevision: 1, parentApprovalStatus: data.tasks.find(task => task.id === input.parentTaskId)?.approvalStatus || null,
-    scoreRelevant: false, problemStatement: input.problemStatement, intendedOutcome: input.intendedOutcome,
-    scopeConstraints: input.scopeConstraints, acceptanceCriteria: input.acceptanceCriteria, evidenceRequired: input.evidenceRequired,
+    problemStatement: input.problemStatement, intendedOutcome: input.intendedOutcome,
+    scopeConstraints: input.scopeConstraints, acceptanceCriteria: input.acceptanceCriteria,
   };
 }
 function subtreeIds(data: PlanningShellState, roots: ReadonlySet<string>) {
@@ -46,7 +46,7 @@ function withoutTasks(data: PlanningShellState, ids: ReadonlySet<string>): Plann
   return { ...data, tasks: data.tasks.filter(task => !ids.has(task.id)),
     taskComments: data.taskComments.filter(item => !ids.has(item.taskId)), taskExternalComments: data.taskExternalComments.filter(item => !ids.has(item.taskId)),
     taskActivity: data.taskActivity.filter(item => !ids.has(item.taskId)), taskBlockers: data.taskBlockers.filter(item => !ids.has(item.taskId)),
-    taskReviews: data.taskReviews.filter(item => !ids.has(item.taskId)), taskFocusItems: data.taskFocusItems.filter(item => !ids.has(item.taskId)),
+    taskFocusItems: data.taskFocusItems.filter(item => !ids.has(item.taskId)),
     taskRelations: data.taskRelations.filter(item => !ids.has(item.taskId) && !ids.has(item.relatedTaskId)),
   };
 }
@@ -127,6 +127,7 @@ export function createTaskLifecycle(adapter: LifecycleAdapter) {
     },
     async removeTask(task: Task, action: "withdraw" | "reject" | "delete_epic", reason: string): Promise<PlanningTaskRemovalResult> {
       if (!adapter.isActive()) return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt.", status: 409 };
+      if (action === "withdraw" && task.taskType !== "initiative") return { ok: false, kind: "rejected", status: 409, error: "Nur Initiativen können zurückgezogen werden." };
       if (!adapter.removeTask) return { ok: false, kind: "rejected", error: "Entfernen ist nicht verfügbar." };
       if (isRemoved(task)) return { ok: false, kind: "rejected", code: "task_removed", error: "Diese Aufgabe wurde bereits entfernt." };
       if ([...removing.values()].includes(task.id)) return { ok: false, kind: "unconfirmed", error: "Diese Änderung ist noch nicht bestätigt." };
@@ -137,7 +138,7 @@ export function createTaskLifecycle(adapter: LifecycleAdapter) {
       const affected=subtreeIds(adapter.current(),new Set([task.id]));
       if (isRemoving(task)||adapter.current().tasks.some(row=>affected.has(row.id)&&adapter.removalBlocked?.(row))) {
         operation.phase = "blocked";
-        operation.error = "Eine abhängige Änderung oder ein Sprint-Abschluss ist noch nicht bestätigt. Diese Änderung wurde noch nicht gesendet.";
+        operation.error = "Eine abhängige Änderung ist noch nicht bestätigt. Diese Änderung wurde noch nicht gesendet.";
         adapter.changed();
         return { ok: false, kind: "unconfirmed", error: operation.error };
       }

@@ -13,7 +13,7 @@ import { workweekLabel, workweekStart } from "../model/team-workweek-week";
 import { PrivateTeamWorkweekCard } from "./private-team-workweek-card";
 import { PublishedTeamWorkweeksCard } from "./published-team-workweeks-card";
 
-const profile = { id: "owner", name: "Alex", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "alex", weeklyCapacity: 40, color: "#2563eb" };
+const profile = { id: "owner", name: "Alex", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "alex", color: "#2563eb" };
 const response = (body: unknown, status = 200) => ({ body, response: new Response(null, { status }) });
 const viewedWeek = () => addCalendarDays(nextMondayIso(), 7);
 function fixture(mode: "resume" | "delayed" | "unknown") {

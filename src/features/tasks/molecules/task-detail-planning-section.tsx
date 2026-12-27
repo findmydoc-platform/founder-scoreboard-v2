@@ -1,14 +1,13 @@
 "use client";
 
-import { CalendarDays, ChevronDown, ListTree, Pencil, UsersRound } from "lucide-react";
+import { CalendarDays, ChevronDown, GitBranch, ListTree, Pencil, UsersRound } from "lucide-react";
 import { PlanningItemCandidateSelect } from "./planning-item-candidate-select";
 import { usePlanningBusinessState } from "@/features/planning/hooks/use-planning-business-state";
 import { useState, type ReactNode } from "react";
-import { isApprovedDeliverable } from "@/features/planning/model/approval-domain";
 import { InitiativeRaciList } from "@/features/projects/molecules/initiative-raci-list";
-import { parentDeliverableOptions, sprintOptions } from "@/features/tasks/model/task-form-options";
+import { parentDeliverableOptions } from "@/features/tasks/model/task-form-options";
 import { taskDetailPlanningView } from "@/features/tasks/model/task-detail-planning-view";
-import type { Profile, Sprint, Task } from "@/lib/types";
+import type { Profile, Task } from "@/lib/types";
 import { CustomDatePicker } from "@/shared/atoms/custom-date-picker";
 import { UiSelectField } from "@/shared/atoms/form-controls";
 import { classNames, UiButton } from "@/shared/atoms/ui-primitives";
@@ -17,7 +16,6 @@ type Props = {
   task: Task;
   teamProfiles: Profile[];
   allTasks: Task[];
-  sprints: Sprint[];
   canManageTaskMeta: boolean;
   canReparentSubIssue: boolean;
   pending: boolean;
@@ -38,7 +36,6 @@ export function TaskDetailPlanningSection({
   task,
   teamProfiles,
   allTasks,
-  sprints,
   canManageTaskMeta,
   canReparentSubIssue,
   pending,
@@ -50,8 +47,7 @@ export function TaskDetailPlanningSection({
   const view = taskDetailPlanningView({
     task,
     allTasks,
-    sprints,
-    canManageTaskMeta,
+      canManageTaskMeta,
     canReparentSubIssue,
   });
 
@@ -83,7 +79,6 @@ export function TaskDetailPlanningSection({
             {candidateOwner ? <PlanningItemCandidateSelect kind="deliverable" label="Parent-Deliverable" owner={candidateOwner} value={task.parentTaskId} disabled={pending} onChange={id => { onEditingStart?.(); updateParent(id); }} /> : <UiSelectField onOpen={onEditingStart} label="Parent-Deliverable" value={task.parentTaskId} disabled={pending} onChange={updateParent} options={parentDeliverableOptions(allTasks)} selectClassName="h-11 text-sm" />}
           </div>
         ) : null}
-        {task.parentApprovalStatus !== "approved" ? <p className="pb-3 text-xs font-medium text-amber-800">Unter einem nicht freigegebenen Deliverable bleibt dieses Sub-Issue inaktiv.</p> : null}
       </section>
     );
   }
@@ -126,14 +121,14 @@ export function TaskDetailPlanningSection({
     );
   }
 
+  if (!canManageTaskMeta && !view.currentInitiative && !task.workstream) return null;
+
   return (
     <section aria-label="Planung" className="border-b border-slate-200">
       <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2.5">
         <div className="flex min-w-0 items-center gap-3 text-sm">
-          <CalendarDays size={17} className="shrink-0 text-slate-400" aria-hidden="true" />
-          <span className="truncate font-semibold text-slate-900">{view.currentSprint?.name || "Kein Sprint"}</span>
-          <span className="text-slate-300" aria-hidden="true">·</span>
-          <span className="whitespace-nowrap text-slate-600">{view.sprintPeriod}</span>
+          <GitBranch size={17} className="shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="min-w-0 break-words font-semibold text-slate-900">{task.workstream || "Einordnung"}</span>
         </div>
         <UiButton type="button" size="sm" variant="ghost" className="text-blue-700 hover:bg-blue-50" aria-expanded={open} aria-controls="task-detail-planning-controls" onClick={() => setOpen((current) => !current)}>
           <Pencil size={14} aria-hidden="true" />
@@ -143,25 +138,18 @@ export function TaskDetailPlanningSection({
       </div>
       {open ? (
         <div id="task-detail-planning-controls" className="border-t border-slate-200 bg-slate-50/70 px-4 py-4">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             {canManageTaskMeta ? (
-              <>
-                {candidateOwner ? <PlanningItemCandidateSelect label="Initiative" owner={candidateOwner} value={task.parentTaskId} disabled={pending} onChange={id => { onEditingStart?.(); updateParent(id); }} /> : <UiSelectField onOpen={onEditingStart} label="Initiative" value={task.parentTaskId} disabled={pending} onChange={updateParent} options={[{ value: "", label: "Ohne Initiative – als Vorschlag" }, ...view.initiatives.map((item) => ({ value: item.id, label: item.title }))]} selectClassName="h-11 text-sm" />}
-                <UiSelectField onOpen={onEditingStart} label="Sprint" value={task.sprintId} disabled={!isApprovedDeliverable(task) || pending} onChange={(sprintId) => onUpdate({ sprintId })} options={sprintOptions(sprints)} selectClassName="h-11 text-sm" />
-                <ReadFact label="Sprint-Zeitraum">{view.sprintPeriod}</ReadFact>
-              </>
+              candidateOwner ? <PlanningItemCandidateSelect label="Initiative" owner={candidateOwner} value={task.parentTaskId} disabled={pending} onChange={id => { onEditingStart?.(); updateParent(id); }} /> : <UiSelectField onOpen={onEditingStart} label="Initiative" value={task.parentTaskId} disabled={pending} onChange={updateParent} options={[{ value: "", label: "Ohne Initiative" }, ...view.initiatives.map((item) => ({ value: item.id, label: item.title }))]} selectClassName="h-11 text-sm" />
             ) : (
-              <>
-                <ReadFact label="Initiative">{view.currentParent?.title || "Ohne Initiative"}</ReadFact>
-                <ReadFact label="Sprint">{view.currentSprint?.name || "Kein Sprint"}</ReadFact>
-                <ReadFact label="Sprint-Zeitraum">{view.sprintPeriod}</ReadFact>
-              </>
+              <ReadFact label="Initiative">{view.currentParent?.title || "Ohne Initiative"}</ReadFact>
             )}
+            <ReadFact label="Arbeitsbereich">{task.workstream || "Nicht gesetzt"}</ReadFact>
           </div>
           {view.currentInitiative ? (
             <details className="group mt-4 w-fit">
               <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-xs font-semibold text-slate-600 hover:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"><UsersRound size={15} aria-hidden="true" />Initiative-Team anzeigen<ChevronDown size={14} className="transition group-open:rotate-180" aria-hidden="true" /></summary>
-              <div className="mt-2 w-72 rounded-lg border border-slate-200 bg-white p-3"><InitiativeRaciList initiative={view.currentInitiative} profiles={teamProfiles} className="grid gap-2 text-xs text-slate-600" /></div>
+              <div className="mt-2 w-full max-w-72 rounded-lg border border-slate-200 bg-white p-3"><InitiativeRaciList initiative={view.currentInitiative} profiles={teamProfiles} className="grid gap-2 text-xs text-slate-600" /></div>
             </details>
           ) : null}
         </div>

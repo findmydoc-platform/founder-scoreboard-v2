@@ -3,10 +3,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ContentLengthError } from "@/lib/github-issue-content";
 import type { ActorContext } from "./actor-context";
 import type { PlanningInvocation, PlanningError } from "./planning-items";
-import type { PlanningItemGitHubSyncResult } from "./planning-items-contract";
+import { TEAM_PLANNING_ITEM_PATCH_FIELDS, type PlanningItemGitHubSyncResult } from "./planning-items-contract";
+import { DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE } from "./planning-item-domain";
 import {
+  persistTeamPlanningItemRevision,
   prepareTeamPlanningItemRevision,
   planningItemUpdateHash,
+  teamRevisionConflict,
   teamReviseTransactionFromResult,
   type PlanningItemReplayType,
   type PlanningItemUpdatePreview,
@@ -79,7 +82,7 @@ function completed(transaction: UpdateTransaction): UpdateResult {
   return { ok: true, transaction: { ...transaction, item: transaction.item, itemType: transaction.itemType } };
 }
 
-function invalidPreview(preview: PlanningItemUpdatePreview): UpdateFailure {
+function invalidPreview(preview: Pick<PlanningItemUpdatePreview, "errors" | "warnings" | "lengthErrors">): UpdateFailure {
   return {
     ok: false,
     status: 400,
@@ -92,20 +95,22 @@ function invalidPreview(preview: PlanningItemUpdatePreview): UpdateFailure {
   };
 }
 
-function reviseFailure(error: PlanningError, preview: PlanningItemUpdatePreview): UpdateFailure {
+function reviseFailure(error: PlanningError, warnings: string[] = []): UpdateFailure {
   if (error.code === "forbidden" && error.reason === "planningTokenInactive") {
     return failure("Planning-API-Token ist nicht mehr aktiv.", 401, "TOKEN_INACTIVE");
   }
   if (error.code === "conflict") {
     if (error.reason === "idempotency") return failure("Idempotency-Key wurde mit anderen Daten wiederverwendet.", 409);
     if (error.reason === "revision") return failure("Planungselement wurde zwischenzeitlich geändert. Bitte Kontext erneut laden.", 409);
-    if (error.reason === "state" && error.details?.planningReviewReason === "evidenceRequired") {
-      return failure("Ergänze vor der Review-Anfrage einen Evidence-Link oder dokumentiere das Ergebnis ohne Link.", 409);
-    }
-    if (error.reason === "state") return failure("GitHub-Sync ist für dieses Planungselement im aktuellen Zustand nicht möglich.", 409);
+    const conflict = teamRevisionConflict(error);
+    if (conflict) return conflict;
+    if (error.details?.parentUnavailable) return failure(DELIVERABLE_PARENT_UNAVAILABLE_MESSAGE, 409);
+    if (error.details?.githubProjection) return failure("GitHub-Sync ist für dieses Planungselement im aktuellen Zustand nicht möglich.", 409);
+    return failure("Planungselement kann im aktuellen Zustand nicht geändert werden.", 409);
   }
   if (error.code === "forbidden") return failure("Planning-API-Berechtigung ist nicht mehr gültig.", 403);
-  if (error.code === "invalidCommand") return invalidPreview({ ...preview, errors: error.issues.map((issue) => issue.reason), lengthErrors: undefined });
+  if (error.code === "notFound") return failure("Planungselement wurde nicht gefunden oder ist im Papierkorb.", 404);
+  if (error.code === "invalidCommand") return invalidPreview({ errors: error.issues.map((issue) => issue.reason), warnings });
   throw new Error("Planning-Items-Update konnte nicht gespeichert werden.");
 }
 
@@ -144,7 +149,7 @@ export async function commitTeamPlanningItemUpdate(
     if (itemType === "epic" && !["ceo", "deputy"].includes(actor.platformRole)) {
       return failure("Nur CEO oder Deputy können Epics bearbeiten.", 403);
     }
-    const requestHash = stored.response?.commandKind === "changeParent" && reparentField
+    const requestHash = stored.response?.commandKind === "changeParent" && reparentField && parsed.presentFields.length === 1
       ? planningReparentHash(itemId, parsed.expectedUpdatedAt, String(parsed.raw[reparentField] || "") || null)
       : stored.response?.commandKind === "dependency" && parsed.dependency
         ? planningDependencyUpdateHash(itemId, parsed.expectedUpdatedAt, parsed.dependency)
@@ -153,21 +158,40 @@ export async function commitTeamPlanningItemUpdate(
     return completed({ ...stored.response, replayed: true });
   };
 
-  const replay = async (stored: StoredUpdate): Promise<UpdateResult> => {
-    const validated = validateReplay(stored);
-    if (!validated.ok || parsed.githubSyncMode !== "wait") return validated;
-    await dispatchGitHubProjections(supabase, operationId);
-    const refreshed = await loadStoredRequest();
-    return refreshed ? validateReplay(refreshed) : validated;
-  };
-
   const finishProjection = async (transaction: UpdateTransaction, projectionOperationId: string, schedule: boolean): Promise<UpdateResult> => {
     if (parsed.githubSyncMode === "wait") {
       const results = await dispatchGitHubProjections(supabase, projectionOperationId);
-      return completed({ ...transaction, githubSync: results.get(itemId) });
+      return completed({ ...transaction, projectionOperationId, githubSync: results.get(itemId) || transaction.githubSync });
     }
     if (schedule) scheduleAfter(async () => { await dispatchGitHubProjections(supabase, projectionOperationId); });
-    return completed(transaction);
+    return completed({ ...transaction, projectionOperationId });
+  };
+
+  const replay = async (stored: StoredUpdate): Promise<UpdateResult> => {
+    const received = validateReplay(stored);
+    if (!received.ok) return received;
+    const checked = await persistTeamPlanningItemRevision(supabase, {
+      actor, tokenId, itemType: received.transaction.itemType, itemId,
+      expectedUpdatedAt: parsed.expectedUpdatedAt, idempotencyKey,
+      requestHash: stored.request_hash, requestMetadata,
+      projectionCommand: parsed.githubSync,
+    });
+    if (!checked.ok) return reviseFailure(checked.error);
+    if (!checked.transaction.replayed) throw new Error("Planning-Items-Wiederholung wurde nicht bestätigt.");
+    const transaction = { ...received.transaction, ...checked.transaction };
+    const { itemType, item } = received.transaction;
+    if ((itemType === "deliverable" || itemType === "sub_issue")
+      && Object.hasOwn(item, "sprint_id") && !Object.hasOwn(item, "placement")) {
+      return completed({
+        ...transaction,
+        changedFields: transaction.changedFields?.filter(field => TEAM_PLANNING_ITEM_PATCH_FIELDS.some(key => key === field)),
+        systemEffects: transaction.systemEffects?.filter(effect =>
+          effect && typeof effect === "object" && "field" in effect && effect.field === "githubIssueSyncStatus"),
+      });
+    }
+    return parsed.githubSyncMode
+      ? finishProjection(transaction, transaction.projectionOperationId || operationId, false)
+      : completed(transaction);
   };
 
   const existing = await loadStoredRequest();
@@ -207,7 +231,7 @@ export async function commitTeamPlanningItemUpdate(
       const concurrentReplay = await loadStoredRequest();
       if (concurrentReplay) return replay(concurrentReplay);
     }
-    return failure(prepared.error, prepared.status);
+    return failure(prepared.error, prepared.status, prepared.code);
   }
   const { preview } = prepared.revision;
   if (preview.errors.length) return invalidPreview(preview);
@@ -244,10 +268,10 @@ export async function commitTeamPlanningItemUpdate(
     idempotencyKey,
     requestMetadata,
   });
-  if (!result.ok) return reviseFailure(result.error, preview);
+  if (!result.ok) return reviseFailure(result.error, preview.warnings);
   const transaction = teamReviseTransactionFromResult(result);
   if (!transaction) throw new Error("Planning-Items-Update lieferte kein Ergebnis zurück.");
   return parsed.githubSyncMode && transaction.projectionOperationId
-    ? finishProjection(transaction, transaction.projectionOperationId, true)
+    ? finishProjection(transaction, transaction.projectionOperationId, !transaction.replayed)
     : completed(transaction);
 }

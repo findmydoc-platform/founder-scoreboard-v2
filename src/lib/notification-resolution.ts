@@ -1,21 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { notificationDefinition } from "./notification-catalog";
+import { initiativeNotificationKey, initiativeNotificationStatuses, isRetiredNotification, notificationDefinition } from "./notification-catalog";
 import { ACTIVE_TASKS_TABLE } from "./planning-read-model";
 import { isOperationalLeadRole } from "./platform";
 import { notificationLeadRecipientFilter } from "./notification-recipient-filter";
 import { normalizeStatus } from "./status";
-import type { FounderEvent, NotificationEvent, PlanningShellState, PlatformRole, Sprint, Task, TaskBlocker } from "./types";
+import type { FounderEvent, NotificationEvent, PlanningShellState, PlatformRole, Task, TaskBlocker } from "./types";
 
-type ResolutionTask = Pick<Task, "id" | "status" | "assignee" | "owner" | "reviewOwnerProfileId" | "reviewStatus" | "scoreFinal" | "taskType" | "approvalStatus" | "fixedDate">;
-type ResolutionSprint = Pick<Sprint, "id" | "status" | "scoreLocked" | "reviewDueAt">;
+type ResolutionTask = Pick<Task, "id" | "status" | "assignee" | "owner" | "taskType" | "approvalStatus" | "approvalRevision" | "proposedById" | "fixedDate">;
 type ResolutionEvent = Pick<FounderEvent, "id" | "status" | "startsAt" | "audienceMode" | "participantProfileIds" | "reminderDaysBefore">;
 
 export type NotificationResolutionContext = {
   tasks?: Map<string, ResolutionTask>;
   blockers?: Map<string, TaskBlocker[]>;
-  sprints?: Map<string, ResolutionSprint>;
   events?: Map<string, ResolutionEvent>;
-  meetings?: Set<string>;
   profileRoles?: Map<string, PlatformRole>;
 };
 
@@ -26,9 +23,6 @@ export type NotificationResolution = {
 const taskInformationalTypes = new Set([
   "task.comment",
   "task.mention",
-  "task.review_completed",
-  "task.review_reopened",
-  "sprint.task_carried_over",
 ]);
 
 function dateKey(value: Date) {
@@ -47,7 +41,7 @@ function isDueTodayOrOverdue(value: string, now: Date) {
 }
 
 function isTaskDone(task: ResolutionTask) {
-  return normalizeStatus(task.status) === "Erledigt" || task.scoreFinal;
+  return normalizeStatus(task.status) === "Erledigt";
 }
 
 function taskFor(event: NotificationEvent, context: NotificationResolutionContext) {
@@ -55,12 +49,26 @@ function taskFor(event: NotificationEvent, context: NotificationResolutionContex
   return context.tasks.get(event.entityId) || null;
 }
 
+export function initiativeNotificationResolution(
+  type: string,
+  recipientProfileId: string | null,
+  dedupeKey: string | null | undefined,
+  task: Pick<ResolutionTask, "id" | "taskType" | "approvalStatus" | "approvalRevision" | "proposedById"> | null,
+) {
+  if (!task || task.taskType !== "initiative") return { reason: "source_deleted" };
+  if (task.approvalRevision === undefined || task.approvalStatus !== initiativeNotificationStatuses.get(type)) return { reason: "proposal_closed" };
+  if (dedupeKey && dedupeKey !== initiativeNotificationKey(type, task.id, task.approvalRevision)) return { reason: "proposal_closed" };
+  if (type !== "initiative.proposed" && (!recipientProfileId || recipientProfileId !== task.proposedById)) return { reason: "recipient_changed" };
+  return null;
+}
+
 export function notificationResolution(
-  event: NotificationEvent,
+  event: NotificationEvent & { dedupeKey?: string },
   context: NotificationResolutionContext,
   now = new Date(),
 ): NotificationResolution {
   if (event.status !== "pending") return null;
+  if (isRetiredNotification(event.type, event.entityType)) return { reason: "notification_retired" };
   const definition = notificationDefinition(event.type);
   if (!definition) return undefined;
 
@@ -68,36 +76,6 @@ export function notificationResolution(
     const task = taskFor(event, context);
     if (task === undefined) return undefined;
     return task ? null : { reason: "source_deleted" };
-  }
-
-  if (event.type === "meeting.attendance_updated") {
-    if (!context.meetings) return undefined;
-    return context.meetings.has(event.entityId) ? null : { reason: "source_deleted" };
-  }
-
-  if (event.type === "task.review_requested") {
-    const task = taskFor(event, context);
-    if (task === undefined) return undefined;
-    if (!task) return { reason: "source_deleted" };
-    if (task.reviewStatus !== "requested") return { reason: "review_completed" };
-    if (task.reviewOwnerProfileId) {
-      return event.recipientProfileId === task.reviewOwnerProfileId ? null : { reason: "recipient_changed" };
-    }
-    if (!event.recipientProfileId) return null;
-    if (!context.profileRoles) return undefined;
-    const role = context.profileRoles.get(event.recipientProfileId);
-    return role && isOperationalLeadRole(role) ? null : { reason: "recipient_changed" };
-  }
-
-  if (event.type === "task.review_rework") {
-    const task = taskFor(event, context);
-    if (task === undefined) return undefined;
-    if (!task) return { reason: "source_deleted" };
-    if (task.reviewStatus !== "changes_requested" && normalizeStatus(task.status) !== "Nacharbeit") {
-      return { reason: "rework_completed" };
-    }
-    const assignee = task.assignee || task.owner;
-    return assignee && assignee === event.recipientProfileId ? null : { reason: "recipient_changed" };
   }
 
   if (event.type === "task.blocker_reported") {
@@ -123,25 +101,14 @@ export function notificationResolution(
     return isDueTodayOrOverdue(task.fixedDate, now) ? null : { reason: "deadline_changed" };
   }
 
-  if (event.type === "task.proposed") {
+  if (initiativeNotificationStatuses.has(event.type)) {
     const task = taskFor(event, context);
     if (task === undefined) return undefined;
-    if (!task) return { reason: "source_deleted" };
-    if (task.approvalStatus !== "proposed") {
-      return { reason: "proposal_closed" };
-    }
-    if (!event.recipientProfileId) return null;
+    const resolution = initiativeNotificationResolution(event.type, event.recipientProfileId, event.dedupeKey, task);
+    if (resolution || event.type !== "initiative.proposed" || !event.recipientProfileId) return resolution;
     if (!context.profileRoles) return undefined;
     const role = context.profileRoles.get(event.recipientProfileId);
     return role && isOperationalLeadRole(role) ? null : { reason: "recipient_changed" };
-  }
-
-  if (event.type === "sprint.review_due") {
-    if (!context.sprints) return undefined;
-    const sprint = context.sprints.get(event.entityId);
-    if (!sprint) return { reason: "source_deleted" };
-    if (sprint.scoreLocked || sprint.status === "closed") return { reason: "sprint_closed" };
-    return isDueTodayOrOverdue(sprint.reviewDueAt, now) ? null : { reason: "sprint_review_not_due" };
   }
 
   if (event.type === "event.upcoming") {
@@ -169,11 +136,9 @@ export function notificationResolution(
 
 export function resolveNotificationEvents(data: PlanningShellState, now = new Date()) {
   const context: NotificationResolutionContext = {
-    tasks: new Map(data.tasks.map((task) => [task.id, task])),
+    tasks: new Map(data.tasks.map((task) => [task.id, { ...task, assignee: task.assigneeId || task.assignee, owner: task.ownerId || task.owner }])),
     blockers: new Map(data.tasks.map((task) => [task.id, data.taskBlockers.filter((blocker) => blocker.taskId === task.id)])),
-    sprints: new Map(data.sprints.map((sprint) => [sprint.id, sprint])),
     events: new Map(data.events.map((event) => [String(event.id), event])),
-    meetings: new Set(data.meetings.map((meeting) => String(meeting.id))),
     profileRoles: new Map(data.profiles.map((profile) => [profile.id, profile.platformRole])),
   };
   const resolvedEventIds: number[] = [];
@@ -214,12 +179,14 @@ type NotificationRow = {
   resolved_at: string | null;
   resolution_reason: string | null;
   created_at: string;
+  dedupe_key?: string | null;
 };
 
-function mapRow(row: NotificationRow): NotificationEvent {
+function mapRow(row: NotificationRow): NotificationEvent & { dedupeKey?: string } {
   return {
     id: row.id,
     type: row.type,
+    dedupeKey: row.dedupe_key || undefined,
     actorProfileId: row.actor_profile_id || "",
     actorLabel: row.actor_label || "",
     recipientProfileId: row.recipient_profile_id || "",
@@ -237,21 +204,25 @@ function mapRow(row: NotificationRow): NotificationEvent {
   };
 }
 
+function requiresTask(event: NotificationEvent) {
+  return event.entityType === "task" || initiativeNotificationStatuses.has(event.type);
+}
+
+function requiresRole(event: NotificationEvent) {
+  return Boolean(event.recipientProfileId) && ["task.blocker_reported", "initiative.proposed", "event.upcoming"].includes(event.type);
+}
+
 async function loadResolutionContext(supabase: SupabaseClient, events: NotificationEvent[], signal?: AbortSignal): Promise<NotificationResolutionContext> {
-  const taskIds = [...new Set(events.filter((event) => event.entityType === "task").map((event) => event.entityId))];
+  const taskIds = [...new Set(events.filter(requiresTask).map((event) => event.entityId))];
   const blockerTaskIds = [...new Set(events.filter((event) => event.entityType === "task" && event.type === "task.blocker_reported").map((event) => event.entityId))];
-  const sprintIds = [...new Set(events.filter((event) => event.entityType === "sprint").map((event) => event.entityId))];
   const founderEventIds = [...new Set(events.filter((event) => event.entityType === "founder_event").map((event) => Number(event.entityId)).filter(Number.isInteger))];
-  const meetingIds = [...new Set(events.filter((event) => event.entityType === "meeting").map((event) => Number(event.entityId)).filter(Number.isInteger))];
-  const profileIds = [...new Set(events.filter((event) => ["task.review_requested", "task.blocker_reported", "task.proposed", "event.upcoming"].includes(event.type)).map((event) => event.recipientProfileId).filter(Boolean))];
+  const profileIds = [...new Set(events.filter((event) => requiresRole(event)).map((event) => event.recipientProfileId).filter(Boolean))];
 
   const cancellable = <T extends { abortSignal(signal: AbortSignal): T }>(query: T) => signal ? query.abortSignal(signal) : query;
-  const [tasks, blockers, sprints, founderEvents, meetings, profiles] = await Promise.all([
-    taskIds.length ? cancellable(supabase.from(ACTIVE_TASKS_TABLE).select("id,status,assignee,owner,review_owner_profile_id,review_status,score_final,task_type,approval_status,fixed_date").in("id", taskIds)) : Promise.resolve({ data: [], error: null }),
+  const [tasks, blockers, founderEvents, profiles] = await Promise.all([
+    taskIds.length ? cancellable(supabase.from(ACTIVE_TASKS_TABLE).select("id,status,assignee,owner,task_type,approval_status,approval_revision,proposed_by,fixed_date").in("id", taskIds)) : Promise.resolve({ data: [], error: null }),
     blockerTaskIds.length ? cancellable(supabase.from("task_blockers").select("id,task_id,profile_id,reason,impact,needs_help_from,status,created_at,resolved_at").in("id", blockerTaskIds)) : Promise.resolve({ data: [], error: null }),
-    sprintIds.length ? cancellable(supabase.from("sprints").select("id,status,score_locked,review_due_at").in("id", sprintIds)) : Promise.resolve({ data: [], error: null }),
     founderEventIds.length ? cancellable(supabase.from("founder_events").select("id,status,starts_at,audience_mode,participant_profile_ids,reminder_days_before").in("id", founderEventIds)) : Promise.resolve({ data: [], error: null }),
-    meetingIds.length ? cancellable(supabase.from("meetings").select("id").in("id", meetingIds)) : Promise.resolve({ data: [], error: null }),
     profileIds.length ? cancellable(supabase.from("profiles").select("id,platform_role").in("id", profileIds)) : Promise.resolve({ data: [], error: null }),
   ]);
 
@@ -260,11 +231,10 @@ async function loadResolutionContext(supabase: SupabaseClient, events: Notificat
     status: row.status,
     assignee: row.assignee || "",
     owner: row.owner || "",
-    reviewOwnerProfileId: row.review_owner_profile_id || "",
-    reviewStatus: row.review_status,
-    scoreFinal: Boolean(row.score_final),
     taskType: row.task_type,
     approvalStatus: row.approval_status,
+    approvalRevision: row.approval_revision,
+    proposedById: row.proposed_by || "",
     fixedDate: row.fixed_date || "",
   }]));
   const blockerMap = blockers.error || !Array.isArray(blockers.data) ? undefined : new Map<string, TaskBlocker[]>();
@@ -279,9 +249,7 @@ async function loadResolutionContext(supabase: SupabaseClient, events: Notificat
   return {
     tasks: taskRows,
     blockers: blockerMap,
-    sprints: sprints.error || !Array.isArray(sprints.data) ? undefined : new Map(sprints.data.map((row) => [row.id, { id: row.id, status: row.status, scoreLocked: Boolean(row.score_locked), reviewDueAt: row.review_due_at || "" }])),
     events: founderEvents.error || !Array.isArray(founderEvents.data) ? undefined : new Map(founderEvents.data.map((row) => [String(row.id), { id: row.id, status: row.status, startsAt: row.starts_at, audienceMode: row.audience_mode, participantProfileIds: row.participant_profile_ids || [], reminderDaysBefore: Number(row.reminder_days_before || 0) }])),
-    meetings: meetings.error || !Array.isArray(meetings.data) ? undefined : new Set(meetings.data.map((row) => String(row.id))),
     profileRoles: profiles.error || !Array.isArray(profiles.data) ? undefined : new Map(profiles.data.map((row) => [row.id, row.platform_role as PlatformRole])),
   };
 }
@@ -302,7 +270,7 @@ export async function reconcileNotificationEvents(supabase: SupabaseClient, opti
     if (!durable && options.signal?.aborted) return { ok: false, checked, resolved, error: "Notification reconciliation was cancelled." };
     let query = supabase
       .from("notification_events")
-      .select("id,type,actor_profile_id,actor_label,recipient_profile_id,entity_type,entity_id,title,body,target_path,status,seen_at,dismissed_at,resolved_at,resolution_reason,created_at")
+      .select("id,type,actor_profile_id,actor_label,recipient_profile_id,entity_type,entity_id,title,body,target_path,status,seen_at,dismissed_at,resolved_at,resolution_reason,created_at,dedupe_key")
       .eq("status", "pending")
       .gt("id", cursor)
       .order("id", { ascending: true })
@@ -322,15 +290,14 @@ export async function reconcileNotificationEvents(supabase: SupabaseClient, opti
     cursor = rows[rows.length - 1].id;
     const events = rows.map(mapRow);
     checked += events.length;
-    const context = await loadResolutionContext(supabase, events, durable ? undefined : options.signal);
+    const current = events.filter(event => !isRetiredNotification(event.type, event.entityType));
+    const context = await loadResolutionContext(supabase, current, durable ? undefined : options.signal);
     if (!durable && options.signal?.aborted) return { ok: false, checked, resolved, error: "Notification reconciliation was cancelled." };
-    if (options.requireCompleteBasis && events.some(event =>
-      event.entityType === "task" && !context.tasks
+    if (options.requireCompleteBasis && current.some(event =>
+      requiresTask(event) && !context.tasks
       || event.type === "task.blocker_reported" && !context.blockers
-      || event.type === "sprint.review_due" && !context.sprints
       || event.type === "event.upcoming" && !context.events
-      || event.type === "meeting.attendance_updated" && !context.meetings
-      || Boolean(event.recipientProfileId) && ["task.review_requested", "task.blocker_reported", "task.proposed", "event.upcoming"].includes(event.type) && !context.profileRoles
+      || requiresRole(event) && !context.profileRoles
     )) return { ok: false, checked, resolved, error: "Notification resolution basis is unavailable." };
     if (options.requireCompleteBasis) {
       for (const event of events) {

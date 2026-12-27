@@ -206,3 +206,31 @@ test("Planning API omits stale access metadata after a late credential rejection
   assert.equal("_meta" in body, false);
   assert.equal(response.headers.get("www-authenticate"), 'Bearer error="invalid_token"');
 });
+
+test.each([
+  ["P0017", 409, "Hinterlege einen Nachweis-Link oder verknüpfe einen Pull Request, bevor du diese Aufgabe abschließt.", "COMPLETION_EVIDENCE_REQUIRED"],
+  ["P0008", 409, "Planungselement kann im aktuellen Zustand nicht geändert werden."],
+  ["P0009", 409, "Planungselement kann im aktuellen Zustand nicht geändert werden."],
+  ["P0010", 409, "Planungselement kann im aktuellen Zustand nicht geändert werden."],
+  ["P0001", 409, "Planungselement wurde zwischenzeitlich geändert. Bitte erneut laden."],
+  ["P0003", 409, "Idempotency-Key wurde mit anderen Daten wiederverwendet."],
+  ["P0002", 404, "Planungselement wurde nicht gefunden."],
+  ["22023", 400, "Planning-Items-Anfrage ist ungültig."],
+  ["PGRST202", 503, "Planning-API-Schema ist noch nicht verfügbar."],
+  ["XX000", 500, "Planning-Items-Update konnte nicht gespeichert werden."],
+])("Planning API reports provider failure %s with safe text", async (code, status, message, publicCode) => {
+  const route = await loadRoute({ ...basePermission, scopes: ["write:planning-items:update"] });
+  const response = await route.handlePlanningItemsRequest(
+    { headers: new Headers() },
+    { operation: "planningItems.update", mode: "commit" },
+    "Planning-Items-Update konnte nicht gespeichert werden.",
+    async () => {
+      throw Object.assign(new Error("Private database detail"), { code });
+    },
+  );
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const { _meta, ...body } = await response.json();
+  assert.deepEqual(body, { ok: false, error: message, ...(publicCode ? { code: publicCode } : {}) });
+  assert.equal(_meta.access.decision, "allowed");
+});

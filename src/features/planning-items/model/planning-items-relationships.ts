@@ -45,10 +45,10 @@ export type RemovePlanningRelationshipPayload = Readonly<{
 type RelationshipTaskState = Readonly<{
   id: string;
   kind: string;
+  projectId: string;
   revision: string;
   owner: string;
   assignee: string;
-  parentId: string;
   trashed: boolean;
   completed: boolean;
 }>;
@@ -64,9 +64,6 @@ export type PlanningRelationshipState = Readonly<{
   relation: PlanningRelationship | null;
   existingRelation: PlanningRelationship | null;
   initiative: RelationshipInitiativeState | null;
-  actorName: string;
-  reviewLocked: boolean;
-  finalReviewLocked: boolean;
   completedLocked: boolean;
   teamDependency: boolean;
 }>;
@@ -199,11 +196,7 @@ function stateConflict(reason: string): PlanningError {
 }
 
 function ownedByActor(state: PlanningRelationshipState, profileId: string) {
-  const aliases = new Set([profileId, state.actorName].filter(Boolean));
-  return Boolean(
-    state.source
-    && (aliases.has(state.source.owner) || aliases.has(state.source.assignee)),
-  );
+  return (state.source?.assignee.trim() || state.source?.owner.trim()) === profileId;
 }
 
 function accountableToActor(state: PlanningRelationshipState, profileId: string) {
@@ -252,7 +245,6 @@ export const planningRelationshipDecisionCore: PlanningDecisionCore<
     if (actor.platformRole === "viewer") {
       return { ok: false, error: { code: "forbidden", reason: "planningRelationshipRequiresContributor" } };
     }
-    if (state.reviewLocked) return { ok: false, error: stateConflict(state.finalReviewLocked ? "finalReviewLocked" : "reviewLocked") };
     if (state.completedLocked) return { ok: false, error: stateConflict("completedLocked") };
 
     const canManageAll = actor.platformRole === "ceo" || actor.platformRole === "deputy" || hasOperationalCorrection(actor);
@@ -260,7 +252,9 @@ export const planningRelationshipDecisionCore: PlanningDecisionCore<
 
     if (action.kind === "addRelationship") {
       if (action.relatedItemId === action.itemId) return { ok: false, error: invalid("selfRelationship") };
-      if (!state.related) return { ok: false, error: { code: "notFound", entity: { kind: "deliverable", id: action.relatedItemId } } };
+      if (!state.related || state.related.projectId !== state.source.projectId) {
+        return { ok: false, error: { code: "notFound", entity: { kind: "deliverable", id: action.relatedItemId } } };
+      }
       if (state.related.trashed) return { ok: false, error: stateConflict("relatedTrashed") };
       if (!canManageAll && !(canManageDependency && action.relation === "blocked_by")) {
         return { ok: false, error: { code: "forbidden", reason: "planningRelationshipMutationForbidden" } };
@@ -323,7 +317,9 @@ export const planningRelationshipDecisionCore: PlanningDecisionCore<
     if (state.relation.taskId !== action.itemId && state.relation.relatedTaskId !== action.itemId) {
       return { ok: false, error: { code: "forbidden", reason: "planningRelationshipDoesNotBelongToItem" } };
     }
-    if (!state.related) return { ok: false, error: { code: "notFound", entity: { kind: "deliverable", id: "" } } };
+    if (!state.related || state.related.projectId !== state.source.projectId) {
+      return { ok: false, error: { code: "notFound", entity: { kind: "deliverable", id: state.related?.id || "" } } };
+    }
     if (state.related.trashed) return { ok: false, error: stateConflict("relatedTrashed") };
     if (!canManageAll && !(
       canManageDependency
@@ -362,10 +358,10 @@ function taskState(value: unknown): RelationshipTaskState | null {
   return {
     id,
     kind: String(row.task_type || ""),
+    projectId: String(row.project_id || ""),
     revision: String(row.updated_at || ""),
     owner: String(row.owner || ""),
     assignee: String(row.assignee || ""),
-    parentId: String(row.parent_task_id || ""),
     trashed: Boolean(row.trashed_at),
     completed: row.status === "Erledigt",
   };
@@ -403,13 +399,10 @@ function preparationState(value: unknown): PlanningRelationshipState | null {
     related,
     relation: relationship(row.relation),
     existingRelation: relationship(row.existingRelation),
-    actorName: String(row.actorName || ""),
     initiative: initiativeRow ? {
       ownerId: String(initiativeRow.ownerId || ""),
       accountableProfileId: String(initiativeRow.accountableProfileId || ""),
     } : null,
-    reviewLocked: Boolean(row.reviewLocked),
-    finalReviewLocked: Boolean(row.finalReviewLocked),
     completedLocked: Boolean(row.completedLocked) || Boolean(source?.completed || related?.completed),
     teamDependency: Boolean(row.teamDependency),
   };
@@ -455,8 +448,8 @@ function providerError(
       : { kind: "deliverable" as const, id: request.plan.relatedTaskId || request.plan.taskId };
     return { ok: false, error: { code: "notFound", entity } };
   }
+  if (["P0006", "P0007", "42501"].includes(code)) return { ok: false, error: { code: "forbidden", reason: "planningRelationshipMutationForbidden" } };
   if (code === "P0003") return { ok: false, error: stateConflict("duplicate") };
-  if (code === "P0008") return { ok: false, error: stateConflict("reviewLocked") };
   if (code === "P0016") return { ok: false, error: stateConflict("completedLocked") };
   if (code === "P0010") return { ok: false, error: stateConflict("sourceTrashed") };
   if (code === "P0011") return { ok: false, error: stateConflict("relatedTrashed") };
@@ -553,7 +546,7 @@ export function planningRelationshipError(error: PlanningError): Readonly<{ mess
     if (error.reason === "planningRelationshipDoesNotBelongToItem") {
       return { message: "Abhängigkeit gehört nicht zu dieser Aufgabe.", status: 403 };
     }
-    return { message: "Nur Owner, Accountable, CEO oder Deputy können diese Blocker-Abhängigkeit verwalten.", status: 403 };
+    return { message: "Nur die zuständige Person, Accountable, CEO oder Deputy können diese Blocker-Abhängigkeit verwalten.", status: 403 };
   }
   if (error.code === "notFound") {
     return error.entity.kind === "relationship"
@@ -572,13 +565,10 @@ export function planningRelationshipError(error: PlanningError): Readonly<{ mess
     if (reason === "sourceTrashed" || reason === "relatedTrashed") {
       return { message: "Aufgabe befindet sich im Papierkorb und kann nicht geändert werden.", status: 409 };
     }
-    if (reason === "finalReviewLocked") {
-      return { message: "Dieses Issue ist nach dem finalen Review geschützt. Öffne das Review erneut, bevor du den Inhalt änderst.", status: 409 };
-    }
     if (reason === "completedLocked") {
       return { message: "Dieses Issue ist nach dem Schließen geschützt. Öffne es wieder, bevor du den Inhalt änderst.", status: 409 };
     }
-    return { message: "Dieses Issue ist während des aktiven Reviews geschützt. Schließe das Review ab oder ziehe es mit Begründung zurück.", status: 409 };
+    return { message: "Abhängigkeit kann in diesem Zustand nicht geändert werden.", status: 409 };
   }
   return { message: "Abhängigkeit konnte nicht gespeichert werden.", status: 500 };
 }

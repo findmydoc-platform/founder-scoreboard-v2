@@ -10,7 +10,7 @@ import { emptyPlanningHeaderData, projectHeaderQuickLinks, readyHeaderSlot } fro
 import type { FmdTool, Profile } from "@/lib/types";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
 import type { FmdToolDraft, FmdToolMetadataDraft, FmdToolPreviewImageUpload } from "../model/fmd-tools";
-const profile: Profile = { id: "member", name: "Teammitglied", platformRole: "founder", orgRole: "Founder", githubLogin: "member", weeklyCapacity: 40, color: "#2563eb" };
+const profile: Profile = { id: "member", name: "Teammitglied", platformRole: "founder", orgRole: "Founder", githubLogin: "member", color: "#2563eb" };
 const initial: FmdTool = { id: "tool-1", name: "Founder-Werkzeug", category: "tool", kind: "Werkzeuge", description: "Ein bestätigtes Werkzeug", url: "https://tools.example.test/", owner: "Team", status: "active", isCurated: true, previewImageUrl: "", previewImageSource: "none", sortOrder: 10, updatedAt: "r1" };
 const image: FmdToolPreviewImageUpload = { imageUrl: "/api/tools/preview-image?path=quicklinks%2F2099-01-01%2F123-preview.png", source: "manual" };
 type Scenario = "saved" | "rejected" | "unknown" | "metadata" | "metadata-failure" | "conflict" | "lost-upload" | "held-upload" | "held-metadata";

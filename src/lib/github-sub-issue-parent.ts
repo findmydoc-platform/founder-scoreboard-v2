@@ -8,7 +8,6 @@ import type { Task } from "./types";
 type GitHubSubIssueParentRow = {
   id: string;
   task_type?: string | null;
-  approval_status?: string | null;
   github_repo?: string | null;
   github_issue_number?: number | null;
   github_issue_url?: string | null;
@@ -58,7 +57,7 @@ export async function preflightGitHubSubIssueParent(
 
   const { data, error } = await supabase
     .from(ACTIVE_TASKS_TABLE)
-    .select("id,task_type,approval_status,github_repo,github_issue_number,github_issue_url,issue_number,issue_url")
+    .select("id,task_type,github_repo,github_issue_number,github_issue_url,issue_number,issue_url")
     .eq("id", task.parentTaskId)
     .maybeSingle();
   if (error) throw new Error(`Parent-Deliverable konnte nicht geprüft werden: ${error.message}`);
@@ -66,7 +65,6 @@ export async function preflightGitHubSubIssueParent(
   const parent = data as GitHubSubIssueParentRow | null;
   if (!parent) throw new Error("Das Parent-Deliverable ist nicht aktiv oder nicht vorhanden.");
   if (parent.task_type !== "deliverable") throw new Error("Der Parent des Sub-Issues ist kein Deliverable.");
-  if (parent.approval_status !== "approved") throw new Error("Das Parent-Deliverable ist nicht freigegeben.");
 
   const repository = githubRepoSlug(parent.github_repo);
   const issueNumber = resolveGitHubIssueNumber(parent, { repository });

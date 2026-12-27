@@ -19,7 +19,7 @@ export function TeamRoleSummary({
         <div>
           <h2 className="text-base font-semibold text-slate-950">Rollen & Vertretung</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-            Operative Übersicht für Rollen, Kapazität und aktive Vertretungen.
+            Operative Übersicht für Rollen und aktive Vertretungen.
           </p>
         </div>
         <div className="flex flex-wrap justify-end gap-2">

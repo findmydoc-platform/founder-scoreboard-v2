@@ -18,7 +18,7 @@ test("independent direct children enumerate above provider limits with complete 
   // from the authenticated scoped API and its original per-request deadline.
   const { loadPlanningWorkspaceModel } = await importTestModule("src/features/planning-items/server/planning-workspace-read-source.ts", { "server-only": {} });
   const referenceClient = createClient(f.local.API_URL, f.local.SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const complete = await loadPlanningWorkspaceModel(referenceClient, { authorized: true, actorProfileId: f.actors.founder.profileId, query: { view: "complete" } });
+  const complete = await loadPlanningWorkspaceModel(referenceClient, { authorized: true, actorProfileId: f.actors.founder.profileId, complete: true });
   expect(complete.status).toBe("ready");
   if (complete.status !== "ready") throw new Error("Complete TypeScript child reference was unavailable");
   const referenceChildren = complete.model.items.filter((item: { parentTaskId: string }) => item.parentTaskId === f.initiativeId);

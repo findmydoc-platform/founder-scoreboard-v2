@@ -3,6 +3,9 @@ import { githubIssueFieldsSelection, githubIssueFieldValuesSelection, githubProj
 // Domain orchestration and response interpretation remain in their resource modules.
 export const projectValidationQuery = `query FounderOpsProjectValidation($owner: String!, $number: Int!) {
   organization(login: $owner) {
+    issueFields(first: 100) {
+      nodes { ... on IssueFieldCommon { name dataType } }
+    }
     projectV2(number: $number) {
       id
       number
@@ -16,6 +19,7 @@ export const projectValidationQuery = `query FounderOpsProjectValidation($owner:
       fields(first: 100) {
         nodes {
           ... on ProjectV2FieldCommon { name dataType }
+          ... on ProjectV2SingleSelectField { options { name } }
         }
       }
     }
@@ -86,6 +90,10 @@ export const subIssueParentQuery = `query FounderOpsInboundSubIssueParent(
       parent { number repository { nameWithOwner } }
     }
   }
+}`;
+
+export const projectIdentityQuery = `query FounderOpsInboundProjectIdentity($owner: String!, $number: Int!) {
+  organization(login: $owner) { projectV2(number: $number) { id } }
 }`;
 
 export const projectObservationQuery = `query FounderOpsInboundProjectItem(
@@ -225,6 +233,7 @@ export const installationGraphqlDocuments: ReadonlySet<string> = new Set([
   connectSubIssueMutation,
   linkedPullRequestsQuery,
   subIssueParentQuery,
+  projectIdentityQuery,
   projectObservationQuery,
   issueFieldObservationQuery,
   fieldContextQuery,

@@ -14,7 +14,12 @@ export function usePlanningStateOwner(options: PlanningPageState) {
   const shared = useContext(PlanningStateLifetimeContext);
   const [local] = useState(() => shared || createBrowserPlanningLifetime());
   const lifetime = shared || local;
-  const [initialPage] = useState(options);
+  const [initialPage, setInitialPage] = useState(options);
+  if (initialPage.initialUserId !== options.initialUserId
+    || initialPage.initialCurrentProfile?.id !== options.initialCurrentProfile?.id
+    || initialPage.initialCurrentProfile?.platformRole !== options.initialCurrentProfile?.platformRole) {
+    setInitialPage(options);
+  }
   const hydratedBundle = useRef<BrowserPlanningState | null>(null);
   const [emptyBundle] = useState(() => lifetime.empty(initialPage));
   const currentBundle = () => lifetime.page(initialPage) || emptyBundle;

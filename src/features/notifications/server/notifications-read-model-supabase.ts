@@ -1,5 +1,6 @@
 import "server-only";
 
+import { visibleNotificationFilter } from "@/lib/notification-catalog";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NotificationsReadModel } from "@/features/notifications/model/notifications-read-model";
 import { loadPlanningItemsForReadModel } from "@/features/planning-items/server/planning-workspace-read-source";
@@ -62,6 +63,7 @@ export function createSupabaseNotificationsReadModel(supabase: SupabaseClient): 
       const cursor = position ? `created_at.lt.${quoteNotificationFilterValue(position.createdAt)},and(created_at.eq.${quoteNotificationFilterValue(position.createdAt)},id.lt.${position.id})` : null;
       if (isOperationalLeadRole(context.platformRole)) query = query.or(cursor ? `and(${actor},or(${cursor})),and(recipient_profile_id.is.null,or(${cursor}))` : notificationLeadRecipientFilter(context.actorProfileId));
       else { query = query.eq("recipient_profile_id", context.actorProfileId); if (cursor) query = query.or(cursor); }
+      query = query.or(visibleNotificationFilter);
       if (context.signal) query = query.abortSignal(context.signal);
       const result = await query;
       if (result.error) return { status: result.status === 401 || result.status === 403 ? "forbidden" : "unavailable" };
@@ -74,6 +76,7 @@ export function createSupabaseNotificationsReadModel(supabase: SupabaseClient): 
       query = isOperationalLeadRole(context.platformRole)
         ? query.or(notificationLeadRecipientFilter(context.actorProfileId))
         : query.eq("recipient_profile_id", context.actorProfileId);
+      query = query.or(visibleNotificationFilter);
       if (context.signal) query = query.abortSignal(context.signal);
       const result = await query;
       if (result.error) return { status: result.status === 401 || result.status === 403 ? "forbidden" : "unavailable" };
@@ -88,6 +91,7 @@ export function createSupabaseNotificationsReadModel(supabase: SupabaseClient): 
       query = isOperationalLeadRole(context.platformRole)
         ? query.or(notificationLeadRecipientFilter(context.actorProfileId))
         : query.eq("recipient_profile_id", context.actorProfileId);
+      query = query.or(visibleNotificationFilter);
       if (context.signal) query = query.abortSignal(context.signal);
       const result = await query;
       if (result.error) return { status: result.status === 401 || result.status === 403 ? "forbidden" : "unavailable" };
@@ -97,7 +101,7 @@ export function createSupabaseNotificationsReadModel(supabase: SupabaseClient): 
       if (!context.authorized) return { status: "forbidden" };
       const [state, eventResult, deliveryResult] = await Promise.all([
         loadPlanningItemsForReadModel(supabase),
-        supabase.from("notification_events").select("id,type,actor_profile_id,actor_label,recipient_profile_id,entity_type,entity_id,title,body,target_path,status,seen_at,dismissed_at,resolved_at,resolution_reason,created_at").order("created_at", { ascending: false }).limit(500),
+        supabase.from("notification_events").select("id,type,actor_profile_id,actor_label,recipient_profile_id,entity_type,entity_id,title,body,target_path,status,seen_at,dismissed_at,resolved_at,resolution_reason,created_at").or(visibleNotificationFilter).order("created_at", { ascending: false }).limit(500),
         supabase.from("notification_deliveries").select("id,event_id,channel,status,attempts,target,payload,last_error,delivered_at,created_at").order("created_at", { ascending: false }).limit(100),
       ]);
       if (!state || eventResult.error || deliveryResult.error) return { status: "unavailable" };

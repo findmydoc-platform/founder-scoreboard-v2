@@ -4,8 +4,8 @@ import { emptyPlanningShellState } from "@/features/planning/model/planning-shel
 import type { TeamMetricsModel } from "@/features/team/model/team-read-model";
 import type { Profile } from "@/lib/types";
 
-const actor = { id: "ceo", name: "Ada", platformRole: "ceo" as const, githubLogin: "ada", orgRole: "CEO", weeklyCapacity: 40 };
-const member: Profile = { ...actor, id: "founder", name: "Bea", platformRole: "founder", orgRole: "Founder", weeklyCapacity: 20 };
+const actor = { id: "ceo", name: "Ada", platformRole: "ceo" as const, githubLogin: "ada", orgRole: "CEO" };
+const member: Profile = { ...actor, id: "founder", name: "Bea", platformRole: "founder", orgRole: "Founder" };
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(done => { resolve = done; });
@@ -29,7 +29,7 @@ function fixture(now: number, metrics: () => Promise<{ model: TeamMetricsModel; 
   return { ...state, deadline, session };
 }
 function validMetrics(now: number, deadline: number) {
-  return { model: { revision: "source-1", scopeRevision: "source-1", observedAt: new Date(now).toISOString(), validUntil: null, coverage: "complete" as const, metricsByProfileId: { ceo: { openTasks: 0, highPriorityTasks: 0, loadHours: 0 }, founder: { openTasks: 3, highPriorityTasks: 1, loadHours: 9 } } }, readAuthority: { userId: "user", deadline }, currentProfile: actor };
+  return { model: { revision: "source-1", scopeRevision: "source-1", observedAt: new Date(now).toISOString(), validUntil: null, coverage: "complete" as const, metricsByProfileId: { ceo: { openTasks: 0, highPriorityTasks: 0 }, founder: { openTasks: 3, highPriorityTasks: 1 } } }, readAuthority: { userId: "user", deadline }, currentProfile: actor };
 }
 
 test("Team people stay usable when metrics fail and a later retry succeeds", async () => {
@@ -42,22 +42,22 @@ test("Team people stay usable when metrics fail and a later retry succeeds", asy
     expect(state.planning.teamMetrics()).toMatchObject({ readStatus: "unavailable", metricsByProfileId: {} });
     expect(state.planning.beginTeamProfileEdit(member).view().phase).toBe("editing");
     expect(await state.planning.loadTeamMetrics()).toBe(true);
-    expect(state.planning.teamMetrics()).toMatchObject({ readStatus: "current", metricsByProfileId: { founder: { openTasks: 3, highPriorityTasks: 1, loadHours: 9 } } });
+    expect(state.planning.teamMetrics()).toMatchObject({ readStatus: "current", metricsByProfileId: { founder: { openTasks: 3, highPriorityTasks: 1 } } });
   } finally { state.internal.dispose(); }
 });
 
 test("an earlier metrics response cannot publish after a confirmed Team profile write", async () => {
   const now = Date.now(), held = deferred<ReturnType<typeof validMetrics>>();
-  const state = fixture(now, () => held.promise, { saveTeamProfile: async () => ({ id: "founder", weeklyCapacity: 37 }) });
+  const state = fixture(now, () => held.promise, { saveTeamProfile: async () => ({ id: "founder", orgRole: "Technik" }) });
   try {
     expect(await state.planning.refreshWorkspace("team")).toBe(true);
     const old = state.planning.loadTeamMetrics();
     await Promise.resolve();
-    await state.planning.saveTeamProfile("founder", { weeklyCapacity: 37 });
+    await state.planning.saveTeamProfile("founder", { orgRole: "Technik" });
     held.resolve(validMetrics(now, now + 120_000));
     expect(await old).toBe(false);
     expect(state.planning.teamMetrics().metricsByProfileId).toEqual({});
-    expect(state.planning.team().profiles.find(profile => profile.id === "founder")?.weeklyCapacity).toBe(37);
+    expect(state.planning.team().profiles.find(profile => profile.id === "founder")?.orgRole).toBe("Technik");
   } finally { state.internal.dispose(); }
 });
 

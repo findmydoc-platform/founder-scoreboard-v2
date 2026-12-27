@@ -29,7 +29,7 @@ const headerData: PlanningHeaderData = {
 type AdministratorFixture = "denied" | "eligible" | "active";
 type IdentityFixture = "ready" | "loading" | "failed" | "denied" | "empty";
 type ReleaseFixture = { detail?: boolean; independentReferences?: boolean; streamedReferences?: "ready" | "unavailable" | "rejected"; administrator?: AdministratorFixture; identities?: IdentityFixture; calendarFailed?: boolean; githubUnavailable?: boolean };
-const profile: Profile = { id: "release-profile", name: "Mara", githubLogin: "mara", platformRole: "founder", orgRole: "Founder", weeklyCapacity: 40, color: "#2563eb" };
+const profile: Profile = { id: "release-profile", name: "Mara", githubLogin: "mara", platformRole: "founder", orgRole: "Founder", color: "#2563eb" };
 let restoreGithubFixture = () => {};
 let failFirstReference = () => {};
 let releaseAreaRequests: string[] = [];

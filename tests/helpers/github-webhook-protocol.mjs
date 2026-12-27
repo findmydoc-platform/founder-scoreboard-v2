@@ -12,6 +12,7 @@ export function githubWebhookProtocol() {
  vi.stubGlobal("fetch",async(input,init)=>{
   const request=new Request(input,init),url=new URL(request.url);if(url.origin!==origin)throw new Error("Unexpected external protocol in webhook test");
   const path=url.pathname.split("/").at(-1),body=request.method==="POST"?await request.json():null;
+  if(path==="production_maintenance_active")return Response.json(state.frozen ?? false);
   state.calls.push({path,method:request.method,body,url});
   if(path==="github_planning_webhook_deliveries"||path==="github_webhook_deliveries") {
    if(body){if(state.storageError==="insert")return Response.json({code:"XX000",message:"Sensitive storage detail"},{status:500});const key=path+":"+body.delivery_id;if(state.rows.has(key)){if(state.beforeDuplicate)await state.beforeDuplicate();return Response.json({code:"23505",message:"Duplicate"},{status:409});}state.rows.set(key,structuredClone(body));if(state.afterInsert)await state.afterInsert();return new Response(null,{status:201});}
@@ -19,6 +20,7 @@ export function githubWebhookProtocol() {
   }
   if(path.startsWith("claim_github_")) {if(!state.claim||state.processed.has(body.p_delivery_id))return Response.json(null);const table=path.includes("planning")?"github_planning_webhook_deliveries":"github_webhook_deliveries";const row=state.rows.get(table+":"+body.p_delivery_id);if(!row)return Response.json(null);return Response.json({...row,attempts:1,status:"processing"});}
   if(path==="resolve_github_issue_comment_webhook_tasks")return Response.json(state.taskMapping?[{task_id:"synthetic-task"}]:[]);
+  if(path==="task_review_comment_imports")return Response.json([]);
   if(path==="resolve_github_planning_webhook_tasks")return Response.json([]);
   if(path==="apply_github_issue_comment_webhook_projection_with_mentions"){state.applied.push(body);return Response.json("applied");}
   if(path.startsWith("finalize_github_")){state.finalized.push(body);state.processed.add(body.p_delivery_id);return Response.json(true);}

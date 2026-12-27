@@ -3,7 +3,7 @@ import { createPlanningState } from "@/features/planning/model/internal/planning
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
 
-const actor = { id: "notification-reader", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
+const actor = { id: "notification-reader", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
 const item = { id: 1, type: "task.assigned", actorProfileId: "", actorLabel: "System", recipientProfileId: actor.id, entityType: "task", entityId: "not-loaded", title: "Preview stays", body: "", targetPath: "", createdAt: "2026-11-02T09:00:00Z" };
 const receipt = () => ({ unreadCount: 42, readAuthority: { userId: "user", deadline: 2_000 }, readActor: { profileId: actor.id, platformRole: actor.platformRole }, sourceRevision: "notifications-one", observedAt: new Date(1_000).toISOString(), validUntil: new Date(3_000).toISOString() });
 type Port = { notificationCount(): { readStatus: string; value: number | null }; refreshNotificationCount(): Promise<boolean> };

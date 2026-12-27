@@ -10,6 +10,7 @@ import {
   CircleDot,
   Ellipsis,
   ExternalLink,
+  ListTodo,
 } from "lucide-react";
 import { memo, useId, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { TaskChildProgress } from "@/features/tasks/atoms/task-child-progress";
@@ -24,7 +25,7 @@ import { hasOpenWaitingRelation, taskRelationsFor } from "@/lib/platform";
 import { profileColor } from "@/lib/profile-style";
 import { normalizeStatus, priorityBadgeTone } from "@/lib/status";
 import type { Profile, Task, TaskBlocker, TaskRelation, TaskStatus } from "@/lib/types";
-import { UiBadge, type UiTone } from "@/shared/atoms/ui-primitives";
+import { UiBadge, UiButton, type UiTone } from "@/shared/atoms/ui-primitives";
 import { CustomActionMenu } from "@/shared/molecules/custom-action-menu";
 
 export type TaskCardChildList = {
@@ -97,14 +98,7 @@ function childStatusPresentation(status: TaskStatus) {
       labelClassName: "text-blue-700",
     };
   }
-  if (status === "Review") {
-    return {
-      Icon: CircleDot,
-      iconClassName: "text-violet-600",
-      labelClassName: "text-violet-700",
-    };
-  }
-  if (status === "Nacharbeit" || status === "Pausiert") {
+  if (status === "Pausiert") {
     return {
       Icon: CircleDot,
       iconClassName: "text-amber-600",
@@ -365,12 +359,14 @@ export function RelationBadge({ label, count, tone = "slate" }: { label: string;
 }
 
 function TaskCardStatusMenu({
+  disabled,
   onStatusChange,
   onStatusEditingStart,
   status,
   statusOptions,
   taskTitle,
 }: {
+  disabled: boolean;
   onStatusChange?: (status: TaskStatus) => void;
   onStatusEditingStart?: () => void;
   status: string;
@@ -384,43 +380,40 @@ function TaskCardStatusMenu({
 
   const triggerTone = (() => {
     if (currentStatus === "In Arbeit") return "!border-blue-200 !bg-blue-50 !text-blue-700 hover:!bg-blue-100";
-    if (currentStatus === "Review") return "!border-violet-200 !bg-violet-50 !text-violet-700 hover:!bg-violet-100";
-    if (currentStatus === "Nacharbeit" || currentStatus === "Pausiert") return "!border-amber-200 !bg-amber-50 !text-amber-700 hover:!bg-amber-100";
     if (currentStatus === "Blockiert") return "!border-rose-200 !bg-rose-50 !text-rose-700 hover:!bg-rose-100";
     if (currentStatus === "Erledigt") return "!border-emerald-200 !bg-emerald-50 !text-emerald-700 hover:!bg-emerald-100";
     return "!border-slate-200 !bg-slate-50 !text-slate-700 hover:!bg-slate-100";
   })();
 
   return (
-    <div data-task-card-interactive="true" className="mt-2.5 flex min-h-10 items-center justify-between gap-3 border-t border-slate-100 pt-2.5">
-      <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-600">Status</span>
-      <CustomActionMenu
-        onOpenChange={(open) => { if (open) onStatusEditingStart?.(); }}
-        label={`Status für ${taskTitle} ändern`}
-        triggerAriaLabel={`Status für ${taskTitle} ändern`}
-        triggerLabel={currentStatus}
-        triggerIcon={<CircleDot size={12} aria-hidden="true" />}
-        triggerClassName={`h-7 min-h-7 min-w-0 rounded-full px-2.5 text-[11px] ${triggerTone}`}
-        triggerButtonProps={{
-          draggable: false,
-          title: "Status ändern",
-          onDragStart: (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          },
-        }}
-        groups={[{
-          id: "status",
-          label: "Status ändern",
-          items: nextStatuses.map((option) => ({
-            id: option,
-            label: option,
-            icon: <CircleDot size={15} />,
-            onSelect: () => onStatusChange(option),
-          })),
-        }]}
-      />
-    </div>
+    <CustomActionMenu
+      disabled={disabled}
+      onOpenChange={(open) => { if (open) onStatusEditingStart?.(); }}
+      label={`Status für ${taskTitle} ändern`}
+      triggerAriaLabel={`Status für ${taskTitle} ändern`}
+      triggerLabel={currentStatus}
+      menuClassName="[&_button[role=menuitem]]:min-h-11 min-[1200px]:[&_button[role=menuitem]]:min-h-9"
+      triggerIcon={<CircleDot size={12} aria-hidden="true" />}
+      triggerClassName={`coarse-touch-target min-h-11 min-w-0 rounded-full min-[1200px]:min-h-7 ${triggerTone}`}
+      triggerButtonProps={{
+        draggable: false,
+        title: "Status ändern",
+        onDragStart: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        },
+      }}
+      groups={[{
+        id: "status",
+        label: currentStatus === "Erledigt" ? "Wieder öffnen" : "Status ändern",
+        items: nextStatuses.map((option) => ({
+          id: option,
+          label: option,
+          icon: <CircleDot size={15} />,
+          onSelect: () => onStatusChange(option),
+        })),
+      }]}
+    />
   );
 }
 
@@ -432,7 +425,6 @@ type CardRiskSignal = {
 
 function attentionTone(signal: TaskAttentionSignal): CardRiskSignal["tone"] {
   if (signal.kind === "critical") return "red";
-  if (signal.kind === "review") return "blue";
   return "amber";
 }
 
@@ -497,6 +489,8 @@ export function TaskCard({
   prefetchTaskLinks,
   onStatusChange,
   onStatusEditingStart,
+  onMoveToBacklog,
+  workflowPending = false,
   onDragStart,
   onDragEnd,
   statusOptions,
@@ -519,6 +513,8 @@ export function TaskCard({
   prefetchTaskLinks?: false;
   onStatusChange?: (status: TaskStatus) => void;
   onStatusEditingStart?: () => void;
+  onMoveToBacklog?: () => void;
+  workflowPending?: boolean;
   onDragStart?: (task: Task, event: DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
   statusOptions?: TaskStatus[];
@@ -527,7 +523,8 @@ export function TaskCard({
   isSelected?: boolean;
   isDragging?: boolean;
 }) {
-  const showPriority = task.priority === "P0" || task.priority === "P1";
+  const canMoveToBacklog = task.taskType === "deliverable" && task.placement === "board"
+    && normalizeStatus(task.status) !== "Erledigt" && Boolean(onMoveToBacklog);
   const directChildren = childList?.items || childItems || subIssues || [];
   const directParentType = task.taskType === "initiative" ? "Epic" : task.taskType === "deliverable" ? "Initiative" : null;
   const directParent = directParentType && task.parentTaskId ? allTasks.find((candidate) => candidate.id === task.parentTaskId) : null;
@@ -536,14 +533,16 @@ export function TaskCard({
 
   return (
     <article
+      aria-busy={workflowPending || undefined}
       draggable={Boolean(onDragStart)}
       onClick={(event) => {
         if (draggedRef.current || event.defaultPrevented || isTaskCardControlClick(event)) return;
         onOpenTask(task.id);
       }}
       onDragStart={(event) => {
-        draggedRef.current = true;
-        onDragStart?.(task, event);
+        if (!onDragStart) return;
+        onDragStart(task, event);
+        draggedRef.current = !event.defaultPrevented;
       }}
       onDragEnd={() => {
         onDragEnd?.();
@@ -567,21 +566,20 @@ export function TaskCard({
         <TaskTypeIcon taskType={task.taskType} size={15} className="mt-0.5" />
         <span className="min-w-0 break-words [overflow-wrap:anywhere]">{task.title}</span>
       </TaskReferenceLink>
-      {showParentContext && directParentType && (
+      {showParentContext && directParent && (
         <p className="mt-1.5 flex min-w-0 items-center gap-1 text-[11px] font-medium text-slate-500">
           <span className="shrink-0 text-slate-600">{directParentType} ·</span>
-          <span className={`truncate ${directParent ? "" : "text-amber-700"}`} title={directParent?.title}>
-            {directParent?.title || `Ohne ${directParentType}`}
-          </span>
+          <span className="truncate" title={directParent.title}>{directParent.title}</span>
         </p>
       )}
       <TaskCardGitHubLink task={task} />
       <div className="mt-2 flex flex-wrap gap-1.5 empty:hidden">
-        {showPriority && (
+        {task.priority && (
           <UiBadge tone={priorityBadgeTone(task.priority)} size="xs" className="text-[11px]">
             {task.priority}
           </UiBadge>
         )}
+        {task.workstream ? <UiBadge tone="slate" size="xs" className="text-[11px]">{task.workstream}</UiBadge> : null}
         <TaskCardRiskBadges task={task} relations={relations} allTasks={allTasks} blockers={blockers} attentionSignals={attentionSignals} maxVisible={2} />
       </div>
       <TaskCardChildRollup
@@ -598,15 +596,34 @@ export function TaskCard({
           <TaskAssigneeAvatar profile={assigneeProfile} color={ownerColor} />
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{taskAssigneeLabel(task)}</span>
         </span>
-        <span className="shrink-0">{task.taskType === "deliverable" && task.fixedDate ? `Fixtermin ${formatDate(task.fixedDate)}` : task.targetDate || ""}</span>
+        <span className="shrink-0">{task.taskType === "deliverable" && task.fixedDate ? `Zieltermin ${formatDate(task.fixedDate)}` : task.targetDate || ""}</span>
       </div>
-      <TaskCardStatusMenu
-        onStatusEditingStart={onStatusEditingStart}
-        onStatusChange={onStatusChange}
-        status={task.status}
-        statusOptions={statusOptions}
-        taskTitle={task.title}
-      />
+      {onStatusChange || canMoveToBacklog ? (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 [&_button]:gap-1 [&_button]:px-1.5 [&_button]:text-xs!">
+          <TaskCardStatusMenu
+            disabled={workflowPending}
+            onStatusEditingStart={onStatusEditingStart}
+            onStatusChange={onStatusChange}
+            status={task.status}
+            statusOptions={statusOptions}
+            taskTitle={task.title}
+          />
+          {canMoveToBacklog ? <UiButton
+            type="button"
+            variant="ghost"
+            size="compact"
+            draggable={false}
+            aria-disabled={workflowPending}
+            data-tour-id="board-to-backlog"
+            aria-label={`${task.title} ins Backlog verschieben`}
+            className="coarse-touch-target min-h-11 min-[1200px]:min-h-7"
+            onClick={() => { if (!workflowPending) onMoveToBacklog?.(); }}
+          >
+            <ListTodo size={14} aria-hidden="true" />
+            Ins Backlog
+          </UiButton> : null}
+        </div>
+      ) : null}
     </article>
   );
 }

@@ -20,7 +20,6 @@ export const ShowsTheCurrentPublishedWorkweek: Story = {
       platformRole: "ceo",
       orgRole: "CEO",
       githubLogin: "sebastian",
-      weeklyCapacity: 40,
       color: "#2563eb",
     }, {
       id: "ozan",
@@ -28,7 +27,6 @@ export const ShowsTheCurrentPublishedWorkweek: Story = {
       platformRole: "founder",
       orgRole: "Founder",
       githubLogin: "ozan",
-      weeklyCapacity: 40,
       color: "#ef4444",
     }],
     workweeks: [{

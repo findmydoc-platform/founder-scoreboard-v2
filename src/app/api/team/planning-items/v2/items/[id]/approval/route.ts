@@ -8,7 +8,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   return handlePlanningItemsRequest(request, { operation: "planningItems.approve", mode: "commit", itemId },
     "Freigabe konnte nicht gespeichert werden.", async (permission) => {
       if (!["ceo", "deputy"].includes(permission.profile.platformRole)) {
-        return planningItemsError("Nur CEO oder Deputy können Planungselemente freigeben.", 403);
+        return planningItemsError("Nur CEO oder Deputy können Initiativen freigeben.", 403);
       }
       if (!itemId) return planningItemsError("Planungselement-ID ist erforderlich.", 400);
       const key = request.headers.get("idempotency-key")?.trim() || "";
@@ -21,15 +21,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         return planningItemsError("Aktuelle Freigabe-Revision ist erforderlich; weitere Felder sind nicht zulässig.", 400);
       }
       const result = await permission.planningItems.approve(Number(body.expectedApprovalRevision), key);
-      const itemType = result.task.task_type;
-      if (itemType !== "initiative" && itemType !== "deliverable") throw new Error("Ungültiger Freigabetyp.");
       return planningItemsJson({
         ok: true,
         replayed: result.replayed,
-        itemType,
-        item: mapPlanningItemDatabaseRow(itemType, result.task),
+        itemType: "initiative",
+        item: mapPlanningItemDatabaseRow("initiative", result.task),
         itemLink: `${request.nextUrl.origin}/tasks/${encodeURIComponent(itemId)}`,
-        lifecycle: result.lifecycle,
+        lifecycle: null,
       });
     });
 }

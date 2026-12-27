@@ -40,7 +40,7 @@ beforeEach(() => {
       counters.data++;
       if (url.pathname.endsWith("/projects")) return Response.json({ id: "findmydoc-founder-execution", name: "Synthetic protected project" });
       if (url.pathname.endsWith("/profiles")) return Response.json([
-        { id: "synthetic-profile", name: "Synthetic protected profile", platform_role: "founder", org_role: "", weekly_capacity: 40 },
+        { id: "synthetic-profile", name: "Synthetic protected profile", platform_role: "founder", org_role: "" },
       ], { headers: { "content-range": "0-0/1" } });
       return Response.json([], { headers: { "content-range": "*/0" } });
     }

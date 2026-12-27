@@ -1,6 +1,6 @@
 # findmydoc Planning
 
-Internal findmydoc planning, Review, Sprint scoring and collaboration application. Supabase owns planning state. GitHub receives the Issue projection; authorized edits to existing projected Issues pass through the same FounderOps domain permissions before writeback.
+Internal findmydoc planning and collaboration application. Supabase owns planning state. GitHub receives the Issue projection; authorized edits to existing projected Issues pass through the same FounderOps domain permissions before writeback.
 
 ## Local development
 
@@ -19,7 +19,7 @@ Application authorization binds the verified Auth user through `profiles.auth_us
 
 Normal browser requests use server-owned HttpOnly session cookies. GitHub Issue projection uses installation credentials; authored comments and attachments use encrypted server-side GitHub App user connections with refresh rotation. Raw provider tokens never belong in browser state.
 
-The hierarchy is Epic → Initiative → Deliverable → Sub-Issue. All four types are stored in `tasks`; Sprint is a time container. Deliverables own Review and scoring. The Decision Log reads Notion and links to external sources; the app provides no Decision Log edit/confirmation workflow.
+The hierarchy is Epic → Initiative → Deliverable → Sub-Issue. All four types are stored in `tasks`. Initiatives and Deliverables can stand alone; only Initiatives require approval. New Deliverables enter the Backlog and can move to the Kanban independently of approval. Closing a Deliverable requires evidence from it or a direct Sub-Issue. The Decision Log reads Notion and links to external sources; the app provides no Decision Log edit/confirmation workflow.
 
 ## Documentation
 

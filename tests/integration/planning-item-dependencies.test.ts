@@ -118,11 +118,13 @@ async function seedProfile(
   client: import("pg").Client,
   id: string,
   platformRole: "ceo" | "deputy" | "founder",
+  userId: string | null = randomUUID(),
 ) {
+  if (userId) await client.query("insert into auth.users (id) values ($1)", [userId]);
   await client.query(
-    `insert into public.profiles (id, name, platform_role)
-     values ($1, $2, $3)`,
-    [id, `Integration ${id}`, platformRole],
+    `insert into public.profiles (id, auth_user_id, name, platform_role)
+     values ($1, $2, $3, $4)`,
+    [id, userId, `Integration ${id}`, platformRole],
   );
 }
 
@@ -408,12 +410,14 @@ it("rechecks CEO, Deputy, and Founder relationship authorization inside the depe
     const ownerId = "dependency-owner";
     const accountableId = "dependency-accountable";
     const unrelatedId = "dependency-unrelated";
+    const unmappedId = "dependency-unmapped";
     await seedProfile(client, deputyId, "deputy");
     await seedProfile(client, ownerId, "founder");
     await seedProfile(client, accountableId, "founder");
     await seedProfile(client, unrelatedId, "founder");
+    await seedProfile(client, unmappedId, "founder", null);
     const tokens = new Map<string, string>();
-    for (const profileId of [actorProfileId, deputyId, ownerId, accountableId, unrelatedId]) {
+    for (const profileId of [actorProfileId, deputyId, ownerId, accountableId, unrelatedId, unmappedId]) {
       tokens.set(profileId, await seedUpdateToken(client, profileId));
     }
 
@@ -434,6 +438,8 @@ it("rechecks CEO, Deputy, and Founder relationship authorization inside the depe
       ["authz-accountable-target", actorProfileId],
       ["authz-unrelated-source", actorProfileId],
       ["authz-unrelated-target", actorProfileId],
+      ["authz-unmapped-source", unmappedId],
+      ["authz-reassigned-source", ownerId],
       ["authz-incoming-source", ownerId],
       ["authz-incoming-other", actorProfileId],
       ["authz-foreign-a", actorProfileId],
@@ -446,6 +452,8 @@ it("rechecks CEO, Deputy, and Founder relationship authorization inside the depe
         parentTaskId: id.startsWith("authz-accountable") ? "authz-initiative" : null,
       });
     }
+
+    await client.query("update public.tasks set assignee = $1 where id = 'authz-reassigned-source'", [unrelatedId]);
 
     const allowedCases = [
       { profileId: actorProfileId, source: "authz-ceo-source", target: "authz-ceo-target", direction: "blocks" as const },
@@ -470,6 +478,8 @@ it("rechecks CEO, Deputy, and Founder relationship authorization inside the depe
 
     const negativeAdds = [
       { profileId: unrelatedId, source: "authz-unrelated-source", target: "authz-unrelated-target", direction: "blocked_by" as const },
+      { profileId: unmappedId, source: "authz-unmapped-source", target: "authz-unrelated-target", direction: "blocked_by" as const },
+      { profileId: ownerId, source: "authz-reassigned-source", target: "authz-unrelated-target", direction: "blocked_by" as const },
       { profileId: ownerId, source: "authz-owner-source", target: "authz-unrelated-target", direction: "blocks" as const },
     ];
     for (const [index, denied] of negativeAdds.entries()) {
@@ -544,12 +554,25 @@ it("keeps dependency lock and integrity guards inside the atomic API transaction
     await seedTask(client, { id: "guard-related", owner: actorProfileId, parentTaskId: "guard-related-parent" });
     await seedTask(client, { id: "guard-foreign-a", owner: actorProfileId });
     await seedTask(client, { id: "guard-foreign-b", owner: actorProfileId });
+    await seedTask(client, { id: "guard-completed-source", owner: actorProfileId });
+    await seedTask(client, { id: "guard-completed-parent", owner: actorProfileId });
+    await seedTask(client, { id: "guard-completed-child", owner: actorProfileId, taskType: "sub_issue", parentTaskId: "guard-completed-parent" });
+    for (const id of ["guard-completed-source", "guard-completed-parent"]) {
+      await client.query(
+        `select public.update_browser_planning_task_transaction_v2(
+           $1, $2, $3, false, null, false, null, array[]::text[], '[]', $4
+         )`,
+        [id, await currentUpdatedAt(client, id), JSON.stringify({
+          status: "Erledigt", placement: "board", evidence_links: ["https://example.test/dependency-evidence"],
+        }), actorProfileId],
+      );
+    }
     await client.query("select set_config('founderops.trash_lifecycle_write', 'on', true)");
 
     const resetGuards = async () => {
       await client.query(
         `update public.tasks
-         set status = 'Offen', review_status = 'not_requested', score_final = false,
+         set review_status = 'not_requested', score_final = false,
              trashed_at = null, trashed_by = null, trash_reason = null, trash_cause = null,
              purge_after = null, trash_root_type = null, trash_root_id = null, trash_revision = 0
          where id = any($1::text[])`,
@@ -560,15 +583,15 @@ it("keeps dependency lock and integrity guards inside the atomic API transaction
          where task_id like 'guard-%' or related_task_id like 'guard-%'`,
       );
     };
-    const addInput = async () => ({
+    const addInput = async (taskId = "guard-source", relatedTaskId = "guard-related") => ({
       tokenId,
       idempotencyKey: randomUUID(),
       requestHash: "a".repeat(64),
       operation: "add" as const,
-      taskId: "guard-source",
-      relatedTaskId: "guard-related",
+      taskId,
+      relatedTaskId,
       relationType: "blocked_by" as const,
-      expectedUpdatedAt: await currentUpdatedAt(client, "guard-source"),
+      expectedUpdatedAt: await currentUpdatedAt(client, taskId),
       actorProfileId,
     });
 
@@ -615,40 +638,14 @@ it("keeps dependency lock and integrity guards inside the atomic API transaction
         },
       },
       {
-        name: "active review",
-        code: "P0008",
-        prepare: async () => {
-          await client.query(
-            "update public.tasks set review_status = 'requested', review_evidence_exception_note = 'Integration guard', review_evidence_exception_confirmed_at = clock_timestamp() where id = 'guard-source'",
-          );
-          return addInput();
-        },
-      },
-      {
-        name: "final review",
-        code: "P0008",
-        prepare: async () => {
-          await client.query(
-            "update public.tasks set review_status = 'accepted', score_final = true, review_evidence_exception_note = 'Integration guard', review_evidence_exception_confirmed_at = clock_timestamp() where id = 'guard-source'",
-          );
-          return addInput();
-        },
-      },
-      {
         name: "completed source",
         code: "P0016",
-        prepare: async () => {
-          await client.query("update public.tasks set status = 'Erledigt' where id = 'guard-source'");
-          return addInput();
-        },
+        prepare: () => addInput("guard-completed-source"),
       },
       {
         name: "completed related parent",
         code: "P0016",
-        prepare: async () => {
-          await client.query("update public.tasks set status = 'Erledigt' where id = 'guard-related-parent'");
-          return addInput();
-        },
+        prepare: () => addInput("guard-source", "guard-completed-child"),
       },
       {
         name: "self link",
@@ -714,6 +711,20 @@ it("keeps dependency lock and integrity guards inside the atomic API transaction
       const error = await captureDatabaseError(client, () => mutateDependency(client, input));
       expect(error, guardCase.name).toMatchObject({ code: guardCase.code });
       expect(await relationshipMutationCounts(client), guardCase.name).toEqual(before);
+    }
+
+    for (const review of [{ status: "requested", final: false }, { status: "accepted", final: true }]) {
+      await resetGuards();
+      const before = await client.query(
+        `update public.tasks set review_status = $1, score_final = $2 where id = 'guard-source'
+         returning status, placement, review_status, score_final`,
+        [review.status, review.final],
+      );
+      expect(before.rows[0]).toMatchObject({ status: "Offen", placement: "backlog", review_status: review.status, score_final: review.final });
+      const result = await mutateDependency(client, await addInput());
+      expect(result).toMatchObject({ changed: true, replayed: false });
+      const after = await client.query("select status, placement, review_status, score_final from public.tasks where id = 'guard-source'");
+      expect(after.rows).toEqual(before.rows);
     }
   });
 }, 30_000);
@@ -915,6 +926,7 @@ it("serializes concurrent add and remove calls across receipt replays and semant
   const second = new pg.Client(databaseUrl);
   const suffix = randomUUID();
   const concurrentActorId = `concurrent-actor-${suffix}`;
+  const concurrentActorUserId = randomUUID();
   const concurrentBlockedId = `concurrent-blocked-${suffix}`;
   const concurrentBlockingId = `concurrent-blocking-${suffix}`;
   const concurrentTokenId = randomUUID();
@@ -929,11 +941,7 @@ it("serializes concurrent add and remove calls across receipt replays and semant
       returning id
     `);
     createdProject = project.rowCount === 1;
-    await setup.query(
-      `insert into public.profiles (id, name, platform_role)
-       values ($1, 'Concurrent dependency CEO', 'ceo')`,
-      [concurrentActorId],
-    );
+    await seedProfile(setup, concurrentActorId, "ceo", concurrentActorUserId);
     await setup.query(
       `insert into public.tasks (
          id, project_id, title, status, priority, owner, assignee,
@@ -1079,6 +1087,7 @@ it("serializes concurrent add and remove calls across receipt replays and semant
     await setup.query("select set_config('founderops.trash_lifecycle_write', 'on', false)");
     await setup.query("delete from public.tasks where id = any($1::text[])", [[concurrentBlockedId, concurrentBlockingId]]);
     await setup.query("delete from public.profiles where id = $1", [concurrentActorId]).catch(() => undefined);
+    await setup.query("delete from auth.users where id = $1", [concurrentActorUserId]);
     if (createdProject) {
       await setup.query("delete from public.projects where id = 'findmydoc-founder-execution'").catch(() => undefined);
     }

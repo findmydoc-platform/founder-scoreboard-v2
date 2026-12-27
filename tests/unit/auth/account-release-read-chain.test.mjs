@@ -31,7 +31,7 @@ beforeEach(() => {
       if (protocol.state.queryFailure === table) return Response.json({ code: "42P01", message: "Synthetic query failure" }, { status: 400 });
       if (table === "platform_releases") return Response.json([{ version: release.version, summary: release.summary, published_at: release.publishedAt, manifest_digest: release.manifestDigest, manifest: release.manifest }]);
       if (table === "notification_events") return request.method === "PATCH" ? new Response(null, { status: 204 }) : Response.json(url.searchParams.get("entity_type") === "eq.platform_release" ? [{ id: 17, entity_id: release.version, seen_at: null }] : []);
-      if (table === "profiles") return Response.json([{ id: "calendar-profile", name: "Mara", platform_role: "founder", org_role: "Founder", github_login: "mara", weekly_capacity: 40, profile_color: "#2563eb" }], { headers: { "content-range": "0-0/1" } });
+      if (table === "profiles") return Response.json([{ id: "calendar-profile", name: "Mara", platform_role: "founder", org_role: "Founder", github_login: "mara", profile_color: "#2563eb" }], { headers: { "content-range": "0-0/1" } });
       if (["active_tasks", "task_links", "fmd_tools", "founder_events"].includes(table)) return Response.json([]);
       throw new Error("Unexpected synthetic release resource");
     }

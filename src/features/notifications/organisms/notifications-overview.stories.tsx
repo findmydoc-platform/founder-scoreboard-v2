@@ -113,7 +113,7 @@ export const MissingReferencesDoNotHideNotifications: Story = {
 
 function InteractiveInboxFixture() {
   const [owner] = useState(() => {
-    const actor = { id: "person", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "", weeklyCapacity: 40 };
+    const actor = { id: "person", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
     let reads = 0;
     return createPlanningState({ userId: "reader", initialCurrentProfile: actor, initialData: emptyPlanningShellState, adapter: {
       saveTask: async () => ({ task: {} }), readWorkspace: async () => null,

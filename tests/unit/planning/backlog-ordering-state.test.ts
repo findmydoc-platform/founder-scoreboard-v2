@@ -4,7 +4,7 @@ import { emptyPlanningShellState } from "@/features/planning/model/planning-shel
 import type { TaskDetailModel } from "@/features/tasks/model/task-detail-read-model";
 import type { Task } from "@/lib/types";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
-const tasks = ["a","b","c"].map((id,index) => ({ id, title: `Task ${id}`, taskType: "deliverable", status: "Offen", order: (index+1)*10, updatedAt: `${id}-r1`, sprintId: "" } as Task));
+const tasks = ["a","b","c"].map((id,index) => ({ id, title: `Task ${id}`, taskType: "deliverable", status: "Offen", order: (index+1)*10, updatedAt: `${id}-r1`, placement: "backlog" } as Task));
 function fixture(adapter: Partial<PlanningStateAdapter> = {}) { return createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, ...adapter } }); }
 function deferred<T>() { let resolve!: (value:T) => void; let reject!: (error:Error) => void; const promise = new Promise<T>((yes,no) => { resolve=yes; reject=no; }); return { promise, resolve, reject }; }
 test("move publishes one pending order and accepts actual renumbered fields across common Task identities", async () => {
@@ -42,14 +42,6 @@ test("original source and target bases survive a read and conflict resave requir
 });
 
 
-test("an unresolved Sprint schedule pauses related global ranking before transport", async () => {
- const sprint = { id: "sprint", name: "Sprint", status: "planning" as const, startDate: "2026-10-01", endDate: "2026-10-14", reviewDueAt: "2026-10-15T12:00:00Z", scoreLocked: false, updatedAt: "sprint-r1" };
- const scheduled = tasks.map(task => ({ ...task, sprintId: sprint.id })); let writes = 0;
- const { planning } = createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks: scheduled, sprints: [sprint] }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, saveSprint: async () => { throw new Error("Lost schedule confirmation"); }, moveBacklog: async () => { writes++; return { updates: [], completeness: "complete" }; } } });
- await planning.beginSprintEdit(sprint).save({ startDate: "2026-10-02" });
- expect((await planning.beginBacklogOrder(scheduled).move("c", "a", "before")).phase).toBe("blocked"); expect(writes).toBe(0);
-});
-
 test("ambiguous duplicate receipts confirm no arbitrary version while independent valid patches remain accepted", async () => {
  const { planning } = fixture({ moveBacklog: async () => ({ completeness: "complete", updates: [{ id: "a", sortOrder: 20, updatedAt: "a-one" }, { id: "a", sortOrder: 40, updatedAt: "a-two" }, { id: "c", sortOrder: 10, updatedAt: "c-confirmed" }] }) });
  const editor = planning.beginBacklogOrder(tasks); expect((await editor.move("c", "a", "before")).phase).toBe("unconfirmed");
@@ -79,25 +71,16 @@ test("expiry and later read denial prevent late order publication", async () => 
 
 test("read-only checks coalesce and partial receipts preserve membership fields without replay", async () => {
  const read = deferred<PlanningWorkspaceRead>(); let reads = 0, writes = 0;
- const differentScopes = tasks.map((task,index) => ({ ...task, sprintId: `sprint-${index}`, parentTaskId: `parent-${index}` }));
+ const differentScopes = tasks.map((task,index) => ({ ...task, parentTaskId: `parent-${index}` }));
  const { planning } = createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks: differentScopes }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: () => { reads++; return read.promise; }, moveBacklog: async () => { writes++; return { completeness: "partial", updates: [{ id: "c", sortOrder: 10, updatedAt: "c-confirmed" }] }; } } });
  const editor = planning.beginBacklogOrder(differentScopes); expect((await editor.move("c", "a", "before")).phase).toBe("unconfirmed"); expect(reads).toBe(0);
- expect(planning.taskDetail("c").task).toMatchObject({ sprintId: "sprint-2", parentTaskId: "parent-2", updatedAt: "c-confirmed" }); expect(planning.protectedCache()?.tasks.find(task => task.id === "a")?.updatedAt).toBe("a-r1");
+ expect(planning.taskDetail("c").task).toMatchObject({ parentTaskId: "parent-2", updatedAt: "c-confirmed" }); expect(planning.protectedCache()?.tasks.find(task => task.id === "a")?.updatedAt).toBe("a-r1");
  const first = editor.checkOutcome(), second = editor.checkOutcome(); expect(reads).toBe(1); read.resolve({ data: { ...emptyPlanningShellState, tasks: differentScopes }, coverage: { tasks: "partial" } }); await Promise.all([first,second]); expect(editor.view().phase).toBe("unconfirmed"); expect(writes).toBe(1);
 });
 
 test("a complete no-op and normal known-row success add no workspace or Header reads", async () => {
  let reads = 0; const { planning } = fixture({ readWorkspace: async () => { reads++; return null; }, moveBacklog: async () => ({ completeness: "complete", updates: [] }) });
  expect(await planning.beginBacklogOrder(tasks).move("c", "a", "before")).toMatchObject({ phase: "saved", affectedCount: 0 }); expect(reads).toBe(0); expect(planning.taskDetail("c").task?.order).toBe(30);
-});
-
-
-test("integrated Sprint closure and global rank changes block each other's affected records", async () => {
- const sprint = { id: "sprint", name: "Sprint", status: "review" as const, startDate: "2020-01-01", endDate: "2020-01-14", reviewDueAt: "2020-01-16T22:59:59Z", scoreLocked: false, updatedAt: "sprint-r1" };
- const scheduled = tasks.map(task => ({ ...task, sprintId: sprint.id })); const input = { firstSprintNumber: 1, anchorStartDate: "2099-01-01", rhythmWeeks: 2, horizonWeeks: 1, targetSprintNumber: 2 }; let ranks = 0, locks = 0;
- function owner() { return createPlanningState({ userId: "ordering-user", initialWorkspace: "backlog", initialData: { ...emptyPlanningShellState, tasks: scheduled, sprints: [sprint] }, adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, lockSprint: async () => { locks++; throw new Error("Lost lock confirmation"); }, moveBacklog: async () => { ranks++; throw new Error("Lost rank confirmation"); } } }).planning; }
- const locked = owner(); await locked.beginSprintLock(sprint, scheduled).lock(input); expect((await locked.beginBacklogOrder(scheduled).move("c", "a", "before")).phase).toBe("blocked"); expect(ranks).toBe(0);
- const ordered = owner(); await ordered.beginBacklogOrder(scheduled).move("c", "a", "before"); expect(await ordered.beginSprintLock(sprint, scheduled).lock(input)).toMatchObject({ ok: false, kind: "unconfirmed" }); expect(locks).toBe(1); expect(ranks).toBe(1);
 });
 
 
@@ -117,6 +100,6 @@ test.each(["saved", "unknown"] as const)("%s rank writes leave loaded Header slo
 test("an older detail response cannot introduce a stale identity covered by a newer rank receipt", async () => {
  const old = deferred<{ model: TaskDetailModel }>(), fresh = deferred<PlanningWorkspaceRead>(); const unknown = { ...tasks[0], id: "unknown", order: 1, updatedAt: "unknown-r1" };
  const { planning } = fixture({ readTaskDetail: () => old.promise, readWorkspace: () => fresh.promise, moveBacklog: async () => ({ completeness: "complete", updates: [{ id: unknown.id, sortOrder: 40, updatedAt: "unknown-r2" }] }) });
- const loading = planning.loadTaskDetail(unknown.id); await planning.beginBacklogOrder(tasks).move("c", "a", "before"); old.resolve({ model: { revision: "old", project: emptyPlanningShellState.project, item: unknown, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] } }); await loading; expect(planning.taskDetail(unknown.id)).toMatchObject({ task: null, readStatus: "stale" });
+ const loading = planning.loadTaskDetail(unknown.id); await planning.beginBacklogOrder(tasks).move("c", "a", "before"); old.resolve({ model: { revision: "old", project: emptyPlanningShellState.project, item: unknown, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } }); await loading; expect(planning.taskDetail(unknown.id)).toMatchObject({ task: null, readStatus: "stale" });
  fresh.resolve({ data: { ...emptyPlanningShellState, tasks: [...tasks, { ...unknown, order: 40, updatedAt: "unknown-r2" }] }, coverage: { tasks: "partial" } }); await Promise.resolve(); await Promise.resolve(); expect(planning.taskDetail(unknown.id).task).toMatchObject({ order: 40, updatedAt: "unknown-r2" });
 });

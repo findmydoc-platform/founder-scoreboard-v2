@@ -1,7 +1,3 @@
-import { loadPlanningStructureControls } from "@/features/planning-items/server/planning-structure-controls-read-source";
-import { loadPlanningGantt } from "@/features/planning-items/server/planning-gantt-read-source";
-import type { PlanningGanttQuery } from "@/features/planning/model/planning-gantt-query";
-import { loadPlanningStructureSelection } from "@/features/planning-items/server/planning-structure-read-source";
 import { loadPlanningBacklogRankTarget } from "@/features/planning-items/server/planning-backlog-rank-read-source";
 import { loadPlanningBacklogSupport } from "@/features/planning-items/server/planning-backlog-support-read-source";
 import type { BacklogSelectionQuery } from "@/features/backlog/model/backlog-selection";
@@ -28,11 +24,6 @@ import type { NextRequest } from "next/server";
 import { ACTIVE_TASKS_TABLE } from "../../planning-read-model";
 
 import { createSupabaseBacklogReadModel, loadSupabaseBacklogBootstrap } from "@/features/backlog/server/backlog-read-model-supabase";
-import { loadPlanningSprintTaskScope, loadPlanningSprintSelectedProjection } from "@/features/planning-items/server/planning-sprint-task-read-source";
-import { loadPlanningSprintAssessment, observePlanningSprintAssessment } from "@/features/planning-items/server/planning-sprint-assessment-source";
-import { readPlanningDeliverableReviewBasis, readReviewDecisionFence } from "@/features/planning-items/server/planning-deliverable-review-source";
-import type { SprintScopedQuery, SprintScopedResult, SprintSelectedProjectionResult } from "@/features/sprint/model/sprint-scoped-read";
-import { createSupabaseSprintReadModel } from "@/features/sprint/server/sprint-read-model-supabase";
 import { createSupabaseTaskDetailReadModel } from "@/features/tasks/server/task-detail-read-model-supabase";
 import { createSupabasePlanningBoardReadModel } from "@/features/planning/server/planning-board-read-model-supabase";
 import { loadPlanningItemCandidates } from "@/features/planning-items/server/planning-item-candidates-read-source";
@@ -45,41 +36,33 @@ import type { PlanningHeaderSlotKey } from "../../planning-header-data";
 
 import { createPlanningTrashPlanningItems, planningTrashTransactionFromResult, runPlanningTrashLifecycle, type PlanningTrashTransactionResult } from "@/features/planning-items/model/planning-items-trash";
 import { createBacklogMovePlanningItems } from "@/features/planning-items/model/planning-items-backlog-move";
-import { createSprintAssignmentPlanningItems } from "@/features/planning-items/model/planning-items-sprint-assignment";
 import { createPlanningReparentPlanningItems } from "@/features/planning-items/model/planning-items-reparent";
 import { createEmptyEpicDeletePlanningItems } from "@/features/planning-items/model/planning-items-empty-epic-delete";
 import { createPlanningRelationshipPlanningItems } from "@/features/planning-items/model/planning-items-relationships";
 import { createBrowserCreatePlanningItems, browserCreateTransactionFromResult, type BrowserCreateWriter } from "@/features/planning-items/model/planning-items-create";
-import { createPlanningApprovalPlanningItems, runPlanningApprovalLifecycle } from "@/features/planning-items/model/planning-items-approval";
+import { createPlanningApprovalPlanningItems } from "@/features/planning-items/model/planning-items-approval";
 import { validateStoredPlanningContent } from "@/features/planning-items/model/planning-item-content-server";
 import { createPlanningItemRevision } from "@/features/planning-items/model/planning-item-revision";
 import type { TaskUpdatePayload } from "@/features/tasks/model/task-mutation-contract";
 import { actorContextFromSessionAuth } from "@/features/planning-items/model/planning-actor-context-server";
-import { createPlanningReviewPlanningItems } from "@/features/planning-items/model/planning-items-review";
-import { deliverPendingGitHubReviews } from "../../github-review-delivery";
 import type { PlanningInvocation, PlanningResult } from "@/features/planning-items/model/planning-items";
 
 type BoundInvocation = Omit<PlanningInvocation, "actor" | "mode">;
 const rejected = (): PlanningResult => ({ ok: false, error: { code: "forbidden", reason: "actionBinding" } });
 import { planningCollaborationOperations } from "./planning-collaboration";
 import { planningParticipationOperations } from "./planning-participation";
-import { planningSprintOperations } from "./planning-sprint";
 const forbidden = () => ({ code: "42501", message: "Keine Berechtigung für diese Aktion." });
 const planningPolicyActions: Record<PlanningCredentialInput["action"], SessionPolicyAction> = {
   "workweek.publish": "team.read", "workweek.restart": "team.read", "workweek.conflict.read": "team.read", "workweek.conflict.resolve": "team.read", "workweek.reconcile": "team.read",
   "planning.github-comments.import": "team.read", "planning.github-sync.apply": "team.read",
   "planning.attachment.write": "planning.contribute",
   "planning.comment.create": "planning.contribute", "planning.blocker.report": "planning.contribute",
-  "planning.focus.write": "planning.contribute", "planning.focus.delete": "planning.contribute", "planning.attendance.write": "planning.contribute",
+  "planning.focus.write": "planning.contribute", "planning.focus.delete": "planning.contribute",
   "planning.revision.read": "planning.revision.read", "planning.board.read": "planning.board.read", "planning.header.read": "team.read",
-  "planning.backlog.read": "planning.backlog.read", "planning.sprint.read": "team.read", "planning.task.read": "team.read",
-  "planning.review.basis.read": "planning.contribute", "planning.review.request": "planning.contribute", "planning.review.decide": "planning.contribute",
-  "planning.review.withdraw": "planning.contribute", "planning.review.reopen": "planning.contribute",
+  "planning.backlog.read": "planning.backlog.read", "planning.task.read": "team.read",
   "planning.task.update": "planning.correct", "planning.relationship.add": "planning.correct", "planning.relationship.remove": "planning.correct",
   "planning.task.delete": "operations.lead", "planning.task.create": "planning.contribute",
-  "planning.sprint.commitment.write": "planning.contribute", "planning.sprint.update": "operations.lead",
-  "planning.sprint.plan": "operations.lead", "planning.sprint.lock": "governance.ceo", "planning.sprint.review-window": "governance.ceo",
-  "planning.sprint.objection.create": "planning.contribute", "planning.sprint.objection.process": "planning.contribute", "planning.sprint.assign": "operations.lead", "planning.backlog.move": "planning.contribute", "planning.approval.decide": "planning.contribute", "planning.trash.withdraw": "planning.contribute", "planning.trash.restore": "operations.lead",
+  "planning.backlog.move": "planning.contribute", "planning.approval.decide": "operations.lead", "planning.trash.withdraw": "planning.contribute", "planning.trash.restore": "operations.lead",
 };
 export function isPlanningAction(value: string): value is PlanningCredentialInput["action"] {
   return Object.hasOwn(planningPolicyActions, value);
@@ -92,11 +75,10 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
   const targetId = input.targetId?.trim() || "";
   const targetIds = new Set(input.targetIds || []);
 
-  const readActions = ["planning.revision.read", "planning.board.read", "planning.header.read", "planning.backlog.read", "planning.sprint.read", "planning.task.read"];
+  const readActions = ["planning.revision.read", "planning.board.read", "planning.header.read", "planning.backlog.read", "planning.task.read"];
   if (input.credential.kind !== "session-request" && !(input.credential.kind === "server-cookies" && readActions.includes(action))) return { ok: false as const, status: 403, error: "Keine Berechtigung für diese Aktion." };
   const strictService = action === "planning.approval.decide" || action.startsWith("planning.trash.") || action.startsWith("workweek.");
   const detailEnvironmentCurrent = planningServiceEnvironmentGuard(strictService);
-  const sprintEnvironmentCurrent = action === "planning.sprint.read" ? planningServiceEnvironmentGuard(true) : undefined;
   const service = planningService(strictService, () => current(), () => assertKnown());
   const followup = planningService(strictService);
   if (!service && !strictService) return { ok: false as const, status: 501, error: "Supabase env is not configured." };
@@ -128,14 +110,9 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     const result = permission.data ? await permission.data.rpc("administrator_access_snapshot") : null;
     return administratorAccessFailure(currentAdministratorAccess(result?.error ? null : result?.data));
   };
-  const reviewKinds: Partial<Record<PlanningCredentialInput["action"], string>> = {
-    "planning.task.update": "requestReview", "planning.review.request": "requestReview", "planning.review.decide": "decideReview", "planning.review.withdraw": "withdrawReview", "planning.review.reopen": "reopenReview",
-  };
-  let reviewCommitted = false;
   let observedKind = "";
-  let approvedKind = "";
   let trashTransaction: PlanningTrashTransactionResult | null = null;
-  const createdIds = new Set<string>();
+  const createdInitiativeIds = new Set<string>();
   let detailPeople: Profile[] | null = null;
   const assertKnown = () => {
     if ("assertCurrent" in permission) permission.assertCurrent();
@@ -177,66 +154,12 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     ? planningPublicationSource(resourceData, profile, assertKnown) : undefined;
   const readAuthority = "readDeadline" in permission ? { userId: permission.user.id, deadline: permission.readDeadline } : undefined;
   const readSession = cookieSession && "user" in permission ? projectSessionView(cookieSession, permission.user) : undefined;
-  const completionEnvironment = action === "planning.sprint.lock" ? planningServiceEnvironmentGuard(true) : undefined;
-  const completionSecret = completionEnvironment ? process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY : undefined;
-  const completionSessionId = "readSessionId" in permission ? permission.readSessionId : undefined;
-  const completionJwt = completionEnvironment ? resolveSessionRequest(request).token : undefined;
-  const completion = completionEnvironment && completionSecret && completionSessionId && completionJwt && resourceData
-    && profile?.platformRole === "ceo" && readAuthority && !localProfileOverride ? {
-      user: resourceData, currentEnvironment: completionEnvironment,
-      access: { ...readAuthority, profileId: profile.id, sessionId: completionSessionId,
-        key: createHmac("sha256", completionSecret).update(JSON.stringify(["sprint-completion-authority-v1", completionJwt])).digest("hex") },
-    } : undefined;
-  const reviewEnvironmentCurrent = action === "planning.review.basis.read" || action === "planning.review.decide"
-    ? planningServiceEnvironmentGuard(true) : undefined;
-  function reviewBasisActor() {
-    const sessionId = "readSessionId" in permission ? permission.readSessionId : undefined;
-    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
-    const jwt = resolveSessionRequest(request).token;
-    if (!targetId || !readAuthority || !profile || !sessionId || !secret || !jwt || localProfileOverride || !reviewEnvironmentCurrent?.()) return;
-    const key = createHmac("sha256", secret).update(JSON.stringify(["deliverable-review-authority-v1", jwt])).digest("hex");
-    return { ...readAuthority, sessionId, profileId: profile.id, role: profile.platformRole, key };
-  }
-  async function reviewBasis(signal?: AbortSignal) {
-    const binding = reviewBasisActor();
-    const publication = planningPublicationSource(resourceData, profile, assertKnown);
-    if (!binding || !publication) return { status: "unavailable" as const };
-    if (binding.deadline <= Date.now()) return { status: "forbidden" as const };
-    const deadlineSignal = AbortSignal.timeout(Math.max(0, Math.ceil(binding.deadline - Date.now())));
-    const limit = signal ? AbortSignal.any([signal, deadlineSignal]) : deadlineSignal;
-    const guarded = planningService(true, current, assertKnown, limit);
-    return guarded ? readPlanningDeliverableReviewBasis(guarded, publication, binding, targetId, limit) : { status: "unavailable" as const };
-  }
   const serverHeaderRead = (action === "planning.board.read" || action === "planning.task.read") && readSession && readAuthority
     ? { ...readAuthority, id: randomUUID(), timeoutAt: Math.min(readAuthority.deadline, Date.now() + 15_000), sessionRevision: readSession.revision } : undefined;
-  function sprintScopeAccess(requestSignal?: AbortSignal) {
-    if (action !== "planning.sprint.read" || !profile || localProfileOverride) return { status: "forbidden" as const };
-    const sessionId = "readSessionId" in permission ? permission.readSessionId : undefined;
-    const publication = planningPublicationSource(resourceData, profile, assertKnown);
-    if (!readAuthority || !sessionId || !publication || !sprintEnvironmentCurrent?.()) return { status: "unavailable" as const };
-    if (readAuthority.deadline <= Date.now()) return { status: "forbidden" as const };
-    const deadlineSignal = AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now())));
-    const signal = requestSignal ? AbortSignal.any([requestSignal, deadlineSignal]) : deadlineSignal;
-    const guarded = planningService(true, current, () => {
-      if (!sprintEnvironmentCurrent()) throw new WorkspaceAccessError(503, "workspace_access_unavailable");
-      assertKnown();
-    }, signal);
-    if (!guarded) return { status: "unavailable" as const };
-    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
-    if (!secret) return { status: "unavailable" as const };
-    const key = createHmac("sha256", secret).update(JSON.stringify([resolveSessionRequest(request).token, profile.id, profile.platformRole])).digest("hex");
-    return { status: "ready" as const, guarded, access: { ...readAuthority, sessionId, profileId: profile.id,
-      role: profile.platformRole, key, publication, signal } };
-  }
-  function checkSprintPublication<T>(result: T) {
-    try { assertKnown(); } catch { return { status: "forbidden" as const }; }
-    return sprintEnvironmentCurrent?.() ? result : { status: "unavailable" as const };
-  }
   return { ok: true as const, readAuthority, readSession, serverHeaderRead, profile: profile ? Object.freeze({ ...profile }) : null, authority: authority ? Object.freeze({ ...authority, profile: Object.freeze({ ...authority.profile }), administratorAccess: Object.freeze({ ...authority.administratorAccess }), capabilities: Object.freeze({ ...authority.capabilities }) }) : undefined, planning: {
     ...planningWorkweekOperations({ action, targetId, profile, service, followup: followup!, data: permission.data, request, current }),
     ...planningCollaborationOperations({ action, targetId, profile, service, followup: followup!, request, current }),
-    ...planningParticipationOperations({ action, targetId, profile, service, followup: followup!, current }),
-    ...planningSprintOperations({ action, targetId, profile, service, followup: followup!, current, completion }),
+    ...planningParticipationOperations({ action, targetId, profile, service, current }),
     async readItemKind() {
       if ((action !== "planning.approval.decide" && !action.startsWith("planning.trash.")) || !targetId || await current()) return { data: null, error: forbidden() };
       const result = await service.from("tasks").select("task_type").eq("id", targetId).maybeSingle<{ task_type: string }>();
@@ -246,7 +169,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     async runTrash(kind: "initiative" | "deliverable", invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
       const expected = action === "planning.trash.withdraw" ? "withdraw" : action === "planning.trash.restore" ? "restore" : null;
-      if (!expected || kind !== observedKind || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== expected
+      if (!expected || (expected === "withdraw" && kind !== "initiative") || kind !== observedKind || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== expected
         || !("itemId" in call.command.action) || call.command.action.itemId !== targetId || !targetId || await current()) return rejected();
       const result = await createPlanningTrashPlanningItems(service, kind).run({ ...call, actor: actor.actor, mode: "commit" });
       if (result.ok && result.status === "committed") {
@@ -259,29 +182,17 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       if (!action.startsWith("planning.trash.") || !trashTransaction) throw Object.assign(new Error("Keine gebundene Papierkorb-Transaktion vorhanden."), { code: "42501" });
       return runPlanningTrashLifecycle(followup!, trashTransaction);
     },
-    async runApproval(kind: "initiative" | "deliverable", invocation: BoundInvocation): Promise<PlanningResult> {
+    async runApproval(invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
-      if (action !== "planning.approval.decide" || kind !== observedKind || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== "decideApproval"
+      if (action !== "planning.approval.decide" || observedKind !== "initiative" || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== "decideApproval"
         || call.command.action.itemId !== targetId || !targetId || await current()) return rejected();
-      const result = await createPlanningApprovalPlanningItems(service, kind).run({ ...call, actor: actor.actor, mode: "commit" });
-      if (result.ok && result.status === "committed") approvedKind = kind;
-      return result;
-    },
-    async approvalLifecycle() {
-      if (action !== "planning.approval.decide" || approvedKind !== "deliverable") throw Object.assign(new Error("Keine gebundene Freigabe vorhanden."), { code: "42501" });
-      return runPlanningApprovalLifecycle(followup!, targetId);
+      return createPlanningApprovalPlanningItems(service).run({ ...call, actor: actor.actor, mode: "commit" });
     },
     async runBacklogMove(invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
       if (action !== "planning.backlog.move" || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== "moveBacklog"
         || !targetId || call.command.action.itemId !== targetId || !targetIds.has(call.command.action.before?.itemId || call.command.action.after?.itemId || "") || await current()) return rejected();
       return createBacklogMovePlanningItems(service).run({ ...call, actor: actor.actor, mode: "commit" });
-    },
-    async runSprintAssignment(invocation: BoundInvocation): Promise<PlanningResult> {
-      const call = structuredClone(invocation);
-      if (action !== "planning.sprint.assign" || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== "assignSprint"
-        || !targetId || call.command.action.sprintId !== targetId || call.command.action.items.some(item => !targetIds.has(item.itemId)) || await current()) return rejected();
-      return createSprintAssignmentPlanningItems(service).run({ ...call, actor: actor.actor, mode: "commit" });
     },
     async runCreate(suppliedWriter: BrowserCreateWriter, invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
@@ -291,20 +202,20 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       const row = writer.kind === "strategic" ? writer.params.item : writer.params.taskInsert;
       if (row.task_type !== item.kind || (writer.kind === "strategic") !== ["epic", "initiative"].includes(item.kind)) return rejected();
       const boundWriter: BrowserCreateWriter = writer.kind === "delivery"
-        ? { ...writer, params: { ...writer.params, taskInsert: { ...writer.params.taskInsert, created_by: profile!.id }, approveNow: false } }
+        ? { ...writer, params: { ...writer.params, taskInsert: { ...writer.params.taskInsert, created_by: profile!.id } } }
         : writer;
       const result = await createBrowserCreatePlanningItems({ supabase: service, actor: actor.actor, writer: boundWriter }).run({ ...call, actor: actor.actor, mode: "commit" });
-      if (result.ok && result.status === "committed") {
+      if (item.kind === "initiative" && result.ok && result.status === "committed") {
         const transaction = browserCreateTransactionFromResult(result) as { task?: { id?: string } } | null;
-        if (transaction?.task?.id) createdIds.add(transaction.task.id);
+        if (transaction?.task?.id) createdInitiativeIds.add(transaction.task.id);
       }
       return result;
     },
-    async runCreateApproval(kind: "initiative" | "deliverable", invocation: BoundInvocation): Promise<PlanningResult> {
+    async runCreateApproval(invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
       if (action !== "planning.task.create" || !actor.ok || !profile || !rolePermitsAction("governance.ceo", profile.platformRole)
-        || call.command.kind !== "actOnItem" || call.command.action.kind !== "decideApproval" || !createdIds.has(call.command.action.itemId) || await current()) return rejected();
-      return createPlanningApprovalPlanningItems(service, kind).run({ ...call, actor: actor.actor, mode: "commit" });
+        || call.command.kind !== "actOnItem" || call.command.action.kind !== "decideApproval" || !createdInitiativeIds.has(call.command.action.itemId) || await current()) return rejected();
+      return createPlanningApprovalPlanningItems(service).run({ ...call, actor: actor.actor, mode: "commit" });
     },
     async validateContent(content: Parameters<typeof validateStoredPlanningContent>[1]) {
       if (action !== "planning.task.create" || await current()) throw Object.assign(new Error("Planungselement konnte nicht geprüft werden."), { code: "42501" });
@@ -312,19 +223,11 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     },
     async readCreateParent(parentId: string) {
       if (action !== "planning.task.create" || await current()) return { data: null, error: forbidden() };
-      return await service.from(ACTIVE_TASKS_TABLE).select("id,title,owner,task_type,approval_status,status,review_status,score_final").eq("id", parentId).maybeSingle();
-    },
-    async readAccountable(parentId: string) {
-      if (action !== "planning.task.create" || await current()) return { data: null, error: forbidden() };
-      return await service.from("planning_item_raci_assignments").select("profile_id").eq("task_id", parentId).eq("role", "accountable").maybeSingle();
+      return await service.from(ACTIVE_TASKS_TABLE).select("id,title,task_type,approval_status,status").eq("id", parentId).maybeSingle();
     },
     async readProfileNames(ids: string[]) {
       if (action !== "planning.task.create" || await current()) return { data: null, error: forbidden() };
       return await service.from("profiles").select("id,name").in("id", ids);
-    },
-    async readLeadIds() {
-      if (action !== "planning.task.create" || await current()) return { data: null, error: forbidden() };
-      return await service.from("profiles").select("id").in("platform_role", ["ceo", "deputy"]);
     },
     async runReparent(invocation: BoundInvocation): Promise<PlanningResult> {
       const call = structuredClone(invocation);
@@ -365,7 +268,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       return result;
     },
     async readMentionProfiles() {
-      const denial = reviewKinds[action] || action === "planning.task.create" || action === "planning.task.update" || action.startsWith("planning.relationship.") ? await current() : forbidden();
+      const denial = action === "planning.task.create" || action === "planning.task.update" || action.startsWith("planning.relationship.") ? await current() : forbidden();
       if (denial) return { data: null, error: denial };
       if (correction) {
         const result = await permission.data!.rpc("administrator_directory_snapshot");
@@ -373,46 +276,6 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
         return { data: result.error ? null : people.map(person => ({ id: person.id, name: person.name, github_login: person.githubLogin || "" })), error: result.error };
       }
       return await service.from("profiles").select("id,name,github_login");
-    },
-    async deliverReviews() {
-      if (action !== "planning.review.decide" || !reviewCommitted) throw Object.assign(new Error("Keine Berechtigung für diesen Review-Versand."), { code: "42501" });
-      return deliverPendingGitHubReviews({ supabase: followup!, taskId: targetId, limit: 20 });
-    },
-    async loadDeliverableReviewBasis(signal?: AbortSignal) {
-      if (action !== "planning.review.basis.read" || correction || !actor.ok || localProfileOverride) return { status: "forbidden" as const };
-      return reviewBasis(signal);
-    },
-    async runReview(invocation: BoundInvocation, decisionBasis?: string): Promise<PlanningResult> {
-      const call = structuredClone(invocation);
-      if (!reviewKinds[action] || correction || !actor.ok || call.command.kind !== "actOnItem" || call.command.action.kind !== reviewKinds[action]
-        || !targetId || !("itemId" in call.command.action) || call.command.action.itemId !== targetId || await current()) return rejected();
-      const stale = (): PlanningResult => ({ ok: false, error: { code: "conflict", reason: "state", details: { planningReviewReason: "staleBasis" } } });
-      let fence: import("@/features/planning-items/server/planning-deliverable-review-source").ReviewDecisionFence | undefined;
-      if (call.command.action.kind === "decideReview" && !localProfileOverride) {
-        const binding = reviewBasisActor();
-        if (!binding) return { ok: false, error: { code: "dependencyUnavailable", dependency: "database", retryable: true } };
-        let token = decisionBasis;
-        if (token === undefined) {
-          const observed = await reviewBasis();
-          if (observed.status === "forbidden") return rejected();
-          if (observed.status === "notFound") return { ok: false, error: { code: "notFound", entity: { kind: "deliverable", id: targetId } } };
-          if (observed.status === "stale") return stale();
-          if (observed.status !== "ready") return { ok: false, error: { code: "dependencyUnavailable", dependency: "database", retryable: true } };
-          if (call.command.action.expectedRevision && call.command.action.expectedRevision !== observed.basis.taskUpdatedAt) return { ok: false, error: { code: "conflict", reason: "revision" } };
-          if (observed.basis.decision.status === "blocked") return { ok: false, error: { code: "conflict", reason: "state", details: {
-            planningReviewReason: observed.basis.decision.reason === "inactive" ? "notActive" : observed.basis.decision.reason,
-          } } };
-          token = observed.basis.decision.token;
-        }
-        fence = readReviewDecisionFence(binding, token, targetId, call.command.action.expectedRevision) ?? undefined;
-        if (!fence) return stale();
-      } else if (decisionBasis !== undefined) return stale();
-      const command = fence && call.command.action.kind === "decideReview"
-        ? { ...call.command, action: { ...call.command.action, expectedRevision: fence.taskUpdatedAt } }
-        : call.command;
-      const result = await createPlanningReviewPlanningItems(service, fence).run({ ...call, command, actor: actor.actor, mode: "commit" });
-      if (result.ok && result.status === "committed") reviewCommitted = true;
-      return result;
     },
     async loadBacklogBootstrap() {
       if (action !== "planning.backlog.read" || !profile || !("user" in permission) || !permission.user.id || await current()) return { status: "forbidden" as const };
@@ -423,6 +286,8 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     async loadBacklog(query?: BacklogSelectionQuery | import("@/features/backlog/model/backlog-support").BacklogSupportQuery | import("@/features/backlog/model/backlog-rank-target").BacklogRankQuery, options?: { signal?: AbortSignal }) {
       const selected = query?.view === "backlog";
       if (action !== "planning.backlog.read" || !selected && await current()) return { status: "forbidden" as const };
+      // Admission itself uses a privileged maintenance RPC. Check the original binding first.
+      if (selected && !detailEnvironmentCurrent()) return { status: "unavailable" as const };
       let admissionChecked = false, admissionDenied = false;
       const admitSelection = async () => {
         admissionChecked = true;
@@ -457,36 +322,6 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
         throw error;
       }
     },
-    async loadSprintAssessment(sprintId: string, signal?: AbortSignal) {
-      const context = sprintScopeAccess(signal);
-      if (context.status !== "ready") return { status: context.status };
-      if (!resourceData || !sprintId) return { status: "unavailable" as const };
-      const result = await loadPlanningSprintAssessment(context.guarded, resourceData, context.access, sprintId);
-      return checkSprintPublication(result);
-    },
-    async observeSprintAssessment(sprintId: string, signal?: AbortSignal) {
-      const context = sprintScopeAccess(signal);
-      if (context.status !== "ready") return { status: context.status };
-      if (!resourceData || !sprintId) return { status: "unavailable" as const };
-      const result = await observePlanningSprintAssessment(resourceData, context.access, sprintId);
-      return checkSprintPublication(result);
-    },
-    async loadSprintScope(query: SprintScopedQuery, options?: { signal?: AbortSignal; selectedBasis?: string }): Promise<SprintScopedResult> {
-      const context = sprintScopeAccess(options?.signal);
-      if (context.status !== "ready") return { status: context.status };
-      const result = await loadPlanningSprintTaskScope(context.guarded, context.access, query, options?.selectedBasis);
-      return checkSprintPublication(result);
-    },
-    async loadSprintSelectedProjection(query: SprintScopedQuery, basis: string, options?: { signal?: AbortSignal }): Promise<SprintSelectedProjectionResult> {
-      const context = sprintScopeAccess(options?.signal);
-      if (context.status !== "ready") return { status: context.status };
-      const result = await loadPlanningSprintSelectedProjection(context.guarded, context.access, query, basis);
-      return checkSprintPublication(result);
-    },
-    async loadSprint() {
-      if (action !== "planning.sprint.read" || await current()) return { status: "forbidden" as const };
-      return createSupabaseSprintReadModel(service).load({ authorized: true, actorProfileId: profile?.id || null });
-    },
     async loadDetail(options?: { area?: import("@/features/tasks/model/task-detail-read-model").TaskDetailReadArea | "complete"; signal?: AbortSignal }) {
       if (action !== "planning.task.read" || !targetId || await current()) return { status: "forbidden" as const };
       if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
@@ -510,8 +345,9 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
         }
       }
       if (options?.area && options.area !== "complete" && (result.status === "ready" || result.status === "degraded")) {
-        const detailPublication = !localProfileOverride ? planningPublicationSource(resourceData, profile, assertDetailCurrent, { itemId: targetId, area: options.area }) : undefined;
-        const publication = detailPublication ? await detailPublication.read(signal) : await current() ? { status: "forbidden" as const } : await service.rpc("planning_detail_source", { p_item_id: targetId, p_area: options.area }).then(value => value.error ? { status: "unavailable" as const } : { status: "ready" as const, revision: value.data?.source_revision });
+        const certificateArea = options.area === "child-evidence" ? "children" : options.area;
+        const detailPublication = !localProfileOverride ? planningPublicationSource(resourceData, profile, assertDetailCurrent, { itemId: targetId, area: certificateArea }) : undefined;
+        const publication = detailPublication ? await detailPublication.read(signal) : await current() ? { status: "forbidden" as const } : await service.rpc("planning_detail_source", { p_item_id: targetId, p_area: certificateArea }).then(value => value.error ? { status: "unavailable" as const } : { status: "ready" as const, revision: value.data?.source_revision });
         if (publication.status === "forbidden") return { status: "forbidden" as const };
         if (publication.status !== "ready") return { status: "unavailable" as const };
         if (publication.revision !== result.model.sourceRevision || result.model.validUntil && Date.parse(result.model.validUntil) <= Date.now()) return { status: "staleContinuation" as const };
@@ -525,17 +361,6 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       if (action !== "planning.task.read" || !targetId || !detailPeople || await current()) return { ok: false as const, status: 403, error: "Keine Berechtigung für diese Aktion." };
       return loadPlanningTrashTaskDetail(service, targetId, detailPeople);
     },
-    async loadGantt(query: PlanningGanttQuery, options?: { signal?: AbortSignal }) {
-      if (action !== "planning.board.read" || await current()) return { status: "forbidden" as const };
-      const deadlineSignal = readAuthority ? AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now()))) : undefined;
-      const signal = options?.signal && deadlineSignal ? AbortSignal.any([options.signal, deadlineSignal]) : options?.signal || deadlineSignal;
-      const result = await loadPlanningGantt(service, { authorized: true, actorProfileId: profile?.id || null,
-        actorUserId: readAuthority?.userId, authorityDeadline: readAuthority?.deadline, publicationSource, signal }, query);
-      try { assertKnown(); } catch { return { status: "forbidden" as const }; }
-      return result.status === "ready" && readAuthority ? { ...result, readAuthority: {
-        ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline ?? readAuthority.deadline),
-      } } : result;
-    },
     async startBoardQuery(query?: PlanningBoardQueryInput, options?: { signal?: AbortSignal }) {
       const denial = action === "planning.board.read" ? await current() : forbidden();
       if (denial) return { status: "forbidden" as const };
@@ -545,8 +370,8 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       try { assertKnown(); } catch { if (result.status === "ready") result.delivery?.abort(); return { status: "forbidden" as const }; }
       if (result.status !== "ready" || !result.delivery) return result;
       const delivery = result.delivery;
-      return { ...result, delivery: { ...delivery, async checkPublication<T extends import("@/features/planning/model/planning-board-delivery").PlanningBoardOutcome>(outcome: T, initialSummary?: import("@/features/planning/model/planning-board-summaries").PlanningBoardSummaryFrame): Promise<T | import("@/features/planning/model/planning-board-delivery").PlanningBoardFailureFrame> {
-        const frame = initialSummary ? await delivery.checkPublication(outcome, initialSummary) : await delivery.checkPublication(outcome);
+      return { ...result, delivery: { ...delivery, async checkPublication<T extends import("@/features/planning/model/planning-board-delivery").PlanningBoardOutcome>(outcome: T): Promise<T | import("@/features/planning/model/planning-board-delivery").PlanningBoardFailureFrame> {
+        const frame = await delivery.checkPublication(outcome);
         try { assertKnown(); return frame; } catch {
           delivery.abort();
           return { kind: "failure" as const, readId: delivery.id, status: 403 as const, error: "Planung darf nicht geladen werden." };
@@ -570,6 +395,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
     },
     async loadCandidates(query: PlanningItemCandidateQuery, options?: { signal?: AbortSignal }) {
       if (action !== "planning.board.read") return { status: "forbidden" as const };
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
       let admissionChecked = false, admissionDenied = false;
       const admitCandidates = async () => {
         admissionChecked = true;
@@ -592,8 +418,8 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
             .update(JSON.stringify(["planning-candidate-continuation-v1", resolveSessionRequest(request).token, profile?.id, profile?.platformRole])).digest("hex") }, query) : { status: "unavailable" as const };
         // Cursor and local validation failures must be admitted before disclosure, too.
         if (!admissionChecked) await admitCandidates();
-        if (admissionDenied) return { status: "forbidden" as const };
         if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
+        if (admissionDenied) return { status: "forbidden" as const };
         try { assertKnown(); } catch { return { status: "forbidden" as const }; }
         if (result.status === "ready") return readAuthority
           ? { ...result, readAuthority: { ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline) } }
@@ -605,32 +431,14 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
         throw error;
       }
     },
-    async loadStructureControls(options?: { signal?: AbortSignal }) {
-      if (action !== "planning.board.read" || await current()) return { status: "forbidden" as const };
-      const deadlineSignal = readAuthority ? AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now()))) : undefined;
-      const signal = options?.signal && deadlineSignal ? AbortSignal.any([options.signal, deadlineSignal]) : options?.signal || deadlineSignal;
-      const result = await loadPlanningStructureControls(service, { authorized: true, actorProfileId: profile?.id || null,
-        authorityDeadline: readAuthority?.deadline, signal, publicationSource });
-      try { assertKnown(); } catch { return { status: "forbidden" as const }; }
-      return result.status === "ready" && readAuthority
-        ? { ...result, readAuthority: { ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline) } } : result;
-    },
-    async loadStructure(query: import("@/features/planning/model/planning-structure-query").PlanningStructureQuery, options?: { signal?: AbortSignal }) {
-      if (action !== "planning.board.read" || await current()) return { status: "forbidden" as const };
-      const deadlineSignal = readAuthority ? AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now()))) : undefined;
-      const signal = options?.signal && deadlineSignal ? AbortSignal.any([options.signal, deadlineSignal]) : options?.signal || deadlineSignal;
-      const result = await loadPlanningStructureSelection(service, { authorized: true, actorProfileId: profile?.id || null,
-        authorityDeadline: readAuthority?.deadline, signal, publicationSource,
-        authorityKey: createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || resolveSessionRequest(request).token || "local-planning")
-          .update(JSON.stringify(["planning-structure-continuation-v1", resolveSessionRequest(request).token, profile?.id, profile?.platformRole])).digest("hex") }, query);
-      try { assertKnown(); } catch { return { status: "forbidden" as const }; }
-      return result.status === "ready" && readAuthority
-        ? { ...result, readAuthority: { ...readAuthority, deadline: Math.min(readAuthority.deadline, result.authorityDeadline) } } : result;
-    },
     async loadBoard(query?: PlanningBoardQueryInput, options?: { signal?: AbortSignal }) {
-      const denial = action === "planning.board.read" ? await current() : forbidden();
+      if (action !== "planning.board.read") return { status: "forbidden" as const };
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
+      const denial = await current();
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
       if (denial) return { status: "forbidden" as const };
       const result = await createSupabasePlanningBoardReadModel(service).load({ authorized: true, actorProfileId: profile?.id || null, authorityDeadline: readAuthority?.deadline, signal: options?.signal, query, publicationSource, authorityKey: createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || resolveSessionRequest(request).token || "local-planning").update(JSON.stringify(["planning-board-continuation-v1", resolveSessionRequest(request).token, profile?.id, profile?.platformRole])).digest("hex") });
+      if (!detailEnvironmentCurrent()) return { status: "unavailable" as const };
       try { assertKnown(); } catch { return { status: "forbidden" as const }; }
       if (result.status === "ready" && readAuthority) {
         const deadline = Math.min(readAuthority.deadline, result.authorityDeadline ?? Infinity);
@@ -659,7 +467,7 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       return { quickLinks: start("quickLinks"), calendarEvents: start("calendarEvents") };
     },
     async loadHeader(slots?: PlanningHeaderSlotKey[]) {
-      const denial = ["planning.board.read", "planning.header.read", "planning.backlog.read", "planning.sprint.read", "planning.task.read"].includes(action) ? await current() : forbidden();
+      const denial = ["planning.board.read", "planning.header.read", "planning.backlog.read", "planning.task.read"].includes(action) ? await current() : forbidden();
       if (denial) {
         const code: AuthErrorCode | undefined = denial.code === "workspace_access_unavailable" ? "workspace_access_unavailable"
           : denial.code === "workspace_access_denied" ? "workspace_access_denied" : denial.code === "workspace_google_login_required" ? "workspace_google_login_required" : undefined;

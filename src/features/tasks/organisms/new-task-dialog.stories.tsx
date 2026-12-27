@@ -5,6 +5,7 @@ import { PlanningItemCandidateSelect } from "../molecules/planning-item-candidat
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { createBrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
+import type { PlanningTaskCreationInput } from "@/features/planning/model/planning-task-lifecycle";
 import { PlanningBusinessStateContext } from "@/features/planning/hooks/use-planning-business-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
@@ -13,11 +14,11 @@ import { taskDetailStoryTask } from "../molecules/task-detail-story-fixtures";
 import { NewTaskDialog } from "./new-task-dialog";
 import { createEpicParentBrowserFixture, storedParentEpic, searchedParentEpic, storedParentDeliverable, searchedParentDeliverable, storedRelationshipTarget, searchedRelationshipTarget, epicDetailInitiative } from "../../../../tests/helpers/epic-parent-browser-fixture";
 
-const profile = { id: "ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "", weeklyCapacity: 40 };
+const profile = { id: "ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "" };
 const parent = taskDetailStoryTask({ id: "initiative", title: "Freigegebene Initiative", taskType: "initiative", approvalStatus: "approved", updatedAt: "opaque/parent" });
 const initial = { ...emptyPlanningShellState, profiles: [profile], tasks: [parent] };
-function CreateStory({ partial = false }: { partial?: boolean }) {
-  const [writes, setWrites] = useState(0);
+function CreateStory({ saved = false }: { saved?: boolean }) {
+  const [writes, setWrites] = useState<{ path: string; evidenceLinks?: string[] }[]>([]);
   const [reads, setReads] = useState(0);
   const [open, setOpen] = useState(true);
   const [, setError] = useState("");
@@ -25,14 +26,25 @@ function CreateStory({ partial = false }: { partial?: boolean }) {
     const state = createBrowserPlanningState({ initialData: initial, initialHeaderData: emptyPlanningHeaderData, initialCurrentProfile: profile, initialUserId: "story-user", initialWorkspace: "planning" });
     const readAuthority = { userId: state.runtime.userId, deadline: Date.now() + 60_000 };
     const client: BrowserApiClient = {
-      async requestJson<T>(_: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
+      async requestJson<T>(input: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
         if (options?.method === "POST") {
-          setWrites(count => count + 1);
-          if (!partial) throw new Error("Antwort verloren");
-          return { response: new Response(null, { status: 400 }), body: { code: "task_created_approval_failed", error: "Deliverable konnte nicht freigegeben werden.", task: taskDetailStoryTask({ id: "created", title: "Mein neuer Vorschlag", approvalStatus: "proposed", updatedAt: "opaque/created", sprintId: "" }) } as T };
+          const draft = options.json as PlanningTaskCreationInput;
+          setWrites(previous => [...previous, { path: String(input), evidenceLinks: draft.evidenceLinks }]);
+          if (!saved) throw new Error("Antwort verloren");
+          const task = taskDetailStoryTask({
+            id: "created",
+            title: draft.title,
+            taskType: draft.taskType,
+            parentTaskId: draft.parentTaskId,
+            placement: "backlog",
+            evidenceLink: draft.evidenceLinks?.[0] || "",
+            evidenceLinks: draft.evidenceLinks,
+            updatedAt: "opaque/created",
+          });
+          return { response: new Response(null), body: { task } as T };
         }
         setReads(count => count + 1);
-        return { response: new Response(null), body: { readAuthority, model: { revision: "workspace", project: initial.project, items: [parent], people: [profile], sprints: [], relationships: [], preferences: [] } } as T };
+        return { response: new Response(null), body: { readAuthority, model: { revision: "workspace", project: initial.project, items: [parent], people: [profile], relationships: [], preferences: [] } } as T };
       },
       requestForm: async () => { throw new Error("Unexpected form"); }, requestBlob: async () => { throw new Error("Unexpected blob"); },
     };
@@ -41,10 +53,16 @@ function CreateStory({ partial = false }: { partial?: boolean }) {
   });
   const data = useSyncExternalStore(bundle.owner.planning.subscribe, bundle.owner.internal.getSnapshot, bundle.owner.internal.getSnapshot);
   const { createTask } = useTaskCreateCommand({ planningState: bundle.owner.planning, currentProfile: profile, data, setSaveError: setError, startTransition: action => action(), setTaskDialogDefaults: value => { if (value === null) setOpen(false); }, syncTaskToGitHub: () => {} });
+  const confirmed = bundle.owner.planning.protectedCache()?.tasks;
+  const created = confirmed?.find(task => task.id === "created");
   return <>
-    <output aria-label="Create requests">{writes}</output><output aria-label="Check reads">{reads}</output>
-    <output aria-label="Confirmed task count">{bundle.owner.planning.protectedCache()?.tasks.length}</output>
-    {open ? <NewTaskDialog defaults={{ creationRequestId: "11111111-1111-4111-8111-111111111111", title: "Mein neuer Vorschlag", parentTaskId: parent.id, approveNow: partial }} data={data} pending={false} canApproveNow currentProfileId={profile.id} onClose={() => setOpen(false)} onCreate={createTask} taskLifecycle={bundle.owner.planning.taskLifecycle()} onCheckTaskLifecycle={id => bundle.owner.planning.checkTaskLifecycle(id)} /> : null}
+    <output aria-label="Create requests">{writes.length}</output><output aria-label="Check reads">{reads}</output>
+    <output aria-label="Confirmed task count">{confirmed?.length}</output>
+    {saved && <>
+      <output aria-label="Submitted tasks">{JSON.stringify(writes)}</output>
+      <output aria-label="Confirmed deliverable">{JSON.stringify(created, ["id", "title", "taskType", "parentTaskId", "placement", "evidenceLinks", "updatedAt"])}</output>
+    </>}
+    {open ? <NewTaskDialog defaults={{ creationRequestId: "11111111-1111-4111-8111-111111111111", title: "Mein neuer Vorschlag", parentTaskId: saved ? "" : parent.id }} data={data} pending={false} currentProfileId={profile.id} onClose={() => setOpen(false)} onCreate={createTask} taskLifecycle={bundle.owner.planning.taskLifecycle()} onCheckTaskLifecycle={id => bundle.owner.planning.checkTaskLifecycle(id)} /> : null}
   </>;
 }
 const meta = { component: CreateStory, title: "Features/Tasks/Organisms/NewTaskDialog", parameters: { layout: "fullscreen" } } satisfies Meta<typeof CreateStory>;
@@ -72,8 +90,8 @@ function InitiativeDiscoveryStory({ paging = false, contextRetry = false, search
           return { response: new Response(null), body: { readAuthority: { userId: state.runtime.userId, deadline }, unavailable: [], taskDetail: {
             revision: saved.updatedAt, readArea: "target", sourceRevision: '["candidate-story-source","0",null,null]', observedAt, validUntil: new Date(deadline).toISOString(),
             authorityDeadline: deadline, readActor: { profileId: profile.id, platformRole: profile.platformRole }, item: saved,
-            project: initial.project, people: [profile], sprints: [], ancestors: [], children: [], relatedItems: [], coverage: {},
-            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [],
+            project: initial.project, people: [profile], ancestors: [], children: [], relatedItems: [], coverage: {},
+            discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
           } } as T };
         }
         const scope = JSON.parse(url.searchParams.get("scope") || "{}");
@@ -119,7 +137,7 @@ export const InitiativeDiscoveryRetainsSelectionAcrossSearch: Story = {
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(canvas.getByLabelText("Submitted Initiative")).toHaveTextContent("off-page-initiative");
   },
 };
@@ -141,7 +159,7 @@ export const InitiativeFurtherPageRetainsSelectionAcrossSearch: Story = {
     await expect(await canvas.findByText("Keine Initiativen gefunden.")).toBeVisible();
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
-    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(canvas.getByLabelText("Submitted Initiative")).toHaveTextContent("off-page-initiative");
   },
 };
@@ -160,7 +178,7 @@ export const StoredOffPageInitiativeContextRetriesWithoutLosingTheDraft: Story =
     await expect(await canvas.findByText("Keine Initiativen gefunden.")).toBeVisible();
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Gespeicherte Initiative");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
-    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.keyboard("{Escape}"); await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(canvas.getByLabelText("Submitted Initiative")).toHaveTextContent("saved-off-page-initiative");
   },
 };
@@ -227,28 +245,45 @@ export const InitiativeProposalRetainsItsStoredAndSearchedEpic: Story = {
 export const LostCreationResponseRetainsDraftWithoutReplay: Story = {
   play: async () => {
     const canvas = within(document.body);
-    await userEvent.click(canvas.getByRole("button", { name: "Deliverable vorschlagen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
     await expect(await canvas.findByText("Erstellung unklar")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Deliverable vorschlagen" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Deliverable erstellen" })).toBeDisabled();
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Mein neuer Vorschlag");
     await userEvent.click(canvas.getByRole("button", { name: "Ergebnis prüfen" }));
     await expect(await canvas.findByText(/Ob die Änderung vollständig ausgeführt wurde, bleibt unklar/)).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Deliverable vorschlagen" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Deliverable erstellen" })).toBeDisabled();
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Mein neuer Vorschlag");
     await expect(canvas.getByLabelText("Create requests")).toHaveTextContent("1");
     await expect(canvas.getByLabelText("Check reads")).toHaveTextContent("1");
     await expect(canvas.getByLabelText("Confirmed task count")).toHaveTextContent("1");
   },
 };
-export const CreationConfirmedApprovalFailed: Story = {
-  args: { partial: true },
+export const CreationInBacklogWithEvidence: Story = {
+  args: { saved: true },
   play: async () => {
     const canvas = within(document.body);
-    await userEvent.click(canvas.getByRole("button", { name: "Erstellen und freigeben" }));
-    await expect(await canvas.findByText("Aufgabe erstellt, Freigabe fehlgeschlagen")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Erstellen und freigeben" })).toBeDisabled();
-    await expect(canvas.getByLabelText("Create requests")).toHaveTextContent("1");
-    await expect(canvas.getByLabelText("Confirmed task count")).toHaveTextContent("2");
+    const evidenceLinks = ["https://example.test/first", "https://example.test/second"];
+    const first = canvas.getByRole("textbox", { name: "Nachweis-Link 1" });
+    await userEvent.type(first, evidenceLinks[0]);
+    const second = canvas.getByRole("textbox", { name: "Nachweis-Link 2" });
+    await userEvent.type(second, evidenceLinks[1]);
+    await expect(first).toHaveValue(evidenceLinks[0]);
+    await expect(second).toHaveValue(evidenceLinks[1]);
+    await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Mein neuer Vorschlag");
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
+    await waitFor(() => expect(canvas.queryByRole("dialog", { name: "Neues Deliverable" })).toBeNull());
+    await expect(JSON.parse(canvas.getByLabelText("Submitted tasks").textContent || "[]")).toEqual([{ path: "/api/tasks", evidenceLinks }]);
+    await expect(canvas.getByLabelText("Create requests")).toHaveTextContent(/^1$/);
+    await expect(canvas.getByLabelText("Confirmed task count")).toHaveTextContent(/^2$/);
+    await expect(JSON.parse(canvas.getByLabelText("Confirmed deliverable").textContent || "null")).toEqual({
+      id: "created",
+      title: "Mein neuer Vorschlag",
+      taskType: "deliverable",
+      parentTaskId: "",
+      placement: "backlog",
+      evidenceLinks,
+      updatedAt: "opaque/created",
+    });
   },
 };
 
@@ -272,10 +307,9 @@ export const SubIssueDiscoversUnapprovedDeliverablesAndRetainsStoredContext: Sto
     await userEvent.click(trigger);
     const search = await page.findByRole("searchbox", { name: "Deliverable suchen" });
     await userEvent.type(search, "Fern"); await userEvent.keyboard("{Enter}");
-    const option = await page.findByRole("option", { name: /Fernes Deliverable.*Initiative mit Parent.*wartet auf Freigabe/ });
+    const option = await page.findByRole("option", { name: /Fernes Deliverable.*Initiative mit Parent/ });
     await userEvent.click(option);
     await expect(trigger).toHaveTextContent(searchedParentDeliverable.title);
-    await expect(trigger).toHaveTextContent("wartet auf Freigabe");
     await userEvent.click(trigger);
     const replacement = page.getByRole("searchbox", { name: "Deliverable suchen" });
     await userEvent.clear(replacement); await userEvent.type(replacement, "Kein Treffer"); await userEvent.keyboard("{Enter}");
@@ -318,7 +352,7 @@ async function exerciseCreationRelationship(canvasElement:HTMLElement,subIssue:b
   await expect(await page.findByText("Keine Items gefunden.")).toBeVisible();await expect(trigger).toHaveTextContent(searchedRelationshipTarget.title);
   await expect(canvas.getByPlaceholderText("Optionaler Hinweis zur Abhängigkeit")).toHaveValue("Mein erhaltener Hinweis");
   await expect(canvas.getByRole("textbox",{name:/Titel/})).toHaveValue("Unveränderter Beziehungsentwurf");
-  await userEvent.keyboard("{Escape}");await userEvent.click(canvas.getByRole("button",{name:subIssue?"Sub-Issue erstellen":"Deliverable vorschlagen"}));
+  await userEvent.keyboard("{Escape}");await userEvent.click(canvas.getByRole("button",{name:subIssue?"Sub-Issue erstellen":"Deliverable erstellen"}));
   await waitFor(()=>expect(canvas.getByLabelText("Submitted relationship draft")).toHaveTextContent(JSON.stringify({target:searchedRelationshipTarget.id,type:"blocks",note:"Mein erhaltener Hinweis",parent:subIssue?storedParentDeliverable.id:epicDetailInitiative.id,title:"Unveränderter Beziehungsentwurf"})));
   await expect(canvas.getByLabelText("Relationship selection context reads")).toHaveTextContent("1");
 }

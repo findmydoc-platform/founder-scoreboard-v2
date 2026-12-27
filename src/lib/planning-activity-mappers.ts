@@ -73,6 +73,11 @@ export function mapTaskRelation(row: DbTaskRelation): TaskRelation {
 }
 
 export function mapTaskAuditActivity(row: DbTaskAuditActivity): TaskActivity {
+  const { completionEvidence, ...payload } = row.payload ?? {};
+  if (row.action === "planning_item.completed" && completionEvidence) {
+    const { url, sourceTaskId } = completionEvidence;
+    payload.completionEvidence = { url, sourceTaskId };
+  }
   return {
     id: row.id,
     taskId: row.task_id,
@@ -80,7 +85,7 @@ export function mapTaskAuditActivity(row: DbTaskAuditActivity): TaskActivity {
     actorProfileId: row.actor_profile_id || "",
     message: row.message || "",
     beforeData: null,
-    afterData: row.payload,
+    afterData: row.payload ? payload : null,
     createdAt: row.created_at,
   };
 }

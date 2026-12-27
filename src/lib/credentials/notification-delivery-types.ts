@@ -1,5 +1,18 @@
 import type { NextRequest } from "next/server";
 import type { GoogleChatDigestEvent } from "../google-chat";
+
+export type NotificationDigestCandidate = {
+  actorProfileId: string | null;
+  recipientProfileId: string | null;
+  entityId: string;
+  title: string;
+  body: string;
+  dedupeKey: string;
+} & (
+  { type: "task.deadline_overdue" | "task.blocker_reported"; entityType: "task" }
+  | { type: "initiative.proposed"; entityType: "initiative" }
+  | { type: "event.upcoming"; entityType: "founder_event" }
+);
 export type NotificationDeliveryRow = {
   id: number;
   type: string;
@@ -10,6 +23,7 @@ export type NotificationDeliveryRow = {
   title: string;
   body: string | null;
   created_at: string;
+  dedupe_key?: string | null;
 };
 export type NotificationDeliveryProfile = {
   id: string;

@@ -1,14 +1,13 @@
 "use client";
 
 import type { BrowserApiClient } from "@/lib/browser-api-client";
-import type { AuthenticatedProfile, FmdTool, FounderEvent, MeetingAttendance, NotificationPreference, PlanningHeaderData, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, Sprint, Task, TaskFocusItem } from "@/lib/types";
+import type { AuthenticatedProfile, FmdTool, FounderEvent, NotificationPreference, PlanningHeaderData, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, Task, TaskFocusItem } from "@/lib/types";
 import type { EpicNotEmptyError, EpicDeleteRequest } from "@/features/projects/model/epic-contract";
 import type { FmdToolDraft, FmdToolMetadataDraft, FmdToolPreviewImageUpload } from "@/features/tools/model/fmd-tools";
 import type { PlanningHeaderSlotKey } from "@/lib/planning-header-data";
 import type { PlanningTaskRevision } from "@/features/planning/model/planning-revision";
 import type { PlanningWorkspaceModel } from "@/features/planning-items/model/planning-workspace-model";
 import type { SupportingWorkspace, SupportingWorkspaceModel } from "@/features/planning/model/supporting-planning-shell-projection";
-import type { SprintWorkspaceModel } from "@/features/sprint/model/sprint-read-model";
 
 type FmdToolPayload = FmdToolDraft & Pick<FmdTool, "status"> & { expectedUpdatedAt?: string };
 
@@ -33,15 +32,6 @@ export function requestSupportingWorkspaceData(apiClient: BrowserApiClient, work
     currentProfile?: AuthenticatedProfile | null;
     error?: string;
   }>(`/api/${workspace}-data${options?.independentHeader ? "?header=independent" : ""}`);
-}
-
-export function requestSprintWorkspaceData(apiClient: BrowserApiClient, options?: { independentHeader?: boolean }) {
-  return apiClient.requestJson<{
-    model?: SprintWorkspaceModel;
-    headerData?: PlanningHeaderData;
-    currentProfile?: AuthenticatedProfile | null;
-    error?: string;
-  }>(`/api/sprint-data${options?.independentHeader ? "?header=independent" : ""}`);
 }
 
 export function requestPlanningShellStateRevision(apiClient: BrowserApiClient) {
@@ -98,20 +88,6 @@ export function deleteFocusItemRequest(apiClient: BrowserApiClient, focusItemId:
   });
 }
 
-export function updateSprintRequest(apiClient: BrowserApiClient, sprintId: string, payload: unknown) {
-  return apiClient.requestJson<{ error?: string; code?: string; sprint?: Sprint }>(`/api/sprints/${sprintId}`, {
-    method: "PATCH",
-    json: payload,
-  });
-}
-
-export function createSprintPlanRequest(apiClient: BrowserApiClient, payload: unknown) {
-  return apiClient.requestJson<{ error?: string; code?: string; sprints?: Sprint[] }>("/api/sprints", {
-    method: "POST",
-    json: payload,
-  });
-}
-
 export function updateProfileRequest(apiClient: BrowserApiClient, profileId: string, payload: unknown) {
   return apiClient.requestJson<{ error?: string; code?: string; profile?: Partial<Profile>; notificationPreferences?: NotificationPreference[] }>(`/api/profiles/${profileId}`, {
     method: "PATCH",
@@ -132,33 +108,10 @@ export function updateOwnProfileSettingsRequest(apiClient: BrowserApiClient, pay
   });
 }
 
-export function updateSprintReviewWindowRequest(
-  apiClient: BrowserApiClient,
-  expectedReviewObjectionWindowHours: number,
-  reviewObjectionWindowHours: number,
-) {
-  return apiClient.requestJson<{
-    error?: string;
-    code?: string;
-    project?: { id: string; reviewObjectionWindowHours: number };
-    sprints?: Array<{ id: string; reviewDueAt: string }>;
-  }>("/api/sprints/review-window", {
-    method: "PATCH",
-    json: { expectedReviewObjectionWindowHours, reviewObjectionWindowHours },
-  });
-}
-
 export function markProfileFeatureTourSeenRequest(apiClient: BrowserApiClient, tourId: string) {
   return apiClient.requestJson<{ error?: string; code?: string; acknowledgement?: ProfileFeatureTourAcknowledgement }>("/api/profile-feature-tours/seen", {
     method: "POST",
     json: { tourId },
-  });
-}
-
-export function updateMeetingAttendanceRequest(apiClient: BrowserApiClient, meetingId: number, payload: unknown) {
-  return apiClient.requestJson<{ error?: string; code?: string; warning?: string; effects?: "confirmed" | "unconfirmed"; attendance?: MeetingAttendance }>(`/api/meetings/${meetingId}/attendance`, {
-    method: "POST",
-    json: payload,
   });
 }
 
@@ -208,16 +161,4 @@ export function updateNotificationStatusRequest(apiClient: BrowserApiClient, eve
     method: "PATCH",
     json: { action },
   });
-}
-
-export function lockSprintRequest(
-  apiClient: BrowserApiClient,
-  sprintId: string,
-  payload: unknown,
-  expectedSession?: Pick<import("@/lib/credentials/browser").BrowserSessionSnapshot, "userId" | "revision">,
-) {
-  return apiClient.requestJson<Partial<import("@/features/sprint/model/sprint-lock").SprintLockReceipt> & { error?: string; code?: string }>(`/api/sprints/${sprintId}/lock`, { method: "POST", json: payload, expectedSession, replayInvalidSession: !expectedSession });
-}
-export function requestSprintLock(apiClient: BrowserApiClient, sprintId: string) {
-  return apiClient.requestJson<Partial<import("@/features/sprint/model/sprint-lock").SprintLockObservation> & { error?: string; code?: string }>(`/api/sprints/${sprintId}/lock`);
 }

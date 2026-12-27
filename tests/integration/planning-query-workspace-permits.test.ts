@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { PlanningBoardDelivery, PlanningBoardStreamFrame } from "@/features/planning/model/planning-board-delivery";
 import { createCalendarLiveFixture } from "./helpers/calendar-live-fixture";
 import { importTestModule } from "../helpers/vitest-module.mjs";
@@ -15,13 +15,11 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 
 async function withWorkspaceQuery(run: (context: Awaited<ReturnType<typeof prepare>>) => Promise<void>) {
   const context = await prepare();
-  let failure: unknown;
-  try { await run(context); } catch (error) { failure = error; }
-  try { await context.close(); } catch (error) {
-    if (failure) throw new AggregateError([failure, error], "Workspace query acceptance and fixture cleanup both failed");
-    throw error;
-  }
-  if (failure) throw failure;
+  // Vitest can time out while the test waits for a dispatch that never starts.
+  // Release the gates and drain the caller before restoring Workspace access.
+  const checking = run(context);
+  onTestFinished(() => context.close(checking));
+  await checking;
 }
 
 async function prepare() {
@@ -44,8 +42,9 @@ async function prepare() {
     [actor.userId, hash ?? null],
   )).rows[0].count as number;
   const safe = (condition: boolean, message: string) => { if (!condition) failures.push(message); };
-  const close = async () => {
+  const close = async (checking?: Promise<void>) => {
     for (const item of gates) item.release();
+    if (checking) await Promise.allSettled([checking]);
     while (pending.size) await Promise.allSettled([...pending]);
     vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules();
     let failure: unknown;
@@ -83,7 +82,7 @@ async function prepare() {
     await fixture.database.query("insert into public.tasks(id,project_id,title,task_type,status,priority,owner,parent_task_id,approval_status) values($1,'findmydoc-founder-execution','Synthetic permit Initiative','initiative','Offen','P2',$2,$3,'approved')", [ids[1], actor.profileId, ids[0]]);
     createdIds.push(ids[1]);
     for (const [id, status] of [[ids[2], "Offen"], [ids[3], "Erledigt"]]) {
-      await fixture.database.query("insert into public.tasks(id,project_id,title,task_type,status,priority,owner,parent_task_id,approval_status) values($1,'findmydoc-founder-execution',$2,'deliverable',$3,'P2',$4,$5,'approved')", [id, prefix, status, actor.profileId, ids[1]]);
+      await fixture.database.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,owner,parent_task_id,approval_status) values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'P2',$4,$5,'approved')", [id, prefix, status, actor.profileId, ids[1]]);
       createdIds.push(id);
     }
     for (const [name, value] of Object.entries({ NEXT_PUBLIC_SUPABASE_URL: fixture.local.API_URL,
@@ -228,7 +227,8 @@ test("an original Workspace deadline rejects a prepared publication dispatch and
       });
       const before = context.facts();
       const publishing = delivery.checkPublication(drafts[0]!);
-      await entered.promise;
+      const earlyPublication = await Promise.race([entered.promise, publishing]);
+      if (earlyPublication) throw new Error("Publication settled before the prepared permit was held");
       vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(permission.readAuthority!.deadline);
       preparedGate.release();
       const outcome = await publishing;
@@ -273,7 +273,11 @@ test.each(["body", "request"] as const)("Workspace %s cancellation retains indep
       if (!response.body) throw new Error("Synthetic Workspace query body missing");
       reader = response.body.getReader();
       const basis = await reader.read();
-      expect(new TextDecoder().decode(basis.value)).toContain('"kind":"basis"');
+      const frame: PlanningBoardStreamFrame = JSON.parse(new TextDecoder().decode(basis.value));
+      expect(frame.kind).toBe("basis");
+      if (frame.kind !== "basis") throw new Error("Synthetic Workspace query basis missing");
+      expect(frame.model.board?.columns.Offen.total).toBe(1);
+      expect(frame.model.board?.columns.Erledigt.total).toBe(1);
       await bothRows.promise;
       expect(context.hydrationCount()).toBe(2);
       releaseArmed = true;

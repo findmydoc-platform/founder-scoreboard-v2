@@ -42,7 +42,7 @@ const founder = { profileId: "founder", platformRole: "founder", credential: { k
 function fixture({
   kind = "deliverable",
   parentKind = kind === "initiative" ? "epic" : kind === "deliverable" ? "initiative" : "deliverable",
-  parentApproval = kind === "sub_issue" ? "approved" : "approved",
+  parentApproval = "approved",
   actorRole = "ceo",
   task = {},
   parent = {},
@@ -52,19 +52,19 @@ function fixture({
   const calls = [];
   const state = {
     task: {
-      id: `${kind}-one`, task_type: kind, title: "Planning item", parent_task_id: "parent-old",
+      id: `${kind}-one`, project_id: "findmydoc-founder-execution", task_type: kind, title: "Planning item", parent_task_id: "parent-old",
       updated_at: "2026-08-12T10:00:00.000Z", owner: "founder", assignee: "founder",
       approval_status: kind === "sub_issue" ? null : "approved", approval_revision: 2,
       review_status: "not_requested", score_final: false, trashed_at: null,
       github_issue_sync_status: "synced", ...task,
     },
     parent: {
-      id: "parent-new", task_type: parentKind, updated_at: "2026-08-12T09:00:00.000Z",
+      id: "parent-new", project_id: "findmydoc-founder-execution", task_type: parentKind, updated_at: "2026-08-12T09:00:00.000Z",
       approval_status: parentApproval, review_status: "not_requested", score_final: false, trashed_at: null,
       ...parent,
     },
     oldParent: {
-      id: "parent-old", task_type: parentKind, updated_at: "2026-08-12T08:00:00.000Z",
+      id: "parent-old", project_id: "findmydoc-founder-execution", task_type: parentKind, updated_at: "2026-08-12T08:00:00.000Z",
       approval_status: parentApproval, review_status: "not_requested", score_final: false, trashed_at: null,
       ...oldParent,
     },
@@ -72,14 +72,18 @@ function fixture({
     profiles: [{ id: "founder", name: "Founder" }],
     strategy: null,
     raciAssignments: [],
-    requestedParentId: "parent-new",
-  };
+    };
   return {
     calls,
     client: {
       async rpc(name, params) {
         calls.push([name, params]);
-        if (name === "prepare_planning_reparent_command") return { data: state, error: null };
+        if (name === "prepare_planning_reparent_command") {
+          const requestedParentId = params.p_parent_id || "";
+          const parent = requestedParentId === state.parent.id ? state.parent
+            : requestedParentId === state.oldParent.id ? state.oldParent : null;
+          return { data: { ...state, parent, requestedParentId }, error: null };
+        }
         if (commitError) return { data: null, error: commitError };
         const row = { ...state.task, parent_task_id: params.p_parent_task_id, updated_at: "2026-08-12T11:00:00.000Z", github_issue_sync_status: "not_synced" };
         return name === "mutate_team_planning_reparent_command_transaction"
@@ -107,14 +111,17 @@ test("Initiative, Deliverable, and Sub-Issue share preview and commit policy", a
   }
 });
 
-test("reparenting fails closed for role, type, approval, trash, review, and revisions", async () => {
+test("reparenting fails closed for role, type, project, completed parents, trash and revision changes", async () => {
   const model = await loadModel();
   const command = (kind = "deliverable") => model.changePlanningParentCommand(`${kind}-one`, "parent-new", "2026-08-12T10:00:00.000Z");
   const cases = [
     [fixture({ kind: "deliverable", actorRole: "founder" }), command(), founder, "forbidden"],
     [fixture({ kind: "deliverable", task: { trashed_at: "2026-08-12T09:00:00.000Z" } }), command(), ceo, "conflict"],
-    [fixture({ kind: "deliverable", task: { review_status: "requested" } }), command(), ceo, "conflict"],
-    [fixture({ kind: "sub_issue", parentApproval: "proposed" }), command("sub_issue"), ceo, "conflict"],
+    [fixture({ kind: "sub_issue", parent: { status: "Erledigt" } }), command("sub_issue"), ceo, "conflict"],
+    [fixture({ kind: "sub_issue", oldParent: { status: "Erledigt" } }), command("sub_issue"), ceo, "conflict"],
+    [fixture({ kind: "sub_issue", task: { assignee: "other-founder" }, actorRole: "founder" }), command("sub_issue"), founder, "forbidden"],
+    [fixture({ kind: "deliverable", parent: { project_id: "other-project" } }), command(), ceo, "conflict"],
+    [fixture({ kind: "deliverable", task: { updated_at: "2026-08-12T10:00:00.000123Z" } }), command(), ceo, "conflict"],
     [fixture({ kind: "deliverable", parentApproval: "rejected" }), command(), ceo, "conflict"],
     [fixture({ kind: "deliverable", parentKind: "epic" }), command(), ceo, "invalidCommand"],
     [fixture({ kind: "deliverable" }), model.changePlanningParentCommand("deliverable-one", "parent-new", "2026-08-12T00:00:00.000Z"), ceo, "conflict"],
@@ -123,6 +130,23 @@ test("reparenting fails closed for role, type, approval, trash, review, and revi
     const result = await model.createPlanningReparentPlanningItems(current.client, "any").run({ actor, mode: "commit", command: currentCommand });
     assert.equal(result.error.code, code);
     assert.equal(current.calls.filter(([name]) => name.startsWith("mutate_")).length, 0);
+  }
+});
+
+test("reparenting accepts proposed parents, no Initiative and existing rejected associations", async () => {
+  const model = await loadModel();
+  const cases = [
+    [fixture({ parentApproval: "proposed", task: { review_status: "requested", score_final: true } }), "deliverable", "parent-new", ceo],
+    [fixture(), "deliverable", null, ceo],
+    [fixture({ oldParent: { approval_status: "rejected" } }), "deliverable", "parent-old", ceo],
+    [fixture({ kind: "sub_issue", parentApproval: "proposed", oldParent: { review_status: "requested" }, actorRole: "founder" }), "sub_issue", "parent-new", founder],
+  ];
+  for (const [current, kind, requestedParent, actor] of cases) {
+    const planning = model.createPlanningReparentPlanningItems(current.client, kind);
+    const command = model.changePlanningParentCommand(`${kind}-one`, requestedParent, "2026-08-12T12:00:00.000+02:00");
+    const result = await planning.run({ actor, mode: "commit", command });
+    assert.equal(result.status, "committed");
+    assert.equal(model.planningReparentTaskFromResult(result).parentTaskId, requestedParent || "");
   }
 });
 

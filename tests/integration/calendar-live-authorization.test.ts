@@ -10,6 +10,10 @@ it("real Auth and PostgREST retain Calendar roles, exact JWTs, complete historie
   let jar: NextRequest["cookies"];
   let currentToken = "", revokeAfterProfile = false;
   let attempts: string[] = [], directory = 0;
+  const expectAttempts = (ordinary: number, maintenance: number) => {
+    expect(attempts.filter(path => path !== "/rest/v1/rpc/production_maintenance_active")).toHaveLength(ordinary);
+    expect(attempts.filter(path => path === "/rest/v1/rpc/production_maintenance_active")).toHaveLength(maintenance);
+  };
   let currentSessionId = "";
   let rejectDatabasePath = "", rejectedDatabaseStatus: number | null = null, databaseJwtReplacement = "";
   const rejectedDatabasePaths: string[] = [];
@@ -72,14 +76,14 @@ it("real Auth and PostgREST retain Calendar roles, exact JWTs, complete historie
       const cookie = await read(true);
       expect(cookie.snapshot.error).toBeNull();
       expect(cookie.snapshot.data?.publishedOwnerIds).toContain(actor.profileId);
-      expect(attempts).toHaveLength(11);
+      expectAttempts(11, 6);
       expect(attempts.filter(path=>path==="/auth/v1/user")).toHaveLength(4);
       expect(attempts.filter(path=>path==="/rest/v1/rpc/current_authenticated_profile")).toHaveLength(1);
       expect(attempts.filter(path=>path==="/rest/v1/rpc/workspace_release_permit")).toHaveLength(2);
       expect(directory).toBe(beforeDirectory);
       attempts=[];
       expect((await read(false)).snapshot.data).toEqual(cookie.snapshot.data);
-      expect(attempts).toHaveLength(10);
+      expectAttempts(10, 5);
       expect((await fixture.database.query("select count(*)::integer as remaining from workspace_private.request_permits where user_id=$1",[actor.userId])).rows[0].remaining).toBe(0);
       const noPermit = await originalFetch(`${fixture.local.API_URL}/rest/v1/profiles?select=id`, {headers:{apikey:fixture.local.ANON_KEY,authorization:`Bearer ${currentToken}`}});
       expect(noPermit.status).toBe(403);
@@ -92,7 +96,7 @@ it("real Auth and PostgREST retain Calendar roles, exact JWTs, complete historie
         attempts=[];
         const history = await read(true);
         expect(history.snapshot.data?.publications.filter((row:{owner_profile_id:string})=>row.owner_profile_id===actor.profileId)).toHaveLength(101);
-        expect(attempts).toHaveLength(15);
+        expectAttempts(15, 8);
         expect(attempts.filter(path=>path==="/rest/v1/team_workweek_publications")).toHaveLength(1);
         await fixture.database.query(`with chain as (select id,lead(id) over(order by effective_from) as successor from public.team_workweek_publications where owner_profile_id=$1)
           update public.team_workweek_publications publication set effective_to=publication.effective_from+6,superseded_by_publication_id=chain.successor from chain where publication.id=chain.id and chain.successor is not null`,[actor.profileId]);

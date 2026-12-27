@@ -137,7 +137,7 @@ export async function probeGoogleWorkspacePrimaryCalendar(accessToken: string, a
     headers: { authorization: `Bearer ${accessToken}` },
     cache: "no-store",
     signal: AbortSignal.timeout(5000),
-  });
+  }, undefined, assertCurrent);
   if (!response.ok) {
     throw new GoogleWorkspaceOAuthContractError(
       response.status === 401 || response.status === 403 ? "reconnect_required" : "invalid_token_response",

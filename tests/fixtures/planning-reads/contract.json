@@ -13,7 +13,6 @@
     "owner": "Synthetic Other",
     "workstream": "Operations",
     "fixedDate": "",
-    "definitionOfDone": "Verified fixture outcome",
     "dependsOn": "",
     "evidenceLink": "",
     "evidenceLinks": [],
@@ -22,11 +21,6 @@
     "issueUrl": "",
     "note": "",
     "watched": false,
-    "hours": 2,
-    "sprintId": "fixture-current",
-    "reviewStatus": "not_requested",
-    "scorePoints": 0,
-    "scoreFinal": false,
     "githubRepo": "findmydoc-platform/management",
     "githubIssueNumber": null,
     "githubIssueUrl": "",
@@ -38,7 +32,6 @@
     "approvalStatus": "approved",
     "approvalRevision": 1,
     "parentApprovalStatus": "approved",
-    "scoreRelevant": true,
     "updatedAt": "2026-11-01T12:00:00Z"
   },
   "profiles": [
@@ -58,26 +51,6 @@
       "platformRole": "ceo"
     }
   ],
-  "sprints": [
-    {
-      "id": "fixture-current",
-      "name": "Synthetic current Sprint",
-      "status": "active",
-      "startDate": "2026-11-09",
-      "endDate": "2026-11-22",
-      "reviewDueAt": "2026-11-24T12:00:00Z",
-      "scoreLocked": false
-    },
-    {
-      "id": "fixture-future-sprint",
-      "name": "Synthetic future Sprint",
-      "status": "planning",
-      "startDate": "2026-12-01",
-      "endDate": "2026-12-14",
-      "reviewDueAt": "2026-12-16T12:00:00Z",
-      "scoreLocked": false
-    }
-  ],
   "tasks": [
     {
       "id": "fixture-epic",
@@ -85,8 +58,6 @@
       "parentTaskId": "",
       "title": "Synthetic Epic",
       "githubIssueSyncStatus": "not_applicable",
-      "sprintId": "",
-      "scoreRelevant": false,
       "approvalStatus": null,
       "githubRepo": "",
       "priority": "",
@@ -103,8 +74,6 @@
         "scopeConstraints": ""
       },
       "githubIssueSyncStatus": "not_applicable",
-      "sprintId": "",
-      "scoreRelevant": false,
       "githubRepo": ""
     },
     {
@@ -119,10 +88,8 @@
       "githubRepo": "findmydoc-platform/management",
       "githubIssueNumber": 42,
       "githubIssueUrl": "https://github.com/findmydoc-platform/management/issues/42",
-      "reviewOwnerProfileId": "fixture-reviewer",
       "fixedDate": "2026-11-20",
       "workstream": "Delivery",
-      "definitionOfDone": "Synthetic DoD Löschprobe",
       "issueNumber": "42",
       "issueUrl": "https://github.com/findmydoc-platform/management/issues/42",
       "linkedPullRequests": [
@@ -159,8 +126,6 @@
       "assigneeId": "fixture-reader",
       "assignee": "Synthetic Reader",
       "priority": "P0",
-      "sprintId": "",
-      "scoreRelevant": false,
       "approvalStatus": null
     },
     {
@@ -170,8 +135,6 @@
       "order": 2,
       "title": "Synthetic completed child",
       "status": "Erledigt",
-      "sprintId": "",
-      "scoreRelevant": false,
       "approvalStatus": null
     },
     {
@@ -209,7 +172,6 @@
       "description": "Historical needle",
       "status": "Erledigt",
       "updatedAt": "2020-01-01T12:00:00Z",
-      "hours": 7,
       "githubIssueNumber": 73,
       "githubIssueUrl": "https://github.com/findmydoc-platform/management/issues/73",
       "issueNumber": "73",
@@ -218,15 +180,12 @@
     {
       "id": "fixture-future",
       "order": 17,
-      "title": "Synthetic future Sprint",
-      "sprintId": "fixture-future-sprint"
+      "title": "Synthetic future Sprint"
     },
     {
       "id": "fixture-unscheduled",
       "order": 18,
-      "title": "Synthetic unscheduled",
-      "sprintId": "",
-      "scoreRelevant": false
+      "title": "Synthetic unscheduled"
     }
   ],
   "relationships": [
@@ -557,12 +516,6 @@
         }
       },
       "managedTrashIdentity": "fixture-trashed-managed"
-    },
-    "objectionWindow": {
-      "endDate": "2026-11-12",
-      "dueAt": "2026-11-13T12:00:00Z",
-      "atDeadline": true,
-      "afterDeadline": false
     }
   },
   "selectionLevel": "deliverable",
@@ -693,7 +646,6 @@
     "projectId": "findmydoc-founder-execution",
     "nullWhenEmpty": [
       "parentTaskId",
-      "sprintId",
       "assigneeId",
       "ownerId",
       "fixedDate",

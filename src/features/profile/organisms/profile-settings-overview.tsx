@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ApplicationWorkspaceControls } from "@/features/application-shell/molecules/application-workspace-context";
-import { quickFilters, viewTabs } from "@/features/planning/model/planning-app-model";
+import { quickFilters } from "@/features/planning/model/planning-app-model";
 import {
   isPersistedWorkspace,
   workspaceRoutes,
@@ -28,7 +28,7 @@ import {
 import type { OwnProfileEditor } from "@/features/profile/model/profile-settings-contract";
 import type { OwnProfileSettingsPatch } from "@/features/profile/hooks/use-own-profile-settings-commands";
 import type { PlanningState } from "@/features/planning/model/planning-state";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import type { PlanningShellState, PlanningFilterPreferences, Profile } from "@/lib/types";
 import { UiButton, UiEmptyState, UiNotice, UiPanel } from "@/shared/atoms/ui-primitives";
 
@@ -107,11 +107,10 @@ function ProfileSettingsForm({
         (!route.ceoOnly || currentProfile.platformRole === "ceo"),
     )
     .map((route) => ({ value: route.id, label: route.label }));
-  const viewOptions = viewTabs.map((item) => ({ value: item.id, label: item.label }));
   const assigneeOptions = [{ value: "Alle", label: "Alle Zuständigen" }, ...data.profiles.map((profile) => ({ value: profile.id, label: profile.name }))];
-  const statusOptions = [{ value: "Alle", label: "Alle" }, ...taskStatuses.map((status) => ({ value: status, label: status }))];
+  const statusOptions = [{ value: "Alle", label: "Alle" }, ...DELIVERY_STATUSES.map((status) => ({ value: status, label: status }))];
   const priorityOptions = ["Alle", "P0", "P1", "P2", "P3", "P4"].map((priority) => ({ value: priority, label: priority }));
-  const quickFilterOptions = quickFilters.map((item) => ({ value: item.id, label: item.label }));
+  const quickFilterOptions = [{ value: "mine", label: "Meine Aufgaben" }, ...quickFilters.map((item) => ({ value: item.id, label: item.label }))];
 
   const updateDraft = <Key extends keyof ProfileSettingsDraft>(key: Key, value: ProfileSettingsDraft[Key]) => {
     setMessage("");
@@ -134,16 +133,6 @@ function ProfileSettingsForm({
     }));
   };
 
-  const toggleExpandedInitiative = (initiativeId: string) => {
-    setMessage("");
-    setDraft((current) => ({
-      ...current,
-      expandedInitiativeIds: current.expandedInitiativeIds.includes(initiativeId)
-        ? current.expandedInitiativeIds.filter((item) => item !== initiativeId)
-        : [...current.expandedInitiativeIds, initiativeId],
-    }));
-  };
-
   const save = async (resave = false) => {
     setMessage("");
     const colorPatch = buildProfileColorSavePatch({
@@ -162,9 +151,7 @@ function ProfileSettingsForm({
         notificationEvents: draft.notificationEvents,
         uiPreferences: {
           defaultWorkspace: draft.defaultWorkspace,
-          defaultTaskView: draft.defaultTaskView,
           planningFilters: draft.planningFilters,
-          expandedInitiativeIds: draft.expandedInitiativeIds,
         },
       }, editor, resave);
     } catch (error) {
@@ -221,12 +208,9 @@ function ProfileSettingsForm({
               quickFilterOptions={quickFilterOptions}
               statusOptions={statusOptions}
               assigneeOptions={assigneeOptions}
-              viewOptions={viewOptions}
               workspaceOptions={workspaceOptions}
               onAdvancedBoardOpenChange={setAdvancedBoardOpen}
-              onDefaultTaskViewChange={(defaultTaskView) => updateDraft("defaultTaskView", defaultTaskView)}
               onDefaultWorkspaceChange={(defaultWorkspace) => updateDraft("defaultWorkspace", defaultWorkspace)}
-              onInitiativeToggle={toggleExpandedInitiative}
               onPlanningFiltersChange={updatePlanningFilters}
             />
           )}
