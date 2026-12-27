@@ -192,7 +192,7 @@ export async function buildPlanningItemsContext(supabase: SupabaseServer, actor:
     loadAllSupabaseRows((from, to) => supabase.from("task_blockers").select("task_id,status,reason,impact,created_at").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to)),
     loadAllSupabaseRows<RelationshipContextRow>((from, to) => supabase.from("task_relationship_edges").select("id,task_id,related_task_id,relation_type,note").order("id").range(from, to)),
     loadAllSupabaseRows((from, to) => supabase.from("task_comments").select("task_id").order("id").range(from, to)),
-    loadAllSupabaseRows((from, to) => supabase.from("task_external_comments").select("task_id").order("id").range(from, to)),
+    loadAllSupabaseRows((from, to) => supabase.from("planning_visible_external_comments").select("task_id").order("id").range(from, to)),
     loadAllSupabaseRows<TaskEvidenceLinkRow>((from, to) => supabase
       .from("task_links")
       .select("task_id,type,url,label,metadata")
