@@ -137,7 +137,7 @@ test("context returns only canonical blocking dependencies between visible plann
       { id: 43, task_id: "blocked", related_task_id: "outside", relation_type: "blocks", note: null },
     ],
     task_comments: [],
-    task_external_comments: [],
+    planning_visible_external_comments: [{ task_id: "blocked" }, { task_id: "blocker" }],
     task_links: [
       { task_id: "linked", type: "evidence", url: "https://example.com/evidence", metadata: {} },
       { task_id: "linked", type: "evidence", url: "https://example.com/other", metadata: {} },
@@ -187,6 +187,7 @@ test("context returns only canonical blocking dependencies between visible plann
     blockingItemId: "blocker",
     note: "Wait",
   }]);
+  assert.equal(context.items.find(item => item.id === "blocked").comments.externalCount, 1);
   const evidenceByItem = new Map(context.items.map((item) => [item.id, item.evidencePresent]));
   assert.equal(evidenceByItem.get("blocked"), true);
   assert.equal(evidenceByItem.get("blocker"), false);

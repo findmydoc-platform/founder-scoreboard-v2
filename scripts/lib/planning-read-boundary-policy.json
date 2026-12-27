@@ -473,6 +473,14 @@
       "references": 1
     },
     {
+      "from": "src/features/planning-items/model/planning-items-context.ts",
+      "kind": "from",
+      "target": "planning_visible_external_comments",
+      "fingerprint": "0f2117b9bc813a2ff8495cf545dd22e242b2006f5a3b7d59295c3d8e43b419be",
+      "contract": "CONTEXT",
+      "references": 1
+    },
+    {
       "from": "src/features/planning-items/model/planning-items-create.ts",
       "kind": "from",
       "target": "active_tasks",

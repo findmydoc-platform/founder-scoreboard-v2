@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { expect, test } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
@@ -165,7 +166,7 @@ test("Detail keeps the latest completion evidence and newest audit activity when
   });
 }), 60_000);
 
-test("Discussion excludes confirmed and marked legacy review mirrors before the external comment limit", () => withPlanningCredentialDatabase(async fixture => {
+test("Discussion and personal Planning counts exclude the same review mirrors before pagination", () => withPlanningCredentialDatabase(async fixture => {
   const { db, prefix } = fixture;
   const id = `${prefix}-discussion`;
   await db.query(`insert into public.tasks
@@ -195,6 +196,53 @@ test("Discussion excludes confirmed and marked legacy review mirrors before the 
   expect(taskDetail.discussion.externalComments.map((comment: { externalId: string }) => comment.externalId)).toEqual([
     "76000033", "76000032", "76000031",
   ]);
+  const tokens = await importTestModule("src/app/api/team/planning-items/v2/tokens/route.ts", { "server-only": {} });
+  const context = await importTestModule("src/app/api/team/planning-items/v2/context/route.ts", { "server-only": {} });
+  const issued = await tokens.POST(fixture.request("founder", "/api/team/planning-items/v2/tokens", "POST", {
+    label: "Synthetic comment reader",
+  }));
+  expect(issued.status).toBe(200);
+  const { token, tokenRecord } = await issued.json();
+  try {
+    const checkContext = async (count: number) => {
+      const response = await context.GET(new NextRequest("http://localhost:3000/api/team/planning-items/v2/context", {
+        headers: { authorization: `Bearer ${token}` },
+      }));
+      expect(response.status).toBe(200);
+      const { context: model } = await response.json();
+      expect(model.items.find((item: { id: string }) => item.id === id).comments.externalCount).toBe(count);
+    };
+    await checkContext(3);
+
+    await db.query(`insert into public.task_review_comment_imports
+      (task_review_id, task_id, github_issue_number, github_comment_id, github_comment_url)
+      values (76000040,$1,101,76000041,null),
+             (76000050,$1,101,null,'https://github.com/findmydoc-platform/management/issues/101#issuecomment-76000051'),
+             (76000060,$1,102,null,null),
+             (76000070,$1,101,null,'  https://github.com/findmydoc-platform/Management/issues/101#issuecomment-76000071  '),
+             (9007199254740992,$1,101,null,null)`, [id]);
+    await db.query(`insert into public.task_external_comments(task_id,external_id,author_login,body,html_url,created_at)
+      select $1,external_id,'synthetic-contributor','Comment <!-- fmd-review-id:'||marker||' -->',
+        'https://github.com/'||repo||'/issues/101#issuecomment-'||external_id,'2026-02-01'::timestamptz
+      from (values ('76000041','76000040','findmydoc-platform/management'),
+                   ('76000042','76000040','findmydoc-platform/management'),
+                   ('76000052','76000050','findmydoc-platform/management'),
+                   ('76000062','76000060','findmydoc-platform/management'),
+                   ('76000071','0076000070','findmydoc-platform/management'),
+                   ('76000072','76000020','findmydoc-platform/other'),
+                   ('76000073','9007199254740992','findmydoc-platform/management')) comments(external_id,marker,repo)`, [id]);
+    const next = await GET(fixture.request("founder", `/api/tasks/${id}/detail-data?area=discussion`), { params: Promise.resolve({ id }) });
+    expect(next.status).toBe(200);
+    const { taskDetail: refreshed } = await next.json();
+    expect(refreshed.discussion.externalComments.map((comment: { externalId: string }) => comment.externalId)).toEqual([
+      "76000073", "76000072", "76000062", "76000052", "76000042", "76000033", "76000032", "76000031",
+    ]);
+    await checkContext(8);
+    const raw = await db.query("select count(*)::int as count from public.task_external_comments where task_id=$1", [id]);
+    expect(raw.rows[0].count).toBe(316);
+  } finally {
+    await db.query("delete from public.team_task_intake_tokens where id=$1", [tokenRecord.id]);
+  }
   const direct = await fixture.rpc("planning_task_timeline", { p_item_id: id, p_limit: 500 }, "founder");
   expect(direct.status).toBeGreaterThanOrEqual(400);
   const externalView = new URL("/rest/v1/planning_visible_external_comments", fixture.local.API_URL);
