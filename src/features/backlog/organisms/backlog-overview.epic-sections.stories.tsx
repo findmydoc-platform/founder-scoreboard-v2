@@ -58,7 +58,7 @@ function EpicSectionsFixture(){
  });
  useEffect(()=>{const disconnect=bundle.lifetime.connect();return()=>{rejectHeldInitiatives();rejectHeldChildren();completeObsoleteChildren();disconnect();bundle.browser.owner.internal.dispose();};},[bundle]);
  useSyncExternalStore(bundle.browser.owner.planning.subscribe,bundle.browser.owner.internal.getSnapshot,bundle.browser.owner.internal.getSnapshot);
- return <main>{Object.entries(counts).map(([section,count])=><output key={section} aria-label={`Abfragen ${section}`}>{count}</output>)}<BacklogOverview readMode="selected" planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={async ()=> { throw new Error("Unexpected task update"); }} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
+ return <main>{Object.entries(counts).map(([section,count])=><output key={section} aria-label={`Abfragen ${section}`}>{count}</output>)}<BacklogOverview planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={async ()=> { throw new Error("Unexpected task update"); }} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
 }
 const meta={title:"Planning/Backlog/IndependentEpicSections",component:EpicSectionsFixture,parameters:{nextjs:{appDirectory:true,navigation:{pathname:"/backlog",query:{"backlog.level":"epic","backlog.query":"Epic search"}}}}} satisfies Meta<typeof EpicSectionsFixture>;
 export default meta;type Story=StoryObj<typeof meta>;

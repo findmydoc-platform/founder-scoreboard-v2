@@ -3,7 +3,6 @@ import type { TaskStatus } from "./types";
 
 export const DELIVERY_STATUSES = ["Offen", "In Arbeit", "Blockiert", "Erledigt"] as const satisfies readonly TaskStatus[];
 export const taskStatuses: TaskStatus[] = [...DELIVERY_STATUSES];
-export const SUB_ISSUE_STATUSES = DELIVERY_STATUSES;
 
 export function normalizeStatus(status: string): TaskStatus {
   const lower = status.toLowerCase();
@@ -27,8 +26,6 @@ export const normalizeSubIssueStatus = normalizeDeliveryStatus;
 export function isDeliveryStatus(status: string): status is (typeof DELIVERY_STATUSES)[number] {
   return DELIVERY_STATUSES.includes(status as (typeof DELIVERY_STATUSES)[number]);
 }
-
-export const isSubIssueStatus = isDeliveryStatus;
 
 export function isTaskStatusChange(currentStatus: string, nextStatus: string) {
   return normalizeStatus(currentStatus) !== normalizeStatus(nextStatus);

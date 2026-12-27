@@ -5,7 +5,6 @@ import type { PlanningAppController } from "@/features/planning/hooks/use-planni
 import { PlanningTaskViewRenderer } from "@/features/planning/organisms/planning-task-view-renderer";
 import { WorkspaceContentSkeleton } from "@/features/planning/templates/workspace-loading-shell";
 import { TaskGitHubSyncQueue } from "@/features/tasks/organisms/task-github-sync-queue";
-import { canManageEpics } from "@/features/projects/model/epic-policy";
 import { isLocalLoginSimulationEnabled } from "@/lib/local-development-auth";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import type { AuthorityCapabilities } from "@/features/administrator-access/model/administrator-access";
@@ -18,7 +17,6 @@ const EventsWorkspacePanelLoading = () => <WorkspaceContentSkeleton variant="eve
 
 const BacklogOverview = dynamic(() => import("@/features/backlog/organisms/backlog-overview").then((mod) => mod.BacklogOverview), { loading: BacklogWorkspacePanelLoading });
 const EventsOverview = dynamic(() => import("@/features/events/organisms/events-overview").then((mod) => mod.EventsOverview), { loading: EventsWorkspacePanelLoading });
-const ProjectsOverview = dynamic(() => import("@/features/projects/organisms/projects-overview").then((mod) => mod.ProjectsOverview), { loading: GenericWorkspacePanelLoading });
 const ProfileSettingsOverview = dynamic(() => import("@/features/profile/organisms/profile-settings-overview").then((mod) => mod.ProfileSettingsOverview), { loading: GenericWorkspacePanelLoading });
 const NotificationsOverview = dynamic(() => import("@/features/notifications/organisms/notifications-overview").then((mod) => mod.NotificationsOverview), { loading: GenericWorkspacePanelLoading });
 const PlanningDecisionLog = dynamic(() => import("@/features/decision-log/organisms/planning-decision-log").then(mod => mod.PlanningDecisionLog), { loading: GenericWorkspacePanelLoading });
@@ -44,7 +42,6 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
     planningState,
     currentProfile,
     data,
-    decideInitiativeApproval,
     dismissNotification,
     eventMessage,
     fmdToolMessage,
@@ -62,9 +59,7 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
     saveProfileSettings,
     saveOwnProfileSettings,
     setGithubSyncQueueOpen,
-    editInitiative,
-    setEpicDeleteTarget,
-    setEpicDialogDefaults,
+    setEpicDialogOpen,
     setTaskDialogDefaults,
     signIn,
     createFmdTool,
@@ -76,47 +71,19 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
     updateFounderEvent,
     updateTask,
     waitingGitHubCommentCount,
-    withdrawInitiative,
     workspace,
   } = controller;
-  const canManageProjectEpics = canManageEpics(currentProfile?.platformRole);
 
   return (
     <section className="min-w-0 px-4 pb-8 pt-4 lg:px-6">
       {workspace === "decision-log" && <PlanningDecisionLog planningState={planningState} />}
-      {workspace === "projects" && (
-        <ProjectsOverview
-          planningState={planningState}
-          data={{ ...data, tasks: [...planningState.hierarchy().tasks] }}
-          tasks={[...planningState.hierarchy().tasks]}
-          currentProfile={currentProfile}
-          canManageInitiatives={canManageTaskMeta}
-          canManageEpics={canManageProjectEpics}
-          pending={isPending}
-          onCreateEpic={() => setEpicDialogDefaults({})}
-          onEditEpic={(epic) => setEpicDialogDefaults({
-            id: epic.id,
-            title: epic.title,
-            description: epic.description,
-            targetDate: epic.targetDate,
-            status: epic.status === "In Arbeit" ? "active" : epic.status === "Erledigt" ? "done" : "planned",
-            expectedUpdatedAt: epic.updatedAt,
-          })}
-          onDeleteEpic={(epic, children) => setEpicDeleteTarget({ epic: epic, children })}
-          onOpenTask={openTaskPanel}
-          onDecideInitiative={decideInitiativeApproval}
-          onWithdrawInitiative={withdrawInitiative}
-          onEditInitiative={editInitiative}
-        />
-      )}
       {workspace === "backlog" && (
         initialBacklogModel ? <BacklogOverview
-          readMode="selected"
           planningState={planningState}
           currentProfile={currentProfile}
           updateTask={updateTask}
           onOpenTask={openTaskPanel}
-          onCreatePlanningItem={taskType => taskType === "epic" ? setEpicDialogDefaults({}) : setTaskDialogDefaults({ taskType })}
+          onCreatePlanningItem={taskType => taskType === "epic" ? setEpicDialogOpen(true) : setTaskDialogDefaults({ taskType })}
         /> : null
       )}
       {workspace === "events" && (

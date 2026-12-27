@@ -1,3 +1,4 @@
+import { backlogStoryReads } from "../../../../tests/helpers/backlog-story-reads";
 import { useState, useSyncExternalStore } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
@@ -35,15 +36,16 @@ function BacklogPlacementStory({ role = "founder", rejected = false }: { role?: 
       initialHeaderData: emptyPlanningHeaderData,
       initialCurrentProfile: profile,
     });
-    browser.runtime.session = { userId: "placement-story", revision: "story-session", expiresAt: 4102444800, user: { id: "placement-story" } };
     const model: BacklogModel = {
       revision: "placement-story-revision", items: tasks, people,
       coverage: { items: "complete", people: "complete", strategies: "complete", raci: "complete", links: "complete" },
     };
+    const reads = backlogStoryReads("placement-story", profile, model);
+    browser.runtime.session = reads.session;
+    browser.owner.internal.bindSession(reads.session);
     const client: BrowserApiClient = {
       async requestJson<T>(input: Parameters<BrowserApiClient["requestJson"]>[0]) {
-        if (input !== "/api/backlog-data") throw new Error("Unexpected Backlog request");
-        return { response: new Response(null), body: { model } as T };
+        return reads.response(input) as { response: Response; body: T };
       },
       async requestForm() { throw new Error("Unexpected form request"); },
       async requestBlob() { throw new Error("Unexpected blob request"); },
@@ -56,7 +58,6 @@ function BacklogPlacementStory({ role = "founder", rejected = false }: { role?: 
   return <main>
     <output aria-label="Letzte Aufgabenänderung">{lastWrite}</output>
     <BacklogOverview
-      readMode="legacy"
       planningState={planning}
       currentProfile={profile}
       updateTask={async (task, patch) => {
@@ -146,8 +147,12 @@ function UnconfirmedPlacementStory() {
   const task = tasks[0];
   const [owner] = useState(() => {
     const data = { ...emptyPlanningShellState, tasks: [task] };
-    return createPlanningState({ userId: "unconfirmed-backlog", initialData: data, initialWorkspace: "backlog", adapter: {
-      readWorkspace: async () => ({ data, coverage: { tasks: "complete" } }),
+    const reads = backlogStoryReads("unconfirmed-backlog", profile, { revision: "placement", items: data.tasks, people: [] });
+    const envelope = { readActor: reads.readActor, readAuthority: reads.readAuthority };
+    return createPlanningState({ userId: "unconfirmed-backlog", initialData: data, initialWorkspace: "backlog", initialCurrentProfile: profile, initialSession: reads.session, adapter: {
+      readWorkspace: async () => { throw new Error("Unexpected workspace read"); },
+      readBacklogSelection: async query => ({ ...envelope, data, taskCoverage: "partial", coverage: { tasks: "partial" }, backlogSelection: reads.selection(query) }),
+      readBacklogSupport: async () => ({ ...envelope, data: emptyPlanningShellState, taskCoverage: "none", backlogControls: reads.controls }),
       readTaskDetail: async () => {
         setChecks(count => count + 1);
         return { model: { revision: "detail", project: data.project, item: task, ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] } };
@@ -159,7 +164,7 @@ function UnconfirmedPlacementStory() {
   return <main>
     <output aria-label="Schreibversuche">{writes}</output>
     <output aria-label="Prüfversuche">{checks}</output>
-    <BacklogOverview readMode="legacy" planningState={owner.planning} currentProfile={profile}
+    <BacklogOverview planningState={owner.planning} currentProfile={profile}
       updateTask={(item, patch) => owner.planning.beginTaskEdit(item).save(patch)} onOpenTask={() => {}} onCreatePlanningItem={() => {}} />
   </main>;
 }

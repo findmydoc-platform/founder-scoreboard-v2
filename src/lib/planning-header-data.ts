@@ -100,10 +100,6 @@ export function readyHeaderSlot<T>(data: T, loadedAt?: string): HeaderDataSlot<T
   return headerSlot("ready", data, loadedAt ? { loadedAt } : {});
 }
 
-function loadingHeaderSlot<T>(slot: HeaderDataSlot<T>): HeaderDataSlot<T> {
-  return headerSlot("loading", slot.data);
-}
-
 function errorHeaderSlot<T>(slot: HeaderDataSlot<T>, error: string): HeaderDataSlot<T> {
   return headerSlot("error", slot.data, { error });
 }
@@ -279,48 +275,6 @@ export function projectHeaderNotifications(
       createdAt: event.createdAt,
     })),
   };
-}
-
-export function projectPlanningHeaderData(
-  data: PlanningShellState,
-  fallback: PlanningHeaderData = emptyPlanningHeaderData,
-  options: PlanningHeaderProjectionOptions = {},
-): PlanningHeaderData {
-  return {
-    quickLinks: options.fmdToolsLoaded ? readyHeaderSlot(projectHeaderQuickLinks(data.fmdTools)) : fallback.quickLinks,
-    calendarEvents: options.eventsLoaded ? readyHeaderSlot(projectHeaderCalendarEvents(data.events)) : fallback.calendarEvents,
-    notifications: options.notificationEventsLoaded
-      ? readyHeaderSlot(projectHeaderNotifications(data.notificationEvents, options.currentProfileId, options.platformRole))
-      : fallback.notifications,
-  };
-}
-
-export function mergePlanningHeaderData(current: PlanningHeaderData, incoming: PlanningHeaderData): PlanningHeaderData {
-  return {
-    quickLinks: incoming.quickLinks.state === "idle" ? current.quickLinks : incoming.quickLinks,
-    calendarEvents: incoming.calendarEvents.state === "idle" ? current.calendarEvents : incoming.calendarEvents,
-    notifications: incoming.notifications.state === "idle" ? current.notifications : incoming.notifications,
-  };
-}
-
-export function markPlanningHeaderDataLoading(current: PlanningHeaderData, slots: readonly PlanningHeaderSlotKey[]): PlanningHeaderData {
-  return {
-    quickLinks: slots.includes("quickLinks") ? loadingHeaderSlot(current.quickLinks) : current.quickLinks,
-    calendarEvents: slots.includes("calendarEvents") ? loadingHeaderSlot(current.calendarEvents) : current.calendarEvents,
-    notifications: slots.includes("notifications") ? loadingHeaderSlot(current.notifications) : current.notifications,
-  };
-}
-
-export function markPlanningHeaderDataError(current: PlanningHeaderData, slots: readonly PlanningHeaderSlotKey[], error: string): PlanningHeaderData {
-  return {
-    quickLinks: slots.includes("quickLinks") ? errorHeaderSlot(current.quickLinks, error) : current.quickLinks,
-    calendarEvents: slots.includes("calendarEvents") ? errorHeaderSlot(current.calendarEvents, error) : current.calendarEvents,
-    notifications: slots.includes("notifications") ? errorHeaderSlot(current.notifications, error) : current.notifications,
-  };
-}
-
-export function idlePlanningHeaderSlots(data: PlanningHeaderData): PlanningHeaderSlotKey[] {
-  return planningHeaderSlotKeys.filter((slot) => data[slot].state === "idle");
 }
 
 export function parsePlanningHeaderSlots(value: string | null): PlanningHeaderSlotKey[] | null {

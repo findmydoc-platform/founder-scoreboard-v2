@@ -96,10 +96,6 @@ export type GitHubWebhookInspection =
   | { kind: "ignored" }
   | { kind: "rejected"; status: 400 | 401 | 403 | 409 | 503; code: string; message: string };
 
-export type GitHubWebhookIntakeResult =
-  | { kind: "accepted"; duplicate: boolean; delivery: GitHubWebhookDeliveryRecord }
-  | Exclude<GitHubWebhookInspection, { kind: "accepted" }>;
-
 function rejected(
   status: 400 | 401 | 403 | 409 | 503,
   code: string,

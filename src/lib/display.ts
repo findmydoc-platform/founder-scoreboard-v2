@@ -14,45 +14,6 @@ export function formatDate(value: string, options: { includeYear?: boolean } = {
   }).format(date);
 }
 
-type DateRangeValue = Readonly<{ startDate: string; endDate: string }>;
-
-export function dateRange(value: DateRangeValue, options: { includeYear?: boolean } = {}) {
-  if (!value.startDate && !value.endDate) return "ohne Zeitraum";
-  if (value.startDate === value.endDate) return formatDate(value.startDate, options);
-  return `${formatDate(value.startDate, options)} - ${formatDate(value.endDate, options)}`;
-}
-
-function parseDisplayDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-export function compactDateRange(
-  value: DateRangeValue,
-) {
-  const startValue = value.startDate || value.endDate;
-  const endValue = value.endDate || value.startDate;
-  if (!startValue || !endValue) return "Zeitraum offen";
-
-  const start = parseDisplayDate(startValue);
-  const end = parseDisplayDate(endValue);
-  if (!start || !end) return startValue === endValue ? startValue : `${startValue}–${endValue}`;
-
-  const day = new Intl.DateTimeFormat("de-DE", { day: "2-digit" });
-  const month = new Intl.DateTimeFormat("de-DE", { month: "long" });
-  const full = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "long", year: "numeric" });
-  const sameDay = start.getFullYear() === end.getFullYear()
-    && start.getMonth() === end.getMonth()
-    && start.getDate() === end.getDate();
-  if (sameDay) return `${day.format(start)}. ${month.format(start)}`;
-
-  const sameYear = start.getFullYear() === end.getFullYear();
-  const sameMonth = sameYear && start.getMonth() === end.getMonth();
-  if (sameMonth) return `${day.format(start)}.–${day.format(end)}. ${month.format(end)}`;
-  if (sameYear) return `${day.format(start)}. ${month.format(start)}–${day.format(end)}. ${month.format(end)}`;
-  return `${full.format(start)}–${full.format(end)}`;
-}
-
 export function taskAssigneeLabel(task: Pick<Task, "assignee"> | { assignee: string }) {
   return task.assignee || unassignedAssigneeLabel;
 }
@@ -71,10 +32,6 @@ export function initiativeStatusLabel(status?: string) {
   if (status === "Erledigt") return "erledigt";
   if (status === "Pausiert") return "pausiert";
   return "offen";
-}
-
-export function initiativeMetaLabel(initiative: Task) {
-  return `Initiative · ${initiative.priority} · ${initiativeStatusLabel(initiative.status)}`;
 }
 
 export function profileNameById(profiles: Profile[], profileId?: string) {

@@ -1,5 +1,7 @@
+import { backlogStoryReads } from "../../../../tests/helpers/backlog-story-reads";
 import { createBrowserPlanningLifetime } from "@/features/planning/model/internal/browser-planning-lifetime";
-import { buildBacklogTableViewModel, DEFAULT_BACKLOG_FILTERS } from "../model/backlog-view-model";
+import { buildBacklogTableViewModel } from "../../../../tests/helpers/backlog-reference";
+import { DEFAULT_BACKLOG_FILTERS } from "../model/backlog-view-model";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
@@ -12,7 +14,7 @@ import type { TaskUpdateCommand } from "@/features/tasks/hooks/task-mutation-com
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import type { BacklogModel } from "../model/backlog-read-model";
 import type { AuthenticatedProfile, Task } from "@/lib/types";
-const tasks = [taskDetailStoryTask({ id: "a", title: "Deliverable Alpha", taskType: "deliverable", placement: "backlog", approvalStatus: "approved", parentTaskId: "initiative", parentApprovalStatus: "approved", assigneeId: "founder", ownerId: "founder", updatedAt: "r1", order: 10 }), taskDetailStoryTask({ id: "b", title: "Deliverable Beta", taskType: "deliverable", placement: "backlog", approvalStatus: "approved", parentTaskId: "initiative", parentApprovalStatus: "approved", assigneeId: "founder", ownerId: "founder", updatedAt: "r1", order: 20 }), taskDetailStoryTask({ id: "initiative", title: "Approved Initiative", taskType: "initiative", approvalStatus: "approved", parentTaskId: "", updatedAt: "i1" })];
+const tasks = [taskDetailStoryTask({ id: "a", title: "Deliverable Alpha", taskType: "deliverable", placement: "backlog", approvalStatus: "approved", parentTaskId: "initiative", parentApprovalStatus: "approved", assigneeId: "founder", ownerId: "founder", updatedAt: "2026-11-01T12:00:00Z", order: 10 }), taskDetailStoryTask({ id: "b", title: "Deliverable Beta", taskType: "deliverable", placement: "backlog", approvalStatus: "approved", parentTaskId: "initiative", parentApprovalStatus: "approved", assigneeId: "founder", ownerId: "founder", updatedAt: "2026-11-01T12:00:00Z", order: 20 }), taskDetailStoryTask({ id: "initiative", title: "Approved Initiative", taskType: "initiative", approvalStatus: "approved", parentTaskId: "", updatedAt: "2026-11-01T12:00:00Z" })];
 const lead: AuthenticatedProfile = { id: "founder", platformRole: "ceo", name: "CEO", githubLogin: "" };
 const model: BacklogModel = { revision: "initial", items: tasks, people: [], coverage: { items: "complete", people: "complete", strategies: "complete", raci: "complete", links: "complete" } };
 const unexpectedTaskUpdate: TaskUpdateCommand = async () => { throw new Error("Unexpected task update"); };
@@ -20,10 +22,31 @@ const controls = new Map<string, { completeRead(): void; completeMove(): void; w
 function Fixture({ scenario = "success" }: { scenario?: string }) {
  const [network] = useState(() => {
    let writes = 0, reads = 0, completeRead = () => {}, completeMove = () => {};
-   const current = { ...model, items: tasks.map(task => ({ ...task, updatedAt: task.id === "a" ? "foreign-r2" : task.updatedAt })) };
+   const page = backlogStoryReads("backlog-user", lead, model);
+   const current = backlogStoryReads("backlog-user", lead, {
+     ...model, items: tasks.map(task => ({ ...task, updatedAt: task.id === (scenario === "order-basis" ? "b" : "a") ? "2026-11-01T12:00:01Z" : task.updatedAt })),
+   });
    const client: BrowserApiClient = {
      async requestJson<T>(url: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
-       if (!options?.method) { reads++; if (reads > 1) return new Promise<BrowserApiJsonResult<T>>(resolve => { completeRead = () => resolve({ response: new Response(null), body: { model: current } as T }); }); return { response: new Response(null), body: { model } as T }; }
+       if (!options?.method) {
+         const path = new URL(String(url), "http://localhost:3000");
+         if (path.pathname.endsWith("/detail-data")) {
+           const item = tasks.find(task => path.pathname === "/api/tasks/" + task.id + "/detail-data")!;
+           return new Promise<BrowserApiJsonResult<T>>(resolve => {
+             completeRead = () => resolve({ response: new Response(null), body: { taskDetail: {
+               revision: "concurrent", project: emptyPlanningShellState.project, item: { ...item, updatedAt: "2026-11-01T12:00:01Z" },
+               ancestors: [], children: [], relatedItems: [], people: [], discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
+             } } as T });
+           });
+         }
+         const scope = JSON.parse(path.searchParams.get("scope") || "null");
+         if (scope?.view === "backlog" && ++reads > 1) {
+           return new Promise<BrowserApiJsonResult<T>>(resolve => {
+             completeRead = () => resolve(current.response(url) as BrowserApiJsonResult<T>);
+           });
+         }
+         return page.response(url) as BrowserApiJsonResult<T>;
+       }
        writes++; if (scenario === "order-unknown") return { response: new Response(null, { status: 503 }), body: { error: "Bestätigung verloren" } as T };
        if (scenario === "order-denied") return { response: new Response(null, { status: 403 }), body: { error: "Keine Berechtigung" } as T };
        if (String(url).includes("backlog-order")) {
@@ -34,26 +57,27 @@ function Fixture({ scenario = "success" }: { scenario?: string }) {
        throw new Error("Unexpected Backlog write");
      }, requestForm: async () => { throw new Error("Unexpected upload"); }, requestBlob: async () => { throw new Error("Unexpected blob"); },
    };
-   const value = { client, completeRead: () => completeRead(), completeMove: () => completeMove(), writes: () => writes }; controls.set(scenario, value); return value;
+   const value = { client, session: page.session, completeRead: () => completeRead(), completeMove: () => completeMove(), writes: () => writes }; controls.set(scenario, value); return value;
  });
- const [owner] = useState(() => { const value = createBrowserPlanningState({ initialData: { ...emptyPlanningShellState, tasks }, initialWorkspace: "backlog", initialUserId: "backlog-user", initialHeaderData: emptyPlanningHeaderData, initialCurrentProfile: lead }); value.runtime.session = {userId:value.runtime.userId,revision:"story-session",expiresAt:4102444800,user:{id:value.runtime.userId}}; value.runtime.apiClient = network.client; return value.owner; });
+ const [owner] = useState(() => { const value = createBrowserPlanningState({ initialData: { ...emptyPlanningShellState, tasks }, initialWorkspace: "backlog", initialUserId: "backlog-user", initialHeaderData: emptyPlanningHeaderData, initialCurrentProfile: lead }); value.runtime.session = network.session; value.owner.internal.bindSession(network.session); value.runtime.apiClient = network.client; return value.owner; });
  useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
  const [showBacklog, setShowBacklog] = useState(true);
- return <main><button onClick={() => setShowBacklog(value => !value)}>Ansicht wechseln</button><h1>Backlog ordering</h1><button onClick={() => void owner.planning.refreshWorkspace("backlog")}>Start background read</button><p>Detail Alpha version: {owner.planning.taskDetail("a").task?.updatedAt}</p><p>Detail Alpha order: {owner.planning.taskDetail("a").task?.order}</p><p>Detail Beta order: {owner.planning.taskDetail("b").task?.order}</p>{showBacklog ? <BacklogOverview readMode="legacy" planningState={owner.planning} currentProfile={lead} updateTask={unexpectedTaskUpdate} onOpenTask={() => {}} onCreatePlanningItem={() => {}} /> : <p>Andere Planning-Ansicht</p>}</main>;
+ return <main><button onClick={() => setShowBacklog(value => !value)}>Ansicht wechseln</button><h1>Backlog ordering</h1><button onClick={() => void owner.planning.loadTaskDetail(scenario === "order-basis" ? "b" : "a")}>Start background read</button><p>Detail Alpha version: {owner.planning.taskDetail("a").task?.updatedAt}</p><p>Detail Alpha order: {owner.planning.taskDetail("a").task?.order}</p><p>Detail Beta version: {owner.planning.taskDetail("b").task?.updatedAt}</p><p>Detail Beta order: {owner.planning.taskDetail("b").task?.order}</p>{showBacklog ? <BacklogOverview planningState={owner.planning} currentProfile={lead} updateTask={unexpectedTaskUpdate} onOpenTask={() => {}} onCreatePlanningItem={() => {}} /> : <p>Andere Planning-Ansicht</p>}</main>;
 }
 const meta = { title: "Planning/Backlog/CoordinatedOrdering", component: Fixture } satisfies Meta<typeof Fixture>; export default meta; type Story = StoryObj<typeof meta>;
 async function openBetaRankMenu(canvasElement: HTMLElement) {
- const canvas = within(canvasElement); await waitFor(() => expect(canvas.queryByText("Du siehst nur einen Teil des Backlogs.")).not.toBeInTheDocument()); await userEvent.click(canvas.getByText("Deliverable-Rangfolge")); await userEvent.click(canvas.getAllByRole("button", { name: "Backlog-Aktionen für Deliverable Beta" })[0]); return canvas;
+ const canvas = within(canvasElement); await canvas.findByText("Deliverable-Rangfolge"); await userEvent.click(canvas.getByText("Deliverable-Rangfolge")); await userEvent.click(canvas.getAllByRole("button", { name: "Backlog-Aktionen für Deliverable Beta" })[0]); return canvas;
 }
 export const PendingRankSurvivesNavigationAndAcceptsActualRows: Story = { args: { scenario: "order-delayed" }, play: async ({ canvasElement }) => {
- const canvas = await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getByText("Detail Beta order: 10")).toBeVisible(); await expect(canvas.getByText("Rangfolge wird gespeichert …")).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); controls.get("order-delayed")!.completeMove(); await waitFor(() => expect(canvas.getByText("Detail Alpha order: 20")).toBeVisible()); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); await expect(canvas.queryByText("Rangfolge wird gespeichert …")).not.toBeInTheDocument(); expect(controls.get("order-delayed")!.writes()).toBe(1);
+ const canvas = await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getByText("Detail Beta order: 20")).toBeVisible(); await expect(canvas.getByText("Rangfolge wird gespeichert …")).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); controls.get("order-delayed")!.completeMove(); await waitFor(() => expect(canvas.getByText("Detail Alpha order: 20")).toBeVisible()); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); await expect(canvas.queryByText("Rangfolge wird gespeichert …")).not.toBeInTheDocument(); expect(controls.get("order-delayed")!.writes()).toBe(1);
 } };
 export const RankConfirmationRejectsOlderWorkspaceResponse: Story = { args: { scenario: "order-success" }, play: async ({ canvasElement }) => {
- const canvas = within(canvasElement); await waitFor(() => expect(canvas.queryByText("Du siehst nur einen Teil des Backlogs.")).not.toBeInTheDocument()); await userEvent.click(canvas.getByRole("button", { name: "Start background read" })); await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getByText("2 Positionen gespeichert.")).toBeVisible(); controls.get("order-success")!.completeRead(); await expect(canvas.getByText("Detail Alpha order: 20")).toBeVisible(); await expect(canvas.getByText("Detail Beta order: 10")).toBeVisible(); expect(controls.get("order-success")!.writes()).toBe(1);
+ const canvas = within(canvasElement); await canvas.findByText("Deliverable-Rangfolge"); await userEvent.click(canvas.getByRole("button", { name: "Start background read" })); await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getByText("2 Positionen gespeichert.")).toBeVisible(); controls.get("order-success")!.completeRead(); await expect(canvas.getByText("Detail Alpha order: 20")).toBeVisible(); await expect(canvas.getByText("Detail Beta order: 10")).toBeVisible(); expect(controls.get("order-success")!.writes()).toBe(1);
 } };
-export const RankMenuKeepsOriginalTargetVersion: Story = { args: { scenario: "order-basis" }, play: async ({ canvasElement }) => {
- const canvas = within(canvasElement); await waitFor(() => expect(canvas.queryByText("Du siehst nur einen Teil des Backlogs.")).not.toBeInTheDocument()); await userEvent.click(canvas.getByRole("button", { name: "Start background read" })); await openBetaRankMenu(canvasElement); controls.get("order-basis")!.completeRead(); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getAllByText(/Quelle oder Ziel wurde zwischenzeitlich geändert/)[0]).toBeVisible(); expect(controls.get("order-basis")!.writes()).toBe(0);
- await userEvent.click(canvas.getByRole("button", { name: "Reihenfolge prüfen" })); controls.get("order-basis")!.completeRead(); await waitFor(() => expect(canvas.getByRole("button", { name: "Erneut verschieben" })).toBeVisible()); await expect(canvas.getByRole("list", { name: "Aktuelle Reihenfolge der betroffenen Aufgaben" })).toHaveTextContent("Deliverable AlphaDeliverable Beta"); await userEvent.click(canvas.getByRole("button", { name: "Erneut verschieben" })); await expect(canvas.getByText("Detail Beta order: 10")).toBeVisible(); expect(controls.get("order-basis")!.writes()).toBe(1);
+export const RankMenuRejectsAnOutdatedSource: Story = { args: { scenario: "order-basis" }, play: async ({ canvasElement }) => {
+ const canvas = within(canvasElement); await canvas.findByText("Deliverable-Rangfolge"); await userEvent.click(canvas.getByRole("button", { name: "Start background read" })); await openBetaRankMenu(canvasElement); controls.get("order-basis")!.completeRead(); await canvas.findByText("Detail Beta version: 2026-11-01T12:00:01Z");
+ await expect(within(document.body).queryByRole("menuitem", { name: "Ganz nach oben" })).not.toBeInTheDocument();
+ expect(controls.get("order-basis")!.writes()).toBe(0);
 } };
 export const UnknownRankSurvivesNavigationAndChecksWithoutReplay: Story = { args: { scenario: "order-unknown" }, play: async ({ canvasElement }) => {
  const canvas = await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getAllByText("Bestätigung verloren")[0]).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); await expect(canvas.getByText(/Verschiebung: Deliverable Beta vor Deliverable Alpha/)).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Reihenfolge prüfen" })); controls.get("order-unknown")!.completeRead(); await expect(canvas.getByText("Bestätigung verloren")).toBeVisible(); expect(controls.get("order-unknown")!.writes()).toBe(1);
@@ -66,11 +90,13 @@ export const PartialRankReceiptRemainsUnconfirmed: Story = { args: { scenario: "
 } };
 
 
-export const RankDragKeepsDisplayedSourceAndTargetBasis: Story = { globals: { viewport: { value: "rankDesktop" } }, parameters: { viewport: { options: { rankDesktop: { name: "Desktop rank drag", styles: { width: "1440px", height: "900px" } } } } }, args: { scenario: "order-drag-basis" }, play: async ({ canvasElement }) => {
- const canvas = within(canvasElement); await waitFor(() => expect(canvas.queryByText("Du siehst nur einen Teil des Backlogs.")).not.toBeInTheDocument()); await userEvent.click(canvas.getByText("Deliverable-Rangfolge")); await userEvent.click(canvas.getByRole("button", { name: "Start background read" }));
+export const RankDragStopsWhenTheDisplayedTargetChanges: Story = { globals: { viewport: { value: "rankDesktop" } }, parameters: { viewport: { options: { rankDesktop: { name: "Desktop rank drag", styles: { width: "1440px", height: "900px" } } } } }, args: { scenario: "order-drag-basis" }, play: async ({ canvasElement }) => {
+ const canvas = within(canvasElement); await canvas.findByText("Deliverable-Rangfolge"); await userEvent.click(canvas.getByText("Deliverable-Rangfolge")); await userEvent.click(canvas.getByRole("button", { name: "Start background read" }));
  const source = canvas.getAllByRole("button", { name: "Backlog-Aktionen für Deliverable Beta" })[0]; await expect(source).toHaveAttribute("draggable", "true"); const dataTransfer = new DataTransfer(); source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer })); expect(dataTransfer.getData("text/plain")).toBe("b"); await waitFor(() => expect(source.closest("tr")).toHaveClass("opacity-55")); controls.get("order-drag-basis")!.completeRead();
- await waitFor(() => expect(canvas.getByText("Detail Alpha version: foreign-r2")).toBeVisible()); const rank = within(canvasElement.querySelector('[data-tour-id="backlog-rank-table"]') as HTMLElement); const target = rank.getAllByText("Deliverable Alpha").map(element => element.closest("tr")).find(Boolean)!; const bounds = target.getBoundingClientRect(); target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer, clientY: bounds.top + 1 })); target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer, clientY: bounds.top + 1 })); source.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer }));
- await waitFor(() => expect(canvas.getAllByText(/Quelle oder Ziel wurde zwischenzeitlich geändert/)[0]).toBeVisible()); expect(controls.get("order-drag-basis")!.writes()).toBe(0);
+ await waitFor(() => expect(canvas.getByText("Detail Alpha version: 2026-11-01T12:00:01Z")).toBeVisible());
+ await expect(source).not.toBeInTheDocument();
+ source.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer }));
+ expect(controls.get("order-drag-basis")!.writes()).toBe(0);
 } };
 
 const childAreaParent = taskDetailStoryTask({ id:"selected-backlog-initiative",title:"Ausgewählte Backlog-Initiative",taskType:"initiative",parentTaskId:"",approvalStatus:"approved",updatedAt:"2026-11-01T12:00:00Z" });
@@ -85,6 +111,7 @@ function IndependentBacklogChildrenStory() {
   const source=[childAreaParent,childAreaPreview],data={...emptyPlanningShellState,tasks:source,profiles:[profile]};
   const initial:BacklogModel={revision:"backlog-selected-source",items:source,people:[profile],coverage:{items:"partial",people:"complete",strategies:"complete",raci:"complete",links:"complete"}};
   const deadline=Date.now()+60_000,userId="backlog-child-user";
+  const page = backlogStoryReads(userId, profile, initial);
   let fail=()=>{},resolve=()=>{};
   const omitted:(keyof Task)[]=["description","problemStatement","intendedOutcome","scopeConstraints","acceptanceCriteria","note","strategy","raciAssignments","evidenceLinks","linkedPullRequests","githubIssueSyncError","decisionNote","dependsOn","evidenceLink","assignee","owner","createdBy"];
   const compact=(task:Task)=>{const row={...task,detailAvailability:"summary" as const};omitted.forEach(field=>{delete row[field];});return row;};
@@ -93,7 +120,7 @@ function IndependentBacklogChildrenStory() {
   let childReads=0;
   const client:BrowserApiClient={async requestJson<T>(input:Parameters<BrowserApiClient["requestJson"]>[0]){
     const url=new URL(String(input),"http://localhost:3000");
-    if(url.pathname==="/api/backlog-data")return{response:new Response(null),body:{model:initial} as T};
+    if(url.pathname==="/api/backlog-data") return page.response(input) as BrowserApiJsonResult<T>;
     if(url.pathname===`/api/tasks/${childAreaParent.id}/detail-data`&&url.searchParams.get("area")==="children"){
       setRequests(++childReads);
       return new Promise<BrowserApiJsonResult<T>>(done=>{fail=()=>done({response:new Response(null,{status:503}),body:{error:"Synthetic child read unavailable"} as T});resolve=()=>done(childResponse() as BrowserApiJsonResult<T>);});
@@ -101,13 +128,13 @@ function IndependentBacklogChildrenStory() {
     throw new Error("Unexpected Backlog child demand");
   },requestForm:async()=>{throw new Error("Unexpected form");},requestBlob:async()=>{throw new Error("Unexpected blob");}};
   const browser=createBrowserPlanningState({initialData:data,initialWorkspace:"backlog",initialUserId:userId,initialHeaderData:emptyPlanningHeaderData,initialCurrentProfile:profile});
-  browser.runtime.session={userId,revision:"backlog-child-session",expiresAt:deadline/1000,user:{id:userId}};browser.runtime.apiClient=client;
+  browser.runtime.session=page.session;browser.owner.internal.bindSession(page.session);browser.runtime.apiClient=client;
   return{browser,fail:()=>fail(),resolve:()=>resolve()};
  });
  useEffect(()=>()=>bundle.browser.owner.internal.dispose(),[bundle]);
  useSyncExternalStore(bundle.browser.owner.planning.subscribe,bundle.browser.owner.internal.getSnapshot,bundle.browser.owner.internal.getSnapshot);
  childAreaControls.set("independent",bundle);
- return <><output aria-label="Backlog child requests">{requests}</output><BacklogOverview readMode="legacy" planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={unexpectedTaskUpdate} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></>;
+ return <><output aria-label="Backlog child requests">{requests}</output><BacklogOverview planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={unexpectedTaskUpdate} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></>;
 }
 export const OpenBacklogGroupLoadsChildrenIndependentlyAndRetriesWithoutLosingItsParent:Story={
  render:()=> <IndependentBacklogChildrenStory/>,
@@ -125,8 +152,8 @@ export const OpenBacklogGroupLoadsChildrenIndependentlyAndRetriesWithoutLosingIt
   await userEvent.click(area.getByRole("button",{name:"Erneut laden"}));
   await waitFor(()=>expect(canvas.getByLabelText("Backlog child requests")).toHaveTextContent("2"));
   childAreaControls.get("independent")!.resolve();
-  await expect(await area.findByRole("link",{name:childAreaOffPage.title})).toBeVisible();
-  await expect(area.getByRole("progressbar",{name:"1 von 3 Deliverables erledigt"})).toBeVisible();
+  await expect(await area.findByRole("progressbar",{name:"1 von 3 Deliverables erledigt"})).toBeVisible();
+  await expect(area.queryByRole("link",{name:childAreaOffPage.title})).not.toBeInTheDocument();
   await expect(area.getByRole("link",{name:childAreaPreview.title})).toBeVisible();
   await expect(area.queryByRole("link",{name:childAreaCompleted.title})).not.toBeInTheDocument();
  },
@@ -192,7 +219,7 @@ function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = fals
  scopedBacklogChecks.set("selected",bundle);
  return <main><output aria-label="Ausgewählte Backlog-Abfragen">{requests.selected}</output><output aria-label="Backlog-Filterabfragen">{requests.controls}</output>
   <output aria-label="Vollständige Parent-Kinderabfragen">{requests.children}</output><output aria-label="Sprintbasis-Abfragen">{requests.sprints}</output><output aria-label="Unbegrenzte Backlog-Abfragen">{requests.legacy}</output>
-  <BacklogOverview {...{readMode:"selected" as const}} planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={unexpectedTaskUpdate} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
+  <BacklogOverview planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={unexpectedTaskUpdate} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
 }
 export const SelectedBacklogSearchUsesScopedRowsAndIndependentControls: Story = {
  render: () => <SelectedBacklogScopeStory parentRollups />,
@@ -260,7 +287,7 @@ function SelectedInitiativeBacklogStory({ stalePage = false }: { stalePage?: boo
  useEffect(()=>{const disconnect=bundle.lifetime.connect();return()=>{disconnect();bundle.browser.owner.internal.dispose();};},[bundle]);
  useSyncExternalStore(bundle.browser.owner.planning.subscribe,bundle.browser.owner.internal.getSnapshot,bundle.browser.owner.internal.getSnapshot);
  return <main><output aria-label="Ausgewählte Initiative-Abfragen">{counts.selected}</output><output aria-label="Unbegrenzte Initiative-Abfragen">{counts.legacy}</output>
-  <BacklogOverview readMode="selected" planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={unexpectedTaskUpdate} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
+  <BacklogOverview planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={unexpectedTaskUpdate} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
 }
 
 export const SelectedInitiativeBacklogTraversesCompactPagesWithoutLosingCompletedMembership:Story={

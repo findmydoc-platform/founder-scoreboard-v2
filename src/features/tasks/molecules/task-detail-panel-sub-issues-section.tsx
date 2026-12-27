@@ -132,5 +132,3 @@ export function TaskDetailPanelChildrenSection({
     </section>
   );
 }
-
-export const TaskDetailPanelSubIssuesSection = TaskDetailPanelChildrenSection;

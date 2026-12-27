@@ -1,1 +1,0 @@
-export { seedData } from "./data";

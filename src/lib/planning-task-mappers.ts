@@ -167,12 +167,3 @@ export function mapTaskRow(row: TaskRowForMapping, profiles: TaskProfileLookup, 
     trashRevision: Number(row.trash_revision || 0),
   };
 }
-
-export function mapTask(
-  row: DbTask,
-  profiles: Profile[],
-  taskLinks: DbTaskLink[] = [],
-  options: Omit<MapTaskRowOptions, "taskLinks"> = {},
-): Task {
-  return mapTaskRow(row, profiles, { taskLinks, ...options });
-}

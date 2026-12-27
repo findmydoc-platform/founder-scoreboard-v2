@@ -1,6 +1,6 @@
 import { authorizeCredentialAction } from "./credentials";
 import { canDeliverNotificationInGoogleChat, notificationTypeLabel } from "./notification-catalog";
-import type { NotificationEvent, Profile } from "./types";
+import type { NotificationEvent } from "./types";
 
 export type GoogleChatDeliveryEvent = Pick<NotificationEvent, "id" | "type" | "title" | "body" | "entityType" | "entityId" | "createdAt"> & {
   actorName?: string;
@@ -13,14 +13,6 @@ export type GoogleChatDigestEvent = GoogleChatDeliveryEvent & {
 
 export async function googleChatDeliveryStatus() {
   return authorizeCredentialAction({ credential: { kind: "google-chat-configuration" }, action: "google-chat.status" });
-}
-
-export async function hasGoogleChatWebhook() { return (await googleChatDeliveryStatus()).webhookConfigured; }
-export async function hasGoogleChatApiCredentials() { return (await googleChatDeliveryStatus()).apiConfigured; }
-export async function isGoogleChatDeliveryEnabled() { return (await googleChatDeliveryStatus()).deliveryEnabled; }
-
-export function googleChatTarget(profile?: Pick<Profile, "googleChatDmSpace" | "googleChatUserId"> | null) {
-  return profile?.googleChatDmSpace || profile?.googleChatUserId || "founder-scoreboard-space";
 }
 
 export function isGoogleChatDmSpace(target: string) {
@@ -110,10 +102,4 @@ export async function sendGoogleChatWebhook(event: GoogleChatDeliveryEvent) {
   if (!canDeliverNotificationInGoogleChat(event.type, event.entityType) || event.type === "google_chat.test") return;
   const authorized = await authorizeCredentialAction({ credential: { kind: "google-chat-webhook" }, action: "google-chat.webhook.deliver" });
   await authorized.chat.send({ text: formatGoogleChatMessage(event) });
-}
-
-export async function sendGoogleChatDigest(events: GoogleChatDigestEvent[], appUrl: string) {
-  if (!events.length || events.some(event => !canDeliverNotificationInGoogleChat(event.type, event.entityType) || event.type === "google_chat.test")) return;
-  const authorized = await authorizeCredentialAction({ credential: { kind: "google-chat-webhook" }, action: "google-chat.webhook.deliver" });
-  await authorized.chat.send(formatGoogleChatDigestCard(events, appUrl));
 }

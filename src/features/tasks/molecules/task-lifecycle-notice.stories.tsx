@@ -4,7 +4,6 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import type { PlanningTaskLifecycleView } from "@/features/planning/model/planning-task-lifecycle";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
-import { PlanningTrashActionDialog } from "@/features/planning/molecules/planning-trash-action-dialog";
 import { taskDetailStoryTask } from "./task-detail-story-fixtures";
 import { TaskLifecycleNotice } from "./task-lifecycle-notice";
 
@@ -13,7 +12,6 @@ const other = taskDetailStoryTask({ id: "other", title: "Unabhängige Aufgabe", 
 function WithdrawalStory() {
   const [writes, setWrites] = useState(0);
   const [reads, setReads] = useState(0);
-  const [withdrawal, setWithdrawal] = useState(false);
   const [owner] = useState(() => createPlanningState({ userId: "story", initialData: { ...emptyPlanningShellState, tasks: [root, other] }, adapter: {
     readWorkspace: async () => ({ data: emptyPlanningShellState }), saveTask: async () => ({ task: other }),
     removeTask: async () => { setWrites(count => count + 1); throw new Error("Antwort verloren"); },
@@ -23,18 +21,7 @@ function WithdrawalStory() {
   return <main className="p-4">
     <output aria-label="Removal writes">{writes}</output><output aria-label="Removal checks">{reads}</output>
     <p aria-label="Active tasks">{data.tasks.map(task => task.title).join(", ")}</p>
-    {data.tasks.some(task => task.id === root.id) && <button onClick={() => setWithdrawal(true)}>Initiative zurückziehen</button>}
-    {withdrawal && <PlanningTrashActionDialog
-      action="withdraw"
-      entityLabel="Initiative"
-      itemTitle={root.title}
-      pending={false}
-      onClose={() => setWithdrawal(false)}
-      onConfirm={reason => {
-        setWithdrawal(false);
-        void owner.planning.withdrawTask(root, reason);
-      }}
-    />}
+    {data.tasks.some(task => task.id === root.id) && <button onClick={() => void owner.planning.withdrawTask(root, "Nicht mehr benötigt")}>Initiative zurückziehen</button>}
     {owner.planning.taskLifecycle().map(operation => <TaskLifecycleNotice key={operation.id} operation={operation} onCheck={id => owner.planning.checkTaskLifecycle(id)} />)}
   </main>;
 }
@@ -45,10 +32,6 @@ export const WithdrawalResponseLost: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Initiative zurückziehen" }));
-    const dialog = within(await within(document.body).findByRole("dialog", { name: "In den Papierkorb verschieben" }));
-    await expect(dialog.getByRole("button", { name: "Zurückziehen" })).toBeDisabled();
-    await userEvent.type(dialog.getByRole("textbox", { name: "Begründung" }), "Nicht mehr benötigt");
-    await userEvent.click(dialog.getByRole("button", { name: "Zurückziehen" }));
     await expect(await canvas.findByText("Zurückziehen unklar")).toBeVisible();
     await expect(canvas.getByLabelText("Active tasks")).toHaveTextContent("Unabhängige Aufgabe");
     await expect(canvas.getByLabelText("Active tasks")).not.toHaveTextContent("Offener Vorschlag");
@@ -63,19 +46,19 @@ export const WithdrawalResponseLost: Story = {
 
 const blockedOperations: PlanningTaskLifecycleView[] = [
   { id: "create", taskId: "new", kind: "create", phase: "blocked", submitted: { creationRequestId: "create", taskType: "deliverable", title: "Neue Aufgabe", description: "Kontext", parentTaskId: "", ownerId: "" }, error: "", checkStatus: "not-checked" },
-  ...(["delete_epic", "withdraw", "reject"] as const).map(kind => ({ id: kind, taskId: root.id, kind, phase: "blocked" as const, submitted: { task: root, reason: "Nicht mehr benötigt" }, error: "", checkStatus: "not-checked" as const })),
+  ...(["withdraw", "reject"] as const).map(kind => ({ id: kind, taskId: root.id, kind, phase: "blocked" as const, submitted: { task: root, reason: "Nicht mehr benötigt" }, error: "", checkStatus: "not-checked" as const })),
 ];
 const checkBlocked = fn(async () => ({ outcome: "unconfirmed" as const, readStatus: "current" as const }));
 export const BlockedActionsNameTheirOperation: Story = {
   render: () => <div>{blockedOperations.map(operation => <TaskLifecycleNotice key={operation.id} operation={operation} onCheck={checkBlocked} />)}</div>,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    for (const heading of ["Aufgabe noch nicht erstellt", "Noch nicht gelöscht", "Noch nicht zurückgezogen", "Noch nicht abgelehnt"]) {
+    for (const heading of ["Aufgabe noch nicht erstellt", "Noch nicht zurückgezogen", "Noch nicht abgelehnt"]) {
       const notice = within(canvas.getByRole("heading", { name: heading }).closest('[role="status"]') as HTMLElement);
       await expect(notice.getByText("Zuerst muss eine frühere Änderung geprüft werden. Deine Eingaben bleiben erhalten.")).toBeVisible();
       await userEvent.click(notice.getByRole("button", { name: "Ergebnis prüfen" }));
     }
-    await expect(checkBlocked).toHaveBeenCalledTimes(4);
+    await expect(checkBlocked).toHaveBeenCalledTimes(blockedOperations.length);
     await expect(canvas.queryByText(/Die Erstellung wurde/)).not.toBeInTheDocument();
   },
 };

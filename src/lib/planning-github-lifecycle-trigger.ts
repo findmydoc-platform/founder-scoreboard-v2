@@ -13,25 +13,6 @@ export type PlanningGitHubLifecycleTriggerInput = {
 
 const OUTSTANDING_LIFECYCLE_STATUSES = ["pending", "retry_scheduled", "processing", "failed"];
 
-export async function loadOutstandingPlanningGitHubLifecycleTaskIds(
-  supabase: SupabaseClient,
-  rootType: TrashRootType,
-  rootId: string,
-) {
-  const { data, error } = await supabase
-    .from("planning_github_lifecycle_outbox")
-    .select("task_id")
-    .eq("root_type", rootType)
-    .eq("root_id", rootId)
-    .in("status", OUTSTANDING_LIFECYCLE_STATUSES);
-  return {
-    taskIds: error
-      ? []
-      : [...new Set((data || []).map((row: { task_id?: string | null }) => row.task_id?.trim() || "").filter(Boolean))],
-    error: error?.message || "",
-  };
-}
-
 export async function attemptPlanningGitHubLifecycleDrain(input: PlanningGitHubLifecycleTriggerInput) {
   try {
     const taskIds = [...new Set(input.taskIds.map((taskId) => taskId.trim()).filter(Boolean))];

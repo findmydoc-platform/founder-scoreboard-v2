@@ -27,10 +27,8 @@ type OrphanGroupView = {
 type PlanningBacklogTreeProps = {
   orphanGroups?: Record<import("../model/backlog-selection").BacklogOrphanSection, OrphanGroupView>;
   childOwner?: PlanningState;
-  parentMembershipCompleteIds?: readonly string[];
   parentProgressById?: import("../model/backlog-selection").BacklogSelection["parentProgressById"];
   collectionCoverage?: "complete" | "partial";
-  independentMembership?: boolean;
   canCreate: boolean;
   data: Task[];
   level: BacklogPlanningLevel;
@@ -257,16 +255,15 @@ function Group({
   );
 }
 
-function ParentGroup({ owner, parent, parentProgress, membershipComplete, collectionCoverage, independentMembership, tasks, rollupTasks, itemType, title, groupId, collapsed, onToggle, renderRow }: {
-  membershipComplete?: boolean;
+function ParentGroup({ owner, parent, parentProgress, collectionCoverage, tasks, rollupTasks, itemType, title, groupId, collapsed, onToggle, renderRow }: {
   parentProgress?: import("../model/backlog-selection").BacklogParentProgress;
-  owner?: PlanningState; parent?: Task; collectionCoverage?: "complete" | "partial"; independentMembership: boolean;
+  owner?: PlanningState; parent?: Task; collectionCoverage?: "complete" | "partial";
   tasks: Task[]; rollupTasks: Task[]; itemType: GroupItemType; title: string; groupId: string; collapsed: boolean; onToggle: () => void;
   renderRow: (task: Task) => ReactNode;
 }) {
   const lease = useRef<AbortController | null>(null);
   const parentId = parent?.id;
-  const independent = Boolean(owner && parentId && collectionCoverage === "partial" && (independentMembership ? !membershipComplete : !parentProgress));
+  const independent = Boolean(owner && parentId && collectionCoverage === "partial" && !parentProgress);
   useEffect(() => {
     if (!owner || !parentId || !independent || collapsed) return;
     const controller = new AbortController(); lease.current = controller;
@@ -276,8 +273,7 @@ function ParentGroup({ owner, parent, parentProgress, membershipComplete, collec
   const detail = parentId ? owner?.taskDetail(parentId) : undefined;
   const currentChildren = detail?.childrenReadStatus === "current" && ["complete", "complete-empty"].includes(detail.childrenCoverage);
   const forbidden = detail?.childrenReadStatus === "forbidden";
-  const displayed = forbidden ? [] : independent && currentChildren && independentMembership
-    ? detail.children.filter(child => child.taskType === itemType && (itemType !== "deliverable" || child.placement === "backlog" && normalizeStatus(child.status) !== "Erledigt" || tasks.some(task => task.id === child.id))) : tasks;
+  const displayed = forbidden ? [] : tasks;
   const progress = owner && collectionCoverage !== "complete" ? parentProgress || detail?.childProgress || null : undefined;
   const failed = detail?.childrenReadStatus === "unavailable" || detail?.childrenReadStatus === "stale";
   const retry = () => { if (owner && parentId && lease.current) void owner.loadTaskDetail(parentId, { area: "children", signal: lease.current.signal }); };
@@ -293,10 +289,8 @@ function ParentGroup({ owner, parent, parentProgress, membershipComplete, collec
 export function PlanningBacklogTree({
   childOwner,
   parentProgressById,
-  parentMembershipCompleteIds,
   orphanGroups,
   collectionCoverage,
-  independentMembership = false,
   canCreate,
   data,
   level,
@@ -359,7 +353,7 @@ export function PlanningBacklogTree({
   const visibleOrphanInitiatives = orphanInitiatives.filter(visibleAtCurrentLevel);
   const visibleOrphanDeliverables = orphanDeliverables.filter(visibleAtCurrentLevel);
   const group = (groupId: string, itemType: GroupItemType, title: string, tasks: Task[], rollupTasks = tasks, parent?: Task) => (
-    <ParentGroup owner={childOwner} parent={parent} membershipComplete={parent ? parentMembershipCompleteIds?.includes(parent.id) : false} parentProgress={parent ? parentProgressById?.[parent.id] : undefined} collectionCoverage={collectionCoverage} independentMembership={independentMembership} tasks={tasks} renderRow={task => row(task)}
+    <ParentGroup owner={childOwner} parent={parent} parentProgress={parent ? parentProgressById?.[parent.id] : undefined} collectionCoverage={collectionCoverage} tasks={tasks} renderRow={task => row(task)}
       key={groupId}
       collapsed={collapsedGroups.has(groupId)}
       groupId={groupId}

@@ -84,9 +84,3 @@ export function sortFmdTools(tools: FmdTool[]) {
 export function sortFmdToolsByName(tools: FmdTool[]) {
   return [...tools].sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
-
-export function curatedFmdToolLinks(tools: FmdTool[]) {
-  return sortFmdToolsByName(tools)
-    .filter((tool) => tool.isCurated && Boolean(tool.url))
-    .slice(0, maxCuratedFmdToolLinks);
-}

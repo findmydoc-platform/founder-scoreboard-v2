@@ -1,4 +1,4 @@
-export const PLATFORM_ROLES = ["ceo", "founder", "deputy", "viewer"] as const;
+const PLATFORM_ROLES = ["ceo", "founder", "deputy", "viewer"] as const;
 export const PLANNING_SCOPES = [
   "read:planning-context",
   "write:planning-items:create",
@@ -9,7 +9,7 @@ export const PLANNING_SCOPES = [
 
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
 export type PlanningScope = (typeof PLANNING_SCOPES)[number];
-export type TokenId = string;
+type TokenId = string;
 
 export type ActorContext = Readonly<{
   profileId: string;
@@ -27,10 +27,6 @@ export type ActorContext = Readonly<{
 
 export function hasOperationalCorrection(actor: ActorContext) {
   return actor.credential.kind === "session" && actor.capabilities?.operationalCorrection === true;
-}
-
-export function isOperationalActor(actor: ActorContext) {
-  return actor.platformRole === "ceo" || actor.platformRole === "deputy" || hasOperationalCorrection(actor);
 }
 
 export function isPlatformRole(value: unknown): value is PlatformRole {

@@ -18,7 +18,6 @@ export type TaskActionResult =
 export type TaskUpdateOptions = { editor: import("@/features/planning/model/planning-state").PlanningTaskEditor; resave?: boolean };
 
 export type TaskUpdateCommand = (task: Task, patch: Partial<Task>, options?: TaskUpdateOptions) => Promise<TaskUpdateResult>;
-export type TaskUpdateHandler = (task: Task, patch: Partial<Task>, options?: TaskUpdateOptions) => void | Promise<TaskUpdateResult>;
 
 export type TaskMutationCommandContext = PlanningCommandContext & {
   closeTaskPanel: () => void;

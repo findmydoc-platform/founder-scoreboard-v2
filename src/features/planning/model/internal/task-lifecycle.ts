@@ -5,11 +5,11 @@ import type { PlanningTaskCreationInput, PlanningTaskCreationConfirmation, Plann
 type LifecycleAdapter = {
   removalBlocked?: (task:Task) => boolean;
   createTask?: (input: PlanningTaskCreationInput) => Promise<PlanningTaskCreationConfirmation>;
-  removeTask?: (task: Task, action: "withdraw" | "reject" | "delete_epic", reason: string) => Promise<PlanningTaskRemovalConfirmation>;
+  removeTask?: (task: Task, action: "withdraw" | "reject", reason: string) => Promise<PlanningTaskRemovalConfirmation>;
   checkCreation(): Promise<PlanningTaskSaveCheck["readStatus"]>;
   checkRemoval(taskId: string): Promise<PlanningTaskSaveCheck["readStatus"]>;
   current(): PlanningShellState;
-  acceptRemoval(ids: ReadonlySet<string>, action: "withdraw" | "reject" | "delete_epic", rootId: string): void;
+  acceptRemoval(ids: ReadonlySet<string>, action: "withdraw" | "reject", rootId: string): void;
   capture(): number;
   acceptCreation(result: PlanningTaskCreationConfirmation, started: number, relatedBasis?: { id: string; updatedAt?: string }): void;
   generation(): number;
@@ -125,7 +125,7 @@ export function createTaskLifecycle(adapter: LifecycleAdapter) {
       const remaining = withoutTasks(data, subtreeIds(data, new Set(removing.values())));
       return temporary.size ? { ...remaining, tasks: [...remaining.tasks, ...[...temporary.values()].filter(task => !isRemoved(task))] } : remaining;
     },
-    async removeTask(task: Task, action: "withdraw" | "reject" | "delete_epic", reason: string): Promise<PlanningTaskRemovalResult> {
+    async removeTask(task: Task, action: "withdraw" | "reject", reason: string): Promise<PlanningTaskRemovalResult> {
       if (!adapter.isActive()) return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt.", status: 409 };
       if (action === "withdraw" && task.taskType !== "initiative") return { ok: false, kind: "rejected", status: 409, error: "Nur Initiativen können zurückgezogen werden." };
       if (!adapter.removeTask) return { ok: false, kind: "rejected", error: "Entfernen ist nicht verfügbar." };

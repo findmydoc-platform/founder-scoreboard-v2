@@ -1,4 +1,4 @@
-import type { FmdTool, FounderEvent, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, Task, TaskActivityPayload, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation } from "./types";
+import type { FmdTool, FounderEvent, NotificationDelivery, NotificationEvent, NotificationPreference, PlanningFilterPreferences, Profile, ProfileFeatureTourAcknowledgement, Task, TaskActivityPayload, TaskBlocker, TaskComment, TaskExternalComment, TaskRelation } from "./types";
 
 export type DbProfile = {
   id: string;
@@ -146,17 +146,6 @@ export type DbPlanningItemRaciAssignment = {
   sort_order: number;
 };
 
-export type DbAuditEntry = {
-  id: number;
-  entity_type: string;
-  entity_id: string;
-  action: string;
-  actor_profile_id: string | null;
-  created_at: string;
-  before_data: Record<string, unknown> | null;
-  after_data: Record<string, unknown> | null;
-};
-
 export type DbTaskAuditActivity = {
   id: number;
   task_id: string;
@@ -217,18 +206,6 @@ export type DbTaskRelation = {
   note: string | null;
   created_by: string | null;
   created_at: string;
-};
-
-export type DbTaskFocusItem = {
-  id: number;
-  profile_id: string | null;
-  task_id: string;
-  focus_date: string;
-  position: number;
-  next_step: string | null;
-  status: TaskFocusItem["status"];
-  created_at: string;
-  updated_at: string;
 };
 
 export type DbNotificationEvent = {

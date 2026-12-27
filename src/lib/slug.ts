@@ -22,10 +22,6 @@ export function slugify(value: string | null | undefined, options: SlugifyOption
   return options.maxLength ? normalized.slice(0, options.maxLength) : normalized;
 }
 
-export function normalizeLookup(value: string | null | undefined) {
-  return (value || "").trim().toLowerCase();
-}
-
 export function compactAlphanumeric(value: string | null | undefined) {
   return normalizeAscii(value || "").replace(/[^a-z0-9]/g, "");
 }

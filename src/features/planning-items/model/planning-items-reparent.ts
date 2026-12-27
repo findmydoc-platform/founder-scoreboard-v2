@@ -288,11 +288,6 @@ export function planningReparentTaskFromResult(result: Extract<PlanningResult, {
   return record(result.changes.find((change) => change.field === "reparentedItem")?.after) as Task | null;
 }
 
-export function planningReparentTasksFromResult(result: Extract<PlanningResult, { ok: true }>) {
-  const change = result.changes.find((candidate) => candidate.field === "reparentedItem");
-  return { before: record(change?.before) as Task | null, after: record(change?.after) as Task | null };
-}
-
 export function planningReparentError(error: PlanningError, route: ReparentRoute) {
   if (error.code === "notFound") return { message: route === "initiative" ? "Initiative wurde nicht gefunden." : "Aufgabe wurde nicht gefunden.", status: 404 };
   if (error.code === "forbidden") {

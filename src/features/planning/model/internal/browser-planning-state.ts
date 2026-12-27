@@ -400,12 +400,6 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         return { task: body.task, relation: body.relation, relatedTask: body.relatedTask, approvalError: body.code === "task_created_approval_failed" ? body.error || "Die Aufgabe wurde erstellt. Die Freigabe ist fehlgeschlagen." : undefined };
       },
       async removeTask(task, action, reason) {
-        if (action === "delete_epic") {
-          const { response, body } = await planningApi.deleteEpicRequest(ownedApiClient, task.id, { expectedUpdatedAt: task.updatedAt || "" });
-          if (!response.ok) throw Object.assign(new Error(body && "error" in body && body.error || "Meilenstein konnte nicht gelöscht werden."), { status: response.status });
-          if (!body || !("task" in body) || body.task?.id !== task.id || body.task.taskType !== "epic") throw new Error("Das Löschen ist noch nicht bestätigt.");
-          return { affectedTaskIds: [body.task.id] };
-        }
         if (action === "withdraw") {
           const { response, body } = await taskApi.withdrawTaskRequest(ownedApiClient, task.id, requireInitiativeRevision(task), reason);
           if (!response.ok) throw Object.assign(new Error(body?.error || "Initiative konnte nicht zurückgezogen werden."), { status: response.status, code: body?.code });

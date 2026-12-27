@@ -8,11 +8,10 @@ import { displaySubmittedValue, taskSubmittedValues, type TaskInputLabels } from
 export function TaskLifecycleNotice({ operation, onCheck, labels }: { operation: PlanningTaskLifecycleView; onCheck: (id: string) => Promise<PlanningTaskSaveCheck>; labels?: TaskInputLabels }) {
   if (!["unconfirmed", "blocked", "partiallyConfirmed"].includes(operation.phase)) return null;
   const partial = operation.phase === "partiallyConfirmed";
-  const blockedHeadings = { create: "Aufgabe noch nicht erstellt", delete_epic: "Noch nicht gelöscht", withdraw: "Noch nicht zurückgezogen", reject: "Noch nicht abgelehnt" };
-  const unknownHeadings = { create: "Erstellung unklar", delete_epic: "Löschung unklar", withdraw: "Zurückziehen unklar", reject: "Ablehnung unklar" };
+  const blockedHeadings = { create: "Aufgabe noch nicht erstellt", withdraw: "Noch nicht zurückgezogen", reject: "Noch nicht abgelehnt" };
+  const unknownHeadings = { create: "Erstellung unklar", withdraw: "Zurückziehen unklar", reject: "Ablehnung unklar" };
   const unknownMessages = {
     create: "Ob die Aufgabe erstellt wurde, ist noch unklar.",
-    delete_epic: "Ob der Meilenstein gelöscht wurde, ist noch unklar.",
     withdraw: "Ob die Aufgabe zurückgezogen wurde, ist noch unklar.",
     reject: "Ob der Vorschlag abgelehnt wurde, ist noch unklar.",
   };

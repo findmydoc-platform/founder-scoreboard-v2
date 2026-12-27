@@ -36,12 +36,3 @@ export function validateApprovalDecision(payload: ApprovalDecisionPayload) {
     note: note.note,
   };
 }
-
-export function approvalTransactionError(error: { code?: string; message?: string }, entityLabel: string) {
-  if (error.code === "P0001") return apiError(`${entityLabel} wurde zwischenzeitlich entschieden. Bitte neu laden.`, 409);
-  if (error.code === "P0002") return apiError(`${entityLabel} wurde nicht gefunden.`, 404);
-  if (error.code === "P0003") return apiError(error.message || `${entityLabel} kann in diesem Zustand nicht entschieden werden.`, 409);
-  if (error.code === "P0006") return apiError(error.message || "Keine Berechtigung für diese Freigabeentscheidung.", 403);
-  if (error.code === "22023") return apiError(error.message || "Freigabeentscheidung ist ungültig.", 400);
-  return apiError(error.message || "Freigabeentscheidung konnte nicht gespeichert werden.", 500);
-}

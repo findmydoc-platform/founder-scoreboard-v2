@@ -8,10 +8,6 @@ import { normalizeGitHubRepository, requireAllowedGitHubRepository, splitGitHubR
 
 export { GitHubApiError } from "./github-http";
 
-export function hasGitHubSyncEnv() {
-  return true;
-}
-
 export function githubRepoSlug(repository?: string | null) {
   return requireAllowedGitHubRepository(repository);
 }

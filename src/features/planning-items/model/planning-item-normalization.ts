@@ -1,18 +1,7 @@
-import { codepointLength, contentLengthError } from "@/lib/github-issue-content";
+import { contentLengthError } from "@/lib/github-issue-content";
 import { planningCriteria } from "./planning-item-content";
 import { cleanText } from "@/lib/api-input";
-import { normalizeLookup, slugify } from "@/lib/slug";
-import {
-  PLANNING_ITEM_FIELD_RULES,
-  TEAM_PLANNING_TASK_STATUSES,
-  type PlanningItemFieldKey,
-} from "@/features/planning-items/model/planning-items-contract";
-
-export type IntakeLookupProfile = {
-  id: string;
-  name: string;
-  githubLogin?: string;
-};
+import { TEAM_PLANNING_TASK_STATUSES } from "@/features/planning-items/model/planning-items-contract";
 
 const priorities = new Set(["P0", "P1", "P2", "P3", "P4"]);
 const taskStatuses = new Set<string>(TEAM_PLANNING_TASK_STATUSES);
@@ -45,39 +34,6 @@ export function intakeStringList(value: unknown, maxLength = 120) {
   return Array.isArray(value)
     ? [...new Set(value.map((entry) => intakeText(entry, maxLength)).filter(Boolean))]
     : [];
-}
-
-export function validatePlanningItemField(key: PlanningItemFieldKey, value: unknown) {
-  const rule = PLANNING_ITEM_FIELD_RULES[key];
-  if (value === undefined) return "required" in rule && rule.required ? "ist erforderlich" : "";
-
-  if (rule.kind === "string") {
-    if (typeof value !== "string") return "muss Text sein";
-    if ("minLength" in rule && codepointLength(value.trim()) < rule.minLength) return `muss mindestens ${rule.minLength} Zeichen enthalten`;
-    if (codepointLength(value) > rule.maxLength) return `darf höchstens ${rule.maxLength} Zeichen enthalten`;
-    return "";
-  }
-  if (rule.kind === "string-or-string-array") {
-    if (typeof value === "string") return codepointLength(value) <= rule.maxLength ? "" : `darf höchstens ${rule.maxLength} Zeichen enthalten`;
-    if (Array.isArray(value) && value.every((item) => typeof item === "string")) return "";
-    return "muss Text oder eine Liste aus Texten sein";
-  }
-  if (rule.kind === "string-array") {
-    return Array.isArray(value) && value.every((item) => typeof item === "string")
-      ? ""
-      : "muss eine Liste aus Texten sein";
-  }
-  if (rule.kind === "enum") {
-    return typeof value === "string" && (rule.values as readonly string[]).includes(value)
-      ? ""
-      : `muss einer der Werte ${rule.values.join(", ")} sein`;
-  }
-  if (rule.kind === "date") {
-    return typeof value === "string" && value.length > 0 && intakeDate(value) === value
-      ? ""
-      : "muss ein gültiges Datum im Format YYYY-MM-DD sein";
-  }
-
 }
 
 export type StrictPatchNormalization<T> =
@@ -151,15 +107,4 @@ export function normalizePatchStringList(value: unknown, required = false): Stri
   const entries = [...new Set(value.map((entry) => cleanText(entry, 120)).filter(Boolean))];
   if (required && !entries.length) return { ok: false, error: "darf nicht leer sein" };
   return { ok: true, value: entries };
-}
-
-export function intakeProfileByValue<T extends IntakeLookupProfile>(profiles: T[], value: string) {
-  const normalized = normalizeLookup(value);
-  const slug = slugify(value);
-  return profiles.find((profile) => (
-    normalizeLookup(profile.id) === normalized
-    || normalizeLookup(profile.name) === normalized
-    || normalizeLookup(profile.githubLogin || "") === normalized
-    || normalizeLookup(profile.id) === slug
-  )) || null;
 }

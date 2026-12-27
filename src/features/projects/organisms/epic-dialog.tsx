@@ -3,34 +3,28 @@
 import { validatePlanningFields } from "@/features/planning-items/model/planning-item-content";
 import { codepointLength } from "@/lib/github-issue-content";
 
+import { TaskLifecycleNotice } from "@/features/tasks/molecules/task-lifecycle-notice";
+import type { TaskStatus } from "@/lib/types";
 import { X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { PlanningState } from "@/features/planning/model/planning-state";
-import { HierarchyEditNotice } from "../molecules/hierarchy-edit-notice";
-import type { EpicStatus } from "@/features/projects/model/epic-contract";
 import { CustomDatePicker } from "@/shared/atoms/custom-date-picker";
 import { CustomSelect } from "@/shared/atoms/custom-select";
 import { UiButton, UiField, UiTextArea, UiTextInput } from "@/shared/atoms/ui-primitives";
 import { useModalDialog } from "@/shared/hooks/use-modal-dialog";
 
-import type { EpicDraft } from "@/features/projects/model/hierarchy-state";
-
 const statusOptions = [
-  { value: "planned", label: "Geplant" },
-  { value: "active", label: "Aktiv" },
-  { value: "done", label: "Erledigt" },
+  { value: "Offen", label: "Geplant" },
+  { value: "In Arbeit", label: "Aktiv" },
+  { value: "Erledigt", label: "Erledigt" },
 ];
 
 export function EpicDialog({
-  defaults,
   onClose,
-  onSave,
   planningState,
 }: {
-  defaults: Partial<EpicDraft>;
   onClose: () => void;
-  onSave?: (draft: EpicDraft) => Promise<void>;
-  planningState?: PlanningState;
+  planningState: PlanningState;
 }) {
   const titleId = useId();
   const descriptionId = useId();
@@ -38,35 +32,25 @@ export function EpicDialog({
   const targetDateLabelId = useId();
   const statusLabelId = useId();
   const errorRef = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<EpicDraft>({
-    id: defaults.id,
-    creationRequestId: defaults.creationRequestId || crypto.randomUUID(),
-    title: defaults.title || "",
-    description: defaults.description || "",
-    targetDate: defaults.targetDate || "",
-    status: defaults.status || "planned",
-    expectedUpdatedAt: defaults.expectedUpdatedAt,
-  });
-  const [editor] = useState(() => planningState?.beginEpicEdit(draft));
-  const [, render] = useState(0);
-  const editorView = editor?.view();
-  const saveBlocked = Boolean(editorView && ["saving", "unconfirmed", "blocked", "conflict", "partiallyConfirmed", "ended"].includes(editorView.phase));
+  const [draft, setDraft] = useState({ title: "", description: "", targetDate: "", status: "Offen" as TaskStatus });
+  const [requestId] = useState(() => crypto.randomUUID());
+  const [create] = useState(() => planningState.beginEpicCreation(requestId));
+  const operation = planningState.taskLifecycle().find(item => item.kind === "create" && item.id === requestId);
+  const saveBlocked = Boolean(operation && operation.phase !== "rejected");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [titleTouched, setTitleTouched] = useState(false);
   const dialogRef = useModalDialog<HTMLDivElement>({ open: true, onClose, closeDisabled: pending });
   const titleLength = codepointLength(draft.title.trim());
   const canSave = titleLength >= 3;
-  const editing = Boolean(draft.id);
-  const heading = editing ? "Meilenstein bearbeiten" : "Neuer Meilenstein";
   const titleError = titleTouched && titleLength < 3
     ? titleLength === 0
       ? "Bitte einen Titel eingeben."
       : "Der Titel benötigt mindestens 3 Zeichen."
     : "";
 
-  const submit = async (resave = false) => {
-    if (!canSave || pending || saveBlocked && !resave) {
+  const submit = async () => {
+    if (!canSave || pending || saveBlocked) {
       if (!canSave) {
         setTitleTouched(true);
         dialogRef.current?.querySelector<HTMLInputElement>("[data-autofocus]")?.focus();
@@ -78,16 +62,14 @@ export function EpicDialog({
     setPending(true);
     setError("");
     try {
-      if (editor) {
-        const result = await (resave ? editor.resave(draft) : editor.save(draft));
-        if (result.ok) { editor.close(); onClose(); }
-        else setError(result.error);
-        setPending(false); render(value => value + 1);
-      } else await onSave?.(draft);
+      const result = await create(draft);
+      if (result.ok) onClose();
+      else setError(result.error);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Der Meilenstein konnte nicht gespeichert werden.");
-      setPending(false);
       requestAnimationFrame(() => errorRef.current?.focus());
+    } finally {
+      setPending(false);
     }
   };
 
@@ -110,11 +92,11 @@ export function EpicDialog({
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6 sm:py-5">
           <div className="min-w-0">
             <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-blue-700">
-              {editing ? "Item bearbeiten" : "Item erstellen"} · Epic / Meilenstein
+              Item erstellen · Epic / Meilenstein
             </div>
-            <h2 id={titleId} className="mt-1.5 text-xl font-semibold tracking-tight text-slate-950">{heading}</h2>
+            <h2 id={titleId} className="mt-1.5 text-xl font-semibold tracking-tight text-slate-950">Neuer Meilenstein</h2>
             <p id={descriptionId} className="mt-1 text-sm leading-5 text-slate-500">
-              {editing ? "Ziel, Status und Termin des Meilensteins pflegen." : "Gemeinsames Ziel und verbindlichen Termin festlegen."}
+              Gemeinsames Ziel und verbindlichen Termin festlegen.
             </p>
           </div>
           <UiButton
@@ -136,8 +118,8 @@ export function EpicDialog({
           }}
         >
           <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto overscroll-contain px-5 py-5 [scrollbar-gutter:stable] sm:px-6">
-            {editor && editorView ? <HierarchyEditNotice view={editorView} onCheck={() => { void editor.checkOutcome().then(() => render(value => value + 1)); }} onRefresh={() => { void editor.refreshConflict().then(() => render(value => value + 1)); }} onResave={() => { void submit(true); }} /> : null}
-            {error && !["unconfirmed", "blocked"].includes(editorView?.phase || "") && (
+            {operation && <TaskLifecycleNotice operation={operation} onCheck={id => planningState.checkTaskLifecycle(id)} />}
+            {error && !saveBlocked && (
               <div
                 ref={errorRef}
                 role="alert"
@@ -199,7 +181,7 @@ export function EpicDialog({
                 <CustomSelect
                   value={draft.status}
                   disabled={pending}
-                  onChange={(status) => setDraft((current) => ({ ...current, status: status as EpicStatus }))}
+                  onChange={(status) => setDraft((current) => ({ ...current, status: status as TaskStatus }))}
                   aria-labelledby={statusLabelId}
                   className="h-11 text-sm"
                   options={statusOptions}
@@ -213,7 +195,7 @@ export function EpicDialog({
           <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
             <UiButton className="w-full sm:w-auto" size="lg" disabled={pending} onClick={onClose}>Abbrechen</UiButton>
             <UiButton className="w-full sm:w-auto" size="lg" type="submit" variant="primary" disabled={pending || saveBlocked || !canSave}>
-              {pending ? (editing ? "Speichert …" : "Erstellt …") : (editing ? "Speichern" : "Meilenstein erstellen")}
+              {pending ? "Erstellt …" : "Meilenstein erstellen"}
             </UiButton>
           </footer>
         </form>

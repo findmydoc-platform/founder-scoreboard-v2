@@ -47,7 +47,7 @@ export function isVisibleNotification(type: string, entityType: string) {
 }
 
 export type NotificationType = keyof typeof notificationCatalog;
-export type NotificationLifecycleClass = (typeof notificationCatalog)[NotificationType]["lifecycle"];
+
 export type NotificationBadgeTone = (typeof notificationCatalog)[NotificationType]["tone"] | "slate";
 
 export type NotificationPayloadInput = {

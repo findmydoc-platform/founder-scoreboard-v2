@@ -237,10 +237,6 @@ export function decideGitHubIssuePlanningChange({
     return { kind: "reconcile", reason: "projection_only_label" };
   }
 
-  if (delivery.action === "field_added" || delivery.action === "field_removed") {
-    return { kind: "reconcile", reason: "issue_field_requires_project_snapshot" };
-  }
-
   return { kind: "reconcile", reason: "managed_issue_action_not_supported" };
 }
 
@@ -283,7 +279,6 @@ export function decideGitHubProjectPlanningChange({
   project: GitHubPlanningProjectSnapshot;
   task: GitHubPlanningTaskSnapshot;
 }): GitHubPlanningChangeDecision {
-  if (delivery.action === "reordered") return { kind: "ignored", reason: "unowned_change" };
   if (delivery.action !== "edited") {
     return { kind: "reconcile", reason: "project_membership_is_founderops_owned" };
   }

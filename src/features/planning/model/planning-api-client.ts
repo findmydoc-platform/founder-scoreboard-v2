@@ -1,11 +1,9 @@
 "use client";
 
 import type { BrowserApiClient } from "@/lib/browser-api-client";
-import type { AuthenticatedProfile, FmdTool, FounderEvent, NotificationPreference, PlanningHeaderData, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference, Task, TaskFocusItem } from "@/lib/types";
-import type { EpicNotEmptyError, EpicDeleteRequest } from "@/features/projects/model/epic-contract";
+import type { AuthenticatedProfile, FmdTool, FounderEvent, NotificationPreference, PlanningHeaderData, Profile, ProfileFeatureTourAcknowledgement, ProfileUiPreference } from "@/lib/types";
 import type { FmdToolDraft, FmdToolMetadataDraft, FmdToolPreviewImageUpload } from "@/features/tools/model/fmd-tools";
 import type { PlanningHeaderSlotKey } from "@/lib/planning-header-data";
-import type { PlanningTaskRevision } from "@/features/planning/model/planning-revision";
 import type { PlanningWorkspaceModel } from "@/features/planning-items/model/planning-workspace-model";
 import type { SupportingWorkspace, SupportingWorkspaceModel } from "@/features/planning/model/supporting-planning-shell-projection";
 
@@ -34,10 +32,6 @@ export function requestSupportingWorkspaceData(apiClient: BrowserApiClient, work
   }>(`/api/${workspace}-data${options?.independentHeader ? "?header=independent" : ""}`);
 }
 
-export function requestPlanningShellStateRevision(apiClient: BrowserApiClient) {
-  return apiClient.requestJson<{ error?: string; revision?: PlanningTaskRevision }>("/api/planning-revision");
-}
-
 export async function requestPlanningHeaderData(apiClient: BrowserApiClient, slots?: readonly PlanningHeaderSlotKey[], options: { signal?: AbortSignal } = {}) {
   const query = slots?.length ? `?slots=${encodeURIComponent(slots.join(","))}` : "";
   const controller = new AbortController();
@@ -58,34 +52,6 @@ export async function requestPlanningHeaderData(apiClient: BrowserApiClient, slo
     clearTimeout(timeout);
     signal.removeEventListener("abort", onAbort);
   }
-}
-
-export function deleteEpicRequest(apiClient: BrowserApiClient, epicId: string, payload: EpicDeleteRequest) {
-  return apiClient.requestJson<{ task?: Partial<Task> & { id: string } } | EpicNotEmptyError | { error?: string; code?: string }>(
-    `/api/tasks/${encodeURIComponent(epicId)}`,
-    { method: "DELETE", json: payload },
-  );
-}
-
-export function restoreInitiativeRequest(apiClient: BrowserApiClient, initiativeId: string, expectedTrashRevision: number) {
-  return apiClient.requestJson<{ error?: string; affectedTaskIds?: string[]; trashRevision?: number; eventIds?: Array<string | number> }>(`/api/tasks/${initiativeId}/restore`, {
-    method: "POST",
-    json: { expectedTrashRevision },
-  });
-}
-
-export function saveFocusItemRequest(apiClient: BrowserApiClient, payload: unknown) {
-  return apiClient.requestJson<{ error?: string; focusItem?: TaskFocusItem }>("/api/focus", {
-    method: "POST",
-    json: payload,
-  });
-}
-
-export function deleteFocusItemRequest(apiClient: BrowserApiClient, focusItemId: number) {
-  return apiClient.requestJson<{ error?: string }>(`/api/focus?id=${encodeURIComponent(String(focusItemId))}`, {
-    method: "DELETE",
-    jsonContentType: false,
-  });
 }
 
 export function updateProfileRequest(apiClient: BrowserApiClient, profileId: string, payload: unknown) {

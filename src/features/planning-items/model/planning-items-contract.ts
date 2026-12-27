@@ -1,55 +1,22 @@
-import { DELIVERABLE_PLACEMENTS, DELIVERABLE_STATUSES, STRATEGIC_PLANNING_STATUSES, SUB_ISSUE_STATUSES } from "./planning-item-domain";
+import { PLANNING_SCOPES } from "./actor-context";
+import { DELIVERABLE_STATUSES, PLANNING_ITEM_KINDS, STRATEGIC_PLANNING_STATUSES } from "./planning-item-domain";
 import type { ContentLengthError } from "@/lib/github-issue-content";
-import { PLANNING_LONG_TEXT_LIMIT } from "./planning-content-limits";
 export const TEAM_PLANNING_ITEMS_MAX_BATCH_SIZE = 30;
 export const TEAM_PLANNING_ITEMS_MAX_ACTIVE_TOKENS = 3;
 export const TEAM_PLANNING_ITEMS_TOKEN_HISTORY_LIMIT = 20;
 export const TEAM_PLANNING_ITEMS_TOKEN_TTL_DAYS = 90;
 export const FOUNDEROPS_PLANNING_PROJECT_ID = "findmydoc-founder-execution";
 
-export const TEAM_PLANNING_ITEM_TYPES = ["epic", "initiative", "deliverable", "sub_issue"] as const;
+export const TEAM_PLANNING_ITEM_TYPES = PLANNING_ITEM_KINDS;
 export const TEAM_PLANNING_ITEM_GENERIC_TASK_TYPES = ["deliverable", "sub_issue"] as const;
 export const TEAM_PLANNING_STRATEGIC_STATUSES = STRATEGIC_PLANNING_STATUSES;
 export const TEAM_PLANNING_TASK_STATUSES = DELIVERABLE_STATUSES;
-export const TEAM_PLANNING_SUB_ISSUE_STATUSES = SUB_ISSUE_STATUSES;
-export const TEAM_PLANNING_ITEM_SCOPES = [
-  "read:planning-context",
-  "write:planning-items:create",
-  "write:planning-items:update",
-  "write:planning-items:delete-empty",
-  "write:planning-items:github-sync",
-] as const;
+
+export const TEAM_PLANNING_ITEM_SCOPES = PLANNING_SCOPES;
 export const TEAM_PLANNING_ITEM_GITHUB_SYNC_MODES = ["async", "wait"] as const;
 export const TEAM_PLANNING_ITEMS_FORBIDDEN_WRITES = [
   "approval",
 ] as const;
-
-export const PLANNING_ITEM_FIELD_RULES = {
-  title: { kind: "string", required: true, minLength: 3, maxLength: 240 },
-  description: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
-  problemStatement: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
-  intendedOutcome: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
-  scopeConstraints: { kind: "string", maxLength: PLANNING_LONG_TEXT_LIMIT },
-  acceptanceCriteria: { kind: "string-or-string-array", maxLength: PLANNING_LONG_TEXT_LIMIT },
-  taskType: { kind: "enum", values: TEAM_PLANNING_ITEM_TYPES },
-  parentTaskId: { kind: "string", maxLength: 120 },
-  assignee: { kind: "string", maxLength: 120 },
-  owner: { kind: "string", maxLength: 120 },
-  ownerId: { kind: "string", maxLength: 120 },
-  accountableProfileId: { kind: "string", maxLength: 120 },
-  responsibleProfileIds: { kind: "string-array", maxLength: 120 },
-  consultedProfileIds: { kind: "string-array", maxLength: 120 },
-  informedProfileIds: { kind: "string-array", maxLength: 120 },
-  priority: { kind: "enum", values: ["P0", "P1", "P2", "P3", "P4"] },
-  status: { kind: "enum", values: TEAM_PLANNING_STRATEGIC_STATUSES },
-  placement: { kind: "enum", values: DELIVERABLE_PLACEMENTS },
-  targetDate: { kind: "date" },
-  workstream: { kind: "string", maxLength: 120 },
-  fixedDate: { kind: "date" },
-  githubRepo: { kind: "string", maxLength: 120 },
-  evidenceLink: { kind: "string", maxLength: 2_048 },
-  evidenceLinks: { kind: "string-array", maxLength: 2_048 },
-} as const;
 
 export const TEAM_PLANNING_ITEM_CREATE_FIELDS = [
   "itemType",
@@ -100,17 +67,10 @@ export const TEAM_PLANNING_ITEM_PATCH_FIELDS = [
 
 export type TeamPlanningItemScope = (typeof TEAM_PLANNING_ITEM_SCOPES)[number];
 export type TeamPlanningItemType = (typeof TEAM_PLANNING_ITEM_TYPES)[number];
-export type TeamPlanningItemGenericTaskType = (typeof TEAM_PLANNING_ITEM_GENERIC_TASK_TYPES)[number];
-export type PlanningItemFieldKey = keyof typeof PLANNING_ITEM_FIELD_RULES;
+
 export type TeamPlanningItemPatchField = (typeof TEAM_PLANNING_ITEM_PATCH_FIELDS)[number];
 export type TeamPlanningItemGitHubSyncMode =
   (typeof TEAM_PLANNING_ITEM_GITHUB_SYNC_MODES)[number];
-
-export function normalizeTeamPlanningItemType(value: unknown): TeamPlanningItemType | null {
-  return TEAM_PLANNING_ITEM_TYPES.includes(value as TeamPlanningItemType)
-    ? value as TeamPlanningItemType
-    : null;
-}
 
 export function isStrategicPlanningItemType(value: TeamPlanningItemType) {
   return value === "epic" || value === "initiative";

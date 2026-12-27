@@ -32,11 +32,6 @@ export async function loadCachedHeaderCalendarEvents(): Promise<HeaderDataSlot<H
   } catch { return sharedHeaderCacheError([], "Kalenderdaten konnten nicht geladen werden."); }
 }
 
-export const sharedPlanningHeaderSlotLoaders = {
-  quickLinks: loadCachedHeaderQuickLinks,
-  calendarEvents: loadCachedHeaderCalendarEvents,
-};
-
 export function invalidateSharedPlanningHeaderCache(slot: SharedPlanningHeaderCacheSlot) {
   revalidateTag(sharedHeaderCacheTags[slot], { expire: 0 });
 }
