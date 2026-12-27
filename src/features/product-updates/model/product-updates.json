@@ -1,8 +1,8 @@
 [
   {
     "id": "2026-12-24-kanban",
-    "releasedAt": "2026-12-24",
-    "expiresAt": "2027-01-23",
+    "releasedAt": "2026-12-27",
+    "expiresAt": "2027-01-26",
     "featureTourId": "kanban-placement-v1",
     "title": "Dein Kanban-Board",
     "summary": "Zum Abschließen genügt ein Nachweis am Deliverable oder an einem direkten Sub-Issue. FounderOps hält den Link und seine Herkunft im Verlauf fest.",

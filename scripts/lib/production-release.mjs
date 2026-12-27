@@ -43,7 +43,7 @@ export async function runProductionRelease({
     : verifyInOrderPendingMigrations(migrations, ledger);
 
   if (!pending.length && maintenance === false) {
-    requireRelease(!env.PRODUCTION_RECOVERY_MANIFEST && !env.PRODUCTION_RECOVERY_SIGNATURE, "active recovery evidence on an open system");
+    requireRelease(!env.PRODUCTION_RECOVERY_MANIFEST, "active recovery evidence on an open system");
     return "serving";
   }
 

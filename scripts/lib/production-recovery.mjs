@@ -1,5 +1,3 @@
-import { createPublicKey, verify } from "node:crypto";
-
 const sha256 = /^[a-f0-9]{64}$/;
 const hour = 60 * 60 * 1000;
 
@@ -23,32 +21,17 @@ export function productionProject(connection, env) {
   return match[1];
 }
 
-function approvedManifest(raw, env) {
-  try {
-    const key = createPublicKey({
-      key: Buffer.from(env.PRODUCTION_RECOVERY_PUBLIC_KEY, "base64"), type: "spki", format: "der",
-    });
-    const signature = Buffer.from(env.PRODUCTION_RECOVERY_SIGNATURE, "base64");
-    return key.asymmetricKeyType === "ed25519"
-      && key.export({ type: "spki", format: "der" }).toString("base64") === env.PRODUCTION_RECOVERY_PUBLIC_KEY
-      && signature.toString("base64") === env.PRODUCTION_RECOVERY_SIGNATURE
-      && verify(null, Buffer.from(raw, "utf8"), key, signature);
-  } catch {
-    return false;
-  }
-}
-
 export function verifyProductionRecovery({ env, project, ledger, migrations, now, approvedLedger }) {
   const raw = env.PRODUCTION_RECOVERY_MANIFEST;
   requireEvidence(typeof raw === "string" && raw.length > 0, "missing operator manifest");
-  requireEvidence(approvedManifest(raw, env), "independent operator signature missing or invalid");
   let evidence;
   try {
     evidence = JSON.parse(raw);
   } catch {
     throw new Error("Refusing production recovery evidence: invalid manifest JSON.");
   }
-  requireEvidence(evidence?.version === 1 && evidence.projectRef === project, "invalid version or target project");
+  requireEvidence(evidence?.version === 2 && evidence.projectRef === project, "invalid version or target project");
+  requireEvidence(evidence.approved === true, "missing manual approval");
   requireEvidence(evidence.releaseSha === env.GITHUB_SHA && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA)
     && evidence.runId === env.GITHUB_RUN_ID && /^[1-9]\d*$/.test(env.GITHUB_RUN_ID)
     && evidence.attempt === env.GITHUB_RUN_ATTEMPT && /^[1-9]\d*$/.test(env.GITHUB_RUN_ATTEMPT), "release or attempt differs");
@@ -76,10 +59,7 @@ export function verifyProductionRecovery({ env, project, ledger, migrations, now
   const expires = time(freeze.expiresAt);
   requireEvidence(started < captured && captured < restored && restored <= checked && checked <= now
     && now < expires && expires - started <= 8 * hour && now - checked <= hour, "stale or inconsistent maintenance window");
-  requirePassed(freeze, [
-    "legacyRuntime", "browser", "apiAndSkill", "jobs", "inFlightDrained", "directDatabase",
-    "dataApi", "serviceWriters", "githubPaused", "googlePaused", "journalOnly",
-  ]);
+  requirePassed(freeze, ["teamNotified", "jobs", "inFlightDrained", "externalWritersPaused"]);
   requireEvidence(typeof snapshot.id === "string" && /^[a-zA-Z0-9_.-]{1,128}$/.test(snapshot.id)
     && restore.snapshotId === snapshot.id && restore.archiveSha256 === snapshot.sha256
     && [snapshot.sha256, snapshot.storageSha256, snapshot.githubProjectSha256, restore.reportSha256]

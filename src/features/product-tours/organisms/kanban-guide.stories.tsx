@@ -129,7 +129,7 @@ function KanbanGuide({ readOnly = false, empty = false, preview = false }) {
 const meta = {
   title: "Product updates/Kanban",
   component: KanbanGuide,
-  beforeEach: () => setAdvancingStoryDate("2026-12-24T12:00:00Z"),
+  beforeEach: () => setAdvancingStoryDate("2026-12-27T12:00:00Z"),
   parameters: { layout: "fullscreen", nextjs: { appDirectory: true, navigation: { pathname: "/backlog" } } },
 } satisfies Meta<typeof KanbanGuide>;
 export default meta;
