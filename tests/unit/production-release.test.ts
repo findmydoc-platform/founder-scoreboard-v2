@@ -244,3 +244,19 @@ describe("production deployment", () => {
     expect(runCli).toHaveBeenCalledTimes(2);
   });
 });
+
+it("requires a separate decision for each destructive migration in the exact recovery manifest", async () => {
+  const target = deployment();
+  const sql = "drop table public.retired_fixture;";
+  const sha256 = createHash("sha256").update(sql).digest("hex");
+  const pending = { file: migrations[2].file, sha256 };
+  const batch = [...migrations.slice(0, 2), { ...migrations[2], sql, sha256 }];
+  const release = (approvedDestructive?: boolean) => runProductionRelease({
+    ...target, migrations: batch, env: approve({ ...evidence, pending: [{ ...pending, approvedDestructive }] }),
+  });
+  await expect(release()).rejects.toThrow("destructive");
+  await expect(release(false)).rejects.toThrow("destructive");
+  expect(target.runCli).not.toHaveBeenCalled();
+  await expect(release(true)).resolves.toBe("maintenance");
+  expect(target.writes).toHaveLength(1);
+});

@@ -133,7 +133,6 @@ export const planningContributorWritePolicies = Object.freeze([
 ]);
 
 export const authenticatedDeniedTablePrivileges = Object.freeze([
-  ["founder_sprint_scores", Object.freeze(["INSERT", "UPDATE", "DELETE"])],
   ["tasks", Object.freeze(["INSERT", "UPDATE", "DELETE"])],
   ["task_links", Object.freeze(["INSERT", "UPDATE", "DELETE"])],
 ]);

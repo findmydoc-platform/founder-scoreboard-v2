@@ -40,9 +40,9 @@ it("accepts direct active Sub-Issue evidence for parent completion without copyi
     await client.query("savepoint completed");
     const result = await complete();
     expect(result.rows[0].result.task.status).toBe("Erledigt");
-    const parent = await client.query(`select evidence_link, review_evidence_exception_note
+    const parent = await client.query(`select evidence_link
       from public.tasks where id = 'evidence-parent'`);
-    expect(parent.rows).toEqual([{ evidence_link: null, review_evidence_exception_note: null }]);
+    expect(parent.rows).toEqual([{ evidence_link: null }]);
     const parentLinks = await client.query("select id from public.task_links where task_id = 'evidence-parent'");
     expect(parentLinks.rowCount).toBe(0);
 
@@ -65,21 +65,10 @@ it("accepts direct active Sub-Issue evidence for parent completion without copyi
     await client.query("select set_config('founderops.trash_lifecycle_write', 'off', true)");
     expect(await evidencePresent()).toBe(false);
     expect(await captureDatabaseError(client, complete)).toMatchObject({ code: "P0017" });
-    await client.query(`update public.tasks set review_evidence_exception_note = 'Accepted in meeting',
-      review_evidence_exception_confirmed_at = now()
-      where id = 'evidence-parent'`);
-    const exception = await client.query(`select review_evidence_exception_note,
-      review_evidence_exception_confirmed_at is not null as confirmed from public.tasks where id = 'evidence-parent'`);
-    expect(exception.rows).toEqual([{ review_evidence_exception_note: "Accepted in meeting", confirmed: true }]);
-    expect(await evidencePresent()).toBe(false);
-    expect(await captureDatabaseError(client, complete)).toMatchObject({ code: "P0017" });
     const privileges = await client.query(`select
-      has_function_privilege('service_role', 'public.has_valid_planning_review_evidence(text)', 'EXECUTE') as service,
       has_function_privilege('service_role', 'public.preview_planning_delivery_evidence(text,jsonb)', 'EXECUTE') as admitted,
       has_function_privilege('authenticated', 'public.preview_planning_delivery_evidence(text,jsonb)', 'EXECUTE') as user_preview,
-      has_function_privilege('anon', 'public.preview_planning_delivery_evidence(text,jsonb)', 'EXECUTE') as anonymous_preview,
-      has_function_privilege('authenticated', 'public.has_valid_planning_review_evidence(text)', 'EXECUTE') as authenticated,
-      has_function_privilege('anon', 'public.has_valid_planning_review_evidence(text)', 'EXECUTE') as anonymous`);
-    expect(privileges.rows).toEqual([{ service: false, authenticated: false, anonymous: false, admitted: true, user_preview: false, anonymous_preview: false }]);
+      has_function_privilege('anon', 'public.preview_planning_delivery_evidence(text,jsonb)', 'EXECUTE') as anonymous_preview`);
+    expect(privileges.rows).toEqual([{ admitted: true, user_preview: false, anonymous_preview: false }]);
   });
 }, 30_000);

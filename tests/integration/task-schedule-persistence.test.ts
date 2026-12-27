@@ -4,7 +4,7 @@ import {
   withIsolatedLocalDatabase,
 } from "./helpers/local-database";
 
-it("persists a fixed date only for deliverables and rejects legacy schedule fields", async () => {
+it("persists a fixed date only for deliverables", async () => {
   await withIsolatedLocalDatabase(async (client) => {
     await client.query(`
       insert into public.projects (id, name)
@@ -17,19 +17,19 @@ it("persists a fixed date only for deliverables and rejects legacy schedule fiel
     await client.query(`
       insert into public.tasks (
         id, project_id, title, status, priority, task_type, approval_status,
-        score_relevant, github_issue_sync_status
+        github_issue_sync_status
       ) values (
         'integration-schedule-initiative', 'integration-schedule-project', 'Initiative',
-        'Offen', 'P2', 'initiative', 'approved', false, 'not_applicable'
+        'Offen', 'P2', 'initiative', 'approved', 'not_applicable'
       )
     `);
     await client.query(`
       insert into public.tasks (
         id, project_id, title, status, priority, task_type, approval_status,
-        score_relevant, github_repo, parent_task_id, fixed_date
+        github_repo, parent_task_id, fixed_date
       ) values (
         'integration-schedule-deliverable', 'integration-schedule-project', 'Deliverable',
-        'Offen', 'P2', 'deliverable', 'approved', false,
+        'Offen', 'P2', 'deliverable', 'approved',
         'findmydoc-platform/management', 'integration-schedule-initiative', '2026-09-12'
       )
     `);
@@ -44,26 +44,16 @@ it("persists a fixed date only for deliverables and rejects legacy schedule fiel
     const subIssueError = await captureDatabaseError(client, () => client.query(`
       insert into public.tasks (
         id, project_id, title, status, priority, task_type, approval_status,
-        score_relevant, github_repo, parent_task_id, fixed_date
+        github_repo, parent_task_id, fixed_date
       ) values (
         'integration-schedule-sub-issue', 'integration-schedule-project', 'Sub-Issue',
-        'Offen', 'P2', 'sub_issue', null, false,
+        'Offen', 'P2', 'sub_issue', null,
         'findmydoc-platform/management', 'integration-schedule-deliverable', '2026-09-13'
       )
     `));
     expect(subIssueError).toMatchObject({
       code: "23514",
       message: expect.stringMatching(/tasks_fixed_date_deliverable_check/),
-    });
-
-    const legacyFieldError = await captureDatabaseError(client, () => client.query(`
-      update public.tasks
-      set deadline = 'Sprint 9'
-      where id = 'integration-schedule-deliverable'
-    `));
-    expect(legacyFieldError).toMatchObject({
-      code: "23514",
-      message: expect.stringMatching(/tasks_legacy_schedule_empty_check/),
     });
   });
 }, 30_000);

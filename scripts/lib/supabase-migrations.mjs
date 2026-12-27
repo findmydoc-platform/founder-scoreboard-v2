@@ -8,8 +8,15 @@ export const productionBaseline = {
   sha256: "5a1d4c9aedf2db45385002451f4234271df63b243b6c0eb546861ad95333d85d",
 };
 
-export const approvedDestructiveDdlByMigration = new Map([
-  ["20260922134227_jit_administrator_access.sql", new Set(["drop column"])],
+const approvedDestructiveDdlByMigration = new Map([
+  ["20260922134227_jit_administrator_access.sql", {
+    sha256: "f2bd60fd1c8c608fe72561474bf16d0077f5ffc170402b89514d4ba23655c225",
+    operations: new Set(["drop column"]),
+  }],
+  ["20261227150956_remove_retired_planning_archives.sql", {
+    sha256: "b1646fb5259694d53dd7b1c5c9530a2c2ed227d6b9f69851af60a45fc4bf4a84",
+    operations: new Set(["drop table", "drop column"]),
+  }],
 ]);
 
 export const migrationFilePattern = /^(\d{14})_([a-z0-9_]+)\.sql$/;
@@ -47,7 +54,8 @@ export function findDestructiveDdl(sql) {
 }
 
 export function findUnapprovedDestructiveDdl(migration) {
-  const approvedOperations = approvedDestructiveDdlByMigration.get(migration.file) || new Set();
-  return findDestructiveDdl(migration.sql)
-    .filter((operation) => !approvedOperations.has(operation));
+  const approved = approvedDestructiveDdlByMigration.get(migration.file);
+  const detected = findDestructiveDdl(migration.sql);
+  if (!approved || approved.sha256 !== createHash("sha256").update(migration.sql).digest("hex")) return detected;
+  return detected.filter(operation => !approved.operations.has(operation));
 }

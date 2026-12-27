@@ -3,12 +3,10 @@ import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
 
 test("Backlog control counts use the complete Backlog placement independently of pages and filters", () => withPlanningCredentialDatabase(async f => {
-  const sprintId = `${f.prefix}-counts-sprint`;
-  await f.db.query("insert into public.sprints(id,project_id,name,status) values($1,'findmydoc-founder-execution','Synthetic counts Sprint','active')", [sprintId]);
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee,sprint_id,score_relevant)
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,sort_order,approval_status,owner,assignee,placement)
     select $1||'-count-item-'||n,'findmydoc-founder-execution','Count item '||n,'deliverable',$2,'Offen','P2',n,
-      case when n%3=1 then 'proposed' else 'approved' end,$3,$3,case when n%3=2 then $4 else null end,n%3=2 from generate_series(1,1008)n`,
-    [f.prefix, f.initiativeId, f.actors.founder.profileId, sprintId]);
+      case when n%3=1 then 'proposed' else 'approved' end,$3,$3,'backlog' from generate_series(1,1008)n`,
+    [f.prefix, f.initiativeId, f.actors.founder.profileId]);
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,approval_status,owner,placement)
     values($1,'findmydoc-founder-execution','Completed card on the Board','deliverable',$2,'Erledigt','P2','approved',$3,'board'),
       ($4,'findmydoc-founder-execution','Completed parked card','deliverable',$2,'Erledigt','P2','approved',$3,'backlog')`,

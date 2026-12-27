@@ -10,8 +10,7 @@ test("the actual selected API preserves saved personal defaults and discovers op
     await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,assignee,owner,workstream) values($1,'findmydoc-founder-execution',$2,'deliverable','board','Offen','P1','approved',$3,$4,$4,'Visible workstream')", [root, `${prefix} personal parent`, initiativeId, actors.other.profileId]);
     await db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,parent_task_id,owner) values($1,'findmydoc-founder-execution','Synthetic personal child','sub_issue','Offen','P0',$2,$3)", [child, root, actors.founder.profileId]);
     await db.query("insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,parent_task_id,owner) values($1,'findmydoc-founder-execution','Off-page Initiative','initiative','Offen','P2','approved',$2,$3)", [otherInitiative, epic, actors.other.profileId]);
-    await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Off-page Sprint','2030-01-01','2030-01-14')", [sprint]);
-    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,assignee,owner,workstream,sprint_id,score_relevant) values($1,'findmydoc-founder-execution',$2,'deliverable','board','Erledigt','P4','approved',$3,$4,$4,'Off-page workstream',$5,true)", [hidden, `${prefix} hidden completed`, otherInitiative, actors.other.profileId, sprint]);
+    await db.query("insert into public.tasks(id,project_id,title,task_type,placement,status,priority,approval_status,parent_task_id,assignee,owner,workstream) values($1,'findmydoc-founder-execution',$2,'deliverable','board','Erledigt','P4','approved',$3,$4,$4,'Off-page workstream')", [hidden, `${prefix} hidden completed`, otherInitiative, actors.other.profileId]);
     await db.query("insert into public.profile_ui_preferences(profile_id,default_workspace,default_task_view,planning_filters) values($1,'planning','board',$2)", [actors.founder.profileId, { ...DEFAULT_PLANNING_FILTERS, query: prefix, priority: "P1", quick: ["mine"] }]);
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
     const read = (scope: unknown) => GET(request("founder", `/api/planning-board-data?scope=${encodeURIComponent(JSON.stringify(scope))}`));
@@ -44,16 +43,14 @@ test("the actual selected API preserves saved personal defaults and discovers op
   });
 }, 120_000);
 
-test("an owner can move, edit, complete and reopen a migrated Deliverable without changing its Sprint history or evidence", async () => {
+test("an owner can move, edit, complete and reopen a Deliverable without losing evidence", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, actors, initiativeId, request }) => {
-    const id = `${prefix}-migrated`, sprint = `${prefix}-historical-sprint`;
+    const id = `${prefix}-migrated`;
     const evidence = "https://example.test/retained-proof";
-    await db.query(`insert into public.sprints(id,project_id,name,status,start_date,end_date)
-      values($1,'findmydoc-founder-execution','Historical Sprint','closed','2026-01-01','2026-01-14')`, [sprint]);
     await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,status,priority,
-        owner,assignee,approval_status,sprint_id,score_relevant,score_points,score_final,review_status,evidence_link)
+        owner,assignee,approval_status,evidence_link)
       values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'Erledigt','P2',
-        $3,$3,'approved',$4,true,10,true,'accepted',$5)`, [id, initiativeId, actors.founder.profileId, sprint, evidence]);
+        $3,$3,'approved',$4)`, [id, initiativeId, actors.founder.profileId, evidence]);
 
     const { PATCH } = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
     const { GET } = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
@@ -101,10 +98,8 @@ test("an owner can move, edit, complete and reopen a migrated Deliverable withou
     await save({ placement: "board" });
     expect(await detail()).toMatchObject({ title, placement: "board", status: "Offen" });
 
-    const history = await db.query(`select sprint_id,score_relevant,score_points,score_final,review_status,evidence_link
-      from public.tasks where id=$1`, [id]);
-    expect(history.rows).toEqual([{ sprint_id: sprint, score_relevant: true, score_points: 10, score_final: true,
-      review_status: "accepted", evidence_link: evidence }]);
+    const saved = await db.query("select evidence_link from public.tasks where id=$1", [id]);
+    expect(saved.rows).toEqual([{ evidence_link: evidence }]);
     const receipts = await db.query(`select after_data->'completionEvidence' as proof from public.audit_log
       where entity_id=$1 and action='planning_item.completed'`, [id]);
     expect(receipts.rows).toEqual([{ proof: { url: evidence, sourceTaskId: id, sourceKind: "deliverable" } }]);
@@ -137,8 +132,6 @@ test("selection continuations reject every contributing source change but do not
       expect((await select()).source_revision, sql).not.toBe(previous.source_revision);
     }
     const beforeComment = await select();
-    await db.query("insert into public.sprints(id,project_id,name) values($1,'findmydoc-founder-execution','Synthetic source Sprint')", [`${prefix}-sprint`]);
-    expect((await select(beforeComment.source_revision)).status).toBe("ready");
     await db.query("insert into public.task_comments(task_id,profile_id,comment,github_delivery_applicable) values($1,$2,'Synthetic separate discussion',false)", [root, actors.founder.profileId]);
     expect((await select(beforeComment.source_revision)).status).toBe("ready");
   });
