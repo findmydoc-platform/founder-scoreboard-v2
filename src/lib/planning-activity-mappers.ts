@@ -1,18 +1,5 @@
-import type { AuditEntry, TaskActivity, TaskBlocker, TaskComment, TaskExternalComment, TaskFocusItem, TaskRelation } from "./types";
-import type { DbAuditEntry, DbTaskAuditActivity, DbTaskBlocker, DbTaskComment, DbTaskExternalComment, DbTaskFocusItem, DbTaskRelation } from "./planning-row-types";
-
-export function mapAuditEntry(row: DbAuditEntry): AuditEntry {
-  return {
-    id: row.id,
-    entityType: row.entity_type,
-    entityId: row.entity_id,
-    action: row.action,
-    actorProfileId: row.actor_profile_id || "",
-    createdAt: row.created_at,
-    beforeData: row.before_data,
-    afterData: row.after_data,
-  };
-}
+import type { TaskActivity, TaskBlocker, TaskComment, TaskExternalComment, TaskRelation } from "./types";
+import type { DbTaskAuditActivity, DbTaskBlocker, DbTaskComment, DbTaskExternalComment, DbTaskRelation } from "./planning-row-types";
 
 export function mapTaskComment(row: DbTaskComment): TaskComment {
   const submission = Array.isArray(row.task_comment_submissions) ? row.task_comment_submissions[0] : row.task_comment_submissions;
@@ -87,19 +74,5 @@ export function mapTaskAuditActivity(row: DbTaskAuditActivity): TaskActivity {
     beforeData: null,
     afterData: row.payload ? payload : null,
     createdAt: row.created_at,
-  };
-}
-
-export function mapTaskFocusItem(row: DbTaskFocusItem): TaskFocusItem {
-  return {
-    id: row.id,
-    profileId: row.profile_id || "",
-    taskId: row.task_id,
-    focusDate: row.focus_date,
-    position: row.position,
-    nextStep: row.next_step || "",
-    status: row.status,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
   };
 }

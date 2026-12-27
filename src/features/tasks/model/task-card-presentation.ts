@@ -24,10 +24,6 @@ export function taskChildProgress(childItems: readonly Task[]) {
   };
 }
 
-export function groupSubIssuesByParent(tasks: Task[]) {
-  return groupDirectChildrenByParent(tasks, "sub_issue");
-}
-
 export function groupDirectChildrenByParent(tasks: Task[], childType?: Task["taskType"]) {
   return tasks.reduce<Map<string, Task[]>>((groups, task) => {
     if ((childType && task.taskType !== childType) || !task.parentTaskId) return groups;

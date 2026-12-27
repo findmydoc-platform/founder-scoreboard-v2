@@ -31,13 +31,13 @@ type NewPlanningItemBase<K extends PlanningItemKind> = Readonly<{
   ownerId: ProfileId | null;
 }>;
 
-export type NewEpic = NewPlanningItemBase<"epic"> & Readonly<{
+type NewEpic = NewPlanningItemBase<"epic"> & Readonly<{
   description: string;
   status: StrategicPlanningStatus;
   targetDate: string | null;
 }>;
 
-export type NewInitiative = NewPlanningItemBase<"initiative"> & Readonly<{
+type NewInitiative = NewPlanningItemBase<"initiative"> & Readonly<{
   description: string;
   status: StrategicPlanningStatus;
   parentId: PlanningItemId | null;
@@ -47,7 +47,7 @@ export type NewInitiative = NewPlanningItemBase<"initiative"> & Readonly<{
   targetDate: string | null;
 }>;
 
-export type NewDeliverable = NewPlanningItemBase<"deliverable"> & Readonly<{
+type NewDeliverable = NewPlanningItemBase<"deliverable"> & Readonly<{
   brief: PlanningBrief;
   status: DeliverableStatus;
   parentId: PlanningItemId | null;
@@ -58,7 +58,7 @@ export type NewDeliverable = NewPlanningItemBase<"deliverable"> & Readonly<{
   githubRepository: string;
 }>;
 
-export type NewSubIssue = NewPlanningItemBase<"sub_issue"> & Readonly<{
+type NewSubIssue = NewPlanningItemBase<"sub_issue"> & Readonly<{
   brief: PlanningBrief;
   status: SubIssueStatus;
   parentId: PlanningItemId;
@@ -73,7 +73,7 @@ export type CreateItems = Readonly<{
   items: readonly NewPlanningItem[];
 }>;
 
-export type EpicChanges = Readonly<{
+type EpicChanges = Readonly<{
   itemKind: "epic";
   title?: string;
   description?: string;
@@ -82,7 +82,7 @@ export type EpicChanges = Readonly<{
   targetDate?: string | null;
 }>;
 
-export type InitiativeChanges = Readonly<{
+type InitiativeChanges = Readonly<{
   itemKind: "initiative";
   title?: string;
   description?: string;
@@ -94,7 +94,7 @@ export type InitiativeChanges = Readonly<{
   targetDate?: string | null;
 }>;
 
-export type DeliverableChanges = Readonly<{
+type DeliverableChanges = Readonly<{
   itemKind: "deliverable";
   title?: string;
   brief?: Partial<PlanningBrief>;
@@ -106,7 +106,7 @@ export type DeliverableChanges = Readonly<{
   evidenceLink?: string | null;
 }>;
 
-export type SubIssueChanges = Readonly<{
+type SubIssueChanges = Readonly<{
   itemKind: "sub_issue";
   title?: string;
   brief?: Partial<PlanningBrief>;
@@ -115,7 +115,7 @@ export type SubIssueChanges = Readonly<{
   githubRepository?: string;
 }>;
 
-export type PlanningItemChanges =
+type PlanningItemChanges =
   | EpicChanges
   | InitiativeChanges
   | DeliverableChanges
@@ -132,18 +132,6 @@ type VersionedItemReference = Readonly<{
   itemId: PlanningItemId;
   expectedRevision: PlanningRevision;
 }>;
-
-export const PLANNING_ACTION_KINDS = [
-  "changeParent",
-  "decideApproval",
-  "withdraw",
-  "restore",
-  "deleteEmptyEpic",
-  "moveBacklog",
-  "addRelationship",
-  "removeRelationship",
-  "requestGitHubProjection",
-] as const;
 
 export type PlanningAction =
   | Readonly<{
@@ -205,7 +193,7 @@ export type ActOnItem = Readonly<{
 
 export type PlanningCommand = CreateItems | ReviseItem | ActOnItem;
 
-export type FieldIssue = Readonly<{
+type FieldIssue = Readonly<{
   path: string;
   reason: string;
 }>;
@@ -230,7 +218,7 @@ export type PlanningWarning = Readonly<{
   message: string;
 }>;
 
-export type EntityRef = Readonly<{
+type EntityRef = Readonly<{
   kind: PlanningItemKind | "profile" | "relationship";
   id: string;
 }>;

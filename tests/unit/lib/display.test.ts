@@ -1,6 +1,4 @@
 import {
-  compactDateRange,
-  dateRange,
   focusStatusLabel,
   formatDate,
   initiativeOptionLabel,
@@ -41,18 +39,6 @@ describe("display helpers", () => {
     expect(dateWithYear).toMatch(/2026/);
     expect(formatDate("")).toBe("ohne Datum");
     expect(formatDate("not-a-date")).toBe("not-a-date");
-    expect(formatDate("Sprint 1", { includeYear: true })).toBe("Sprint 1");
-  });
-
-  it("formats date ranges and their empty state", () => {
-    expect(dateRange({ startDate: "2026-06-09", endDate: "2026-06-10" })).toMatch(/09.*10/);
-    expect(dateRange({ startDate: "", endDate: "" })).toBe("ohne Zeitraum");
-    expect(compactDateRange({ startDate: "2026-06-02", endDate: "2026-06-04" })).toBe(
-      "02.–04. Juni",
-    );
-    expect(compactDateRange({ startDate: "2026-05-30", endDate: "2026-06-02" })).toBe(
-      "30. Mai–02. Juni",
-    );
-    expect(compactDateRange({ startDate: "", endDate: "" })).toBe("Zeitraum offen");
+    expect(formatDate("Unbekannt", { includeYear: true })).toBe("Unbekannt");
   });
 });

@@ -1,23 +1,10 @@
 import { initiativeOptionLabel, taskAssigneeLabel, taskAssigneeOptions } from "@/lib/display";
-import { taskStatuses } from "@/lib/status";
-import type { Profile, Task, TaskRelationType, TaskStatus, TaskType } from "@/lib/types";
+import type { Profile, Task, TaskRelationType, TaskType } from "@/lib/types";
 import type { CustomSelectOption } from "@/shared/atoms/custom-select";
 
 export const priorityOptions: CustomSelectOption[] = ["P0", "P1", "P2", "P3", "P4"].map((priority) => ({
   value: priority,
   label: priority,
-}));
-
-export const taskTypeOptions: Array<CustomSelectOption & { value: TaskType }> = [
-  { value: "epic", label: "Epic" },
-  { value: "initiative", label: "Initiative" },
-  { value: "deliverable", label: "Deliverable" },
-  { value: "sub_issue", label: "Sub-Issue" },
-];
-
-export const taskStatusOptions: Array<CustomSelectOption & { value: TaskStatus }> = taskStatuses.map((status) => ({
-  value: status,
-  label: status,
 }));
 
 export const taskRelationTypeOptions: Array<CustomSelectOption & { value: TaskRelationType }> = [

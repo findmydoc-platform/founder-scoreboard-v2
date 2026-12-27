@@ -1,8 +1,9 @@
+import { referenceLevelTasks, buildBacklogTableViewModel } from "../helpers/backlog-reference";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test, vi } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
-import { buildBacklogOverviewViewModel, buildBacklogTableViewModel, DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
+import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
 
 test("selected Backlog searches the full authorized description scope before paging while preserving global rank and completed context", () => withPlanningCredentialDatabase(async f => {
   const query = `${f.prefix} 50%_Ä backlog`, epicId = `${f.prefix}-epic`;
@@ -157,9 +158,9 @@ test("selected Initiative Backlog searches beyond 1000 rows and includes complet
   const reference = await loadPlanningWorkspaceModel(client,{authorized:true,actorProfileId:f.actors.founder.profileId,complete: true});
   expect(reference.status).toBe("ready");if(reference.status!=="ready")throw new Error("Complete strategic Backlog reference was unavailable");
   const filters = {...DEFAULT_BACKLOG_FILTERS,level:"initiative" as const,query,epic:epicId};
-  const full = buildBacklogOverviewViewModel({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,coverage:{items:"complete",people:"complete"}},filters,false);
+  const full = referenceLevelTasks({revision:reference.model.revision,items:reference.model.items,people:reference.model.people,coverage:{items:"complete",people:"complete"}},filters);
   const expected=Array.from({length:1008},(_,i)=>`${f.prefix}-selected-initiative-${String(i+1).padStart(4,"0")}`);
-  expect(full.visibleLevelTasks.map(item=>item.id)).toEqual(expected);
+  expect(full.map(item=>item.id)).toEqual(expected);
   const {GET}=await importTestModule("src/app/api/backlog-data/route.ts",{"server-only":{}});
   const read=(continuation?:string)=>GET(f.request("founder",`/api/backlog-data?scope=${encodeURIComponent(JSON.stringify({view:"backlog",filters,limit:100,continuation}))}`));
   const ids:string[]=[];let continuation:string|undefined,deadline=Number.POSITIVE_INFINITY,source:string|undefined;

@@ -72,11 +72,5 @@ export function buildPlanningBoardViewModel({
   return {
     visibleTasks,
     viewerOpenSubIssueIdsByDeliverableId,
-    metrics: {
-      total: visibleTasks.length,
-      open: visibleTasks.filter((task) => normalizeDeliveryStatus(task.status) !== "Erledigt").length,
-      blocked: visibleTasks.filter((task) => task.dependsOn || hasOpenWaitingRelation(task.id, data.tasks, data.taskRelations) || normalizeDeliveryStatus(task.status) === "Blockiert").length,
-      done: visibleTasks.filter((task) => normalizeDeliveryStatus(task.status) === "Erledigt").length,
-    },
   };
 }

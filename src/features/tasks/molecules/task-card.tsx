@@ -63,7 +63,6 @@ function taskGitHubIssueReference(task: Task) {
 }
 
 function TaskCardGitHubLink({ task }: { task: Task }) {
-  if (task.taskType === "epic" || task.taskType === "initiative") return null;
   const issue = taskGitHubIssueReference(task);
   if (!issue) return null;
 
@@ -125,7 +124,6 @@ const TaskCardChildItem = memo(function TaskCardChildItem({
   status: childStatus,
   isViewerChild,
   onOpenTask,
-  prefetchTaskLinks,
   showDoneDivider,
 }: {
   id: string;
@@ -133,7 +131,6 @@ const TaskCardChildItem = memo(function TaskCardChildItem({
   status: string;
   isViewerChild: boolean;
   onOpenTask: (taskId: string) => void;
-  prefetchTaskLinks?: false;
   showDoneDivider: boolean;
 }) {
   const status = normalizeStatus(childStatus);
@@ -145,7 +142,6 @@ const TaskCardChildItem = memo(function TaskCardChildItem({
       <TaskReferenceLink
         task={{ id, title }}
         onOpenTask={onOpenTask}
-        prefetch={prefetchTaskLinks}
         showIcon={false}
         layout="flex"
         draggable={false}
@@ -187,7 +183,6 @@ function TaskCardChildRollup({
   childProgress,
   childList,
   onOpenTask,
-  prefetchTaskLinks,
   viewerOpenSubIssueIds,
 }: {
   task: Task;
@@ -195,7 +190,6 @@ function TaskCardChildRollup({
   childProgress?: ReturnType<typeof taskChildProgress> | null;
   childList?: TaskCardChildList;
   onOpenTask: (taskId: string) => void;
-  prefetchTaskLinks?: false;
   viewerOpenSubIssueIds: string[];
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -293,7 +287,6 @@ function TaskCardChildRollup({
                 status={child.status}
                 isViewerChild={isViewerChild}
                 onOpenTask={onOpenTask}
-                prefetchTaskLinks={prefetchTaskLinks}
                 showDoneDivider={normalizeStatus(child.status) === "Erledigt" && previousStatus !== "Erledigt"}
               />
             );
@@ -314,7 +307,6 @@ function TaskCardChildRollup({
                 status={child.status}
                 isViewerChild={false}
                 onOpenTask={onOpenTask}
-                prefetchTaskLinks={prefetchTaskLinks}
                 showDoneDivider={normalizeStatus(child.status) === "Erledigt" && previousStatus !== "Erledigt"}
               />
             );
@@ -346,15 +338,6 @@ function TaskCardChildRollup({
         </div>
       )}
     </div>
-  );
-}
-
-export function RelationBadge({ label, count, tone = "slate" }: { label: string; count: number; tone?: Extract<UiTone, "amber" | "blue" | "slate"> }) {
-  if (!count) return null;
-  return (
-    <UiBadge tone={tone} size="xs" className="text-[11px]">
-      {label} {count}
-    </UiBadge>
   );
 }
 
@@ -486,7 +469,6 @@ export function TaskCard({
   attentionSignals,
   childList,
   onOpenTask,
-  prefetchTaskLinks,
   onStatusChange,
   onStatusEditingStart,
   onMoveToBacklog,
@@ -510,7 +492,6 @@ export function TaskCard({
   attentionSignals?: TaskAttentionSignal[] | null;
   childList?: TaskCardChildList;
   onOpenTask: (taskId: string) => void;
-  prefetchTaskLinks?: false;
   onStatusChange?: (status: TaskStatus) => void;
   onStatusEditingStart?: () => void;
   onMoveToBacklog?: () => void;
@@ -526,7 +507,7 @@ export function TaskCard({
   const canMoveToBacklog = task.taskType === "deliverable" && task.placement === "board"
     && normalizeStatus(task.status) !== "Erledigt" && Boolean(onMoveToBacklog);
   const directChildren = childList?.items || childItems || subIssues || [];
-  const directParentType = task.taskType === "initiative" ? "Epic" : task.taskType === "deliverable" ? "Initiative" : null;
+  const directParentType = task.taskType === "deliverable" ? "Initiative" : null;
   const directParent = directParentType && task.parentTaskId ? allTasks.find((candidate) => candidate.id === task.parentTaskId) : null;
   const draggedRef = useRef(false);
   const ownerColor = profileColor(assigneeProfile);
@@ -559,7 +540,6 @@ export function TaskCard({
       <TaskReferenceLink
         task={task}
         onOpenTask={onOpenTask}
-        prefetch={prefetchTaskLinks}
         showIcon={false}
         className="min-w-0 max-w-full text-left text-sm font-semibold leading-snug text-slate-900 hover:text-blue-700"
       >
@@ -588,7 +568,6 @@ export function TaskCard({
         childProgress={childProgress}
         childList={childList}
         onOpenTask={onOpenTask}
-        prefetchTaskLinks={prefetchTaskLinks}
         viewerOpenSubIssueIds={viewerOpenSubIssueIds}
       />
       <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-slate-500">

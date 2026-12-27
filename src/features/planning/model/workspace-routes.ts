@@ -68,7 +68,6 @@ export const workspaceRoutes: readonly WorkspaceRoute[] = [
 
 export const appNavItems = workspaceRoutes.filter(isVisibleWorkspaceRoute);
 export const hiddenWorkspaceIds = ["projects", "profile"] as const satisfies readonly AppWorkspace[];
-export const visibleWorkspaceIds = appNavItems.map((route) => route.id) as VisibleAppWorkspace[];
 
 export function workspacePath(workspace: AppWorkspace) {
   return workspaceRoutes.find((route) => route.id === workspace)?.href || "/planning";

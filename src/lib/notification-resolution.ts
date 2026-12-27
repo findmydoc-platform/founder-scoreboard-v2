@@ -4,7 +4,7 @@ import { ACTIVE_TASKS_TABLE } from "./planning-read-model";
 import { isOperationalLeadRole } from "./platform";
 import { notificationLeadRecipientFilter } from "./notification-recipient-filter";
 import { normalizeStatus } from "./status";
-import type { FounderEvent, NotificationEvent, PlanningShellState, PlatformRole, Task, TaskBlocker } from "./types";
+import type { FounderEvent, NotificationEvent, PlatformRole, Task, TaskBlocker } from "./types";
 
 type ResolutionTask = Pick<Task, "id" | "status" | "assignee" | "owner" | "taskType" | "approvalStatus" | "approvalRevision" | "proposedById" | "fixedDate">;
 type ResolutionEvent = Pick<FounderEvent, "id" | "status" | "startsAt" | "audienceMode" | "participantProfileIds" | "reminderDaysBefore">;
@@ -132,24 +132,6 @@ export function notificationResolution(
   }
 
   return definition.lifecycle === "informational" ? null : undefined;
-}
-
-export function resolveNotificationEvents(data: PlanningShellState, now = new Date()) {
-  const context: NotificationResolutionContext = {
-    tasks: new Map(data.tasks.map((task) => [task.id, { ...task, assignee: task.assigneeId || task.assignee, owner: task.ownerId || task.owner }])),
-    blockers: new Map(data.tasks.map((task) => [task.id, data.taskBlockers.filter((blocker) => blocker.taskId === task.id)])),
-    events: new Map(data.events.map((event) => [String(event.id), event])),
-    profileRoles: new Map(data.profiles.map((profile) => [profile.id, profile.platformRole])),
-  };
-  const resolvedEventIds: number[] = [];
-  const resolvedAt = now.toISOString();
-  const notificationEvents = data.notificationEvents.map((event) => {
-    const resolution = notificationResolution(event, context, now);
-    if (!resolution) return event;
-    resolvedEventIds.push(event.id);
-    return { ...event, status: "resolved" as const, resolvedAt, resolutionReason: resolution.reason };
-  });
-  return { data: resolvedEventIds.length ? { ...data, notificationEvents } : data, resolvedEventIds };
 }
 
 type ReconciliationOptions = {
@@ -331,9 +313,4 @@ export async function reconcileNotificationEvents(supabase: SupabaseClient, opti
     }
     if (rows.length < pageSize) return success();
   }
-}
-
-export async function persistResolvedNotificationEvents(supabase: SupabaseClient, data: PlanningShellState) {
-  const result = await reconcileNotificationEvents(supabase);
-  return result.ok ? resolveNotificationEvents(data).data : data;
 }

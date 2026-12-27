@@ -40,8 +40,7 @@ The Planning filters keep the complete authorized scalar option sources introduc
 | --- | --- | --- |
 | Planning Initiative filter | Complete Kanban scalar options independently of displayed cards | `InitiativeScalarInventorySurvivesDisplayedDatasetReplacement`, `InitiativeMissingFromCurrentCompleteSourceKeepsExplicitIdentity` |
 | New Deliverable Initiative | Initiative intent; selected identity, approval context, draft, search/further-page retry and keyboard focus | `InitiativeDiscoveryRetainsSelectionAcrossSearch`, `InitiativeFurtherPageRetainsSelectionAcrossSearch`, `StoredOffPageInitiativeContextRetriesWithoutLosingTheDraft`, `FailedInitiativeSearchRetriesAndSelectsByKeyboard` |
-| Generic New Initiative Epic | Epic intent; stored identity and explicit proposal choice | `InitiativeProposalRetainsItsStoredAndSearchedEpic` |
-| Dedicated New Initiative Epic | Epic intent with complete-scope default metadata; user selection takes precedence | `InitiativeDefaultUsesTheCompleteEpicBasisAndKeepsTheUsersChoice` |
+| New Initiative Epic | Epic intent; stored identity and explicit proposal choice | `InitiativeProposalRetainsItsStoredAndSearchedEpic` |
 | New Sub-Issue Deliverable | Deliverable intent; parent Initiative context and canonical selected ID | `SubIssueDiscoversUnapprovedDeliverablesAndRetainsStoredContext` |
 | New Deliverable relationship | Relationship intent without persisted source; selected target, direction, note and draft | `NewDeliverableDiscoversAndRetainsRelationshipContext` |
 | New Sub-Issue relationship | Same intent with separately preserved parent and creation draft | `NewSubIssueDiscoversAndRetainsRelationshipContext` |
@@ -81,7 +80,7 @@ The Epic Backlog has three independent classes: filtered Epics, unfiltered orpha
 
 Backlog mounts request membership and controls independently. A Backlog placement action uses the existing revision-aware Task update command. On confirmation, the Planning owner refreshes affected active memberships and controls. Search input waits 250 ms; Enter starts the same demand immediately. Explicit `append: true` joins a matching continuation to its original basis; a default page read retains its independent publication intent. Only a typed `stale_continuation` conflict invalidates that cursor and restarts the selected basis without it. Opaque conflicts and authorization denials are not automatic replay instructions. Open child-capable rows use the existing `area=children` port even when no preview IDs are loaded. Known empty, unloaded membership and exact progress remain separate.
 
-The no-scope Backlog handler remains a capped compatibility operation. Visible Backlog uses its selected scope. The strategic adapter remains separately admitted, and the old projects document redirects to the Epic Backlog.
+The no-scope Backlog handler remains a capped compatibility operation. Visible Backlog uses its selected scope. The strategic adapter remains separately admitted. The old Projects URL redirects to the Epic Backlog. Backlog opens the Epic creation form or the shared new Item form. Epic creation uses the same session-bound task lifecycle as other Items. The `ConfirmedCreation` and `MissingConfirmation` stories cover confirmation and checking an uncertain result without resubmitting.
 
 The existing external-change scheduler checks Backlog membership, controls and required orphan receipts every 60 seconds while visible and on visibility or connectivity restoration. Missing or expired receipts load only affected classes. A valid unchanged source triggers no content read and renews no deadline. Changed evidence retains the existing 500 ms refresh coalescing.
 

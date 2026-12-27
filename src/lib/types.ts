@@ -340,7 +340,7 @@ export type PlanningHeaderData = {
   notifications: HeaderDataSlot<HeaderNotificationsData>;
 };
 
-export type AuditEntry = {
+type AuditEntry = {
   id: number;
   entityType: string;
   entityId: string;

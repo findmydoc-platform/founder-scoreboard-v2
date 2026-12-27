@@ -29,7 +29,3 @@ export function validGitHubProjectOwner(value: unknown): value is string {
 export function validGitHubProjectNumber(value: unknown): value is number {
   return Number.isInteger(value) && Number(value) > 0;
 }
-
-export function githubProjectUrl(owner: string, number: number) {
-  return `https://github.com/orgs/${encodeURIComponent(owner)}/projects/${number}`;
-}

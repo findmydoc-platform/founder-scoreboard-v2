@@ -39,17 +39,9 @@ function OverlayLoadingFallback({ label, surface }: OverlayLoadingFallbackProps)
   return <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">{message}</div>;
 }
 
-const InitiativeDialog = dynamic(
-  () => import("@/features/projects/organisms/initiative-dialog").then((module) => module.InitiativeDialog),
-  { loading: () => <OverlayLoadingFallback label="Initiativenformular wird geladen …" surface="dialog" /> },
-);
 const EpicDialog = dynamic(
   () => import("@/features/projects/organisms/epic-dialog").then((module) => module.EpicDialog),
   { loading: () => <OverlayLoadingFallback label="Meilensteinformular wird geladen …" surface="dialog" /> },
-);
-const EpicDeleteDialog = dynamic(
-  () => import("@/features/projects/organisms/epic-delete-dialog").then((module) => module.EpicDeleteDialog),
-  { loading: () => <OverlayLoadingFallback label="Löschdialog wird geladen …" surface="dialog" /> },
 );
 const NewTaskDialog = dynamic(
   () => import("@/features/tasks/organisms/new-task-dialog").then((module) => module.NewTaskDialog),
@@ -85,9 +77,7 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
     decideTaskApproval,
     data,
     importGitHubComments,
-    initiativeDialogDefaults,
-    epicDeleteTarget,
-    epicDialogDefaults,
+    epicDialogOpen,
     isPending,
     openTaskPanel,
     removeTaskRelation,
@@ -102,9 +92,7 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
     selectedTaskDetailLoading,
     selectedTaskExternalComments,
     selectedTaskSubIssues,
-    setInitiativeDialogDefaults,
-    setEpicDeleteTarget,
-    setEpicDialogDefaults,
+    setEpicDialogOpen,
     setTaskDialogDefaults,
     syncTaskToGitHub,
     taskDialogDefaults,
@@ -209,27 +197,9 @@ export function PlanningOverlayLayer({ controller }: { controller: PlanningAppCo
           onCheckTaskLifecycle={id => controller.planningState.checkTaskLifecycle(id)}
         />
       )}
-      {initiativeDialogDefaults && (
-        <InitiativeDialog
-          defaults={initiativeDialogDefaults}
-          data={data}
-          canApproveNow={currentProfile?.platformRole === "ceo"}
-          pending={isPending}
-          onClose={() => setInitiativeDialogDefaults(null)}
-          planningState={controller.planningState}
-        />
-      )}
-      {epicDialogDefaults && (
+      {epicDialogOpen && (
         <EpicDialog
-          defaults={epicDialogDefaults}
-          onClose={() => setEpicDialogDefaults(null)}
-          planningState={controller.planningState}
-        />
-      )}
-      {epicDeleteTarget && (
-        <EpicDeleteDialog
-          target={epicDeleteTarget}
-          onClose={() => setEpicDeleteTarget(null)}
+          onClose={() => setEpicDialogOpen(false)}
           planningState={controller.planningState}
         />
       )}

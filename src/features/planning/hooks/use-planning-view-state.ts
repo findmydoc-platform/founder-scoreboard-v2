@@ -1,9 +1,6 @@
 "use client";
 
 import { useCallback, useState, type SetStateAction } from "react";
-import type { InitiativeDraft } from "@/features/projects/model/hierarchy-state";
-import type { EpicDeleteTarget } from "@/features/projects/organisms/epic-delete-dialog";
-import type { EpicDraft } from "@/features/projects/model/hierarchy-state";
 import type { NewTaskDraft } from "@/features/tasks/organisms/new-task-dialog";
 import type { PlanningFilterPreferences } from "@/lib/types";
 import { DELIVERY_STATUSES } from "@/lib/status";
@@ -45,9 +42,7 @@ export function usePlanningViewState({
     else setLocalSelectedTaskId(taskId);
   }, [planningState, workspace]);
   const [taskDialogDefaults, setTaskDialogDefaults] = useState<Partial<NewTaskDraft> | null>(null);
-  const [initiativeDialogDefaults, setInitiativeDialogDefaults] = useState<Partial<InitiativeDraft> | null>(null);
-  const [epicDialogDefaults, setEpicDialogDefaults] = useState<Partial<EpicDraft> | null>(null);
-  const [epicDeleteTarget, setEpicDeleteTarget] = useState<EpicDeleteTarget | null>(null);
+  const [epicDialogOpen, setEpicDialogOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { state: filters, updateState: updateFilters, hasUrlState: hasPlanningFilterUrlState } = useTableUrlState({
@@ -59,15 +54,11 @@ export function usePlanningViewState({
   return {
     filters,
     hasPlanningFilterUrlState,
-    initiativeDialogDefaults,
-    epicDeleteTarget,
-    epicDialogDefaults,
+    epicDialogOpen,
     mobileNavOpen,
     selectedTaskId,
     setFilters,
-    setInitiativeDialogDefaults,
-    setEpicDeleteTarget,
-    setEpicDialogDefaults,
+    setEpicDialogOpen,
     setMobileNavOpen,
     setSelectedTaskId,
     setShowFilters,

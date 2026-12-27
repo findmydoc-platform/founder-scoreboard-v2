@@ -23,17 +23,6 @@ export function isActiveDeputy(profile?: Pick<Profile, "platformRole" | "deputyF
   return true;
 }
 
-export function syncLabel(status: Task["githubIssueSyncStatus"]) {
-  const labels: Record<Task["githubIssueSyncStatus"], string> = {
-    not_applicable: "Nicht anwendbar",
-    not_synced: "Nicht synchronisiert",
-    pending: "Sync offen",
-    synced: "Synchronisiert",
-    failed: "Sync fehlgeschlagen",
-  };
-  return labels[status];
-}
-
 export function hasGitHubIssue(task: Pick<Task, "githubIssueNumber" | "githubIssueUrl" | "issueNumber" | "issueUrl">) {
   return Boolean(
     task.githubIssueNumber ||

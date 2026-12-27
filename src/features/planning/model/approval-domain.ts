@@ -25,12 +25,11 @@ export function applyPlanningItemApprovalPatch(
   itemPatch: Partial<Task> & Pick<Task, "id" | "approvalStatus">,
 ): PlanningShellState {
   const parentType = itemPatch.taskType || data.tasks.find(task => task.id === itemPatch.id)?.taskType;
-  const childType = parentType === "initiative" ? "deliverable" : parentType === "deliverable" ? "sub_issue" : null;
   return {
     ...data,
     tasks: data.tasks.map((task) => {
       if (task.id === itemPatch.id) return { ...task, ...itemPatch };
-      if (task.taskType === childType && task.parentTaskId === itemPatch.id) {
+      if (parentType === "initiative" && task.taskType === "deliverable" && task.parentTaskId === itemPatch.id) {
         return { ...task, parentApprovalStatus: itemPatch.approvalStatus };
       }
       return task;

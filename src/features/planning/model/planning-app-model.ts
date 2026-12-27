@@ -95,10 +95,6 @@ export function initiativePlanningItems(items: readonly Task[]) {
   return items.filter((item) => item.taskType === "initiative");
 }
 
-export function epicPlanningItems(items: readonly Task[]) {
-  return items.filter((item) => item.taskType === "epic");
-}
-
 export function planningItemById(items: readonly Task[], id: string) {
   return items.find((item) => item.id === id);
 }

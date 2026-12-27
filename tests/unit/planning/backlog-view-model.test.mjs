@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { importTestModule } from "../../helpers/vitest-module.mjs";
-
-const statusMock = {
-  normalizeStatus: (status) => status,
-};
+import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
+import { buildBacklogTableViewModel } from "../../helpers/backlog-reference";
 
 function basePlanningShellState() {
   return {
@@ -124,10 +121,7 @@ function basePlanningShellState() {
   };
 }
 
-test("backlog order stays independent from priority and respects placement", async () => {
-  const { buildBacklogTableViewModel, DEFAULT_BACKLOG_FILTERS } = await importTestModule("src/features/backlog/model/backlog-view-model.ts", {
-    "@/lib/status": statusMock,
-  });
+test("backlog order stays independent from priority and respects placement", () => {
   const model = basePlanningShellState();
   const byRank = buildBacklogTableViewModel(model, DEFAULT_BACKLOG_FILTERS);
   const byPriority = buildBacklogTableViewModel(model, { ...DEFAULT_BACKLOG_FILTERS, sort: "priority" });

@@ -2,12 +2,11 @@ import { backlogUsesGlobalRank } from "@/features/backlog/model/backlog-view-mod
 import { normalizeBacklogRank, type BacklogRankQuery, type BacklogRankTarget } from "@/features/backlog/model/backlog-rank-target";
 import type { BacklogMoveAction, BacklogOrderResult } from "@/features/backlog/model/backlog-ordering";
 import { normalizeBacklogSupport, validBacklogControls, type BacklogControls, type BacklogSupportQuery } from "@/features/backlog/model/backlog-support";
-import { normalizeBacklogSelection, validBacklogParentProgress, completeBacklogParentMembership, type BacklogSelection, type BacklogSelectionQuery, type BacklogOrphanSection } from "@/features/backlog/model/backlog-selection";
+import { normalizeBacklogSelection, validBacklogParentProgress, type BacklogSelection, type BacklogSelectionQuery, type BacklogOrphanSection } from "@/features/backlog/model/backlog-selection";
 import { taskChildProgress } from "@/features/tasks/model/task-card-presentation";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardQuery, type PlanningBoardQueryInput, type PlanningBoardResult } from "../planning-board-query";
 import { allowedPlanningItemStatuses } from "@/features/tasks/model/planning-item-capabilities";
 import { createDecisionLogState } from "./decision-log-state";
-import { createHierarchyCommands } from "./hierarchy-commands";
 import { createTaskRelationshipChanges } from "./task-relationship-changes";
 import { createTaskGitHubSyncState } from "./task-github-sync-state";
 import { createGitHubConnectionState } from "./github-connection-state";
@@ -60,7 +59,7 @@ export type PlanningStateAdapter = import("@/features/tasks/model/task-github-sy
   readDecisionLog?: () => Promise<import("@/lib/notion-decision-log").NotionDecisionLogResult>;
   readWorkweekCalendar?: (scope: import("@/features/team-workweek/model/published-workweek-calendar-state").WorkweekCalendarScope) => Promise<import("@/features/team-workweek/model/published-workweek-calendar-state").WorkweekCalendarResponse>;
   now?: () => number;
-  removeTask?: (task: Task, action: "withdraw" | "reject" | "delete_epic", reason: string) => Promise<PlanningTaskRemovalConfirmation>;
+  removeTask?: (task: Task, action: "withdraw" | "reject", reason: string) => Promise<PlanningTaskRemovalConfirmation>;
   createTask?: (input: PlanningTaskCreationInput) => Promise<PlanningTaskCreationConfirmation>;
   acknowledgeFeatureTour?: (tourId: string) => Promise<import("@/lib/types").ProfileFeatureTourAcknowledgement>;
   saveTeamProfile?: (profileId: string, patch: import("../planning-team-state").TeamProfilePatch, expected: Record<string, unknown>) => Promise<Partial<import("@/lib/types").Profile> & { id: string }>;
@@ -896,8 +895,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     capture: () => ++sequence,
     acceptCreation(result, started, relatedBasis) {
       const parent = confirmed.tasks.find(task => task.id === result.task.parentTaskId);
-      const childType = parent?.taskType === "initiative" ? "deliverable" : parent?.taskType === "deliverable" ? "sub_issue" : null;
-      const created = parent && result.task.taskType === childType && (taskConfirmedAt.get(parent.id) || 0) > started
+      const created = parent?.taskType === "initiative" && result.task.taskType === "deliverable" && (taskConfirmedAt.get(parent.id) || 0) > started
         ? { ...result.task, parentApprovalStatus: parent.approvalStatus } : result.task;
       const incoming = [created, ...(result.relatedTask?.updatedAt ? [result.relatedTask] : [])];
       for (const task of incoming) {
@@ -930,7 +928,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     canReadTask: taskId => !deniedTaskReads.has(taskId),
     changed: publish,
   });
-  const hierarchy = createHierarchyCommands({planning:()=>planning,currentTask:id=>confirmed.tasks.find(task=>task.id===id),active:isActive,generation:()=>sessionGeneration,changed:publish});
   const decisionLog = createDecisionLogState({initial:active ? initialDecisionLogResult : undefined,active:isActive,generation:()=>sessionGeneration,changed:publish,read:adapter.readDecisionLog});
   const planning: PlanningState = {
     candidates: candidateReads.candidates,
@@ -1020,12 +1017,15 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       return observed;
     },
     currentProfile() { if (!isActive()) return null; const row = confirmed.profiles.find(profile => profile.id === actorIdentity?.id && canPresentProfile(profile.id)); return row ? { id: row.id, name: row.name, platformRole: row.platformRole, githubLogin: row.githubLogin } : actorIdentity; },
-    hierarchy: () => planning.workspace("projects"),
-    hierarchyEdits: hierarchy.views,
-    checkHierarchyEdit: hierarchy.check,
-    beginEpicEdit: hierarchy.beginEpic,
-    beginInitiativeEdit: hierarchy.beginInitiative,
-    deleteEmptyEpic: task => lifecycle.removeTask(task,"delete_epic",""),
+    beginEpicCreation(creationRequestId) {
+      const generation = sessionGeneration;
+      return async draft => {
+        if (!isActive() || generation !== sessionGeneration) {
+          return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde beendet." };
+        }
+        return planning.createTask({ ...draft, taskType: "epic", creationRequestId, parentTaskId: "", ownerId: "" });
+      };
+    },
     async decideInitiativeApproval(task, action, note = "") {
       if (task.taskType !== "initiative") return { ok: false, kind: "rejected", status: 400, error: "Diese Freigabe ist nur für Initiativen verfügbar." };
       if (action !== "reject") return initiativeApprovals.send(task, action, note);
@@ -1099,14 +1099,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     backlogOrders: backlogOrdering.views,
     resumeBacklogOrder: backlogOrdering.resume,
     moveBacklogRelative,
-    loadLegacyBacklog() {
-      backlogSelectionQuery = undefined; selectedBacklog = undefined; selectedBacklogRead?.controller.abort(); clearOrphanBacklog(true); displayedBacklogMembers.clear();
-      for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort();
-      return planning.refreshWorkspace("backlog");
-    },
     loadBacklogSupport,
     loadBacklogSelection,
-    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { parentMembershipCompleteIds: completeBacklogParentMembership(selection, id => { const task = confirmed.tasks.find(row => row.id === id); return task && !deniedTaskReads.has(id) && !lifecycle.isRemoved(task) ? task : undefined; }, id => taskEffectsPending(id) || backlogOrdering.blocksTask(id) || [...pending.values()].some(operation => operation.taskId === id)), invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selectedBacklog?.selection.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles }, readStatus: view.readStatus }; },
+    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selectedBacklog?.selection.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles }, readStatus: view.readStatus }; },
 
     ...workweekCalendars.publicState,
     ...privateWorkweek.publicState,
@@ -2425,7 +2420,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     outcomeChecks.clear();
     outcomeCheckStatus.clear();
     editing.clear();
-    hierarchy.clear();
     decisionLog.clear();
     relationshipChanges.clear();
     attachmentUploads.clear();

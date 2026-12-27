@@ -1,8 +1,9 @@
+import { buildBacklogTableViewModel } from "../helpers/backlog-reference";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "vitest";
 import { importTestModule } from "../helpers/vitest-module.mjs";
 import { withPlanningCredentialDatabase } from "./helpers/planning-credential-database";
-import { buildBacklogTableViewModel, DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
+import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
 
 test("explicit Backlog rank actions resolve global neighbors and boundaries before page limits without replacing the shown source version", () => withPlanningCredentialDatabase(async f => {
   await f.db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,sort_order,approval_status,owner)

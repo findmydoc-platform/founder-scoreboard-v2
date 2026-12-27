@@ -101,32 +101,6 @@ export function DataHeaderCell({ className, sticky = false, ...props }: ThHTMLAt
 
 export type SortDirection = "asc" | "desc" | null;
 
-export function SortableDataHeaderCell({
-  label,
-  direction,
-  onSort,
-  className,
-}: {
-  label: string;
-  direction: SortDirection;
-  onSort: () => void;
-  className?: string;
-}) {
-  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowUpDown;
-  return (
-    <DataHeaderCell className={className} aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
-      <button
-        type="button"
-        onClick={onSort}
-        className="flex min-h-8 w-full items-center gap-1.5 text-left hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-100"
-      >
-        <span>{label}</span>
-        <Icon size={13} className={direction ? "text-blue-600" : "text-slate-400"} aria-hidden="true" />
-      </button>
-    </DataHeaderCell>
-  );
-}
-
 export function DataColumnHeader({
   label,
   direction = null,

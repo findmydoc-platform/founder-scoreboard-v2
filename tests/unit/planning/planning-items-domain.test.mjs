@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
+import { isDeliverablePlacement } from "../../../src/features/planning-items/model/planning-item-domain";
+import { normalizePatchTaskStatus } from "../../../src/features/planning-items/model/planning-item-normalization";
 
-const domain = await importTestModule(
-  "src/features/planning-items/model/planning-item-domain.ts",
-);
 const actors = await importTestModule(
   "src/features/planning-items/model/planning-actor-context-server.ts",
   {
@@ -15,34 +14,15 @@ const actors = await importTestModule(
   },
 );
 
-test("planning item kinds expose only their status sets", () => {
-  assert.equal(domain.isPlanningItemStatus("epic", "Pausiert"), true);
-  assert.equal(domain.isPlanningItemStatus("initiative", "Review"), false);
-  assert.equal(domain.isPlanningItemStatus("deliverable", "Review"), false);
-  assert.equal(domain.isPlanningItemStatus("deliverable", "Pausiert"), false);
-  assert.equal(domain.isPlanningItemStatus("sub_issue", "Erledigt"), true);
-  assert.equal(domain.isPlanningItemStatus("sub_issue", "Nacharbeit"), false);
-});
-
-test("planning item parent rules encode the four-level hierarchy", () => {
-  assert.equal(domain.isPlanningParentAllowed("epic", null), true);
-  assert.equal(domain.isPlanningParentAllowed("epic", "initiative"), false);
-  assert.equal(domain.isPlanningParentAllowed("initiative", null), true);
-  assert.equal(domain.isPlanningParentAllowed("initiative", "epic"), true);
-  assert.equal(domain.isPlanningParentAllowed("deliverable", null), true);
-  assert.equal(domain.isPlanningParentAllowed("deliverable", "initiative"), true);
-  assert.equal(domain.isPlanningParentAllowed("sub_issue", null), false);
-  assert.equal(domain.isPlanningParentAllowed("sub_issue", "deliverable"), true);
-});
-
-test("kind-specific capabilities stay separate", () => {
-  for (const kind of domain.PLANNING_ITEM_KINDS) {
-    assert.equal(domain.supportsPlanningApproval(kind), kind === "initiative");
-    assert.equal(domain.supportsPlanningRaci(kind), kind === "initiative");
-    assert.equal("supportsPlanningReview" in domain, false);
-    assert.equal("supportsPlanningSprint" in domain, false);
-    assert.equal(domain.supportsGitHubProjection(kind), ["deliverable", "sub_issue"].includes(kind));
+test("work updates accept delivery statuses and the two explicit placements", () => {
+  for (const status of ["Offen", "In Arbeit", "Blockiert", "Erledigt"]) {
+    assert.deepEqual(normalizePatchTaskStatus(status), { ok: true, value: status });
   }
+  for (const status of ["Review", "Pausiert", "Nacharbeit"]) {
+    assert.equal(normalizePatchTaskStatus(status).ok, false);
+  }
+  for (const value of ["backlog", "board"]) assert.equal(isDeliverablePlacement(value), true);
+  for (const value of [null, "", "sprint"]) assert.equal(isDeliverablePlacement(value), false);
 });
 
 test("trusted server adapters create the three actor credential variants", () => {

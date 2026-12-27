@@ -52,13 +52,6 @@ export function withdrawTaskRequest(apiClient: BrowserApiClient, taskId: string,
   });
 }
 
-export function restoreTaskRequest(apiClient: BrowserApiClient, taskId: string, expectedTrashRevision: number) {
-  return apiClient.requestJson<{ error?: string; code?: string; affectedTaskIds?: string[]; trashRevision?: number; eventIds?: Array<string | number> }>(`/api/tasks/${taskId}/restore`, {
-    method: "POST",
-    json: { expectedTrashRevision },
-  });
-}
-
 export function requestTaskDetailData(apiClient: BrowserApiClient, taskId: string, options?: { area?: import("./task-detail-read-model").TaskDetailReadArea; signal?: AbortSignal }) {
   return apiClient.requestJson<{
     error?: string;

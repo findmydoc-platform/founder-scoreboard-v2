@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BACKLOG_FILTERS,
   backlogAssigneeLabel,
-  buildBacklogOverviewViewModel,
   buildSelectedBacklogOverviewViewModel,
 } from "@/features/backlog/model/backlog-view-model";
 import { readBacklogUrlFilters } from "@/features/backlog/model/backlog-url-filters";
@@ -173,13 +172,23 @@ describe("backlog overview view", () => {
   });
 
   it("filters strategic levels with their applicable parent and people fields", () => {
-    const view = buildBacklogOverviewViewModel(model, {
+    const filters = {
       ...DEFAULT_BACKLOG_FILTERS,
-      level: "initiative",
+      level: "initiative" as const,
       query: "clinic",
       epic: "epic-1",
       assignee: owner.id,
-    }, true);
+    };
+    const view = buildSelectedBacklogOverviewViewModel({
+      ...model,
+      selection: { ...deliverableSelection, query: { ...deliverableSelection.query, filters }, itemIds: ["initiative-1"], contextIds: ["epic-1"] },
+      controls: {
+        ...receipt, coverage: "complete", levelTotals: { epic: 1, initiative: 1, deliverable: 1 },
+        scopeCounts: { all: 1, proposals: 0, ready: 0, unscheduled: 1 },
+        statuses: { epic: [], initiative: ["Offen"], deliverable: [] },
+        epics: [{ value: "epic-1", label: "Growth" }], initiatives: [], assignees: [{ value: owner.id, label: owner.name }],
+      },
+    }, filters, true);
 
     expect(view.visibleLevelTasks.map((item) => item.id)).toEqual(["initiative-1"]);
     expect(view.activeFilters).toEqual([
@@ -190,11 +199,11 @@ describe("backlog overview view", () => {
   });
 
   it("enables rank editing only for the unfiltered ascending deliverable rank", () => {
-    expect(buildBacklogOverviewViewModel(model, DEFAULT_BACKLOG_FILTERS, true).rankEditingEnabled).toBe(true);
-    expect(buildBacklogOverviewViewModel(model, {
+    expect(buildSelectedBacklogOverviewViewModel({ ...model, selection: deliverableSelection }, DEFAULT_BACKLOG_FILTERS, true).rankEditingEnabled).toBe(true);
+    expect(buildSelectedBacklogOverviewViewModel({ ...model, selection: deliverableSelection }, {
       ...DEFAULT_BACKLOG_FILTERS,
       query: "onboarding",
     }, true).rankEditingEnabled).toBe(false);
-    expect(buildBacklogOverviewViewModel(model, DEFAULT_BACKLOG_FILTERS, false).rankEditingEnabled).toBe(false);
+    expect(buildSelectedBacklogOverviewViewModel({ ...model, selection: deliverableSelection }, DEFAULT_BACKLOG_FILTERS, false).rankEditingEnabled).toBe(false);
   });
 });

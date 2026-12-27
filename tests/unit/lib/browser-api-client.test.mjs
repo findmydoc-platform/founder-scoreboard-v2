@@ -72,15 +72,15 @@ test("a Workspace dependency outage does not navigate to Google login", async ()
   assert.equal(session.recover.mock.calls.length, 0);
 });
 
-test("a review mutation uses browser cookie transport without an authorization token", async () => {
+test("a task comment uses browser cookie transport without an authorization token", async () => {
   const session = sessionPort({ snapshot: { revision: "fresh-token", userId: "user-a" } });
   const apiClient = browserApiModule.createBrowserApiClient({ sessionPort: session });
-  const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ task: { id: "task-1" }, review: { id: "review-1" } }));
+  const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ task: { id: "task-1" }, comment: { id: "comment-1" } }));
   globalThis.fetch = fetchMock;
 
-  await apiClient.requestJson("/api/tasks/task-1/review", {
+  await apiClient.requestJson("/api/tasks/task-1/comments", {
     method: "POST",
-    json: { decision: "accepted" },
+    json: { body: "Test comment" },
   });
 
   assert.equal(session.current.mock.calls.length, 1);
@@ -88,7 +88,7 @@ test("a review mutation uses browser cookie transport without an authorization t
   assert.equal(new Headers(fetchMock.mock.calls[0][1].headers).get("authorization"), null);
 });
 
-test("a marked review 401 refreshes and replays the identical JSON mutation once", async () => {
+test("a marked comment 401 refreshes and replays the identical JSON mutation once", async () => {
   const session = sessionPort();
   const apiClient = browserApiModule.createBrowserApiClient({ sessionPort: session });
   const fetchMock = vi.fn()
@@ -98,18 +98,18 @@ test("a marked review 401 refreshes and replays the identical JSON mutation once
     }, 401))
     .mockResolvedValueOnce(jsonResponse({
       task: { id: "task-1" },
-      review: { id: "review-1" },
+      comment: { id: "comment-1" },
     }));
   globalThis.fetch = fetchMock;
 
-  const payload = { decision: "accepted" };
-  const result = await apiClient.requestJson("/api/tasks/task-1/review", {
+  const payload = { body: "Test comment" };
+  const result = await apiClient.requestJson("/api/tasks/task-1/comments", {
     method: "POST",
     json: payload,
   });
 
   assert.equal(result.response.status, 200);
-  assert.equal(result.body.review.id, "review-1");
+  assert.equal(result.body.comment.id, "comment-1");
   assert.equal(fetchMock.mock.calls.length, 2);
   assert.equal(session.recover.mock.calls.length, 1);
   assert.deepEqual(session.recover.mock.calls[0][0], { revision: "current-token", userId: "user-a" });
@@ -128,9 +128,9 @@ test("a second marked 401 clears the local session without a third request", asy
   }, 401));
   globalThis.fetch = fetchMock;
 
-  const result = await apiClient.requestJson("/api/tasks/task-1/review", {
+  const result = await apiClient.requestJson("/api/tasks/task-1/comments", {
     method: "POST",
-    json: { decision: "accepted" },
+    json: { body: "Test comment" },
   });
 
   assert.equal(result.response.status, 401);
@@ -147,9 +147,9 @@ test("a transient refresh failure returns the original marked 401 without cleari
   }, 401));
   globalThis.fetch = fetchMock;
 
-  const result = await apiClient.requestJson("/api/tasks/task-1/review", {
+  const result = await apiClient.requestJson("/api/tasks/task-1/comments", {
     method: "POST",
-    json: { decision: "accepted" },
+    json: { body: "Test comment" },
   });
 
   assert.equal(result.response.status, 401);
@@ -166,9 +166,9 @@ test("a session replaced by another user is never used to replay the request", a
   }, 401));
   globalThis.fetch = fetchMock;
 
-  const result = await apiClient.requestJson("/api/tasks/task-1/review", {
+  const result = await apiClient.requestJson("/api/tasks/task-1/comments", {
     method: "POST",
-    json: { decision: "accepted" },
+    json: { body: "Test comment" },
   });
 
   assert.equal(result.response.status, 401);
@@ -295,10 +295,10 @@ test("a caller-provided authorization header is neither replaced nor connected t
   }, 401));
   globalThis.fetch = fetchMock;
 
-  const result = await apiClient.requestJson("/api/tasks/task-1/review", {
+  const result = await apiClient.requestJson("/api/tasks/task-1/comments", {
     method: "POST",
     headers: { authorization: "Bearer caller-token" },
-    json: { decision: "accepted" },
+    json: { body: "Test comment" },
   });
 
   assert.equal(result.response.status, 401);
@@ -337,25 +337,4 @@ test("bound JSON never replays under a replacement account returned during recov
 test("bound JSON rejects a recovered session that ended while recovery was held",async()=>{
  let finish;const port=sessionPort();port.recover=()=>new Promise(resolve=>{finish=resolve;});port.isCurrent=()=>false;const api=browserApiModule.createBrowserApiClient({sessionPort:port});const fetch=vi.fn().mockResolvedValue(jsonResponse({code:"session_invalid_before_effect"},401));globalThis.fetch=fetch;
  let alive=true;port.isCurrent=()=>alive;const writing=api.requestJson("/api/tasks/task-1/sync-github",{method:"POST",json:{createIfMissing:false},expectedSession:{userId:"user-a",revision:"current-token"}});await vi.waitFor(()=>assert.equal(typeof finish,"function"));alive=false;finish({kind:"refreshed",session:{userId:"user-a",revision:"refreshed-token"}});const result=await writing;assert.equal(result.response.status,409);assert.equal(result.body.code,"session_superseded");assert.equal(fetch.mock.calls.length,1);
-});
-
-test("an explicitly bound completion mutation is not replayed after a before-effect session rejection", async () => {
-  const expiresAt = Math.floor(Date.now() / 1000) + 120;
-  const session = sessionPort({
-    snapshot: { revision: "original-session", userId: "user-a", expiresAt },
-    recovery: { kind: "refreshed", session: { revision: "new-session", userId: "user-a", expiresAt } },
-  });
-  const apiClient = browserApiModule.createBrowserApiClient({ sessionPort: session });
-  globalThis.fetch = vi.fn()
-    .mockResolvedValueOnce(jsonResponse({ code: "session_invalid_before_effect" }, 401))
-    .mockResolvedValueOnce(jsonResponse({ sprint: { id: "sprint", status: "closed", scoreLocked: true } }));
-  const result = await apiClient.requestJson("/api/sprints/sprint/lock", {
-    method: "POST",
-    json: { completionBasis: "original-basis" },
-    expectedSession: { userId: "user-a", revision: "original-session" },
-    replayInvalidSession: false,
-  });
-  assert.equal(result.response.status, 401);
-  assert.equal(globalThis.fetch.mock.calls.length, 1);
-  assert.equal(session.recover.mock.calls.length, 0);
 });

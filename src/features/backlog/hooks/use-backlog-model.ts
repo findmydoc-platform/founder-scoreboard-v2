@@ -34,13 +34,12 @@ function useBacklogOrphanSection(planningState: PlanningState, section: BacklogO
     } };
 }
 
-export function useBacklogModel(planningState: PlanningState, readMode: "legacy" | "selected", filters: BacklogTableFilters) {
-  const shared = planningState.backlog(), previous = useRef<BacklogSelectionQuery | null>(null), legacyRequested = useRef(false);
-  const scoped = readMode === "selected";
+export function useBacklogModel(planningState: PlanningState, filters: BacklogTableFilters) {
+  const shared = planningState.backlog(), previous = useRef<BacklogSelectionQuery | null>(null);
   const awaitingAdmission = shared.readStatus === "not-loaded";
-  const orphanInitiatives = useBacklogOrphanSection(planningState, "orphanInitiatives", scoped && filters.level === "epic", awaitingAdmission);
-  const orphanDeliverables = useBacklogOrphanSection(planningState, "orphanDeliverables", scoped && filters.level === "epic", awaitingAdmission);
-  const query = useMemo(() => scoped ? normalizeBacklogSelection({ view: "backlog", filters, limit: 20 }) : null, [scoped, filters]);
+  const orphanInitiatives = useBacklogOrphanSection(planningState, "orphanInitiatives", filters.level === "epic", awaitingAdmission);
+  const orphanDeliverables = useBacklogOrphanSection(planningState, "orphanDeliverables", filters.level === "epic", awaitingAdmission);
+  const query = useMemo(() => normalizeBacklogSelection({ view: "backlog", filters, limit: 20 }), [filters]);
   const pending = useRef<{ key: string; controller: AbortController; timer?: ReturnType<typeof setTimeout>; start(): void } | null>(null);
   const controlsController = useRef<AbortController | null>(null);
   const day = currentIsoDate();
@@ -68,16 +67,12 @@ export function useBacklogModel(planningState: PlanningState, readMode: "legacy"
     if (delayed) entry.timer = setTimeout(() => { entry.timer = undefined; entry.start(); }, 250); else entry.start();
   }, [planningState]);
   useEffect(() => {
-    if (query) {
-      const old = previous.current;
-      const typing = Boolean(old && old.filters.query !== query.filters.query && JSON.stringify({ ...old.filters, query: "" }) === JSON.stringify({ ...query.filters, query: "" }));
-      previous.current = query; legacyRequested.current = false; request(query, typing);
-    } else {
-      const changed = Boolean(previous.current); previous.current = null;
-      pending.current?.controller.abort(); clearTimeout(pending.current?.timer); pending.current = null;
-      if (!legacyRequested.current || awaitingAdmission) { legacyRequested.current = true; if (changed || !shared.model.coverage?.items) void planningState.loadLegacyBacklog(); }
-    }
-  }, [planningState, query, request, shared.model.coverage?.items, awaitingAdmission]);
+    if (!query) return;
+    const old = previous.current;
+    const typing = Boolean(old && old.filters.query !== query.filters.query && JSON.stringify({ ...old.filters, query: "" }) === JSON.stringify({ ...query.filters, query: "" }));
+    previous.current = query;
+    request(query, typing);
+  }, [query, request, awaitingAdmission]);
   const loadControls = useCallback(() => {
     if (planningState.backlog().supportReadStatus.controls === "loading") return;
     controlsController.current?.abort();
@@ -85,12 +80,12 @@ export function useBacklogModel(planningState: PlanningState, readMode: "legacy"
     void planningState.loadBacklogSupport({ view: "backlog-support", area: "controls", day }, { signal: controller.signal });
   }, [planningState, day]);
   useEffect(() => {
-    if (!scoped || !["not-loaded", "stale"].includes(shared.supportReadStatus.controls)) return;
+    if (!["not-loaded", "stale"].includes(shared.supportReadStatus.controls)) return;
     if (shared.supportReadStatus.controls === "stale") {
       const timer = setTimeout(() => loadControls(), 500); return () => clearTimeout(timer);
     }
     loadControls();
-  }, [scoped, shared.supportReadStatus.controls, shared.invalidationEpoch, loadControls, awaitingAdmission]);
+  }, [shared.supportReadStatus.controls, shared.invalidationEpoch, loadControls, awaitingAdmission]);
   useEffect(() => () => {
     pending.current?.controller.abort();
     clearTimeout(pending.current?.timer);
@@ -106,5 +101,5 @@ export function useBacklogModel(planningState: PlanningState, readMode: "legacy"
     const next = normalizeBacklogSelection({ ...query, filters: { ...query.filters, query: value } });
     if (next) request(next, false);
   }, [query, request]);
-  return { ...shared, scoped, orphanGroups: filters.level === "epic" && scoped ? { orphanInitiatives, orphanDeliverables } : undefined, commitSearch, loadMore, pageStatus, reload: () => { void planningState.refreshWorkspace("backlog"); }, loadControls };
+  return { ...shared, orphanGroups: filters.level === "epic" ? { orphanInitiatives, orphanDeliverables } : undefined, commitSearch, loadMore, pageStatus, reload: () => { void planningState.refreshWorkspace("backlog"); }, loadControls };
 }

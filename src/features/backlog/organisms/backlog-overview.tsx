@@ -6,7 +6,7 @@ import { useBacklogOrdering } from "@/features/backlog/hooks/use-backlog-orderin
 import { BacklogDeliverableActions } from "@/features/backlog/molecules/backlog-deliverable-actions";
 import { BacklogRankTable } from "@/features/backlog/molecules/backlog-rank-table";
 import { PlanningBacklogTree, type BacklogPlanningLevel } from "@/features/backlog/molecules/planning-backlog-tree";
-import { DEFAULT_BACKLOG_FILTERS, buildBacklogOverviewViewModel, buildSelectedBacklogOverviewViewModel, backlogAssigneeLabel, backlogUsesGlobalRank } from "@/features/backlog/model/backlog-view-model";
+import { DEFAULT_BACKLOG_FILTERS, buildSelectedBacklogOverviewViewModel, backlogAssigneeLabel, backlogUsesGlobalRank } from "@/features/backlog/model/backlog-view-model";
 import { PlanningLevelSelect } from "@/features/planning/molecules/planning-level-select";
 import type { PlanningState } from "@/features/planning/model/planning-state";
 import type { TaskUpdateCommand } from "@/features/tasks/hooks/task-mutation-command-types";
@@ -19,7 +19,6 @@ import { useTableUrlState } from "@/shared/hooks/use-table-url-state";
 import { backlogFilterSchema, normalizeBacklogUrlFilters } from "../model/backlog-url-filters";
 
 type BacklogOverviewProps = {
-  readMode: "legacy" | "selected";
   planningState: PlanningState;
   currentProfile: AuthenticatedProfile | null;
   updateTask: TaskUpdateCommand;
@@ -27,32 +26,32 @@ type BacklogOverviewProps = {
   onCreatePlanningItem: (taskType: BacklogPlanningLevel) => void;
 };
 
-export function BacklogOverview({ readMode, planningState, currentProfile, updateTask, onOpenTask, onCreatePlanningItem }: BacklogOverviewProps) {
+export function BacklogOverview({ planningState, currentProfile, updateTask, onOpenTask, onCreatePlanningItem }: BacklogOverviewProps) {
   const root = useRef<HTMLDivElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [message, setMessage] = useState("");
   const { state, updateState: updateFilters } = useTableUrlState({ namespace: "backlog", schema: backlogFilterSchema });
   const filters = useMemo(() => normalizeBacklogUrlFilters(state), [state]);
-  const backlog = useBacklogModel(planningState, readMode, filters);
-  const { model, scoped } = backlog;
+  const backlog = useBacklogModel(planningState, filters);
+  const { model } = backlog;
   const level = filters.level;
   const canManageBacklog = Boolean(currentProfile?.id && isOperationalLeadRole(currentProfile.platformRole));
   const canCreate = canManageBacklog || Boolean(currentProfile?.id && currentProfile.platformRole === "founder" && level !== "epic");
   const view = useMemo(
-    () => scoped ? buildSelectedBacklogOverviewViewModel(model, filters, canManageBacklog) : buildBacklogOverviewViewModel(model, filters, canManageBacklog),
-    [canManageBacklog, filters, model, scoped],
+    () => buildSelectedBacklogOverviewViewModel(model, filters, canManageBacklog),
+    [canManageBacklog, filters, model],
   );
-  const selectionCurrent = !scoped || "selectionCurrent" in view && view.selectionCurrent === true;
-  const canEdit = selectionCurrent && (!scoped || backlog.readStatus === "current");
+  const { selectionCurrent } = view;
+  const canEdit = selectionCurrent && backlog.readStatus === "current";
   const { isReordering, moveTask, reorderTask } = useBacklogOrdering({
-    planningState, canManageBacklog, scoped, orderedTasks: view.orderedTasks, setMessage,
+    planningState, canManageBacklog, orderedTasks: view.orderedTasks, setMessage,
   });
   const profileNames = useMemo(() => new Map(model.people.map(profile => [profile.id, profile.name])), [model.people]);
   const assigneeLabel = (task: Task) => backlogAssigneeLabel(task, profileNames);
   const rankByTaskId = new Map(view.visibleItems.filter(item => item.rank > 0).map(item => [item.task.id, item.rank]));
   const activeFilters = view.activeFilters.map(({ reset, ...filter }) => ({ ...filter, onRemove: () => updateFilters(reset) }));
   const { assignees, epics, initiatives, priorities, statuses } = view.filterOptions;
-  const total = scoped ? model.selection?.total : level === "deliverable" ? view.allItems.length : view.levelTasks.length;
+  const total = model.selection?.total;
   const hasContextFilter = level !== "epic";
   const parentLabel = level === "initiative" ? "Epic" : "Initiative";
   const parentField = level === "initiative" ? "epic" : "initiative";
@@ -67,11 +66,11 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
     return result;
   };
 
-  if (backlog.readStatus === "forbidden" || !scoped && backlog.readStatus === "not-loaded") return <UiNotice>Backlog ist in dieser Sitzung nicht verfügbar.</UiNotice>;
+  if (backlog.readStatus === "forbidden") return <UiNotice>Backlog ist in dieser Sitzung nicht verfügbar.</UiNotice>;
 
   return (
     <div ref={root} className="grid min-w-0 gap-4" data-tour-id="backlog-overview" onKeyDownCapture={event => {
-      if (scoped && event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "search") {
+      if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "search") {
         event.preventDefault();
         backlog.commitSearch(event.target.value);
       }
@@ -84,7 +83,6 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
         <UiButton className="min-h-11" disabled={item.checking} onClick={() => { const editor = planningState.resumeBacklogOrder(item.id); void (item.phase === "conflict" ? editor?.refreshConflict() : editor?.checkOutcome()); }}>Reihenfolge prüfen</UiButton>
         {item.canResave ? <UiButton className="min-h-11" onClick={() => void planningState.resumeBacklogOrder(item.id)?.resave()}>Erneut verschieben</UiButton> : null}
       </UiNotice>)}
-      {!scoped && model.coverage?.items !== "complete" ? <UiNotice>Du siehst nur einen Teil des Backlogs.</UiNotice> : null}
       {message && canManageBacklog ? <UiNotice role="status" tone={message.endsWith("gespeichert.") ? "success" : "warning"}>{message}</UiNotice> : null}
       <FilterToolbar
         compactMobile
@@ -100,9 +98,9 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
         results={selectionCurrent && total !== undefined ? [{ id: "backlog", visibleCount: view.visibleLevelTasks.length, totalCount: total }] : []}
         panelId="backlog-data-filters"
         leadingControls={(
-          <div data-tour-id="backlog-level-switch" aria-busy={scoped && !selectionCurrent && backlog.readStatus !== "unavailable"}>
+          <div data-tour-id="backlog-level-switch" aria-busy={!selectionCurrent && backlog.readStatus !== "unavailable"}>
             <PlanningLevelSelect ariaLabel="Planungsebene im Backlog" value={level} tasks={[...model.items]}
-              totals={scoped ? model.controls?.levelTotals || { epic: null, initiative: null, deliverable: null } : undefined}
+              totals={model.controls?.levelTotals || { epic: null, initiative: null, deliverable: null }}
               onChange={level => updateFilters({ level, epic: "Alle", initiative: "Alle", status: "Alle" })} />
           </div>
         )}
@@ -117,17 +115,16 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
           <FilterField label="Zuständig"><CustomSelect aria-label="Backlog nach Zuständigkeit filtern" value={filters.assignee} onChange={(assignee) => updateFilters({ assignee })} options={assignees} className="h-11 text-sm" /></FilterField>
         </div>
       </FilterToolbar>
-      {scoped && !selectionCurrent ? <UiNotice role="status" tone={backlog.readStatus === "unavailable" ? "warning" : "info"}>
+      {!selectionCurrent ? <UiNotice role="status" tone={backlog.readStatus === "unavailable" ? "warning" : "info"}>
         {backlog.readStatus === "unavailable" ? "Backlog konnte nicht geladen werden." : "Backlog wird geladen."}
         {backlog.readStatus === "unavailable" ? <UiButton onClick={backlog.reload}>Backlog erneut laden</UiButton> : null}
       </UiNotice> : null}
-      {scoped && backlog.supportReadStatus.controls === "unavailable" ? <UiNotice role="status" tone="warning">Backlog-Filter konnten nicht geladen werden. <UiButton onClick={backlog.loadControls}>Filter erneut laden</UiButton></UiNotice> : null}
-      {!scoped || selectionCurrent || model.items.length ? <PlanningBacklogTree
+      {backlog.supportReadStatus.controls === "unavailable" ? <UiNotice role="status" tone="warning">Backlog-Filter konnten nicht geladen werden. <UiButton onClick={backlog.loadControls}>Filter erneut laden</UiButton></UiNotice> : null}
+      {selectionCurrent || model.items.length ? <PlanningBacklogTree
         childOwner={planningState}
         orphanGroups={backlog.orphanGroups}
         parentProgressById={selectionCurrent ? model.selection?.parentProgressById : undefined}
         collectionCoverage={selectionCurrent ? model.coverage?.items : undefined}
-        independentMembership={!scoped && !view.filterStateIsDirty}
         canCreate={canCreate}
         data={[...model.items]}
         level={level}
@@ -161,7 +158,7 @@ export function BacklogOverview({ readMode, planningState, currentProfile, updat
           />
         </details>
       ) : null}
-      {scoped && selectionCurrent && model.selection?.continuation ? <div className="grid justify-items-start gap-2">
+      {selectionCurrent && model.selection?.continuation ? <div className="grid justify-items-start gap-2">
         {backlog.pageStatus === "unavailable" ? <UiNotice role="status" tone="warning">Weitere Einträge konnten nicht geladen werden.</UiNotice> : null}
         <UiButton className="min-h-11" disabled={backlog.pageStatus === "loading"} onClick={backlog.loadMore}>
           {level === "epic" ? "Weitere Epics laden" : level === "initiative" ? "Weitere Initiativen laden" : "Weitere Deliverables laden"}

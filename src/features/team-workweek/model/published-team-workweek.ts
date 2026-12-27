@@ -1,19 +1,3 @@
-import type { TeamWorkweekWindows } from "./team-workweek-draft";
-
-export type PublishedTeamWorkweek = Readonly<{
-  id: string;
-  ownerProfileId: string;
-  effectiveFrom: string;
-  effectiveAt?: string | null;
-  effectiveUntil?: string | null;
-  timezone: "Europe/Berlin";
-  publishedAt: string;
-  lastSyncAt: string;
-  publicationRevision: number;
-  phase: "current" | "prepared";
-  windows: TeamWorkweekWindows;
-}>;
-
 type VisibilityCandidate = Readonly<{
   ownerProfileId: string;
   effectiveFrom: string;

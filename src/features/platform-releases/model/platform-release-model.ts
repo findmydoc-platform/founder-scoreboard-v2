@@ -51,10 +51,6 @@ export type PlatformReleaseReferenceState =
 
 export const unloadedPlatformReleaseReferences: PlatformReleaseReferenceState = Object.freeze({ status: "not-loaded" });
 
-export type PlatformReleaseArchiveModel = {
-  releases: PlatformReleaseRecord[];
-};
-
 export function compareReleaseVersions(left: string, right: string) {
   const parse = (value: string) => value.replace(/^v/, "").split(".").map(Number);
   const leftParts = parse(left);

@@ -75,14 +75,6 @@ export function storedTaskEvidenceLinkIsValid(link: StoredTaskEvidenceLink) {
     && ["open", "merged", "closed"].includes(String(metadata.status || ""));
 }
 
-export function storedTaskEvidenceIsValid(
-  legacyEvidenceLink: string | null | undefined,
-  links: readonly StoredTaskEvidenceLink[],
-) {
-  return Boolean(parseEvidenceUrl(legacyEvidenceLink || ""))
-    || links.some(storedTaskEvidenceLinkIsValid);
-}
-
 export function taskManualEvidenceLinks(task: Pick<Task, "evidenceLinks" | "evidenceLink">) {
   const links = [...(task.evidenceLinks || []), task.evidenceLink || ""];
   const distinct = new Map<string, string>();

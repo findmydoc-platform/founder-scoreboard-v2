@@ -7,7 +7,6 @@ import { usePlanningBoardState } from "@/features/planning/hooks/use-planning-bo
 import type { usePlanningViewState } from "@/features/planning/hooks/use-planning-view-state";
 import { useProfileUiPreferenceSync } from "@/features/profile/hooks/use-profile-ui-preference-sync";
 import { useOwnProfileSettingsCommands } from "@/features/profile/hooks/use-own-profile-settings-commands";
-import { useInitiativeCommands } from "@/features/projects/hooks/use-initiative-commands";
 import { useProfileSettingsCommands } from "@/features/team/hooks/use-profile-settings-commands";
 import { useTaskCollaborationCommands } from "@/features/tasks/hooks/use-task-collaboration-commands";
 import { useTaskMutationCommands } from "@/features/tasks/hooks/use-task-mutation-commands";
@@ -27,7 +26,6 @@ type UsePlanningCommandRegistryOptions = {
   refreshCurrentWorkspaceModel: () => Promise<void>;
   selectedTask: Task | null;
   setFilters: PlanningViewState["setFilters"];
-  setInitiativeDialogDefaults: PlanningViewState["setInitiativeDialogDefaults"];
   setTaskDialogDefaults: PlanningViewState["setTaskDialogDefaults"];
   setWorkspace: (workspace: AppWorkspace) => void;
   workspace: AppWorkspace;
@@ -43,7 +41,6 @@ export function usePlanningCommandRegistry({
   refreshCurrentWorkspaceModel,
   selectedTask,
   setFilters,
-  setInitiativeDialogDefaults,
   setTaskDialogDefaults,
   setWorkspace,
   workspace,
@@ -59,7 +56,6 @@ export function usePlanningCommandRegistry({
     ...commandContext,
     selectedTask,
   });
-  const initiativeCommands = useInitiativeCommands({ ...commandContext, setInitiativeDialogDefaults });
   const boardState = usePlanningBoardState({
     planningState: commandContext.planningState,
     canChangeTaskStatus: commandContext.canChangeTaskStatus,
@@ -87,7 +83,6 @@ export function usePlanningCommandRegistry({
     boardState,
     eventCommands,
     fmdToolCommands,
-    initiativeCommands,
     notificationCommands,
     ownProfileSettingsCommands,
     profileSettingsCommands,

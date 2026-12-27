@@ -38,7 +38,7 @@ function PlanningComposition({ state = "ready", tours = false, areaTitle = "Plan
   const [githubOpen, setGithubOpen] = useState(false);
   const [filters, setFilters] = useState(DEFAULT_PLANNING_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
-  const headerActions = usePlanningHeaderActions({ currentProfile: null, data: emptyPlanningShellState, workspace: "planning", setInitiativeDialogDefaults: () => {}, setEpicDialogDefaults: () => {}, setTaskDialogDefaults: draft => setDestination(`Create ${draft?.taskType}`) });
+  const headerActions = usePlanningHeaderActions({ workspace: "planning", setTaskDialogDefaults: draft => setDestination(`Create ${draft?.taskType}`) });
   return <main className="min-h-screen w-full bg-slate-50">
     <ApplicationHeader
       area={{ title: areaTitle, description: "Planung und Prioritäten", supportingContext: "findmydoc · November 2026" }}
