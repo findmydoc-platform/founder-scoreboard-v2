@@ -35,7 +35,7 @@ import { resolveSessionRequest } from "./session-request";
 
 const actions = new Set(["events.read", "tools.read", "strategic.read", "team.read", "notifications.read", "events.create", "events.update", "tools.create", "tools.update", "tools.metadata", "notification.status.write", "connection.github.read", "connection.github.disconnect", "assets.github.read", "connection.google.read", "connection.google.disconnect.preview", "connection.google.disconnect"]);
 export const isResourceAction = (value: string) => actions.has(value);
-const eventFields = ["title", "category", "starts_at", "ends_at", "location", "description", "audience_mode", "participant_profile_ids", "reminder_days_before", "reminder_generated_at", "status", "updated_at"] as const;
+const eventFields = ["title", "category", "starts_at", "ends_at", "location", "description", "audience_mode", "participant_profile_ids", "reminder_days_before", "status", "updated_at"] as const;
 const notificationInboxPageSize = 40;
 const denied = () => ({ data: null, error: { code: "42501", message: "Keine Berechtigung für diese Aktion." } });
 

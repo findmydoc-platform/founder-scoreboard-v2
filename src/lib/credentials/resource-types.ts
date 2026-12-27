@@ -6,5 +6,5 @@ export type ResourceAction = ResourceReadAction | "events.create" | "events.upda
 export type ResourceCredentialInput = { credential: { kind: "session-request"; request: NextRequest }; action: ResourceAction; targetId?: string }
   | { credential: { kind: "server-cookies" }; action: ResourceReadAction };
 export type ResourceAuditMetadata = { request_ip?: string | null; user_agent?: string | null };
-export type EventWrite = FounderEventRow & { updated_at: string };
+export type EventWrite = Omit<FounderEventRow, "reminder_generated_at"> & { updated_at: string };
 export type ResourceCredentialResult = Awaited<ReturnType<typeof import("./internal/resources").authorizeResource>>;

@@ -34,11 +34,14 @@ export function notificationDeliveryProtocol(initial={}) {
     if(path === "notification_delivery_claims") {const ids=selectedIds(url);return Response.json(state.claims.filter(row=>!ids||ids.includes(row.event_id)));}
     if(path === "finalize_notification_delivery_claim") {state.finalized.push(body);state.claims=state.claims.filter(row=>row.claim_token!==body.p_claim_token);return Response.json(state.finalizeCount ?? body.p_event_ids.length);}
     if(path === "release_notification_delivery_claim") {state.released.push(body);return new Response(null,{status:204});}
+    if(path === "generate_notification_digest") {
+      state.digest = body;
+      return Response.json(state.digestResult || {checked:0,considered:0,created:0,skippedDedupe:0,candidates:[]});
+    }
     if(path === "notification_events") {
-      if(request.method === "POST") {state.created=body;return new Response(null,{status:201});}
+      if(request.method === "POST") throw new Error("Unexpected direct notification insert");
       if(request.method === "HEAD")return new Response(null,{headers:{"content-range":"0-0/3"}});
       if(url.searchParams.get("select")?.includes("actor_label"))return Response.json([]);
-      if(url.searchParams.get("select")==="dedupe_key")return Response.json(state.dedupe || []);
       const ids=selectedIds(url);return Response.json(state.events.filter(row=>!ids||ids.includes(row.id)));
     }
     if(path === "notification_deliveries") {if(body){state.records.push(...body);return new Response(null,{status:201});}return Response.json(state.existing);}
@@ -47,8 +50,11 @@ export function notificationDeliveryProtocol(initial={}) {
     if(path === "task_comment_github_deliveries") return Response.json([]);
     if(path === "claim_task_comment_github_deliveries") return Response.json([]);
     if(path === "active_tasks")return Response.json(state.tasks || []);
-    if(path === "task_blockers")return Response.json([]);
-    if(path === "founder_events") {if(body){state.marked=body;return new Response(null,{status:204});}return Response.json(state.founderEvents || []);}
+    if(path === "task_blockers")return Response.json(state.blockers || []);
+    if(path === "founder_events") {
+      if(body) throw new Error("Unexpected direct reminder update");
+      return Response.json(state.founderEvents || []);
+    }
     return authentication(request);
   });
   return {...auth,delivery:state,request:(body={eventIds:[7]},headers={})=>auth.request("/api/notifications/deliver","POST",body,headers),pipeline:(body={eventIds:[7]},secret="synthetic-delivery-secret")=>auth.request("/api/notifications/deliver","POST",body,{authorization:"","x-founderops-delivery-secret":secret})};

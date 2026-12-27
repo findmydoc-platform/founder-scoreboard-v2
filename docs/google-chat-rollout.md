@@ -38,11 +38,13 @@ Events include assignment and status changes, comments and mentions, blocker rep
 
 Personal action-item types include `planning_item.returned`, `task.mention`, `task.blocker_reported` and `task.deadline_overdue`. They use the recipient's DM space. A missing/invalid space records `failed` with `deliveryMode=direct_dm`, with no group fallback. Ordinary `task.comment` remains in-app; targeted mentions create their separate `task.mention` event. General eligible notifications use the group digest rather than becoming private commands.
 
-Digest generation can create reminders for open blockers, proposed Initiatives and overdue Deliverables with an explicit date. Dedupe binds type, entity, recipient and Berlin calendar day. It does not restore the retired Execution/Focus UI.
+Digest generation checks deadlines and Initiative proposals, then open blockers and upcoming events. A Deliverable with an explicit due date and an open blocker each use a daily key in Europe/Berlin. An Initiative uses its approval revision. Event reminders use an event revision and recipient so a partial run can continue the next day. Changing the schedule, lead time or audience opens a new revision. A title edit or a different order of the same participants keeps the current revision.
+
+Only fresh notifications count toward the limit (default 20, maximum 50). `checked` counts candidates in the bounded sources. `considered` counts the prefix inspected through the last available slot. `skippedDedupe` counts existing and repeated keys in that prefix. `created` counts committed outbox rows and stays zero in a dry run. The server commits the last missing recipient and the event completion marker together. A failed transaction leaves both retryable.
 
 ## Admission and API operations
 
-`POST /api/notifications/generate-digest` accepts the delivery secret or a CEO/deputy session. `{ "limit": 20, "dryRun": true }` reports candidates/dedupe keys without writing events. A subsequent delivery request processes the outbox; generation does not itself send a message.
+`POST /api/notifications/generate-digest` accepts the delivery secret or a CEO/deputy session. `{ "limit": 20, "dryRun": true }` previews the fresh candidates and their keys without writing events. A subsequent delivery request processes the outbox; generation does not itself send a message.
 
 `POST /api/notifications/deliver` accepts the delivery secret or an active administrator session. `GET` inspection requires active administrator access. An ordinary operational-lead role alone is not delivery-administration authority. A supplied invalid technical secret cannot fall back to the user session.
 

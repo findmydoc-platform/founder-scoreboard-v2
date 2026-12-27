@@ -212,7 +212,7 @@
   {
     "name": "founder_events",
     "table": "founder_events",
-    "select": "id,title,category,starts_at,ends_at,audience_mode,participant_profile_ids,reminder_days_before,reminder_generated_at,status",
+    "select": "id,title,category,starts_at,ends_at,audience_mode,participant_profile_ids,reminder_days_before,reminder_generated_at,reminder_revision,status",
     "health": false
   },
   {

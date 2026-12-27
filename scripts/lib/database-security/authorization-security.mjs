@@ -106,6 +106,14 @@ export async function verifyAuthorizationSecurity(client, failures) {
       || !snapshot.public_denied || snapshot.definer !== serviceAllowed || snapshot.provolatile !== "s"
       || !snapshot.proconfig?.includes('search_path=""')) failures.push(`Notification ${label} must remain read-only with restricted execution`);
   }
+  const digest = (await client.query(`select
+    has_function_privilege('service_role',oid,'EXECUTE') as server_execute,
+    has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE') as exposed,
+    prosecdef as definer, proconfig
+    from pg_proc where oid = to_regprocedure('public.generate_notification_digest(jsonb,integer,boolean)')`)).rows[0];
+  if (!digest?.server_execute || digest.exposed || digest.definer || !digest.proconfig?.includes('search_path=""')) {
+    failures.push("Digest generation requires service-only invoker access and an empty search path");
+  }
   const notificationRevision = (await client.query(`select relation.relrowsecurity as rls,
     exists(select 1 from pg_roles as role where role.rolname in ('anon','authenticated','service_role')
       and has_table_privilege(role.oid, relation.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) as exposed
