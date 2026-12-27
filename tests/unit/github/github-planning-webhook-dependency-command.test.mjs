@@ -108,20 +108,14 @@ function taskSnapshot() {
     intendedOutcome: "",
     scopeConstraints: "",
     acceptanceCriteria: "",
-    evidenceRequired: "",
-    definitionOfDone: "",
     status: "In Arbeit",
     priority: "P2",
     workstream: "Product",
-    hours: 8,
     evidenceLink: "",
     evidenceLinks: [],
     fixedDate: "",
-    sprintId: "sprint-one",
     ownerId: "founder-one",
     parentTaskId: "initiative-one",
-    reviewStatus: "not_requested",
-    scoreFinal: false,
   };
 }
 
@@ -130,7 +124,6 @@ function fixture(options = {}) {
   const store = {
     claim: async () => options.delivery || delivery(),
     resolveTask: async () => options.mapping || { kind: "found", taskId: "task-one" },
-    resolveSprint: async () => ({ kind: "found", taskId: "sprint-two" }),
     resolveActor: async (githubUserId) => githubUserId && options.actor !== null
       ? { profileId: "founder-one", name: "Founder One", platformRole: "founder" }
       : null,

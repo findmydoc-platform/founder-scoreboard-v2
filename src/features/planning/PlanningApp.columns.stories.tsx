@@ -12,7 +12,7 @@ import { productUpdates } from "@/features/product-updates/model/product-update-
 import { mockAccountLifecycle } from "../../../tests/helpers/account-lifecycle-browser-fixture";
 import { planningWorkspaceHydration } from "./model/planning-workspace-hydration";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn, type PlanningBoardQueryInput } from "./model/planning-board-query";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import { planningBoardStoryResponse } from "./model/planning-board-story-stream";
 
 const profile: Profile = { id: "history-person", name: "History Person", platformRole: "ceo", orgRole: "CEO", githubLogin: "history-person" };
@@ -25,8 +25,8 @@ completed.find(task => task.id === "Offen-24")!.workstream = "Unloaded workstrea
 function page(input: PlanningBoardQueryInput = {}, currentActive = active) {
   const query = normalizePlanningBoardQuery(input);
   const matches = [currentActive, ...completed].filter(task => query.filters.workstream === "Alle" || task.workstream === query.filters.workstream);
-  const cards = [...taskStatuses, "Pausiert"].flatMap(status => !input.column || input.column === status ? matches.filter(task => task.status === status).slice(input.continuation ? 20 : 0, input.continuation ? 40 : 20) : []);
-  const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => {
+  const cards = [...DELIVERY_STATUSES, "Pausiert"].flatMap(status => !input.column || input.column === status ? matches.filter(task => task.status === status).slice(input.continuation ? 20 : 0, input.continuation ? 40 : 20) : []);
+  const columns = Object.fromEntries([...DELIVERY_STATUSES, "Pausiert"].map(status => {
     const total = matches.filter(task => task.status === status).length;
     const loaded = cards.filter(task => task.status === status).length;
     const partial = (input.column === status && input.continuation ? 20 : 0) + loaded < total;

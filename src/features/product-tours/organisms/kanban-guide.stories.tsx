@@ -98,7 +98,11 @@ function KanbanGuide({ readOnly = false, empty = false, preview = false }) {
         const query = normalizeBacklogSelection(scope);
         const total = empty ? 0 : 1;
         const receipt = { sourceRevision: "guide", scopeRevision: scope.area || "selected", observedAt: new Date().toISOString(), validUntil: new Date(readAuthority.deadline).toISOString(), coverage: "complete" };
-        const selection = { ...receipt, query, itemIds: empty ? [] : [waiting.id], contextIds: empty ? [] : [parent.id], total, rankById: empty ? {} : { [waiting.id]: 1 }, continuation: null };
+        const selection = {
+          ...receipt, query, itemIds: empty ? [] : [waiting.id], contextIds: empty ? [] : [parent.id],
+          parentProgressById: empty ? {} : { [parent.id]: { total, completed: 0, unfinished: total, percentage: 0 } },
+          total, rankById: empty ? {} : { [waiting.id]: 1 }, continuation: null,
+        };
         const controls = { ...receipt, levelTotals: { epic: 0, initiative: total, deliverable: total }, scopeCounts: { all: total, proposals: 0, ready: 0, unscheduled: total },
           statuses: { epic: [], initiative: [], deliverable: ["Offen"] }, assignees: [], epics: [], initiatives: [] };
         const backlog = { revision: "guide", items: scope.area || empty ? [] : [waiting, parent], people: [actor],
@@ -153,6 +157,40 @@ export const GalleryGuidesPlacementWithoutMovingCards: Story = {
     await expect(last).toHaveTextContent("Sub-Issue");
     await userEvent.click(within(last).getByRole("button", { name: "Fertig" }));
     await waitFor(() => expect(last).not.toBeInTheDocument());
+    await expect(page.getByLabelText("Aufgabenänderungen")).toHaveTextContent("0");
+  },
+};
+
+export const BacklogHelpUsesTheCurrentLevelAndRankingControls: Story = {
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const gallery = await page.findByRole("dialog", { name: "Dein Kanban-Board" }, { timeout: 5000 });
+    await userEvent.click(within(gallery).getByRole("button", { name: "Fertig" }));
+    await expect(await page.findByRole("button", { name: /Hilfebereich überarbeiten: 0 von 1 Deliverables erledigt/ })).toBeVisible();
+
+    async function openGuide() {
+      const more = page.queryByRole("button", { name: "Mehr" });
+      if (more) await userEvent.click(more);
+      await userEvent.click(page.getByRole(more ? "menuitem" : "button", { name: "Hilfe öffnen" }));
+      await userEvent.click(page.getByRole("button", { name: /Geführte Hilfe/ }));
+    }
+
+    await openGuide();
+    const current = await page.findByRole("dialog", { name: "Aufs Board" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(current).not.toBeInTheDocument());
+    await openGuide();
+    const overview = await page.findByRole("dialog", { name: "Backlog priorisieren" });
+    await userEvent.click(within(overview).getByRole("button", { name: "Weiter" }));
+    const level = await page.findByRole("dialog", { name: "Aufgaben auswählen" });
+    await expect(page.getByRole("combobox", { name: "Planungsebene im Backlog" }).closest(".driver-active-element")).toBeVisible();
+    await userEvent.click(within(level).getByRole("button", { name: "Weiter" }));
+    const ranking = await page.findByRole("dialog", { name: "Deliverables sortieren" });
+    const rankingToggle = page.getByText("Deliverable-Rangfolge");
+    await expect(rankingToggle).toBeVisible();
+    await expect(rankingToggle.closest("details")).toHaveClass("driver-active-element");
+    await userEvent.click(within(ranking).getByRole("button", { name: "Fertig" }));
+    await waitFor(() => expect(ranking).not.toBeInTheDocument());
     await expect(page.getByLabelText("Aufgabenänderungen")).toHaveTextContent("0");
   },
 };

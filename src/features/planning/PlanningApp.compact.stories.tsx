@@ -6,7 +6,7 @@ import { PlanningStateProvider } from "./organisms/planning-state-provider";
 import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { planningWorkspaceHydration } from "./model/planning-workspace-hydration";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "./model/planning-board-query";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import type { Task, TaskStatus } from "@/lib/types";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
@@ -21,7 +21,7 @@ const childOmittedFields: (keyof Task)[] = ["description", "problemStatement", "
 const compactDetail = { ...full, detailAvailability: "summary" as const };
 for (const field of childOmittedFields) delete compactDetail[field];
 const query = normalizePlanningBoardQuery({ view: "board" });
-const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, { total: status === "Offen" ? 1 : 0, loaded: status === "Offen" ? 1 : 0, completeness: "complete", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
+const columns = Object.fromEntries([...DELIVERY_STATUSES, "Pausiert"].map(status => [status, { total: status === "Offen" ? 1 : 0, loaded: status === "Offen" ? 1 : 0, completeness: "complete", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
 const model = { revision: "compact-r1", project: emptyPlanningShellState.project, items: [compact], people: [itemPageProfile], relationships: [], blockers: [], preferences: [], query, taskOmittedFields: omitted,
   coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", relationships: "complete", blockers: "complete", preferences: "complete" } as const,
   board: { query, queryKey: planningBoardQueryKey(query), revision: "compact-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: [full.id], columns, attentionById: { [full.id]: [] }, childProgressById: {}, metrics: { total: 1, open: 1, done: 0, blocked: 0 }, viewerOpenSubIssueIdsByDeliverableId: {}, workspaceRevision: { activeTaskCount: 1, latestUpdatedAt: "compact-r1" } },

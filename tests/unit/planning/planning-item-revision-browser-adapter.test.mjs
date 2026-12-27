@@ -5,9 +5,9 @@ import { planningRouteProtocol } from "../../helpers/planning-route-protocol.mjs
 
 const handler = await importTestModule("src/features/planning-items/model/planning-items-browser-task-update.ts", { "server-only": {} });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-const task = { id: "task", title: "Planning revision", task_type: "deliverable", project_id: "findmydoc-founder-execution", trashed_at: null, status: "In Arbeit", approval_status: "approved", approval_revision: 2, owner: "synthetic-profile", assignee: "synthetic-profile", parent_task_id: null, review_status: "not_requested", review_owner_profile_id: "reviewer", score_final: false, sprint_id: null, score_relevant: false, updated_at: "2026-09-24T10:00:00.000Z" };
+const task = { id: "task", title: "Planning revision", task_type: "deliverable", project_id: "findmydoc-founder-execution", trashed_at: null, status: "In Arbeit", approval_status: "approved", approval_revision: 2, owner: "synthetic-profile", assignee: "synthetic-profile", parent_task_id: null, updated_at: "2026-09-24T10:00:00.000Z" };
 function setup(options = {}) {
-  return planningRouteProtocol({ tables: { tasks: task, active_tasks: task, profiles: [], sprints: [] }, snapshot: { eligible: false, active: false, expiresAt: null }, responses: { update_browser_planning_task_transaction_v2: { task: { ...task, updated_at: "2026-09-24T11:00:00.000Z" }, activities: [] } }, ...options });
+  return planningRouteProtocol({ tables: { tasks: task, active_tasks: task, profiles: [] }, snapshot: { eligible: false, active: false, expiresAt: null }, responses: { update_browser_planning_task_transaction_v2: { task: { ...task, updated_at: "2026-09-24T11:00:00.000Z" }, activities: [] } }, ...options });
 }
 function update(protocol, payload = { expectedUpdatedAt: task.updated_at, title: "Changed title" }) {
   return handler.handleBrowserTaskUpdate(protocol.request("/api/tasks/task", "PATCH", payload), { params: Promise.resolve({ id: "task" }) });

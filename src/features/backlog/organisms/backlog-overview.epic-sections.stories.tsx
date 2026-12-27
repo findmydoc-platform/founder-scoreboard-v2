@@ -44,7 +44,7 @@ function EpicSectionsFixture(){
    if(!raw){setCounts(value=>({...value,legacy:value.legacy+1}));return{response:new Response(null,{status:503}),body:{error:"No legacy discovery"} as T};}
    const query=JSON.parse(raw);
    if(query.view==="backlog-support"&&query.area==="controls"){
-    const controls={...receipt("controls"),coverage:"complete" as const,levelTotals:{epic:21,initiative:21,deliverable:21},statuses:{epic:["Offen"],initiative:["Offen","Erledigt"],deliverable:["Offen","Erledigt"]},assignees:[],epics:rows.level.map(row=>({value:row.id,label:row.title})),initiatives:rows.orphanInitiatives.map(row=>({value:row.id,label:row.title})),scopeCounts:{all:20,proposals:20,ready:0,unscheduled:20},orphanProgress:{orphanInitiatives:{total:21,completed:1,unfinished:20},orphanDeliverables:{total:21,completed:1,unfinished:20}}};
+    const controls={...receipt("controls"),coverage:"complete" as const,levelTotals:{epic:21,initiative:21,deliverable:21},statuses:{epic:["Offen"],initiative:["Offen","Erledigt"],deliverable:["Offen","Erledigt"]},assignees:[],epics:rows.level.map(row=>({value:row.id,label:row.title})),initiatives:rows.orphanInitiatives.map(row=>({value:row.id,label:row.title})),scopeCounts:{all:20,proposals:0, ready: 0,unscheduled:20},orphanProgress:{orphanInitiatives:{total:21,completed:1,unfinished:20},orphanDeliverables:{total:21,completed:1,unfinished:20}}};
     return response({...empty,controls}) as BrowserApiJsonResult<T>;
    }
    if(query.view!=="backlog"||query.filters.level!=="epic")throw new Error("Unexpected Epic section scope");

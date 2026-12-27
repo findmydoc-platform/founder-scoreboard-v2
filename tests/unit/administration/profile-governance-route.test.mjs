@@ -11,7 +11,7 @@ const context = { params: Promise.resolve({ id: "bound-target" }) };
 test("profile governance returns only governance fields through the real route and credential seam", async () => {
   protocol.state.responses.update_profile_governance_transaction = { profile: {
     id: "bound-target", name: "Synthetic Founder", platform_role: "founder", org_role: "Founder",
-    deputy_for: null, deputy_active_from: null, deputy_active_until: null, weekly_capacity: 31,
+    deputy_for: null, deputy_active_from: null, deputy_active_until: null,
     auth_user_id: "excluded", github_login: "excluded",
   } };
   const response = await (await route()).PATCH(protocol.request("/api/profiles/bound-target", "PATCH", { orgRole: "Founder" }), context);

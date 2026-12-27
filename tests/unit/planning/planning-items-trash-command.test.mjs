@@ -40,7 +40,7 @@ function fixture({
     task: {
       id: `${kind}-one`, task_type: kind, parent_task_id: kind === "initiative" ? "epic-parent" : "initiative-parent",
       approval_status: "proposed", approval_revision: 2, proposed_by: "founder",
-      review_status: "not_requested", score_final: false, trashed_at: null,
+      trashed_at: null,
       trash_root_type: null, trash_root_id: null, trash_revision: 4,
       ...task,
     },

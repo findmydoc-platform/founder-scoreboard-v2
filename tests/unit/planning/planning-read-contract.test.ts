@@ -22,9 +22,8 @@ function selectedIds(data: PlanningShellState, filters: Partial<PlanningFilterPr
   }).visibleTasks.filter(task => task.taskType === "deliverable").map(task => task.id);
 }
 
-test.each(fixture.searchCases)("complete authorized fixture preserves $name", ({ name, filters, ids }) => {
-  const retiredSearches = ["review owner", "Definition of Done field"];
-  expect(selectedIds(completeFixture(), filters as Partial<PlanningFilterPreferences>)).toEqual(retiredSearches.includes(name) ? [] : ids);
+test.each(fixture.searchCases)("complete authorized fixture preserves $name", ({ filters, ids }) => {
+  expect(selectedIds(completeFixture(), filters as Partial<PlanningFilterPreferences>)).toEqual(ids);
 });
 
 test("the final qualifying child completing removes only personal parent inclusion", () => {

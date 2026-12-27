@@ -45,9 +45,9 @@ export function notificationDeliveryProtocol(initial={}) {
     if(path === "notification_preferences")return Response.json(state.preferences);
     if(path === "profiles")return Response.json(state.profiles);
     if(path === "task_comment_github_deliveries") return Response.json([]);
-    if(path === "claim_task_comment_github_deliveries" || path === "claim_task_review_github_deliveries") return Response.json([]);
+    if(path === "claim_task_comment_github_deliveries") return Response.json([]);
     if(path === "active_tasks")return Response.json(state.tasks || []);
-    if(path === "task_blockers" || path === "sprints")return Response.json([]);
+    if(path === "task_blockers")return Response.json([]);
     if(path === "founder_events") {if(body){state.marked=body;return new Response(null,{status:204});}return Response.json(state.founderEvents || []);}
     return authentication(request);
   });

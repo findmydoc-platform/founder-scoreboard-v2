@@ -39,7 +39,7 @@ test("the planning board preserves its project and current actor through the pub
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/")) {
-      if (url.pathname === "/rest/v1/projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "", review_objection_window_hours: 48 });
+      if (url.pathname === "/rest/v1/projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "" });
       return Response.json([], { headers: { "content-range": "*/0" } });
     }
     return authFetch(request);
@@ -100,7 +100,7 @@ test.each([
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
     if (url.pathname.startsWith("/rest/v1/") && !url.pathname.includes("/rpc/")) {
-      if (url.pathname === "/rest/v1/projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", review_objection_window_hours: 48 });
+      if (url.pathname === "/rest/v1/projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning" });
       return Response.json(request.headers.get("accept")?.includes("object") ? null : []);
     }
     return authFetch(request);
@@ -337,7 +337,7 @@ test("task comments bind their author, item and committed delivery IDs", async (
 
 
 test("blocker HTTP workflow requires the effective Owner and retains the completed-state restriction", async () => {
-  const task = { id: "blocked-task", title: "Blocked", assignee: "synthetic-profile", owner: "synthetic-profile", status: "In Arbeit", task_type: "deliverable", review_status: "not_requested", score_final: false };
+  const task = { id: "blocked-task", title: "Blocked", assignee: "synthetic-profile", owner: "synthetic-profile", status: "In Arbeit", task_type: "deliverable" };
   const protocol = administratorProtocol({ role: "founder", responses: { report_task_blocker_transaction_v2: { blocker: { id: 2, task_id: task.id, profile_id: "synthetic-profile", reason: "Missing dependency", status: "open" } } } });
   const authFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (input, init) => {
@@ -367,7 +367,7 @@ test("attachment bookkeeping requires an authorized bound task before provider e
   let owner = "synthetic-profile";
   vi.stubGlobal("fetch", async (input, init) => {
     const request = new Request(input, init), url = new URL(request.url);
-    if (url.pathname === "/rest/v1/tasks") return request.method === "GET" ? Response.json({ id: "attachment-task", task_type: "deliverable", status: "In Arbeit", assignee: owner, review_status: "not_requested" }) : new Response(null, { status: 204 });
+    if (url.pathname === "/rest/v1/tasks") return request.method === "GET" ? Response.json({ id: "attachment-task", task_type: "deliverable", status: "In Arbeit", assignee: owner }) : new Response(null, { status: 204 });
     if (url.pathname === "/rest/v1/audit_log") { const body = await request.json(); audits.push(body); return Response.json({ id: 9, ...body }); }
     return authFetch(request);
   });

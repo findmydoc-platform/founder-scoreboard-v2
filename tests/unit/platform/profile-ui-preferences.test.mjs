@@ -137,7 +137,7 @@ test("profile preference reads use only canonical planning fields", () => {
 
 
 test("profile read bases preserve nullable stored business values without copying credential or identity data", () => {
-  const profile = planningProfileMappers.mapProfile({ id: "sebastian", name: "Founder", platform_role: "founder", org_role: null, focus: null, profile_color: null, notifications_enabled: null, weekly_capacity: 20, deputy_for: null, deputy_active_from: null, deputy_active_until: null, auth_user_id: "private-binding", github_access_token: "private-token" });
+  const profile = planningProfileMappers.mapProfile({ id: "sebastian", name: "Founder", platform_role: "founder", org_role: null, focus: null, profile_color: null, notifications_enabled: null, deputy_for: null, deputy_active_from: null, deputy_active_until: null, auth_user_id: "private-binding", github_access_token: "private-token" });
   assert.equal(profile.color, "#3b82f6");
   assert.equal(Object.hasOwn(profile, "weeklyCapacity"), false);
   assert.deepEqual(profile.persistenceBasis, { focus: null, profile_color: null, notifications_enabled: null, platform_role: "founder", org_role: null, deputy_for: null, deputy_active_from: null, deputy_active_until: null });

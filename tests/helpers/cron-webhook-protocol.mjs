@@ -43,7 +43,7 @@ export function cronWebhookProtocol() {
    if(path==="profiles"||path==="task_relationship_edges"||path==="task_links")return Response.json([]);
    if(path==="fail_github_issue_sync_transaction_cas")return Response.json({updated_at:body.p_expected_updated_at});
    if(path==="projects")return Response.json({github_project_owner:"findmydoc-platform",github_project_number:1,github_mention_team_slug:null});
-   if(path==="claim_task_comment_github_deliveries"||path==="claim_task_review_github_deliveries")return Response.json([]);
+   if(path==="claim_task_comment_github_deliveries")return Response.json([]);
    if(path==="active_tasks")return Response.json({id:"projection-task",task_type:"deliverable",title:"Synthetic projection",approval_status:"approved",status:"Offen",priority:"P2",updated_at:"original-revision",github_repo:"findmydoc-platform/management",github_issue_number:7,github_issue_url:"https://github.com/findmydoc-platform/management/issues/7"});
   }
   if(path==="tasks"){if(state.afterTaskRead)await state.afterTaskRead();return Response.json(state.fullProjection?(url.searchParams.has("id")?{id:"projection-task",trashed_at:null}:[]):null);}

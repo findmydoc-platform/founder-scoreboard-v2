@@ -123,10 +123,8 @@ function fieldContext() {
 const task = {
   status: "Offen",
   taskType: "sub_issue",
-  sprintId: "",
   fixedDate: "",
   evidenceLink: "",
-  hours: 0,
   priority: "P4",
   workstream: "",
 };

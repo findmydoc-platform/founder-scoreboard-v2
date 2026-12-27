@@ -7,9 +7,6 @@ const task = {
   assigneeId: "founder-1",
   owner: "founder-1",
   ownerId: "founder-1",
-  reviewOwnerProfileId: "reviewer-1",
-  reviewStatus: "not_requested",
-  scoreFinal: false,
   status: "In Arbeit",
   taskType: "sub_issue",
 };
@@ -83,7 +80,7 @@ test("unrelated Founder receives no status right for a Deliverable", () => {
 
 test("historical review ownership grants no task permissions", () => {
   const permissions = taskDetailPermissions({
-    task: { ...deliverableTask, status: "Review", reviewStatus: "requested", scoreFinal: false },
+    task: { ...deliverableTask, status: "Review", reviewOwnerProfileId: "reviewer-1", reviewStatus: "requested", scoreFinal: false },
     profile: { id: "reviewer-1", name: "Reviewer", platformRole: "founder" },
   });
   assert.equal("canOpenReview" in permissions, false);
@@ -103,7 +100,7 @@ test("historical reviews do not lock active work", () => {
   }
 });
 
-test("minor rework unlocks the issue for the assignee", () => {
+test("an old partial review leaves owner edits available", () => {
   const permissions = taskDetailPermissions({
     task: { ...deliverableTask, reviewStatus: "partial", scoreFinal: false },
     profile: { id: "founder-1", name: "Founder One", platformRole: "founder" },

@@ -1,7 +1,11 @@
 export function useActiveProductUpdateClock() {
+  return setProductUpdateClock("2026-12-27T12:00:00Z");
+}
+
+export function setProductUpdateClock(time: string) {
   const originalDate = globalThis.Date;
   const startedAt = performance.now();
-  const fixtureTime = originalDate.parse("2026-10-20T12:00:00Z");
+  const fixtureTime = originalDate.parse(time);
   const now = () => fixtureTime + performance.now() - startedAt;
 
   globalThis.Date = new Proxy(originalDate, {

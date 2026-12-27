@@ -15,7 +15,7 @@ import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-stor
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 import type { Profile, TaskStatus } from "@/lib/types";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import { mockAccountLifecycle } from "../../../tests/helpers/account-lifecycle-browser-fixture";
 
 const profile: Profile = { id: "summary-reader", name: "Synthetic reader", platformRole: "ceo", orgRole: "CEO", githubLogin: "" };
@@ -26,7 +26,7 @@ const cards = [
   taskDetailStoryTask({ id: "summary-incoming", placement: "board", title: "Incoming waiting parent", status: "Offen", assigneeId: profile.id, ownerId: profile.id }),
 ];
 const query = normalizePlanningBoardQuery({ view: "board", filters: {} });
-const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, {
+const columns = Object.fromEntries([...DELIVERY_STATUSES, "Pausiert"].map(status => [status, {
   total: status === "Offen" ? 2 : 0, loaded: status === "Offen" ? 2 : 0, availability: "ready", completeness: "complete", continuation: null,
 } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
 const model: PlanningWorkspaceModel = {

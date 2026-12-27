@@ -114,10 +114,7 @@ export function PlanningAppShell({ authRequired, controller, administratorAccess
           planningState={controller.planningState}
           currentProfile={currentProfile}
           data={data}
-          openTaskPanel={controller.openTaskPanel}
-          selectedTaskId={controller.selectedTaskId}
           setWorkspace={setWorkspace}
-          source={source}
           workspace={workspace}
         />
 

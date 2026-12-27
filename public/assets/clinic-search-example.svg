@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <title>Kliniksuche mit zwei Beispielen</title>
+  <rect width="960" height="540" fill="#f3f6f9"/>
+  <rect width="960" height="84" fill="#173650"/>
+  <g font-family="sans-serif" font-size="24" fill="#173650">
+    <text x="44" y="52" fill="white" font-weight="bold">Kliniksuche</text>
+    <text x="44" y="154">Berlin · 2 Ergebnisse</text>
+    <g id="result">
+      <rect x="44" y="190" width="420" height="252" rx="12" fill="white"/>
+      <rect x="60" y="206" width="388" height="116" rx="8" fill="#cee7eb"/>
+      <path d="M76 400H364" stroke="#7896aa" stroke-width="8" stroke-linecap="round"/>
+    </g>
+    <use href="#result" x="452"/>
+    <text x="70" y="365">Klinik am Park</text>
+    <text x="522" y="365">Klinik am See</text>
+    <text x="44" y="500" font-size="18">Beispieldaten</text>
+  </g>
+</svg>

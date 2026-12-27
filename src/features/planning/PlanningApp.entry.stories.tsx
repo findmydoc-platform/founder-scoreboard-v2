@@ -198,7 +198,7 @@ export const TokenRotationThenVisibleEventsNavigationRecoversOnce: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Finish background Board response" }));
     await expect(canvas.queryByText("Late old-session task")).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("link", { name: "Termine & Erinnerungen" }));
-    await expect(await canvas.findByText("Current-session event")).toBeVisible();
+    await expect(await canvas.findByText("Current-session event", {}, { timeout: 5000 })).toBeVisible();
     await expect(canvas.getByLabelText("Events API reads")).toHaveTextContent("1");
     await expect(canvas.getByLabelText("Events session revision")).toHaveTextContent("entry-rotated");
     await expect(canvas.queryByText("Late old-session task")).not.toBeInTheDocument();

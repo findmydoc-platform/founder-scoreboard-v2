@@ -3,16 +3,8 @@ import { test } from "vitest";
 import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
 import { buildBacklogTableViewModel } from "../../helpers/backlog-reference";
 
-function basePlanningShellState() {
+function backlogModel() {
   return {
-    project: { id: "findmydoc-founder-execution", name: "findmydoc Planning", range: "" },
-    people: [
-      { id: "ceo", name: "CEO" },
-      { id: "deputy", name: "Deputy" },
-    ],
-    packages: [
-      { id: "initiative-1", title: "Ärzte gewinnen", goal: "", priority: "P1", sortOrder: 10 },
-    ],
     items: [
       {
         id: "initiative-1",
@@ -25,9 +17,6 @@ function basePlanningShellState() {
         owner: "CEO",
         parentTaskId: "initiative-1",
         taskType: "initiative",
-        approvalStatus: "approved",
-        sprintId: "",
-        hours: 0,
       },
       {
         id: "late-p0",
@@ -40,9 +29,6 @@ function basePlanningShellState() {
         owner: "CEO",
         parentTaskId: "initiative-1",
         taskType: "deliverable", placement: "backlog",
-        approvalStatus: "approved",
-        sprintId: "",
-        hours: 8,
       },
       {
         id: "first-p2",
@@ -55,9 +41,6 @@ function basePlanningShellState() {
         owner: "Deputy",
         parentTaskId: "initiative-1",
         taskType: "deliverable", placement: "backlog",
-        approvalStatus: "proposed",
-        sprintId: "",
-        hours: 5,
       },
       {
         id: "planned",
@@ -70,9 +53,6 @@ function basePlanningShellState() {
         owner: "CEO",
         parentTaskId: "initiative-1",
         taskType: "deliverable", placement: "backlog",
-        approvalStatus: "approved",
-        sprintId: "sprint-4",
-        hours: 13,
       },
       {
         id: "sub",
@@ -85,44 +65,13 @@ function basePlanningShellState() {
         owner: "CEO",
         parentTaskId: "initiative-1",
         taskType: "sub_issue",
-        approvalStatus: null,
-        sprintId: "",
-        hours: 1,
       },
     ],
-    sprints: [
-      { id: "sprint-4", name: "Sprint 4", status: "active", startDate: "2026-07-06", endDate: "2026-07-19", reviewDueAt: "2026-07-17T12:00", scoreLocked: false },
-      { id: "sprint-5", name: "Sprint 5", status: "planning", startDate: "2026-07-20", endDate: "2026-08-02", reviewDueAt: "2026-07-31T12:00", scoreLocked: false },
-    ],
-    commitments: [
-      { id: 1, sprintId: "sprint-4", profileId: "ceo", commitmentLevel: "Standard", weeklyHours: 20, note: "" },
-      { id: 2, sprintId: "sprint-4", profileId: "deputy", commitmentLevel: "Standard", weeklyHours: 22, note: "" },
-    ],
-    founderSprintScores: [],
-    founderStrikeStates: [],
-    strikeEvents: [],
-    scoreObjections: [],
-    taskComments: [],
-    taskExternalComments: [],
-    taskBlockers: [],
-    taskRelations: [],
-    taskActivity: [],
-    taskFocusItems: [],
-    notificationEvents: [],
-    notificationDeliveries: [],
-    notificationPreferences: [],
-    profileUiPreferences: [],
-    profileFeatureTourAcknowledgements: [],
-    fmdTools: [],
-    events: [],
-    meetings: [],
-    meetingAttendance: [],
-    audit: [],
   };
 }
 
 test("backlog order stays independent from priority and respects placement", () => {
-  const model = basePlanningShellState();
+  const model = backlogModel();
   const byRank = buildBacklogTableViewModel(model, DEFAULT_BACKLOG_FILTERS);
   const byPriority = buildBacklogTableViewModel(model, { ...DEFAULT_BACKLOG_FILTERS, sort: "priority" });
   const filtered = buildBacklogTableViewModel(model, { ...DEFAULT_BACKLOG_FILTERS, priority: "P0", assignee: "CEO", query: "später" });

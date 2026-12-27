@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "vitest";
 import { importTestModule } from "../../helpers/vitest-module.mjs";
 
@@ -12,50 +11,27 @@ const featureTourSelection = await importTestModule(
   {},
 );
 
-test("the shared calendar product update and tour no longer depend on a rollout capability", () => {
-  const currentUpdate = {
-    id: "team-workweek",
-    releasedAt: "2026-08-25",
-    expiresAt: "2026-09-24",
-    featureTourId: "team-workweek-v1",
-    title: "Team workweek",
-    summary: "",
-    slides: [],
-  };
-  const currentTour = {
-    id: "team-workweek-v1",
-    requiredSelectors: [],
-    steps: [],
-  };
-  const now = new Date("2026-08-25T12:00:00.000Z");
+const update = { id: "feature", featureTourId: "guide", releasedAt: "2026-12-24", expiresAt: "2027-01-23" };
+const guide = { id: "guide", productUpdateId: update.id, steps: [{}] };
+const permanent = { id: "planning", workspaceScope: "planning", steps: [{}] };
 
-  assert.deepEqual(
-    productUpdateSelection.selectActiveProductUpdates([currentUpdate], now),
-    [currentUpdate],
-  );
-  assert.equal(
-    featureTourSelection.selectNextFeatureTour(
-      [currentTour],
-      "planning",
-      "profile-1",
-      [],
-    )?.id,
-    "team-workweek-v1",
-  );
+test("linked tours are available through the end of the last UTC day, including explicit requests and resumes", () => {
+  const available = now => featureTourSelection.selectAvailableFeatureTours([guide, permanent], [update], new Date(now));
+  assert.deepEqual(available("2026-12-23T23:59:59.999Z"), [permanent]);
+  assert.deepEqual(available("2026-12-24T00:00:00.000Z"), [guide, permanent]);
+  assert.deepEqual(available("2027-01-23T23:59:59.999Z"), [guide, permanent]);
+  const expired = available("2027-01-24T00:00:00.000Z");
+  assert.deepEqual(expired, [permanent]);
+  assert.equal(featureTourSelection.selectNextFeatureTour(expired, "planning", "user", []), permanent);
+  assert.equal(featureTourSelection.selectNextFeatureTour(expired, "team", "user", []), undefined);
+  assert.equal(featureTourSelection.selectNextFeatureTour(expired, "planning", "user", [{ profileId: "user", tourId: permanent.id }]), undefined);
 });
 
-test("current-week publication guidance has a live thirty-day update, matching screenshot and dedicated editor tour", async () => {
-  const registry = JSON.parse(await readFile("src/features/product-updates/model/product-updates.json", "utf8"));
-  const update = registry.find(({ id }) => id === "2026-10-14-workweek-current-publication");
-  assert.ok(update);
-  assert.notEqual(update.draft, true);
-  assert.equal(update.featureTourId, "workweek-current-publication-v1");
-  assert.equal((Date.parse(update.expiresAt) - Date.parse(update.releasedAt)) / 86400000, 30);
-  const screenshot = await readFile(`public${update.slides[0].image.src}`);
-  assert.equal(screenshot.subarray(1, 4).toString("ascii"), "PNG");
-  assert.equal(screenshot.readUInt32BE(16), update.slides[0].image.width);
-  assert.equal(screenshot.readUInt32BE(20), update.slides[0].image.height);
-  assert.equal(productUpdateSelection.selectActiveProductUpdates([update], new Date("2026-11-15T00:00:00Z")).length, 0);
+test("missing, draft and mismatched updates cannot expose a linked tour", () => {
+  const now = new Date("2026-12-27T12:00:00.000Z");
+  for (const updates of [[], [{ ...update, draft: true }], [{ ...update, featureTourId: "other" }], [{ ...update, id: "other" }]]) {
+    assert.deepEqual(featureTourSelection.selectAvailableFeatureTours([guide, permanent], updates, now), [permanent]);
+  }
 });
 
 test("a scheduled update enters both the gallery and the unseen queue on its UTC release day", () => {
@@ -65,4 +41,12 @@ test("a scheduled update enters both the gallery and the unseen queue on its UTC
   assert.deepEqual(productUpdateSelection.selectActiveProductUpdates([update], before), []);
   assert.deepEqual(productUpdateSelection.selectUnseenProductUpdates([update], [], before), []);
   assert.deepEqual(productUpdateSelection.selectUnseenProductUpdates([update], [], release), [update]);
+});
+
+test("draft updates stay out of automatic announcements until publication", () => {
+  const now = new Date("2026-12-25");
+  const unseen = productUpdateSelection.selectUnseenProductUpdates;
+  assert.deepEqual(unseen([{ ...update, draft: true }], [], now), []);
+  assert.deepEqual(unseen([update], [], now), [update]);
+  assert.deepEqual(unseen([update], [update.id], now), []);
 });

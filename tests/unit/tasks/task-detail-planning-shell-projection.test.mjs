@@ -15,12 +15,10 @@ function model() {
     children: [{ id: "child", taskType: "sub_issue" }],
     relatedItems: [{ id: "related", taskType: "deliverable" }],
     people: [{ id: "person" }],
-    sprints: [{ id: "sprint" }],
     discussion: { comments: [{ id: "new-comment", taskId: "target" }], externalComments: [] },
     blockers: [],
     relationships: [{ id: "new-relation", taskId: "target", relatedTaskId: "related" }],
     activity: [],
-    reviews: [],
   };
 }
 
@@ -60,10 +58,10 @@ test("task detail hydration replaces startup summary without retaining its avail
   const current = taskDetailModelToPlanningShellState(model());
   current.tasks = [{ id: "target", detailAvailability: "summary", problemStatement: "" }];
   const full = model();
-  full.item = { ...full.item, problemStatement: "complete briefing", intendedOutcome: "outcome", scopeConstraints: "scope", evidenceRequired: "proof", note: "note" };
+  full.item = { ...full.item, problemStatement: "complete briefing", intendedOutcome: "outcome", scopeConstraints: "scope", acceptanceCriteria: "proof", note: "note" };
   const hydrated = applyTaskDetailModel(current, full).tasks.find((task) => task.id === "target");
   assert.equal(hydrated.detailAvailability, undefined);
   assert.equal(hydrated.problemStatement, "complete briefing");
-  assert.equal(hydrated.evidenceRequired, "proof");
+  assert.equal(hydrated.acceptanceCriteria, "proof");
   assert.equal(hydrated.note, "note");
 });

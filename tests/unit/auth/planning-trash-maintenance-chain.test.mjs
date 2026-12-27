@@ -86,7 +86,7 @@ beforeEach(() => {
     if (url.pathname === "/rest/v1/rpc/finalize_claimed_github_issue_sync_v1") return Response.json({ updated_at: projectedTaskRevision });
     if (["/rest/v1/profiles", "/rest/v1/task_relationship_edges", "/rest/v1/task_links"].includes(url.pathname)) return Response.json([]);
     if (url.pathname === "/rest/v1/projects") return Response.json({ github_project_owner: "findmydoc-platform", github_project_number: 1, github_mention_team_slug: null });
-    if (url.pathname === "/rest/v1/rpc/claim_task_comment_github_deliveries" || url.pathname === "/rest/v1/rpc/claim_task_review_github_deliveries") return Response.json([]);
+    if (url.pathname === "/rest/v1/rpc/claim_task_comment_github_deliveries") return Response.json([]);
     if (url.pathname === "/rest/v1/active_tasks") return Response.json({ id: "projection-task", task_type: "deliverable", title: "Synthetic projection", placement: "board", status: "Offen", priority: "P2", updated_at: initialTaskRevision, github_repo: "findmydoc-platform/management", github_issue_number: 7, github_issue_url: "https://github.com/findmydoc-platform/management/issues/7" });
     if (url.pathname === "/rest/v1/tasks") {
       if (state.rotateDuringTaskRead) vi.stubEnv("FOUNDEROPS_MAINTENANCE_SECRET", "replacement-maintenance");

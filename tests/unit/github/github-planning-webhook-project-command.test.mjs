@@ -108,20 +108,14 @@ function taskSnapshot() {
     intendedOutcome: "",
     scopeConstraints: "",
     acceptanceCriteria: "",
-    evidenceRequired: "",
-    definitionOfDone: "",
     status: "In Arbeit",
     priority: "P2",
     workstream: "Product",
-    hours: 8,
     evidenceLink: "",
     evidenceLinks: [],
     fixedDate: "",
-    sprintId: "sprint-one",
     ownerId: "founder-one",
     parentTaskId: "initiative-one",
-    reviewStatus: "not_requested",
-    scoreFinal: false,
   };
 }
 

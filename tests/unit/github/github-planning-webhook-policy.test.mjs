@@ -24,15 +24,11 @@ function task(overrides = {}) {
     placement: "board",
     priority: "P2",
     workstream: "Product",
-    hours: 8,
     evidenceLink: "https://example.com/evidence",
     evidenceLinks: ["https://example.com/evidence"],
     fixedDate: "2026-08-20",
-    sprintId: "sprint-one",
     ownerId: "founder-one",
     parentTaskId: "initiative-one",
-    reviewStatus: "not_requested",
-    scoreFinal: false,
     ...overrides,
   };
 }

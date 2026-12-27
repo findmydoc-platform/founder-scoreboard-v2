@@ -121,18 +121,26 @@ function InitiativeDiscoveryStory({ paging = false, contextRetry = false, search
   </PlanningBusinessStateContext.Provider>;
 }
 
+async function submitCandidateSearch(search: HTMLElement, text: string) {
+  await waitFor(() => expect(search).toHaveFocus());
+  if (search instanceof HTMLInputElement && search.value) await userEvent.clear(search);
+  await userEvent.keyboard(text);
+  await expect(search).toHaveValue(text);
+  await userEvent.keyboard("{Enter}");
+}
+
 export const InitiativeDiscoveryRetainsSelectionAcrossSearch: Story = {
   render: () => <InitiativeDiscoveryStory />,
   play: async () => {
     const canvas = within(document.body);
     await userEvent.click(canvas.getByRole("combobox", { name: "Initiative" }));
     const search = await canvas.findByRole("searchbox", { name: "Initiative suchen" });
-    await userEvent.type(search, "Säulen"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(search, "Säulen");
     await userEvent.click(await canvas.findByRole("option", { name: /Säulen außerhalb des Boards/ }));
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await userEvent.click(canvas.getByRole("combobox", { name: "Initiative" }));
     const replacement = canvas.getByRole("searchbox", { name: "Initiative suchen" });
-    await userEvent.clear(replacement); await userEvent.type(replacement, "Kein Treffer"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(replacement, "Kein Treffer");
     await expect(await canvas.findByText("Keine Initiativen gefunden.")).toBeVisible();
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
@@ -148,14 +156,14 @@ export const InitiativeFurtherPageRetainsSelectionAcrossSearch: Story = {
     const canvas = within(document.body);
     await userEvent.click(canvas.getByRole("combobox", { name: "Initiative" }));
     const search = await canvas.findByRole("searchbox", { name: "Initiative suchen" });
-    await userEvent.type(search, "Säulen"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(search, "Säulen");
     await expect(await canvas.findByRole("option", { name: "Säulen Beispiel 1" })).toBeVisible();
     await userEvent.click(await canvas.findByRole("button", { name: "Weitere Initiativen laden" }));
     await userEvent.click(await canvas.findByRole("option", { name: "Säulen außerhalb des Boards" }));
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await userEvent.click(canvas.getByRole("combobox", { name: "Initiative" }));
     const replacement = canvas.getByRole("searchbox", { name: "Initiative suchen" });
-    await userEvent.clear(replacement); await userEvent.type(replacement, "Kein Treffer"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(replacement, "Kein Treffer");
     await expect(await canvas.findByText("Keine Initiativen gefunden.")).toBeVisible();
     await expect(canvas.getByRole("combobox", { name: "Initiative" })).toHaveTextContent("Säulen außerhalb des Boards");
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Entwurf");
@@ -189,7 +197,7 @@ export const FailedInitiativeSearchRetriesAndSelectsByKeyboard: Story = {
     const canvas = within(document.body), trigger = canvas.getByRole("combobox", { name: "Initiative" });
     await userEvent.click(trigger);
     const search = await canvas.findByRole("searchbox", { name: "Initiative suchen" });
-    await userEvent.type(search, "Säulen"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(search, "Säulen");
     const retry = await canvas.findByRole("button", { name: "Erneut laden" });
     await expect(search).toHaveValue("Säulen");
     await userEvent.tab(); await userEvent.tab(); await expect(retry).toHaveFocus();
@@ -228,13 +236,13 @@ export const InitiativeProposalRetainsItsStoredAndSearchedEpic: Story = {
     await userEvent.click(trigger);
     const search = await canvas.findByRole("searchbox", { name: "Epic suchen" });
     await expect(canvas.getByRole("option", { name: "Ohne Epic – als Vorschlag" })).toBeVisible();
-    await userEvent.type(search, "Fern"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(search, "Fern");
     const choice = await canvas.findByRole("option", { name: searchedParentEpic.title });
     await expect(trigger).toHaveTextContent(storedParentEpic.title);
     await userEvent.click(choice); await expect(trigger).toHaveTextContent(searchedParentEpic.title);
     await userEvent.click(trigger);
     const replacement = canvas.getByRole("searchbox", { name: "Epic suchen" });
-    await userEvent.clear(replacement); await userEvent.type(replacement, "Kein Treffer"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(replacement, "Kein Treffer");
     await expect(await canvas.findByText("Keine Epics gefunden.")).toBeVisible();
     await expect(trigger).toHaveTextContent(searchedParentEpic.title);
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Initiativeentwurf");
@@ -306,13 +314,13 @@ export const SubIssueDiscoversUnapprovedDeliverablesAndRetainsStoredContext: Sto
     await waitFor(() => expect(trigger).toHaveTextContent(storedParentDeliverable.title));
     await userEvent.click(trigger);
     const search = await page.findByRole("searchbox", { name: "Deliverable suchen" });
-    await userEvent.type(search, "Fern"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(search, "Fern");
     const option = await page.findByRole("option", { name: /Fernes Deliverable.*Initiative mit Parent/ });
     await userEvent.click(option);
     await expect(trigger).toHaveTextContent(searchedParentDeliverable.title);
     await userEvent.click(trigger);
     const replacement = page.getByRole("searchbox", { name: "Deliverable suchen" });
-    await userEvent.clear(replacement); await userEvent.type(replacement, "Kein Treffer"); await userEvent.keyboard("{Enter}");
+    await submitCandidateSearch(replacement, "Kein Treffer");
     await expect(await page.findByText("Keine Deliverables gefunden.")).toBeVisible();
     await expect(trigger).toHaveTextContent(searchedParentDeliverable.title);
     await expect(canvas.getByRole("textbox", { name: /Titel/ })).toHaveValue("Unveränderter Sub-Issueentwurf");
@@ -346,9 +354,9 @@ async function exerciseCreationRelationship(canvasElement:HTMLElement,subIssue:b
   await userEvent.click(canvas.getByRole("combobox",{name:"Beziehungstyp"}));
   await userEvent.click(await page.findByRole("option",{name:"Blockiert"}));
   await userEvent.click(trigger);
-  const search=await page.findByRole("searchbox",{name:"Item suchen"});await userEvent.type(search,"Fern");await userEvent.keyboard("{Enter}");
+  const search=await page.findByRole("searchbox",{name:"Item suchen"});await submitCandidateSearch(search, "Fern");
   await userEvent.click(await page.findByRole("option",{name:"Fernes verknüpftes Item · CEO"}));
-  await userEvent.click(trigger);const replacement=page.getByRole("searchbox",{name:"Item suchen"});await userEvent.clear(replacement);await userEvent.type(replacement,"Kein Treffer");await userEvent.keyboard("{Enter}");
+  await userEvent.click(trigger);const replacement=page.getByRole("searchbox",{name:"Item suchen"});await submitCandidateSearch(replacement, "Kein Treffer");
   await expect(await page.findByText("Keine Items gefunden.")).toBeVisible();await expect(trigger).toHaveTextContent(searchedRelationshipTarget.title);
   await expect(canvas.getByPlaceholderText("Optionaler Hinweis zur Abhängigkeit")).toHaveValue("Mein erhaltener Hinweis");
   await expect(canvas.getByRole("textbox",{name:/Titel/})).toHaveValue("Unveränderter Beziehungsentwurf");

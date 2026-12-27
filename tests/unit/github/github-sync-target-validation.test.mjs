@@ -196,8 +196,6 @@ test("clears a managed Sub-Issue body after all optional context and work-brief 
       intendedOutcome: "",
       scopeConstraints: "",
       acceptanceCriteria: "",
-      evidenceRequired: "",
-      definitionOfDone: "",
       githubIssueLastSyncedAt: "2026-07-26T10:00:00.000Z",
     });
     const { github, requests } = await loadGitHub({

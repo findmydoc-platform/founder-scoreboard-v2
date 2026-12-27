@@ -19,19 +19,6 @@ export function PlanningHelpMenu({ menuItem = false, restoreFocusRef }: { menuIt
   ).length > 0;
 
   useEffect(() => {
-    const openHelpMenu = () => setOpen(true);
-    const revealHelpTrigger = (event: Event) => {
-      if ((event as CustomEvent<{ selector?: string }>).detail?.selector === "[data-tour-id='help-menu-trigger']") setOpen(false);
-    };
-    window.addEventListener("fmd:open-help-menu", openHelpMenu);
-    window.addEventListener("fmd:reveal-header-action", revealHelpTrigger);
-    return () => {
-      window.removeEventListener("fmd:open-help-menu", openHelpMenu);
-      window.removeEventListener("fmd:reveal-header-action", revealHelpTrigger);
-    };
-  }, []);
-
-  useEffect(() => {
     if (!open) return;
     const closeOnOutside = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node) && !dialogRef.current?.contains(event.target as Node)) setOpen(false);

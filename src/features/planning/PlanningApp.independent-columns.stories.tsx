@@ -11,7 +11,7 @@ import type { PlanningWorkspaceModel } from "@/features/planning-items/model/pla
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
 import type { Profile, TaskStatus } from "@/lib/types";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 import { mockAccountLifecycle } from "../../../tests/helpers/account-lifecycle-browser-fixture";
 
@@ -24,7 +24,7 @@ const done = taskDetailStoryTask({ id: "independent-done", placement: "board", t
 function page(input: PlanningBoardQueryInput = {}): PlanningWorkspaceModel {
   const query = normalizePlanningBoardQuery(input), column = input.column || "Offen";
   const cards = !input.column ? [open, done] : column === "Blockiert" ? [blocked] : [];
-  const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => {
+  const columns = Object.fromEntries([...DELIVERY_STATUSES, "Pausiert"].map(status => {
     const loaded = cards.filter(task => task.status === status).length;
     const known = status === column || status === "Erledigt" || status === "Pausiert";
     return [status, { total: known ? loaded : null, loaded, availability: known ? "ready" : "not-loaded", completeness: known ? "complete" : "partial", continuation: null } satisfies PlanningBoardColumn];

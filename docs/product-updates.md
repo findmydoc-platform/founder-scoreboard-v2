@@ -20,6 +20,8 @@ For new or expanded user-facing functionality, review the registry, screenshot, 
 
 - Use a stable update ID in the form `YYYY-MM-DD-short-name`.
 - Keep the newest update first.
+- Automatic selection, explicit tour requests and saved tour progress use the same release and expiry dates. Both IDs must match. A tour without a `productUpdateId` is independent of the gallery.
+- Remove expired gallery records, their dedicated tours and images after checking for other consumers. Keep release examples independent of the gallery.
 - Set one unique `featureTourId` per update and add the same update ID as `productUpdateId` on its tour definition.
 - Keep the tour as short as practical and guide the user to the changed interaction. The **Lass dich leiten** action must work from every slide.
 - Show the update in the gallery and help menu from the start of the UTC day in `releasedAt` through the end of the UTC day in `expiresAt`.

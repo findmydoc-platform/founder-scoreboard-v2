@@ -10,11 +10,10 @@ import { emptyPlanningShellState } from "@/features/planning/model/planning-shel
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
 import "driver.js/dist/driver.css";
 import { FeatureTourProvider } from "@/features/product-tours/organisms/feature-tour-provider";
-import { teamWorkweekTourId } from "@/features/product-tours/model/feature-tour-registry";
 import { TaskGitHubSyncQueue } from "@/features/tasks/organisms/task-github-sync-queue";
 import { ApplicationHeader } from "./application-header";
 import { mockAccountLifecycle } from "../../../../tests/helpers/account-lifecycle-browser-fixture";
-import { useActiveProductUpdateClock } from "../../../../tests/helpers/product-update-story-clock";
+import { setProductUpdateClock } from "../../../../tests/helpers/product-update-story-clock";
 
 function PlanningComposition({ state = "ready", tours = false, areaTitle = "Planung" }: { state?: "ready" | "loading" | "empty" | "failed" | "denied"; tours?: boolean; areaTitle?: string }) {
   const [owner] = useState(() => createPlanningState({
@@ -55,7 +54,7 @@ function PlanningComposition({ state = "ready", tours = false, areaTitle = "Plan
     />
     <output className="sr-only" aria-label="Destination">{destination}</output>
     <TaskGitHubSyncQueue open={githubOpen} tasks={[]} comments={[]} pending={false} githubInstallationAvailable githubUserConnected githubConnectionState="connected" waitingGitHubCommentCount={0} githubReauthFailed={false} authBusy={false} onClose={() => setGithubOpen(false)} onOpenTask={() => {}} onReconnect={() => {}} onSyncLinkedGitHubTasks={() => {}} onSyncTaskToGitHub={() => {}} />
-    {tours ? <FeatureTourProvider planningState={owner.planning} currentProfile={null} data={emptyPlanningShellState} openTaskPanel={() => {}} selectedTaskId={null} setWorkspace={() => {}} source="supabase" workspace="planning" /> : null}
+    {tours ? <FeatureTourProvider planningState={owner.planning} currentProfile={null} data={emptyPlanningShellState} setWorkspace={value => setDestination(value)} workspace="planning" /> : null}
   </main>;
 }
 
@@ -191,25 +190,6 @@ export const HelpContinuesInPlanning: Story = {
 };
 
 
-export const PhoneTourRevealsCalendar: Story = {
-  args: { tours: true },
-  globals: { viewport: { value: "phone" } },
-  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } } } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { cancelable: true, detail: { tourId: teamWorkweekTourId } }));
-    const page = within(document.body);
-    await waitFor(() => expect(page.getByText("Gemeinsamen Kalender öffnen")).toBeVisible(), { timeout: 10000 });
-    await expect(canvas.getByRole("menuitem", { name: "Kalender öffnen" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Weiter" }));
-    await waitFor(() => expect(page.getByText("Arbeitswoche vergleichen")).toBeVisible());
-    await userEvent.click(page.getByRole("button", { name: "Verstanden" }));
-    await waitFor(() => expect(canvas.getByRole("button", { name: "Mehr" })).toHaveAttribute("aria-expanded", "false"));
-    await expect(canvas.getByLabelText("Destination")).toHaveTextContent("");
-  },
-};
-
-
 export const ResponsiveOverview: Story = {};
 export const LongAreaLabel: Story = { args: { areaTitle: "Planung und unternehmensweite Prioritäten" } };
 
@@ -278,55 +258,23 @@ export const PhoneMenusAndFocusRestore: Story = {
 };
 
 
-export const PhoneTourRevealsGithubAfterAccount: Story = {
+export const ExpiredTourCannotResumeOrStart: Story = {
   args: { tours: true },
-  globals: { viewport: { value: "phone" } },
-  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const page = within(document.body);
-    window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { cancelable: true, detail: { tourId: "google-workspace-login-v1" } }));
-    await waitFor(() => expect(page.getByText("Dein FounderOps-Konto")).toBeVisible());
-    await expect(canvas.getByRole("button", { name: "Mehr" })).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(page.getByRole("button", { name: "Weiter" }));
-    await waitFor(() => expect(page.getByText("GitHub separat verbinden")).toBeVisible());
-    await expect(canvas.getByRole("menuitem", { name: /GitHub öffnen/ })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Verstanden" }));
-    await waitFor(() => expect(canvas.getByRole("button", { name: "Mehr" })).toHaveFocus());
-    await expect(canvas.getByRole("button", { name: "Mehr" })).toHaveAttribute("aria-expanded", "false");
-    await expect(canvas.getByLabelText("Destination")).toHaveTextContent("");
+  beforeEach: () => {
+    sessionStorage.setItem("founderops.feature-tour.resume-v1", JSON.stringify({ tourId: "kanban-placement-v1", stepIndex: 1 }));
+    const restore = setProductUpdateClock("2027-01-27T00:00:00Z");
+    return () => {
+      sessionStorage.removeItem("founderops.feature-tour.resume-v1");
+      restore();
+    };
   },
-};
-
-export const PhoneTourBackRevealsHelpAgain: Story = {
-  beforeEach: useActiveProductUpdateClock,
-  args: { tours: true },
-  globals: { viewport: { value: "phone" } },
-  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const page = within(document.body);
-    window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { cancelable: true, detail: { tourId: "product-updates-v1" } }));
-    await waitFor(() => expect(page.getByText("Neuigkeiten wiederfinden")).toBeVisible());
-    await expect(canvas.getByRole("menuitem", { name: "Hilfe öffnen" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Weiter" }));
-    await expect(await page.findByRole("button", { name: /Was ist neu/ })).toBeVisible();
-    await waitFor(() => expect(page.getByRole("button", { name: "Verstanden" })).toBeVisible());
-    await Promise.all(document.getAnimations().map(animation => animation.finished));
-    await userEvent.keyboard("{ArrowLeft}");
-    await waitFor(() => expect(page.getByText("Neuigkeiten wiederfinden")).toBeVisible());
-    await expect(canvas.getByRole("menuitem", { name: "Hilfe öffnen" })).toBeVisible();
-    await expect(page.queryByRole("dialog", { name: "Hilfe" })).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole("menuitem", { name: "Hilfe öffnen" }));
-    await expect(page.getByRole("dialog", { name: "Hilfe" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Weiter" }));
-    await expect(await page.findByRole("button", { name: /Was ist neu/ })).toBeVisible();
-    await waitFor(() => expect(page.getByRole("button", { name: "Verstanden" })).toBeVisible());
-    await userEvent.click(page.getByRole("button", { name: "Verstanden" }));
-    await waitFor(() => expect(canvas.getByRole("button", { name: "Mehr" })).toHaveFocus());
-    await expect(canvas.getByRole("button", { name: "Mehr" })).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(canvas.getByRole("button", { name: "Mehr" }));
-    await userEvent.click(canvas.getByRole("menuitem", { name: "Hilfe öffnen" }));
-    await expect(page.getByRole("dialog", { name: "Hilfe" })).toBeVisible();
+    await waitFor(() => expect(sessionStorage.getItem("founderops.feature-tour.resume-v1")).toBeNull());
+    await expect(canvas.queryByText("Hilfe-Tour wird fortgesetzt …")).not.toBeInTheDocument();
+    window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { cancelable: true, detail: { tourId: "kanban-placement-v1" } }));
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Diese Hilfe-Tour ist nicht verfügbar.");
+    await expect(canvas.getByLabelText("Destination")).toBeEmptyDOMElement();
+    await expect(within(document.body).queryByText("Ins Backlog")).not.toBeInTheDocument();
   },
 };

@@ -1,6 +1,18 @@
+import type { ProductUpdateDefinition } from "@/features/product-updates/model/product-update-registry";
+import { selectActiveProductUpdates } from "@/features/product-updates/model/product-update-selection";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
 import type { ProfileFeatureTourAcknowledgement } from "@/lib/types";
 import type { FeatureTourDefinition } from "@/features/product-tours/model/feature-tour-registry";
+
+export function selectAvailableFeatureTours(
+  tours: readonly FeatureTourDefinition[],
+  updates: readonly ProductUpdateDefinition[],
+  now = new Date(),
+) {
+  const active = selectActiveProductUpdates(updates, now);
+  return tours.filter(tour => tour.productUpdateId === undefined
+    || active.some(update => update.id === tour.productUpdateId && update.featureTourId === tour.id));
+}
 
 export function tourAppliesToWorkspace(tour: FeatureTourDefinition, workspace: AppWorkspace) {
   return !tour.workspaceScope || tour.workspaceScope === workspace;
