@@ -26,7 +26,13 @@ export function cronWebhookProtocol() {
   if(url.origin!==origin)throw new Error("Unexpected external protocol in Cron test");
   const path=url.pathname.split("/").at(-1),body=request.method==="POST"?await request.json():null;state.calls.push({path,body,method:request.method,url});
   if(path==="claim_planning_github_projection_requests"){if(state.beforeProjectionClaim)await state.beforeProjectionClaim();for(const row of state.projectionRows)state.liveClaims.set("planning_github_projection_outbox:"+row.id,{id:row.id,status:"processing",lock_token:body.p_lock_token,locked_at:new Date().toISOString()});return Response.json(state.projectionRows);}
-  if(path==="claim_github_planning_webhook_delivery"){if(state.planningClaim)state.liveClaims.set("github_planning_webhook_deliveries:"+body.p_delivery_id,{delivery_id:body.p_delivery_id,status:"processing",lock_token:body.p_lock_token,locked_at:new Date().toISOString()});if(state.afterPlanningClaim)await state.afterPlanningClaim();return Response.json(state.planningClaim?{delivery_id:body.p_delivery_id,event_name:"issues",action:"edited",repository_full_name:"findmydoc-platform/management",issue_id:202,issue_node_id:"I_synthetic",issue_number:17,issue_updated_at:"2026-10-17T10:00:00Z",sender_type:"Bot",attempts:1}:null);}
+  if(path==="claim_github_planning_webhook_delivery"){
+   if(state.planningClaim)state.liveClaims.set("github_planning_webhook_deliveries:"+body.p_delivery_id,{delivery_id:body.p_delivery_id,status:"processing",lock_token:body.p_lock_token,locked_at:new Date().toISOString()});
+   if(state.afterPlanningClaim)await state.afterPlanningClaim();
+   if(!state.planningClaim)return Response.json(null);
+   const row = state.planningRows?.get(body.p_delivery_id) ?? {event_name:"issues",action:"edited",repository_full_name:"findmydoc-platform/management",issue_id:202,issue_node_id:"I_synthetic",issue_number:17,issue_updated_at:"2026-10-17T10:00:00Z",sender_type:"Bot",attempts:1};
+   return Response.json([{delivery_id:body.p_delivery_id,...row}]);
+  }
   if(path==="finalize_github_planning_webhook_delivery"){state.finalized.push(body);return Response.json(true);}
   if(path==="finalize_planning_github_projection_request"){state.finalized.push(body);if(state.projectionFinalizeError)return Response.json({code:"XX000",message:"Sensitive finalization detail"},{status:400});return Response.json({status:"retry_scheduled"});}
   if(state.fullProjection){

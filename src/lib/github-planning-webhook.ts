@@ -131,7 +131,7 @@ type IssueFieldLoader = (
   fieldName: string;
   fieldValue: GitHubPlanningProjectObservation["changedFieldValue"];
 }>>;
-type ProjectLoader = (delivery: ClaimedGitHubPlanningDelivery) => Promise<GitHubPlanningProjectObservation>;
+type ProjectLoader = (delivery: ClaimedGitHubPlanningDelivery) => ReturnType<typeof loadGitHubPlanningProjectObservation>;
 type RelationshipObservation =
   | Readonly<{
       kind: "sub_issue";
@@ -779,6 +779,10 @@ async function processProjectDelivery({
   }
 
   const project = await loadProject(delivery);
+  if (project === "unowned_project") {
+    await finalizeOrThrow(store, delivery.deliveryId, lockToken, { status: "ignored", statusReason: "unowned_change" });
+    return { kind: "ignored", reason: "unowned_change" };
+  }
   if (project.projectNodeId !== delivery.projectNodeId || project.projectItemNodeId !== delivery.projectItemNodeId || project.contentNodeId !== delivery.projectContentNodeId) {
     throw new Error("GitHub Project observation did not match the verified delivery.");
   }

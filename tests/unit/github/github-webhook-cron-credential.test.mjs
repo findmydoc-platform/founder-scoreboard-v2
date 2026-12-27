@@ -5,6 +5,32 @@ let fixture;
 beforeEach(()=>{vi.resetModules();fixture=cronWebhookProtocol();});
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();vi.useRealTimers();});
 
+test("Cron ignores a stale edit from another project before resolving its missing item and drains the next delivery", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  vi.stubEnv("GITHUB_APP_ID", "123");
+  vi.stubEnv("GITHUB_APP_INSTALLATION_ID", "42");
+  vi.stubEnv("GITHUB_APP_PRIVATE_KEY", privateKey.export({ type: "pkcs8", format: "pem" }));
+  fixture.state.fullProjection = true;
+  fixture.state.queueIds = [];
+  fixture.state.planningClaim = true;
+  fixture.state.planningStaleQueue = ["foreign-edit", "next-event"];
+  fixture.state.planningRows = new Map([["foreign-edit", {
+    event_name: "projects_v2_item", action: "edited", sender_type: "User", attempts: 50,
+    project_node_id: "another-project", project_item_node_id: "deleted-item",
+    project_item_updated_at: "2026-08-16T12:01:00Z", project_content_node_id: "issue-7",
+    project_field_node_id: "field-1",
+  }]]);
+  const route = await fixture.route();
+  const response = await route.GET(fixture.request());
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ planning: { claimed: 2, ignored: 2, failed: 0 } });
+  expect(fixture.state.finalized).toMatchObject([
+    { p_delivery_id: "foreign-edit", p_status: "ignored", p_status_reason: "unowned_change" },
+    { p_delivery_id: "next-event", p_status: "ignored", p_status_reason: "app_projection" },
+  ]);
+  expect(fixture.state.providerRequests).toEqual([{ method: "POST", path: "/graphql" }]);
+});
+
 test("a changed Cron secret during queue acquisition cannot authorize another job claim",async()=>{
  let release,started;const gate=new Promise(resolve=>{release=resolve;}),entered=new Promise(resolve=>{started=resolve;});fixture.state.beforeProjectionClaim=async()=>{started();await gate;};
  const route=await fixture.route();const pending=route.GET(fixture.request());await entered;vi.stubEnv("CRON_SECRET","rotated-synthetic-cron-secret");release();const response=await pending;

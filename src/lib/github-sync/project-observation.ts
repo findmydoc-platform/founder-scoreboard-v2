@@ -1,4 +1,4 @@
-import { projectObservationQuery, issueFieldObservationQuery } from "../github-graphql-documents";
+import { projectIdentityQuery, projectObservationQuery, issueFieldObservationQuery } from "../github-graphql-documents";
 import type { GitHubResourceCredential } from "../github-http";
 import "server-only";
 
@@ -78,8 +78,20 @@ export async function loadGitHubPlanningProjectObservation({
   contentNodeId: string;
   fieldNodeId: string | null;
   token: GitHubResourceCredential;
-}): Promise<GitHubPlanningProjectObservation> {
+}): Promise<GitHubPlanningProjectObservation | "unowned_project"> {
   const settings = await loadFounderOpsGitHubProjectSettings(supabase);
+  // Organization webhooks also carry edits from unrelated, possibly deleted items.
+  const identity = await githubGraphql<{ organization?: { projectV2?: { id: string } | null } | null }>({
+    query: projectIdentityQuery,
+    variables: { owner: settings.owner, number: settings.number },
+    token,
+    operation: "read",
+    errorMessage: "GitHub-Projekt konnte nicht geprüft werden.",
+  });
+  const configuredId = identity.organization?.projectV2?.id;
+  if (typeof configuredId !== "string" || !configuredId.trim()) throw new Error("Missing GitHub Project identity.");
+  if (configuredId !== projectNodeId) return "unowned_project";
+
   const data = await githubGraphql<ObservationData>({
     query: projectObservationQuery,
     variables: {

@@ -92,6 +92,10 @@ export const subIssueParentQuery = `query FounderOpsInboundSubIssueParent(
   }
 }`;
 
+export const projectIdentityQuery = `query FounderOpsInboundProjectIdentity($owner: String!, $number: Int!) {
+  organization(login: $owner) { projectV2(number: $number) { id } }
+}`;
+
 export const projectObservationQuery = `query FounderOpsInboundProjectItem(
   $owner: String!,
   $number: Int!,
@@ -229,6 +233,7 @@ export const installationGraphqlDocuments: ReadonlySet<string> = new Set([
   connectSubIssueMutation,
   linkedPullRequestsQuery,
   subIssueParentQuery,
+  projectIdentityQuery,
   projectObservationQuery,
   issueFieldObservationQuery,
   fieldContextQuery,

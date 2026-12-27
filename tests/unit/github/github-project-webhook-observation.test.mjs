@@ -5,10 +5,14 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 const projectFieldContext = await importTestModule("src/lib/github-sync/project-field-context.ts");
 
 let observationData;
+let configuredProject;
+test.beforeEach(() => { configuredProject = { id: "PVT_project" }; });
 
 const observation = await importTestModule("src/lib/github-sync/project-observation.ts", {
   "server-only": {},
-  "../github-graphql": { githubGraphql: async () => observationData },
+  "../github-graphql": { githubGraphql: async ({ variables }) => variables.itemId || variables.contentId
+    ? observationData
+    : { organization: { projectV2: configuredProject } } },
   "../github-repositories": {
     normalizeGitHubRepository: (value) => value === "findmydoc-platform/management" ? value : null,
   },
@@ -121,7 +125,12 @@ test("deleted Project items still resolve through the durable content node", asy
   assert.equal(result.changedFieldName, null);
 });
 
-test("Project observations reject a different configured Project or Issue", async () => {
+test("inaccessible Project identity cannot discard an edit as foreign", async () => {
+  configuredProject = null;
+  await assert.rejects(() => load("PVTF_status"), /Missing GitHub Project identity/);
+});
+
+test("Project observations reject a changed Project during the item lookup", async () => {
   observationData = data({
     organization: {
       ...data().organization,
