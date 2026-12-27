@@ -6,6 +6,7 @@ import { AppSidebar } from "@/features/planning/organisms/app-sidebar";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
 import { PlanningBootShell } from "@/features/planning/templates/planning-boot-shell";
 import { PlanningAuthGate } from "@/features/planning/molecules/planning-auth-gate";
+import { PlanningBoardStatus } from "@/features/planning/molecules/planning-board-status";
 import { PlanningFilters } from "@/features/planning/organisms/planning-filters";
 import { PlanningHeader } from "@/features/planning/organisms/planning-header";
 import { ApplicationWorkspaceContext } from "@/features/application-shell/molecules/application-workspace-context";
@@ -118,12 +119,23 @@ export function PlanningAppShell({ authRequired, controller, administratorAccess
           workspace={workspace}
         />
 
-        <ProductUpdatesProvider profileId={currentProfile?.id || null} />
+        <ProductUpdatesProvider profileId={currentProfile?.id ?? controller.planningState.currentProfile()?.id ?? null} />
 
         {filtersAvailable ? (
           <PlanningFilters
             filters={filters}
             scalarReadStatus={board?.readStatus}
+            status={
+              <PlanningBoardStatus
+                board={board}
+                queryReady={controller.planningQueryReady}
+                onRetryBoard={() => {
+                  if (controller.planningQueryReady === false) void controller.retryPlanningQuery();
+                  else void controller.planningState.refreshWorkspace("planning");
+                }}
+                onRetrySummaries={() => controller.planningState.refreshBoardSummaries()}
+              />
+            }
             profiles={data.profiles}
             initiatives={boardResult?.initiativeOptions || []}
             workstreams={boardResult?.workstreams || []}

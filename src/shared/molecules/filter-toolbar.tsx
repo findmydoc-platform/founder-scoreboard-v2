@@ -1,4 +1,4 @@
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { classNames, UiButton, UiPanel, UiTextInput } from "@/shared/atoms/ui-primitives";
 
@@ -44,6 +44,7 @@ export function FilterToolbar({
   density = "default",
   variant = "standalone",
   compactMobile = false,
+  fixedControls = false,
 }: {
   searchLabel: string;
   searchPlaceholder: string;
@@ -67,9 +68,11 @@ export function FilterToolbar({
   density?: "default" | "compact";
   variant?: "standalone" | "embedded";
   compactMobile?: boolean;
+  fixedControls?: boolean;
 }) {
   const generatedId = useId();
   const resolvedPanelId = panelId || `${generatedId}-filters`;
+  const canReset = isDirty ?? (activeFilters.length > 0 || Boolean(query));
   const toolbarGrid = leadingControls && contextControls
     ? "md:grid-cols-2 xl:grid-cols-[minmax(190px,auto)_minmax(240px,1fr)_minmax(220px,auto)_auto_auto]"
     : leadingControls
@@ -113,14 +116,17 @@ export function FilterToolbar({
             } : undefined}
             inputSize="lg"
             inputPadding="md"
-            className="w-full pl-9 pr-9"
+            className={classNames("w-full pl-9 pr-9 [&::-webkit-search-cancel-button]:appearance-none", fixedControls && "text-sm!")}
             placeholder={searchPlaceholder}
             aria-label={searchLabel}
           />
           {query && (
             <button
               type="button"
-              onClick={() => onQueryChange("")}
+              onClick={event => {
+                event.currentTarget.closest("label")?.control?.focus({ preventScroll: true });
+                onQueryChange("");
+              }}
               className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-100"
               aria-label="Suche löschen"
             >
@@ -139,19 +145,26 @@ export function FilterToolbar({
             aria-expanded={expanded}
             aria-controls={resolvedPanelId}
             variant={filterCount ? "blue" : "secondary"}
+            className={fixedControls ? "h-10! w-28 text-sm!" : undefined}
             size="md"
           >
             <SlidersHorizontal size={16} />
             Filter{filterCount ? ` (${filterCount})` : ""}
           </UiButton>
-          {(isDirty ?? (activeFilters.length > 0 || Boolean(query))) && (
+          {fixedControls ? (
+            <UiButton onClick={() => { if (canReset) onReset(); }} aria-disabled={!canReset} aria-label={resetLabel} title={resetLabel}
+              variant="ghost" size="iconMd" className="size-10! text-slate-600 aria-disabled:cursor-default aria-disabled:text-slate-400">
+              <RotateCcw size={16} aria-hidden="true" />
+            </UiButton>
+          ) : canReset && (
             <UiButton onClick={onReset} variant="ghost" size="md" className="text-slate-500">
               {resetLabel}
             </UiButton>
           )}
         </div>
         <div className={classNames(
-          "flex flex-wrap justify-start gap-x-3 gap-y-1 whitespace-nowrap text-sm text-slate-500 xl:justify-end",
+          "flex flex-wrap gap-x-3 gap-y-1 whitespace-nowrap text-sm tabular-nums text-slate-500",
+          fixedControls ? "min-w-[10ch] justify-end" : "justify-start xl:justify-end",
           compactMobile && "col-start-2 justify-self-end md:col-start-auto md:justify-self-auto",
         )} aria-live="polite" aria-atomic="true">
           {results.map((result) => (

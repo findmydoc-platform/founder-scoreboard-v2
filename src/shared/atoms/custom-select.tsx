@@ -21,6 +21,7 @@ type CustomSelectProps = {
   search?: { label: string; value: string; onChange: (value: string) => void; onSubmit: () => void };
   feedback?: ReactNode;
   disabled?: boolean;
+  focusableWhenDisabled?: boolean;
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-required"?: boolean;
@@ -41,6 +42,7 @@ export function CustomSelect({
   search,
   feedback,
   disabled = false,
+  focusableWhenDisabled = false,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   "aria-required": ariaRequired,
@@ -82,11 +84,11 @@ export function CustomSelect({
   const closeMenu = (focusTrigger = false) => {
     setOpen(false);
     onOpenChange?.(false);
-    if (focusTrigger) requestAnimationFrame(() => triggerRef.current?.focus());
+    if (focusTrigger) triggerRef.current?.focus({ preventScroll: true });
   };
 
   const selectOption = (option: CustomSelectOption) => {
-    onChange(option.value);
+    if (!disabled) onChange(option.value);
     closeMenu(true);
   };
 
@@ -109,7 +111,8 @@ export function CustomSelect({
       <button
         ref={triggerRef}
         type="button"
-        disabled={disabled}
+        disabled={disabled && !focusableWhenDisabled}
+        aria-disabled={disabled && focusableWhenDisabled || undefined}
         role="combobox"
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
@@ -142,7 +145,7 @@ export function CustomSelect({
             openMenu(options.length - 1);
           }
         }}
-        className="flex h-full min-h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-left font-normal text-slate-800 shadow-sm outline-none transition hover:border-slate-300 hover:bg-slate-50 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 disabled:opacity-70"
+        className="flex h-full min-h-8 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-left font-normal text-slate-800 shadow-sm outline-none transition hover:border-slate-300 hover:bg-slate-50 focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 disabled:opacity-70 aria-disabled:cursor-wait aria-disabled:bg-slate-50 aria-disabled:text-slate-600"
       >
         <span className="flex min-w-0 items-center gap-2">
           {selectedOption?.icon}

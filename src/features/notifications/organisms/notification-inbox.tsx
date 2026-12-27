@@ -1,9 +1,11 @@
 "use client";
 
-import { Bell, LoaderCircle, X } from "lucide-react";
+import { Bell, LoaderCircle, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useModalDialog } from "@/shared/hooks/use-modal-dialog";
+import { NotificationDismissButton } from "../molecules/notification-dismiss-button";
+import { NotificationListSkeleton } from "../molecules/notification-list-skeleton";
 import { notificationBadgeTone, notificationTypeLabel } from "@/features/notifications/model/notification-display";
 import { isVisibleNotification } from "@/lib/notification-catalog";
 import { notificationTarget } from "@/features/notifications/model/notification-target";
@@ -13,6 +15,7 @@ import { UiBadge, UiEmptyState } from "@/shared/atoms/ui-primitives";
 
 export function NotificationInbox({
   notifications,
+  feedback,
   count,
   open,
   onToggle,
@@ -22,6 +25,7 @@ export function NotificationInbox({
   onRetryCount,
   onRetryPreview,
 }: {
+  feedback?: ReactNode;
   notifications: HeaderDataSlot<HeaderNotificationsData>;
   count?: HeaderDataSlot<number | null>;
   open: boolean;
@@ -34,11 +38,13 @@ export function NotificationInbox({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useModalDialog<HTMLElement>({ open, onClose: onToggle, manageEnvironment: false, restoreFocusRef: triggerRef });
   const countSlot = count ?? { ...notifications, data: notifications.data.unreadCount };
   const unreadCount = countSlot.state === "ready" ? countSlot.data : null;
   const countStale = countSlot.freshness === "stale";
   const items = notifications.data.items.filter(event => isVisibleNotification(event.type, event.entityType));
+  const previewError = notifications.error || (notifications.state === "error" ? "Benachrichtigungen konnten nicht geladen werden." : null);
   const loading = (open && notifications.state === "idle") || notifications.state === "loading";
 
   useEffect(() => {
@@ -64,7 +70,7 @@ export function NotificationInbox({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-busy={loading}
-        className="relative grid h-9 w-9 place-items-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+        className="relative grid size-11 place-items-center sm:size-9 pointer-coarse:size-11 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
         aria-label={loading ? "Benachrichtigungen werden geladen" : "Benachrichtigungen"}
       >
         {loading ? <LoaderCircle size={16} className="motion-safe:animate-spin" /> : <Bell size={16} />}
@@ -77,16 +83,27 @@ export function NotificationInbox({
       </button>
 
       {open && (
-        <section ref={dialogRef} tabIndex={-1} role="dialog" aria-label="Benachrichtigungen" className="fixed inset-x-4 top-20 z-50 max-h-[calc(100dvh-6rem)] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[min(92vw,380px)]">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-950">Notifications</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Neue Hinweise. Gesehene bleiben im Notification Center offen.</p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
+        <section ref={dialogRef} tabIndex={-1} role="dialog" aria-label="Benachrichtigungen" className="fixed inset-x-4 top-16 z-50 flex max-h-[calc(100dvh-5rem)] flex-col overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+0.5rem)] sm:max-h-[calc(100dvh-6rem)] sm:w-[min(92vw,380px)]">
+          <div className="shrink-0 border-b border-slate-100 px-3 py-2">
+            <div className="flex min-h-11 items-center gap-1 sm:gap-2">
+              <h2 className="text-sm font-semibold text-slate-950">Hinweise</h2>
+              {countSlot.state === "idle" || countSlot.state === "loading" || (countSlot.state === "ready" && countStale) ? (
+                <span aria-live="polite" className="inline-flex text-slate-600">
+                  <LoaderCircle size={14} aria-hidden="true" className="motion-safe:animate-spin" />
+                  <span className="sr-only">{countStale ? "Stand wird geprüft" : "Ungelesene Anzahl wird geladen."}</span>
+                </span>
+              ) : countSlot.state === "error" && onRetryCount ? (
+                <button
+                  type="button" aria-label="Ungelesene Anzahl erneut laden" title="Ungelesene Anzahl erneut laden"
+                  className="grid size-11 shrink-0 place-items-center rounded-md text-amber-800 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-blue-500 sm:size-7"
+                  onClick={() => { closeRef.current?.focus({ preventScroll: true }); onRetryCount(); }}
+                >
+                  <RefreshCw size={15} aria-hidden="true" />
+                </button>
+              ) : unreadCount !== null ? <UiBadge tone="slate" bordered={false}>{unreadCount}</UiBadge> : null}
               <Link
                 href="/notifications"
-                className="rounded-md px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                className="ml-auto inline-flex min-h-11 items-center rounded-md px-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-blue-500"
                 onClick={click => {
                   if (onOpenCenter && !click.defaultPrevented && click.button === 0 && !click.metaKey && !click.ctrlKey && !click.shiftKey && !click.altKey) {
                     click.preventDefault();
@@ -96,30 +113,32 @@ export function NotificationInbox({
               >
                 Zum Center
               </Link>
-              {countSlot.state === "error" ? (
-                onRetryCount ? <button type="button" onClick={onRetryCount} className="rounded-md px-2 py-1 text-xs font-semibold text-blue-700">Ungelesene Anzahl erneut laden</button> : <span className="text-xs text-slate-600">Ungelesene Anzahl nicht verfügbar.</span>
-              ) : countSlot.state === "idle" || countSlot.state === "loading" ? (
-                <span role="status" className="text-xs text-slate-600">Ungelesene Anzahl wird geladen.</span>
-              ) : unreadCount !== null ? <UiBadge tone="slate" bordered={false}>{countStale ? "Stand wird geprüft" : unreadCount}</UiBadge> : null}
+              <button ref={closeRef} type="button" aria-label="Vorschau schließen" onClick={onToggle} className="grid size-11 place-items-center rounded-md text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500">
+                <X size={16} aria-hidden="true" />
+              </button>
             </div>
+            <p className="pb-1 text-xs leading-4 text-slate-600">
+              {countSlot.state === "error" ? "Ungelesene Anzahl nicht verfügbar." : "Gesehene Hinweise bleiben im Center offen."}
+            </p>
           </div>
-          <div className="max-h-[calc(100dvh-12rem)] overflow-y-auto p-2 sm:max-h-[420px]">
-            {notifications.error && onRetryPreview ? <div className="flex items-center justify-between gap-2 px-4 py-2 text-xs text-slate-600"><span>{notifications.error}</span><button type="button" onClick={onRetryPreview} className="min-h-11 font-semibold text-blue-700">Benachrichtigungen erneut laden</button></div> : null}
-            {loading ? (
-              <UiEmptyState className="px-4 py-8">
-                Benachrichtigungen werden geladen.
-              </UiEmptyState>
-            ) : notifications.state === "error" ? (
-              <UiEmptyState className="px-4 py-8">
-                {notifications.error || "Benachrichtigungen konnten nicht geladen werden."}
-              </UiEmptyState>
-            ) : items.length ? items.map((event) => {
+          <div className="min-h-20 max-h-[420px] overflow-y-auto overscroll-contain p-2 [overflow-wrap:anywhere]">
+            {feedback}
+            {previewError && (
+              <div className="grid gap-1 p-2 text-xs text-slate-600">
+                <span role="alert">{previewError}</span>
+                {onRetryPreview && <button type="button" onClick={onRetryPreview} className="min-h-11 text-left font-semibold text-blue-700">Benachrichtigungen erneut laden</button>}
+              </div>
+            )}
+            {!items.length && !previewError && (loading
+              ? <NotificationListSkeleton preview />
+              : <UiEmptyState className="px-4 py-8">Keine neuen Hinweise.</UiEmptyState>)}
+            {items.map((event) => {
               const content = (
                 <>
                   <UiBadge tone={notificationBadgeTone(event.type)} size="xs" className="text-[11px]">
                     {notificationTypeLabel(event.type)}
                   </UiBadge>
-                  <span className="mt-1.5 block truncate text-sm font-semibold text-slate-950">{event.title}</span>
+                  <span className="mt-1.5 line-clamp-2 text-sm font-semibold text-slate-950">{event.title}</span>
                   {event.body && <span className="mt-1 block line-clamp-2 text-xs leading-5 text-slate-600">{event.body}</span>}
                   <span className="mt-1 block text-xs text-slate-600">{formatDate(event.createdAt)}</span>
                 </>
@@ -139,24 +158,11 @@ export function NotificationInbox({
                     >
                       {content}
                     </Link>
-                    {onDismiss && (
-                      <button
-                        type="button"
-                        onClick={() => onDismiss(event.id)}
-                        className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 opacity-100 hover:bg-white hover:text-slate-700 sm:opacity-0 sm:group-hover:opacity-100"
-                        aria-label="Notification schließen"
-                      >
-                        <X size={14} />
-                      </button>
-                    )}
+                    {onDismiss && <NotificationDismissButton preview focusFallback={closeRef} onDismiss={() => onDismiss(event.id)} />}
                   </div>
                 </article>
               );
-            }) : (
-              <UiEmptyState className="px-4 py-8">
-                Keine neuen Hinweise.
-              </UiEmptyState>
-            )}
+            })}
           </div>
         </section>
       )}

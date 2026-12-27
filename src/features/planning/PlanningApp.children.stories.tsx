@@ -149,11 +149,14 @@ async function expandChildren(canvasElement: HTMLElement) {
 async function completeAndOpenChild(canvasElement: HTMLElement) {
   const { canvas, toggle } = await expandChildren(canvasElement);
   await expect(await canvas.findByText("Kinder werden geladen …")).toBeVisible();
+  const cardHeight = () => toggle.closest("article")!.getBoundingClientRect().height;
+  const pendingHeight = cardHeight();
   await expect(toggle).toHaveFocus();
   await waitFor(() => expect(completeChildRead).toBeDefined());
   completeChildRead?.();
   const child = await canvas.findByRole("link", { name: "On-demand child, Status Offen" });
   await expect(child).toBeVisible();
+  await expect(cardHeight()).toBe(pendingHeight);
   await expect(within(canvas.getByRole("region", { name: "Board nach Status" })).getAllByRole("article")).toHaveLength(1);
   await userEvent.click(toggle);
   await userEvent.click(toggle);
@@ -223,6 +226,24 @@ async function openHeldChild(canvasElement: HTMLElement) {
   await waitFor(() => expect(completeOpenedTarget).toBeDefined());
   return { canvas };
 }
+
+export const PhonePanelActionsStayAlignedWhileOpening: Story = {
+  args: { level: "initiative", parallelOpen: true },
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
+  play: async ({ canvasElement }) => {
+    const { canvas } = await openHeldChild(canvasElement);
+    const detail = within(await canvas.findByRole("dialog"));
+    const expand = detail.getByRole("link", { name: "Große Ansicht" });
+    const close = () => detail.getAllByRole("button", { name: "Detailpanel schließen" }).find(button => button.tabIndex === 0)!;
+    await expect(expand.getBoundingClientRect().width).toBe(close().getBoundingClientRect().width);
+    await expect(expand.getBoundingClientRect().top).toBe(close().getBoundingClientRect().top);
+    const left = close().getBoundingClientRect().left;
+    completeOpenedTarget?.();
+    await expect(await detail.findByText("Canonical opened child")).toBeVisible();
+    await expect(close().getBoundingClientRect().left).toBe(left);
+  },
+};
 
 export const ChildrenStartWhileTargetIsHeldWithoutUnlockingTheEditor: Story = {
   args: { level: "initiative", parallelOpen: true },

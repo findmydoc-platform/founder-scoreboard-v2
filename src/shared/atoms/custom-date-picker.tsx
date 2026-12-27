@@ -126,7 +126,7 @@ export function CustomDatePicker({
 
   const closeMenu = (focusTrigger = false) => {
     setOpen(false);
-    if (focusTrigger) requestAnimationFrame(() => triggerRef.current?.focus());
+    if (focusTrigger) triggerRef.current?.focus({ preventScroll: true });
   };
 
   const focusDate = (date: Date) => {

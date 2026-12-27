@@ -2,7 +2,7 @@ import type { HTMLAttributes } from "react";
 import { classNames } from "@/shared/atoms/ui-primitives";
 
 export function UiSkeletonPulse({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={classNames("animate-pulse rounded bg-slate-200", className)} {...props} />;
+  return <div className={classNames("motion-safe:animate-pulse rounded bg-slate-200", className)} {...props} />;
 }
 
 type UiSkeletonChipsProps = {

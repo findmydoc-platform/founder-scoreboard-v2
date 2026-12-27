@@ -211,11 +211,14 @@ export const KeyboardSourceRetryRestoresPlanningHeadingFocus: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const retry = await canvas.findByRole("button", { name: "Aktualität der Planung erneut prüfen" });
+    const board = canvas.getByRole("region", { name: "Board nach Status" });
+    const top = board.getBoundingClientRect().top;
     retry.focus();
     await expect(retry).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(canvas.queryByRole("button", { name: "Aktualität der Planung erneut prüfen" })).not.toBeInTheDocument());
     await expect(canvas.getByRole("heading", { name: "Kanban", level: 1 })).toHaveFocus();
+    await expect(board.getBoundingClientRect().top).toBe(top);
     await expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("0");
     await expect(canvas.getByLabelText("Revision checks")).toHaveTextContent("2");
   },
@@ -245,15 +248,22 @@ export const PendingSearchKeepsAttributedCardsAndControlFocus: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText(task.title)).toBeVisible();
     const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
+    const boardTop = () => canvas.getByRole("region", { name: "Board nach Status" }).getBoundingClientRect().top + window.scrollY;
+    const initialTop = boardTop();
+    const searchWidth = search.getBoundingClientRect().width;
     await userEvent.type(search, "needle");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("1"));
     await expect(canvas.getByText(task.title)).toBeVisible();
     await expect(canvas.getByRole("status", { name: "Vorherige Suchergebnisse" })).toBeVisible();
     await expect(search).toHaveFocus();
+    await expect(boardTop()).toBe(initialTop);
+    await expect(search.getBoundingClientRect().width).toBe(searchWidth);
     fireEvent.click(canvas.getByRole("button", { name: "Finish background Board response" }));
     await expect(await canvas.findByText("Replacement needle card")).toBeVisible();
     await expect(search).toHaveFocus();
+    await expect(boardTop()).toBe(initialTop);
+    await expect(search.getBoundingClientRect().width).toBe(searchWidth);
     await expect(search).toHaveValue("needle");
     await expect(canvas.queryByRole("status", { name: "Vorherige Suchergebnisse" })).not.toBeInTheDocument();
   },
@@ -264,15 +274,19 @@ export const SearchRetryRestoresResultsFocus: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole("link", { name: task.title });
+    const boardTop = () => canvas.getByRole("region", { name: "Board nach Status" }).getBoundingClientRect().top + window.scrollY;
+    const top = boardTop();
     await userEvent.type(canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" }), "needle");
     await userEvent.keyboard("{Enter}");
     const retry = await canvas.findByRole("button", { name: "Ansicht erneut laden" });
+    await expect(boardTop()).toBe(top);
     retry.focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(canvas.getByLabelText("Complete Board API reads")).toHaveTextContent("2"));
     await expect(canvas.getByRole("region", { name: "Planungsergebnisse" })).toHaveFocus();
     fireEvent.click(canvas.getByRole("button", { name: "Finish background Board response" }));
     await expect(await canvas.findByRole("link", { name: "Replacement needle card" })).toBeVisible();
+    await expect(boardTop()).toBe(top);
     await expect(canvas.getByRole("region", { name: "Planungsergebnisse" })).toHaveFocus();
   },
 };

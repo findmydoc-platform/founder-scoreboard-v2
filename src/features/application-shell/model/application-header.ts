@@ -22,7 +22,7 @@ export type ApplicationHeaderLifecycle = {
 };
 
 export type ApplicationHeaderProps = {
-  area: { title: string; description?: string; supportingContext?: string; heading?: boolean };
+  area: { title: string; shortTitle?: string; description?: string; supportingContext?: ReactNode; status?: ReactNode; heading?: boolean };
   lifecycle: ApplicationHeaderLifecycle;
   navigation: ApplicationNavigation;
   context?: ReactNode;

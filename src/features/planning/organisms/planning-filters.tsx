@@ -1,7 +1,7 @@
 "use client";
 
 import { Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CustomDatePicker } from "@/shared/atoms/custom-date-picker";
 import { CustomSelect } from "@/shared/atoms/custom-select";
 import { UiButton, UiTextInput } from "@/shared/atoms/ui-primitives";
@@ -30,6 +30,7 @@ function useCompactPlanningViewport() {
 }
 
 type PlanningFiltersProps = {
+  status?: ReactNode;
   scalarReadStatus?: import("../model/planning-state").PlanningReadStatus;
   filters: PlanningFiltersValue;
   profiles: readonly Pick<Profile, "id" | "name">[];
@@ -44,6 +45,7 @@ type PlanningFiltersProps = {
 };
 
 export function PlanningFilters({
+  status,
   scalarReadStatus,
   filters: requestedFilters,
   profiles,
@@ -63,6 +65,24 @@ export function PlanningFilters({
     open: expanded && compactViewport,
     onClose: () => onExpandedChange(false),
   });
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const filterTrigger = () => toolbarRef.current?.querySelector<HTMLButtonElement>('[aria-controls="planning-filters"]');
+  useEffect(() => {
+    if (!expanded || compactViewport) return;
+    const closeOutside = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest("[data-custom-control-popover]")) return;
+      if (!panelRef.current?.contains(target) && !filterTrigger()?.contains(target)) onExpandedChange(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, [compactViewport, expanded, onExpandedChange]);
+
   const optionsCurrent = scalarReadStatus === undefined || scalarReadStatus === "current";
   const profileName = profiles.find((profile) => profile.id === filters.assignee)?.name || (optionsCurrent ? filters.assignee : "Kontext nicht aktuell");
   const selectedInitiative = initiatives.find((initiative) => initiative.id === filters.initiativeId);
@@ -84,18 +104,20 @@ export function PlanningFilters({
     })),
   ];
   const isDirty = JSON.stringify(filters) !== JSON.stringify(DEFAULT_PLANNING_FILTERS);
+  const desktopFilters = activeFilters.filter(filter => filter.id !== "quick-mine");
   const parentContext = initiatives.length > 0 || initiativeUnavailable ? (
     <div data-tour-id="planning-kanban-parent-filter" className="min-w-0">
-      <FilterField label="Initiative">
+      <div className="grid min-w-0 gap-1.5">
+        <span className="text-xs font-semibold text-slate-600 min-[1200px]:hidden">Initiative</span>
         <CustomSelect
           aria-label="Nach Initiative filtern"
-          disabled={!optionsCurrent}
+          disabled={!optionsCurrent} focusableWhenDisabled
           value={initiativeUnavailable ? "" : filters.initiativeId}
           onChange={(initiativeId) => onChange({ ...filters, initiativeId })}
           options={[{ value: "Alle", label: "Alle Initiativen" }, ...initiatives.map(initiative => ({ value: initiative.id, label: initiativeOptionLabel(initiative) }))]}
           className="coarse-touch-target h-11 min-w-0 text-sm min-[1200px]:h-10"
         />
-      </FilterField>
+      </div>
     </div>
   ) : null;
 
@@ -103,11 +125,11 @@ export function PlanningFilters({
 
   const advancedFilterControls = (
     <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:max-[1200px]:grid-cols-2 min-[1200px]:grid-cols-4">
         <FilterField label="Zuständig">
           <CustomSelect
             aria-label="Nach Zuständigkeit filtern"
-            disabled={!optionsCurrent}
+            disabled={!optionsCurrent} focusableWhenDisabled
             value={filters.assignee}
             onChange={(assignee) => onChange({ ...filters, assignee })}
             className="coarse-touch-target h-11 text-sm min-[1200px]:h-10"
@@ -135,7 +157,7 @@ export function PlanningFilters({
         <FilterField label="Bereich">
           <CustomSelect
             aria-label="Nach Bereich filtern"
-            disabled={!optionsCurrent}
+            disabled={!optionsCurrent} focusableWhenDisabled
             value={filters.workstream}
             onChange={(workstream) => onChange({ ...filters, workstream })}
             className="coarse-touch-target h-11 text-sm min-[1200px]:h-10"
@@ -161,7 +183,7 @@ export function PlanningFilters({
             aria-label="Nach Zieltermin ab filtern"
             value={filters.targetFrom}
             onChange={(targetFrom) => onChange({ ...filters, targetFrom })}
-            className="coarse-touch-target h-11 min-[1200px]:h-10"
+            className="coarse-touch-target h-11 min-[1200px]:h-10 [&>button]:text-sm!"
           />
         </FilterField>
         <FilterField label="Zieltermin bis">
@@ -169,7 +191,7 @@ export function PlanningFilters({
             aria-label="Nach Zieltermin bis filtern"
             value={filters.targetTo}
             onChange={(targetTo) => onChange({ ...filters, targetTo })}
-            className="coarse-touch-target h-11 min-[1200px]:h-10"
+            className="coarse-touch-target h-11 min-[1200px]:h-10 [&>button]:text-sm!"
           />
         </FilterField>
       </div>
@@ -187,14 +209,23 @@ export function PlanningFilters({
 
   return (
     <div onKeyDown={event => {
+      if (event.key === "Tab" && expanded && !compactViewport && !event.shiftKey && event.target === filterTrigger()) {
+        event.preventDefault();
+        panelRef.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+      }
+      if (event.key === "Escape" && expanded && !compactViewport && !event.defaultPrevented && !panelRef.current?.querySelector('[aria-expanded="true"]')) {
+        event.preventDefault();
+        onExpandedChange(false);
+        filterTrigger()?.focus({ preventScroll: true });
+      }
       if (event.key === "Enter" && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type === "search") {
         event.preventDefault();
         onSearchSubmit?.();
       }
     }}>
-      <div className="hidden min-[1200px]:block">
+      <div ref={toolbarRef} className="relative mx-6 mt-4 hidden min-[1200px]:block">
         <FilterToolbar
-          className="mx-6 mb-4"
+          fixedControls
           panelId="planning-filters"
           searchLabel="Aufgaben durchsuchen"
           searchPlaceholder={parentContext ? "Aufgabe, Bereich oder GitHub-Referenz" : "Aufgabe, Bereich, Priorität oder GitHub-Referenz suchen"}
@@ -202,14 +233,38 @@ export function PlanningFilters({
           onQueryChange={(query) => onChange({ ...filters, query }, "replace")}
           expanded={expanded}
           onExpandedChange={onExpandedChange}
-          activeFilters={activeFilters}
+          activeFilters={[]}
+          filterCount={desktopFilters.length}
           isDirty={isDirty}
           onReset={resetFilters}
           results={resultCounts ? [{ id: "tasks", ...resultCounts }] : []}
           contextControls={parentContext}
+        />
+        <div
+          id="planning-filters"
+          ref={panelRef}
+          hidden={!expanded || compactViewport}
+          className="absolute inset-x-0 top-full z-10 max-h-[max(12rem,calc(100dvh-21rem))] overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white p-4 shadow-xl"
         >
           {advancedFilterControls}
-        </FilterToolbar>
+        </div>
+      </div>
+      <div className="mx-4 flex min-h-10 min-w-0 items-center justify-between gap-2 max-sm:min-h-11 lg:mx-6 pointer-coarse:min-h-11">
+        {desktopFilters.length > 0 && (
+          <div className="hidden min-w-0 gap-1 overflow-x-auto min-[1200px]:flex" aria-label="Aktive Filter">
+            {desktopFilters.map(filter => (
+              <button key={filter.id} type="button" aria-label={`${filter.label} entfernen`} onClick={() => {
+                filterTrigger()?.focus({ preventScroll: true });
+                filter.onRemove();
+              }}
+                className="inline-flex min-h-7 max-w-60 shrink-0 items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 text-xs! font-semibold! text-blue-700 hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset">
+                <span className="truncate">{filter.label}</span>
+                <X size={13} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )}
+        {status}
       </div>
 
       {expanded && compactViewport ? (
@@ -229,7 +284,7 @@ export function PlanningFilters({
             onClick={() => onExpandedChange(false)}
             className="absolute inset-0 bg-slate-950/35 backdrop-blur-[1px]"
           />
-          <div className="relative z-10 flex max-h-[min(88dvh,48rem)] min-h-0 w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl">
+          <div className="relative z-10 flex h-[min(88dvh,48rem)] min-h-0 w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl">
             <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
               <div className="min-w-0">
                 <h2 id="planning-mobile-filter-title" className="text-base font-semibold text-slate-950">Planung filtern</h2>
@@ -257,14 +312,17 @@ export function PlanningFilters({
                     onChange={(event) => onChange({ ...filters, query: event.target.value }, "replace")}
                     inputSize="lg"
                     inputPadding="md"
-                    className="w-full pl-9 pr-9"
+                    className="w-full pl-9 pr-12 [&::-webkit-search-cancel-button]:appearance-none"
                     placeholder="Aufgaben durchsuchen"
                     aria-label="Aufgaben durchsuchen"
                   />
                   {filters.query ? (
                     <button
                       type="button"
-                      onClick={() => onChange({ ...filters, query: "" }, "replace")}
+                      onClick={event => {
+                        event.currentTarget.closest("label")?.control?.focus({ preventScroll: true });
+                        onChange({ ...filters, query: "" }, "replace");
+                      }}
                       className="absolute right-1 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       aria-label="Suche löschen"
                     >
@@ -275,13 +333,20 @@ export function PlanningFilters({
 
                 {parentContext}
 
+                <div className="border-t border-slate-100 pt-4">
+                  {advancedFilterControls}
+                </div>
+
                 {activeFilters.length > 0 ? (
                   <div className="flex flex-wrap gap-2" aria-label="Aktive Filter">
                     {activeFilters.map((filter) => (
                       <button
                         key={filter.id}
                         type="button"
-                        onClick={filter.onRemove}
+                        onClick={() => {
+                          mobileDialogRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true });
+                          filter.onRemove();
+                        }}
                         className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         aria-label={`${filter.label} entfernen`}
                       >
@@ -291,20 +356,15 @@ export function PlanningFilters({
                     ))}
                   </div>
                 ) : null}
-
-                <div className="border-t border-slate-100 pt-4">
-                  {advancedFilterControls}
-                </div>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-3 border-t border-slate-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-              {isDirty ? (
-                <UiButton variant="ghost" size="lg" onClick={resetFilters} className="min-w-0 flex-1 text-slate-600">
-                  Zurücksetzen
-                </UiButton>
-              ) : null}
-              <UiButton variant="primary" size="lg" onClick={() => onExpandedChange(false)} className="min-w-0 flex-1">
+              <UiButton variant="ghost" size="lg" aria-disabled={!isDirty} onClick={() => { if (isDirty) resetFilters(); }}
+                className="min-w-0 flex-1 px-2 text-sm! text-slate-600 aria-disabled:cursor-default aria-disabled:text-slate-400">
+                Zurücksetzen
+              </UiButton>
+              <UiButton variant="primary" size="lg" onClick={() => onExpandedChange(false)} className="min-w-0 flex-1 px-2 text-sm!">
                 {resultCounts ? `${resultCounts.visibleCount} anzeigen` : "Ergebnisse anzeigen"}
               </UiButton>
             </div>

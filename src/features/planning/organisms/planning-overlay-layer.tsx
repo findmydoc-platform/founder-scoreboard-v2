@@ -4,52 +4,45 @@ import dynamic from "next/dynamic";
 import { useEffect, useState, type ComponentProps } from "react";
 import type { PlanningState } from "@/features/planning/model/planning-state";
 import type { TaskDetailTabId } from "@/features/tasks/molecules/task-detail-tabs";
+import { TaskDetailSkeleton } from "@/features/tasks/molecules/task-detail-skeleton";
 import { TaskDetailPendingPanel } from "@/features/tasks/molecules/task-detail-pending-panel";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
 
-type OverlayLoadingFallbackProps = {
-  label: string;
-  surface: "dialog" | "panel";
-};
-
-function OverlayLoadingFallback({ label, surface }: OverlayLoadingFallbackProps) {
-  const message = (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-      className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-xl"
-    >
-      <span aria-hidden="true" className="h-2.5 w-2.5 animate-pulse rounded-full bg-blue-500" />
-      {label}
+function DialogLoadingFallback({ label }: { label: string }) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">
+      <div role="status" className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-xl">
+        <span aria-hidden="true" className="size-2.5 rounded-full bg-blue-500 motion-safe:animate-pulse" />
+        {label}
+      </div>
     </div>
   );
+}
 
-  if (surface === "panel") {
-    return (
-      <>
-        <div aria-hidden="true" className="fixed inset-0 z-30 bg-slate-950/20 backdrop-blur-[1px]" />
-        <aside className="fixed inset-y-0 right-0 z-40 w-full max-w-[920px] border-l border-slate-200 bg-white p-5 shadow-2xl">
-          {message}
-        </aside>
-      </>
-    );
-  }
-
-  return <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">{message}</div>;
+function PanelLoadingFallback() {
+  return (
+    <div className="fixed inset-0 z-30 bg-slate-950/25 backdrop-blur-[1px]">
+      <aside className="absolute inset-y-0 right-0 w-full max-w-[920px] overflow-hidden border-l border-slate-200 bg-white shadow-xl">
+        <div aria-hidden="true" className="border-b border-slate-200 px-4 py-3 sm:px-6">
+          <div className="flex h-11 items-center text-xs font-semibold uppercase tracking-wide text-slate-500">Item-Detail</div>
+        </div>
+        <TaskDetailSkeleton />
+      </aside>
+    </div>
+  );
 }
 
 const EpicDialog = dynamic(
   () => import("@/features/projects/organisms/epic-dialog").then((module) => module.EpicDialog),
-  { loading: () => <OverlayLoadingFallback label="Meilensteinformular wird geladen …" surface="dialog" /> },
+  { loading: () => <DialogLoadingFallback label="Meilensteinformular wird geladen …" /> },
 );
 const NewTaskDialog = dynamic(
   () => import("@/features/tasks/organisms/new-task-dialog").then((module) => module.NewTaskDialog),
-  { loading: () => <OverlayLoadingFallback label="Aufgabenformular wird geladen …" surface="dialog" /> },
+  { loading: () => <DialogLoadingFallback label="Aufgabenformular wird geladen …" /> },
 );
 const TaskDetailPanel = dynamic(
   () => import("@/features/tasks/organisms/task-detail-panel").then((module) => module.TaskDetailPanel),
-  { loading: () => <OverlayLoadingFallback label="Aufgabendetails werden geladen …" surface="panel" /> },
+  { loading: PanelLoadingFallback },
 );
 
 // This scope mounts on selection while the presentation module remains lazy.

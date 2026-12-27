@@ -62,9 +62,9 @@ export function GitHubSyncTrigger({
     >
       <Image src="/github-mark.svg" width={19} height={19} alt="" aria-hidden="true" />
       {menuItem ? <span>GitHub</span> : null}
-      <span className={`absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white ${statusDotClass}`} aria-hidden="true" />
+      <span className={`${menuItem ? "ml-auto" : "absolute bottom-0.5 right-0.5"} size-2.5 rounded-full border-2 border-white ${statusDotClass}`} aria-hidden="true" />
       {count > 0 && (
-        <span className={`absolute -right-2 -top-2 min-w-5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none shadow-sm ${badgeClass}`} aria-hidden="true">
+        <span className={`${menuItem ? "text-center" : "absolute -right-2 -top-2"} min-w-5 rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-none shadow-sm ${badgeClass}`} aria-hidden="true">
           {count > 99 ? "99+" : count}
         </span>
       )}

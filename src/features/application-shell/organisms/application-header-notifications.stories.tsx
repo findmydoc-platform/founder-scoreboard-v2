@@ -264,9 +264,14 @@ export const DismissKeepsTheAuthoritativeUnreadCount: Story = {
     const canvas = within(canvasElement);
     const inbox = await canvas.findByRole("button", { name: "Benachrichtigungen" });
     await waitFor(() => expect(inbox).toHaveTextContent("1"));
+    const heading = canvas.getByRole("heading", { name: "Kanban" });
+    const bellLeft = inbox.getBoundingClientRect().left;
+    const headingTop = heading.getBoundingClientRect().top;
     await userEvent.click(inbox);
     await userEvent.click(canvas.getByRole("button", { name: "Notification schließen" }));
     await expect(await canvas.findByText("Benachrichtigung wird geschlossen.")).toBeVisible();
+    await expect(inbox.getBoundingClientRect().left).toBe(bellLeft);
+    await expect(heading.getBoundingClientRect().top).toBe(headingTop);
     await expect(inbox).toHaveTextContent("…");
     await expect(statusActions).toEqual(["dismiss"]);
     await userEvent.click(canvas.getByRole("button", { name: "Complete notification response" }));

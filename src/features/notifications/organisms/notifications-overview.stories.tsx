@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { ApplicationWorkspaceContext, ApplicationWorkspaceContextOutlet } from "@/features/application-shell/molecules/application-workspace-context";
 import { NotificationsOverview } from "./notifications-overview";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
@@ -7,6 +8,8 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { PlanningBusinessStateContext } from "@/features/planning/hooks/use-planning-business-state";
 import { usePlanningHeaderData } from "@/features/planning/hooks/use-planning-header-data";
 import { PlanningServerNotificationReceipt } from "@/features/planning/organisms/planning-server-notification-receipt";
+import { applyLocalNotificationAction } from "@/lib/notification-lifecycle";
+import type { NotificationEvent } from "@/lib/types";
 import { notificationCountSlot } from "../model/notification-count-slot";
 const meta = { component: NotificationsOverview, args: { currentProfile: null, data: emptyPlanningShellState, onOpenNotification: () => {}, onDismissNotification: () => {} } } satisfies Meta<typeof NotificationsOverview>;
 export default meta;
@@ -26,6 +29,7 @@ export const InboxSeparatesLoadedAndExactCounts: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Inbox item")).toBeVisible();
     await expect(canvas.getByText("42 ungelesen insgesamt")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Benachrichtigung schließen" })).toBeVisible();
     await expect(canvas.getByText("1 neu in geladenen Hinweisen")).toBeVisible();
   },
 };
@@ -130,17 +134,19 @@ export const FocusedFilterKeepsItsInboxUntilBlur: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Before update")).toBeVisible();
     const filter = canvas.getByRole("button", { name: /Erledigt/ });
+    const itemTop = canvas.getByText("Before update").getBoundingClientRect().top;
     filter.focus();
     canvas.getByRole("button", { name: "Remote update" }).click();
     await expect(await canvas.findByText("Der Stand der Benachrichtigungen wird geprüft.")).toBeVisible();
     await expect(filter).toHaveFocus();
+    await expect(canvas.getByText("Before update").getBoundingClientRect().top).toBe(itemTop);
     await expect(canvas.getByText("Before update")).toBeVisible();
     canvas.getByRole("button", { name: "Remote update" }).focus();
     await expect(await canvas.findByText("After update")).toBeVisible();
   },
 };
 
-function StreamedInboxFixture() {
+function StreamedInboxFixture({ complete = false }: { complete?: boolean }) {
   const [fixture] = useState(() => {
     const now = Date.now(), userId = "notification-entry-user";
     const readAuthority = { userId, deadline: now + 15_000 };
@@ -153,7 +159,7 @@ function StreamedInboxFixture() {
       initialSession: session, initialNotificationEntry: read, adapter: {
         saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
         readNotificationInbox: async () => { throw new Error("Unexpected duplicate inbox"); },
-        readNotificationCount: async () => ({ ...receipt, unreadCount: 42 }),
+        readNotificationCount: async () => ({ ...receipt, unreadCount: complete ? 1 : 42 }),
       } });
     return { owner, receipt, read };
   });
@@ -169,7 +175,7 @@ function StreamedInboxFixture() {
       ...receipt, events: [event], references: [], referenceCoverage: "unavailable", coverage: "complete", continuation: null,
     } } }} /> : null}
     {countFailed ? <PlanningServerNotificationReceipt id={read.id} outcome={{ area: "count", result: { status: "unavailable" } }} /> : null}
-    <NotificationsOverview data={data} currentProfile={null} readStatus={owner.planning.notifications().readStatus}
+    <NotificationsOverview data={data} currentProfile={null} completeness={complete ? "complete" : "partial"} readStatus={owner.planning.notifications().readStatus}
       count={notificationCountSlot(owner.planning.notificationCount())}
       onRetryCount={() => { void owner.planning.refreshNotificationCount(); }} onOpenNotification={() => {}} onDismissNotification={() => {}} />
   </PlanningBusinessStateContext.Provider>;
@@ -183,9 +189,121 @@ export const StreamedInboxSurvivesAnIndependentCountFailure: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Receive Inbox receipt" }));
     await expect(await canvas.findByText("Inbox item")).toBeVisible();
     await expect(canvas.queryByText("42 ungelesen insgesamt")).not.toBeInTheDocument();
+    const itemTop = canvas.getByText("Inbox item").getBoundingClientRect().top;
+    await userEvent.click(canvas.getByRole("button", { name: "Fail Count receipt" }));
+    const retry = await canvas.findByRole("button", { name: "Ungelesene Anzahl erneut laden" });
+    await expect(canvas.getByText("Inbox item").getBoundingClientRect().top).toBe(itemTop);
+    await userEvent.click(retry);
+    await expect(await canvas.findByText("42 ungelesen insgesamt")).toBeVisible();
+    await expect(canvas.getByText("Inbox item").getBoundingClientRect().top).toBe(itemTop);
+    await expect(canvas.getByText("Inbox item")).toBeVisible();
+  },
+};
+
+export const PhoneKeepsInboxStillWhileCountResolves: Story = {
+  ...StreamedInboxSurvivesAnIndependentCountFailure,
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
+};
+
+export const CompleteInboxKeepsItsPositionWhenCountsAgree: Story = {
+  ...PhoneKeepsInboxStillWhileCountResolves,
+  render: () => <StreamedInboxFixture complete />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Receive Inbox receipt" }));
+    const item = await canvas.findByText("Inbox item");
+    const top = item.getBoundingClientRect().top;
     await userEvent.click(canvas.getByRole("button", { name: "Fail Count receipt" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Ungelesene Anzahl erneut laden" }));
-    await expect(await canvas.findByText("42 ungelesen insgesamt")).toBeVisible();
-    await expect(canvas.getByText("Inbox item")).toBeVisible();
+    await expect(await canvas.findByText("1 ungelesen insgesamt")).toBeVisible();
+    await expect(item.getBoundingClientRect().top).toBe(top);
+  },
+};
+
+function InboxWithRetry() {
+  const [failed, setFailed] = useState(true);
+  const [events, setEvents] = useState<NotificationEvent[]>([event, { ...event, id: 42, title: "Next notification" }]);
+  return <NotificationsOverview
+    data={{ ...emptyPlanningShellState, notificationEvents: events }}
+    currentProfile={null}
+    readStatus={failed ? "unavailable" : "current"}
+    completeness="complete"
+    onRetryInbox={() => setFailed(false)}
+    onOpenNotification={() => {}}
+    onDismissNotification={id => setEvents(current => current.map(item => item.id === id ? applyLocalNotificationAction(item, "dismiss") : item))}
+  />;
+}
+
+export const PhoneRetainsInboxThroughRetryAndDismiss: Story = {
+  ...PhoneKeepsInboxStillWhileCountResolves,
+  render: () => <InboxWithRetry />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const item = canvas.getByText("Inbox item");
+    const firstTop = item.getBoundingClientRect().top;
+    await userEvent.click(canvas.getByRole("button", { name: "Benachrichtigungen erneut laden" }));
+    await expect(item.getBoundingClientRect().top).toBe(firstTop);
+    await userEvent.click(canvas.getAllByRole("button", { name: "Benachrichtigung schließen" })[0]);
+    await expect(canvas.getByRole("button", { name: /Next notification/ })).toHaveFocus();
+    await userEvent.click(canvas.getByRole("button", { name: "Benachrichtigung schließen" }));
+    await expect(canvas.getByRole("heading", { name: "Für mich" })).toHaveFocus();
+  },
+};
+
+export const AllNotificationsRetainFocusOnDismiss: Story = {
+  ...PhoneRetainsInboxThroughRetryAndDismiss,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /Alle/ }));
+    const item = canvas.getByRole("button", { name: /Inbox item/ });
+    const firstTop = item.getBoundingClientRect().top;
+    await userEvent.click(canvas.getAllByRole("button", { name: "Benachrichtigung schließen" })[0]);
+    await expect(item).toHaveTextContent("vom Benutzer geschlossen");
+    await expect(item).toHaveFocus();
+    await expect(item.getBoundingClientRect().top).toBe(firstTop);
+  },
+};
+
+function PhoneInboxWithLargeCounts() {
+  const [countReady, setCountReady] = useState(false);
+  const [events] = useState(() => Array.from({ length: 100 }, (_, id) => ({
+    ...event, id, title: `Notification ${id}`, status: id < 75 ? "pending" as const : "dismissed" as const,
+  })));
+  return (
+    <ApplicationWorkspaceContext>
+      <div className="w-[277px]">
+        <ApplicationWorkspaceContextOutlet />
+        <NotificationsOverview
+          data={{ ...emptyPlanningShellState, notificationEvents: events }}
+          currentProfile={{ id: "person", name: "Demo", platformRole: "ceo", orgRole: "CEO", githubLogin: "demo" }}
+          count={countReady ? { state: "ready", data: 1284 } : { state: "error", data: null }}
+          onRetryCount={() => setCountReady(true)}
+          onOpenNotification={() => {}}
+          onDismissNotification={() => {}}
+        />
+      </div>
+    </ApplicationWorkspaceContext>
+  );
+}
+
+export const LargeCountsKeepPhoneLayout: Story = {
+  ...PhoneKeepsInboxStillWhileCountResolves,
+  render: () => <PhoneInboxWithLargeCounts />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const filters = canvas.getByRole("group", { name: "Persönliche Hinweise filtern" });
+    const firstItem = canvas.getByText("Notification 0");
+    const firstTop = firstItem.getBoundingClientRect().top;
+    await userEvent.click(canvas.getByRole("button", { name: "Ungelesene Anzahl erneut laden" }));
+    await expect(canvas.getByText("1284 ungelesen insgesamt")).toBeVisible();
+    await expect(firstItem.getBoundingClientRect().top).toBe(firstTop);
+    await expect(filters.scrollWidth).toBeLessThanOrEqual(filters.clientWidth);
+    const buttons = within(filters).getAllByRole("button");
+    await expect(buttons[2].getBoundingClientRect().top).toBe(buttons[0].getBoundingClientRect().top);
+    for (const label of ["Offen", "Erledigt", "Alle"]) {
+      const text = within(filters).getByText(label);
+      await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    }
   },
 };

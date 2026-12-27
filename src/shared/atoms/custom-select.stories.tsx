@@ -38,6 +38,26 @@ export const SelectsAnOption: Story = {
   },
 };
 
+function PendingSelectionStory() {
+  const [value, setValue] = useState("open");
+  return <CustomSelect aria-label="Status" value={value} options={options} disabled={value !== "open"} focusableWhenDisabled onChange={setValue} />;
+}
+
+export const PendingSelectionRetainsFocusWithoutReopening: Story = {
+  render: () => <PendingSelectionStory />,
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("combobox", { name: "Status" });
+    await userEvent.click(trigger);
+    await userEvent.click(within(document.body).getByRole("option", { name: "In Arbeit" }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(trigger).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Enter}{ArrowDown}");
+    await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(trigger).toHaveTextContent("In Arbeit");
+  },
+};
+
 function ModalKeyboardSelectStory() {
   const [shown,setShown] = useState(false), [value,setValue] = useState("open");
   const dialogRef = useModalDialog<HTMLDivElement>({open:shown,onClose:()=>setShown(false)});
