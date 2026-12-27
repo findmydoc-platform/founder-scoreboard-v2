@@ -941,7 +941,7 @@
       "from": "src/lib/credentials/internal/notification-digest.ts",
       "kind": "from",
       "target": "active_tasks",
-      "fingerprint": "65ab98a60b4cf72b2e14167333cd8bf2621782d4e293538cb6ba2ca86f3b7a72",
+      "fingerprint": "8daf613099ef6043cc10d2d92406de751196cc97c94f8c44af4b52cc6b8df72e",
       "contract": "DIGEST",
       "references": 1
     },
@@ -949,7 +949,7 @@
       "from": "src/lib/credentials/internal/notification-digest.ts",
       "kind": "from",
       "target": "task_blockers",
-      "fingerprint": "e1eb1023a6ddbd301bbd5fe7a5f5b77cc4a76eab89e3225933689d84b5d78cae",
+      "fingerprint": "7fc266d11413da756d4a2f1ff939774b43626d3fcfcb34f7d0f12eb7f77328ee",
       "contract": "DIGEST",
       "references": 1
     },

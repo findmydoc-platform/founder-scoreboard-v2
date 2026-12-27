@@ -65,7 +65,6 @@ export function buildFounderEventCreateRow(payload: EventPayload, createdBy: str
     audience_mode: audienceMode,
     participant_profile_ids: audienceMode === "selected" ? cleanEventProfileIds(payload.participantProfileIds) : [],
     reminder_days_before: cleanEventReminderDays(payload.reminderDaysBefore),
-    reminder_generated_at: null,
     status: "planned" as const,
     created_by: createdBy,
     updated_at: new Date().toISOString(),
@@ -85,12 +84,6 @@ export function buildFounderEventUpdatePatch(payload: EventPayload, current: Fou
     : [];
   const reminderDaysBefore = cleanEventReminderDays(payload.reminderDaysBefore, current.reminder_days_before);
   const status = typeof payload.status === "string" && eventStatuses.has(payload.status) ? payload.status : current.status;
-  const reminderRelevantChange =
-    startsAt !== current.starts_at ||
-    endsAt !== current.ends_at ||
-    audienceMode !== current.audience_mode ||
-    reminderDaysBefore !== current.reminder_days_before ||
-    participantProfileIds.join("|") !== (current.participant_profile_ids || []).join("|");
 
   return {
     title,
@@ -102,7 +95,6 @@ export function buildFounderEventUpdatePatch(payload: EventPayload, current: Fou
     audience_mode: audienceMode,
     participant_profile_ids: participantProfileIds,
     reminder_days_before: reminderDaysBefore,
-    reminder_generated_at: reminderRelevantChange ? null : current.reminder_generated_at,
     status,
     updated_at: new Date().toISOString(),
   };
