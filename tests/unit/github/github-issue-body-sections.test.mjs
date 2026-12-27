@@ -12,8 +12,6 @@ function task(overrides = {}) {
     intendedOutcome: "Outcome",
     scopeConstraints: "Constraint",
     acceptanceCriteria: "",
-    evidenceRequired: "Evidence",
-    definitionOfDone: "Document the result",
     status: "Offen",
     priority: "P2",
     githubRepo: "findmydoc-platform/management",
@@ -93,8 +91,6 @@ test("Sub-Issue GitHub projection contains only optional context and the Founder
       intendedOutcome: "",
       scopeConstraints: "",
       acceptanceCriteria: "",
-      evidenceRequired: "",
-      definitionOfDone: "",
       status: "Review",
       priority: "P0",
     }));
@@ -138,8 +134,6 @@ test("Sub-Issue GitHub projection omits empty optional work-brief sections", asy
     intendedOutcome: "",
     scopeConstraints: "",
     acceptanceCriteria: "",
-    evidenceRequired: "",
-    definitionOfDone: "",
   }));
 
   assert.match(body, /## Problem Statement\nOnly this problem is useful\./);
@@ -153,7 +147,7 @@ test("GitHub projection rejects oversized rendered bodies before a mutation", as
 
 test("preserved Sub-Issue body is validated with its appended marker before PATCH", async () => {
   let writes = 0;
-  const source = task({ taskType: "sub_issue", title: "Existing", description: "", problemStatement: "", intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "", evidenceRequired: "", definitionOfDone: "", githubIssueNumber: 42 });
+  const source = task({ taskType: "sub_issue", title: "Existing", description: "", problemStatement: "", intendedOutcome: "", scopeConstraints: "", acceptanceCriteria: "", githubIssueNumber: 42 });
   const projection = await importTestModule("src/lib/github-sync/issue-projection.ts", {
     "../github-http": {
       GitHubApiError: class extends Error {},

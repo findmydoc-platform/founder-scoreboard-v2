@@ -96,7 +96,7 @@ test("Initiative approval fails closed for role, revision, Epic, RACI and note b
     [fixture(), model.decidePlanningApprovalCommand("initiative-one", { expectedApprovalRevision: 1, action: "approve", note: "" }), "conflict"],
     [fixture({ accountableCount: 0 }), command, "conflict"],
     [fixture({ parent: null }), command, "conflict"],
-    [fixture({ task: { id: "initiative-one", title: "Initiative", task_type: "initiative", approval_status: "approved", approval_revision: 2, parent_task_id: "epic-one", owner: "owner", assignee: "owner", trashed_at: null, review_status: "not_requested", score_final: false } }), command, "conflict"],
+    [fixture({ task: { id: "initiative-one", title: "Initiative", task_type: "initiative", approval_status: "approved", approval_revision: 2, parent_task_id: "epic-one", owner: "owner", assignee: "owner", trashed_at: null } }), command, "conflict"],
   ];
   for (const [current, currentCommand, code] of cases) {
     const result = await model.createPlanningApprovalPlanningItems(current.client).run({ actor, mode: "commit", command: currentCommand });

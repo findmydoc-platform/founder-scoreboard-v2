@@ -4,7 +4,7 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 
 const routeHelpers = await importTestModule("src/features/tasks/model/task-route-update-helpers.ts", {
   "@/features/tasks/model/task-mutation-contract": { taskAssignedToProfile: () => true },
-  "@/lib/status": { normalizeStatus: (status) => status, taskStatuses: ["Offen"] },
+  "@/lib/status": { normalizeStatus: (status) => status },
 });
 
 test("rejects normal PATCH attempts to set GitHub sync status for every team role", () => {

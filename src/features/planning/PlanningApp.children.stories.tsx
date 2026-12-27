@@ -6,7 +6,7 @@ import { PlanningStateProvider } from "./organisms/planning-state-provider";
 import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { planningWorkspaceHydration } from "./model/planning-workspace-hydration";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "./model/planning-board-query";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import type { Task, TaskStatus } from "@/lib/types";
 import { productUpdates } from "@/features/product-updates/model/product-update-registry";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
@@ -33,7 +33,7 @@ function ChildListFlow({ level = "deliverable", failure = "none", summaryFailure
   ];
   const cards = parallelOpen ? children.map(task => ({ ...task, placement: "board" as const, detailAvailability: "summary" as const })) : [parent];
   const query = normalizePlanningBoardQuery({ level: "deliverable" });
-  const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, { total: cards.filter(task => status === task.status).length, loaded: cards.filter(task => status === task.status).length, completeness: "complete", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
+  const columns = Object.fromEntries([...DELIVERY_STATUSES, "Pausiert"].map(status => [status, { total: cards.filter(task => status === task.status).length, loaded: cards.filter(task => status === task.status).length, completeness: "complete", continuation: null } satisfies PlanningBoardColumn])) as Record<TaskStatus, PlanningBoardColumn>;
   const model = { revision: "child-list-r1", ...(summaryFailure ? { scopeRevision: "child-list-r1" } : {}), project: base.project, items: parallelOpen ? [parent, ...cards] : cards, people: [itemPageProfile], relationships: [], preferences: [], query,
     coverage: { items: "partial", people: "complete", strategies: "complete", raci: "complete", links: "complete", relationships: "complete", preferences: "complete" } as const,
     board: { query, queryKey: planningBoardQueryKey(query), revision: "child-list-r1", observedAt: "2026-11-07T00:00:00Z", cardIds: cards.map(task => task.id), columns,

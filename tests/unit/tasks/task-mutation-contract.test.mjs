@@ -148,7 +148,6 @@ test("parent Deliverable options include open work with its Initiative", async (
       taskAssigneeLabel: () => "Owner",
       taskAssigneeOptions: () => [],
     },
-    "@/lib/status": { taskStatuses: ["Offen"] },
   });
 
   assert.deepEqual(parentDeliverableOptions([
@@ -170,9 +169,6 @@ test("Sub-Issue response ignores legacy review fields", async () => {
 
   const patch = buildTaskUpdateResponsePatch("sub-issue", {
     status: "Offen",
-    score_final: false,
-    review_status: "not_requested",
-    review_requested_at: null,
   });
 
   assert.equal(patch.status, "Offen");

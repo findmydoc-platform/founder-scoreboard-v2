@@ -1,28 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlanningState } from "@/features/planning/model/planning-state";
 import type { PlanningShellState, Profile } from "@/lib/types";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
-import {
-  featureTours,
-  type FeatureTourDefinition,
-} from "@/features/product-tours/model/feature-tour-registry";
+import { featureTours } from "@/features/product-tours/model/feature-tour-registry";
 import {
   shouldReleaseFeatureTourClaim,
   type FeatureTourRunClaim,
 } from "@/features/product-tours/model/feature-tour-run-state";
-import { selectNextFeatureTour } from "@/features/product-tours/model/feature-tour-selection";
-import { selectSubIssueEvidenceTourTask } from "@/features/product-tours/model/sub-issue-evidence-tour-task";
+import { productUpdates } from "@/features/product-updates/model/product-update-registry";
+import { selectAvailableFeatureTours, selectNextFeatureTour } from "@/features/product-tours/model/feature-tour-selection";
 
 export type FeatureTourProviderProps = {
   planningState: Pick<PlanningState, "acknowledgeFeatureTour">;
   currentProfile: Profile | null;
   data: PlanningShellState;
-  openTaskPanel: (taskId: string) => void;
-  selectedTaskId: string | null;
   setWorkspace: (workspace: AppWorkspace) => void;
-  source: "supabase";
   workspace: AppWorkspace;
 };
 
@@ -76,7 +70,6 @@ function findVisibleTourElement(selector: string) {
 
 function waitForElement(selector: string, timeoutMs = 8000) {
   window.dispatchEvent(new CustomEvent("fmd:reveal-header-action", { detail: { selector } }));
-  if (selector === "[data-tour-id='product-updates-menu-link']") window.dispatchEvent(new CustomEvent("fmd:open-help-menu"));
   const existing = findVisibleTourElement(selector);
   if (existing) return Promise.resolve(existing);
 
@@ -100,47 +93,22 @@ export function useFeatureTour({
   planningState,
   currentProfile,
   data,
-  openTaskPanel,
-  selectedTaskId,
   setWorkspace,
-  source,
   workspace,
 }: FeatureTourProviderProps) {
-  const availableTours = featureTours;
-  const nextTour = useMemo(() => {
-    if (!currentProfile) return undefined;
-    return selectNextFeatureTour(
-      availableTours,
-      workspace,
-      currentProfile.id,
-      data.profileFeatureTourAcknowledgements,
-    );
-  }, [availableTours, currentProfile, data.profileFeatureTourAcknowledgements, workspace]);
   const [requestedTourId, setRequestedTourId] = useState<string | null>(null);
-  const tour: FeatureTourDefinition | undefined = requestedTourId
-    ? availableTours.find((definition) => definition.id === requestedTourId)
-    : nextTour;
+  const tour = featureTours.find(definition => definition.id === requestedTourId);
   const [tourRequested, setTourRequested] = useState(false);
   const [resumeStepIndex, setResumeStepIndex] = useState(0);
   const [tourStatus, setTourStatus] = useState<TourStatus>(null);
   const startedTourRef = useRef("");
-  const openTaskPanelRef = useRef(openTaskPanel);
-  const selectedTaskIdRef = useRef(selectedTaskId);
-  const tasksRef = useRef(data.tasks);
-
-  useEffect(() => {
-    openTaskPanelRef.current = openTaskPanel;
-    selectedTaskIdRef.current = selectedTaskId;
-    tasksRef.current = data.tasks;
-  }, [data.tasks, openTaskPanel, selectedTaskId]);
-
   useEffect(() => {
     const resume = readFeatureTourResume();
     if (!resume) {
       clearFeatureTourResume();
       return;
     }
-    const resumedTour = availableTours.find((definition) => definition.id === resume.tourId);
+    const resumedTour = selectAvailableFeatureTours(featureTours, productUpdates).find((definition) => definition.id === resume.tourId);
     if (!resumedTour || !resumedTour.steps[resume.stepIndex]) {
       clearFeatureTourResume();
       return;
@@ -153,16 +121,19 @@ export function useFeatureTour({
       setTourRequested(true);
     }, 0);
     return () => window.clearTimeout(timeout);
-  }, [availableTours, workspace]);
+  }, [workspace]);
 
   useEffect(() => {
     const startFeatureTour = (event: Event) => {
       event.preventDefault();
       const detail = event instanceof CustomEvent ? event.detail as { tourId?: unknown } | undefined : undefined;
       const explicitTourId = typeof detail?.tourId === "string" ? detail.tourId : "";
-      const selectedTour: FeatureTourDefinition | undefined = explicitTourId
+      const availableTours = selectAvailableFeatureTours(featureTours, productUpdates);
+      const selectedTour = explicitTourId
         ? availableTours.find((definition) => definition.id === explicitTourId)
-        : nextTour;
+        : currentProfile
+          ? selectNextFeatureTour(availableTours, workspace, currentProfile.id, data.profileFeatureTourAcknowledgements)
+          : undefined;
       if (!selectedTour) {
         setTourRequested(false);
         setTourStatus({
@@ -180,7 +151,7 @@ export function useFeatureTour({
     };
     window.addEventListener("fmd:start-feature-tour", startFeatureTour);
     return () => window.removeEventListener("fmd:start-feature-tour", startFeatureTour);
-  }, [availableTours, nextTour]);
+  }, [currentProfile, data.profileFeatureTourAcknowledgements, workspace]);
 
   useEffect(() => {
     if (tourStatus?.kind !== "error") return;
@@ -193,7 +164,6 @@ export function useFeatureTour({
     const activeTour = tour;
     let active = true;
     let seenMarked = false;
-    let mentionDemoTextArea: HTMLTextAreaElement | null = null;
     const run: FeatureTourRunClaim = {
       driverStarted: false,
       tourId: activeTour.id,
@@ -202,16 +172,8 @@ export function useFeatureTour({
 
     const runIsActive = () => active;
 
-    const clearMentionDemo = () => {
-      if (!mentionDemoTextArea || (mentionDemoTextArea.value !== "@" && mentionDemoTextArea.value !== "@all ")) return;
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-      setter?.call(mentionDemoTextArea, "");
-      mentionDemoTextArea.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-
     const failTour = (message: string) => {
       if (!runIsActive()) return;
-      clearMentionDemo();
       if (startedTourRef.current === activeTour.id) startedTourRef.current = "";
       setRequestedTourId(null);
       setTourRequested(false);
@@ -249,53 +211,6 @@ export function useFeatureTour({
         return;
       }
 
-      if (startingStepIndex === 0 && activeTour.openWorkweekEditor) {
-        const existingEditor = findVisibleTourElement("[data-tour-id='workweek-validity']");
-        if (!existingEditor) {
-          const ownerAction = await waitForElement("[data-workweek-editor-trigger]");
-          if (!runIsActive()) return;
-          if (!(ownerAction instanceof HTMLButtonElement) || ownerAction.disabled) {
-            failTour("Die Arbeitswoche konnte nicht geöffnet werden. Bitte versuche es erneut.");
-            return;
-          }
-          ownerAction.click();
-        }
-      }
-
-      if (startingStepIndex === 0 && activeTour.openTaskDetail) {
-        const taskId = activeTour.openSubIssueEvidence
-          ? selectSubIssueEvidenceTourTask(tasksRef.current, selectedTaskIdRef.current)?.id
-          : selectedTaskIdRef.current || tasksRef.current.find((task) => (
-          !task.trashedAt
-          && (!activeTour.openTaskShare || task.taskType === "deliverable" || task.taskType === "sub_issue")
-        ))?.id;
-        if (!taskId) {
-          failTour("Für diese Hilfe-Tour wird mindestens ein Issue benötigt.");
-          return;
-        }
-        openTaskPanelRef.current(taskId);
-      }
-
-      if (startingStepIndex === 0 && activeTour.openSubIssueEvidence) {
-        const overviewTab = await waitForElement("[data-tour-id='task-detail-tab-overview']");
-        if (!runIsActive()) return;
-        if (!(overviewTab instanceof HTMLElement)) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-        overviewTab.click();
-      }
-
-      if (startingStepIndex === 0 && activeTour.openTaskActivity) {
-        const activityTab = await waitForElement("[data-tour-id='task-detail-tab-activity']");
-        if (!runIsActive()) return;
-        if (!(activityTab instanceof HTMLElement)) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-        activityTab.click();
-      }
-
       const initialStep = tourSteps[0]?.fallback ?? tourSteps[0];
       const initialSelector = startingStepIndex === 0
         ? activeTour.requiredSelectors[0]
@@ -305,39 +220,6 @@ export function useFeatureTour({
       if (!trigger) {
         failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
         return;
-      }
-
-      if (startingStepIndex === 0 && activeTour.openTaskMentionMenu) {
-        if (!(trigger instanceof HTMLTextAreaElement) || trigger.value) {
-          failTour("Leere zuerst deinen Kommentarentwurf und starte die Hilfe-Tour erneut.");
-          return;
-        }
-        mentionDemoTextArea = trigger;
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-        setter?.call(trigger, "@");
-        trigger.dispatchEvent(new Event("input", { bubbles: true }));
-        trigger.focus();
-        trigger.setSelectionRange(1, 1);
-        const mentionAllOption = await waitForElement(activeTour.requiredSelectors[1]);
-        if (!runIsActive()) return;
-        if (!mentionAllOption) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-      }
-
-      if (startingStepIndex === 0 && activeTour.openTaskShare) {
-        if (!(trigger instanceof HTMLElement)) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-        trigger.click();
-        const sharePopover = await waitForElement(activeTour.requiredSelectors[1]);
-        if (!runIsActive()) return;
-        if (!sharePopover) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
       }
 
       if (startingStepIndex === 0 && activeTour.openAccountMenu) {
@@ -350,57 +232,20 @@ export function useFeatureTour({
         }
       }
 
-      if (startingStepIndex === 0 && activeTour.openProfileProcessSettings) {
-        if (!(trigger instanceof HTMLElement)) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-        trigger.click();
-        const settings = await waitForElement(activeTour.requiredSelectors[1]);
-        if (!runIsActive()) return;
-        if (!settings) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-      }
-
-      if (startingStepIndex === 0 && activeTour.openProfileApiSettings) {
-        if (!(trigger instanceof HTMLElement)) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-        trigger.click();
-        const settings = await waitForElement(activeTour.requiredSelectors[1]);
-        if (!runIsActive()) return;
-        if (!settings) {
-          failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
-          return;
-        }
-      }
-
       const { driver } = await import("driver.js");
       if (!runIsActive()) return;
       let stepTransitionPending = false;
-      let guideOwner: HTMLElement | null = null;
-      let ownerFocus: HTMLElement | null = null;
       let tourFinished = false;
       const finishTour = () => {
         if (tourFinished) return;
         tourFinished = true;
         window.dispatchEvent(new CustomEvent("fmd:close-header-actions"));
-        if (guideOwner?.isConnected) {
-          guideOwner.removeAttribute("data-active-feature-guide");
-          const target = ownerFocus?.isConnected ? ownerFocus : guideOwner.querySelector<HTMLElement>("button:not([disabled]):not([tabindex='-1'])");
-          window.requestAnimationFrame(() => target?.focus({ preventScroll: true }));
-        }
-        clearMentionDemo();
         if (startedTourRef.current === activeTour.id) startedTourRef.current = "";
         setRequestedTourId(null);
         setResumeStepIndex(0);
       };
       const driverObject = driver({
         allowClose: true,
-        animate: !activeTour.openWorkweekEditor,
         doneBtnText: "Fertig",
         nextBtnText: "Weiter",
         prevBtnText: "Zurück",
@@ -420,27 +265,11 @@ export function useFeatureTour({
           const stepIndex = startingStepIndex + index;
           return ({
           ...step,
+          element: typeof step.element === "string" ? findVisibleTourElement(step.element) ?? step.element : step.element,
           popover: {
             progressText: activeTour.stepTransitions ? `${stepIndex + 1} von ${activeTour.steps.length}` : "{{current}} von {{total}}",
             ...step.popover,
-            onPopoverRender: (popover, options) => {
-              if (activeTour.openWorkweekEditor) {
-                const element = options.driver.getActiveElement();
-                const owner = element?.closest<HTMLElement>("[role='dialog'][aria-modal='true']");
-                if (owner) {
-                  if (!guideOwner) ownerFocus = document.activeElement instanceof HTMLElement && owner.contains(document.activeElement) ? document.activeElement : null;
-                  guideOwner = owner;
-                  owner.setAttribute("data-active-feature-guide", "true");
-                  owner.append(popover.wrapper);
-                  const overlay = document.querySelector(".driver-overlay");
-                  if (overlay) owner.append(overlay);
-                  else window.requestAnimationFrame(() => {
-                    const currentOverlay = document.querySelector(".driver-overlay");
-                    if (currentOverlay && guideOwner?.isConnected) guideOwner.append(currentOverlay);
-                  });
-                  popover.closeButton.setAttribute("aria-label", "Tour schließen");
-                }
-              }
+            onPopoverRender: () => {
               if (stepIndex === 0) markSeen().catch(() => undefined);
             },
             onDoneClick: (_element, _step, opts) => {
@@ -454,7 +283,7 @@ export function useFeatureTour({
               if (stepTransitionPending) return;
               stepTransitionPending = true;
               void (async () => {
-                const previousStep = activeTour.steps[stepIndex - 1];
+                const previousStep = opts.driver.getConfig().steps?.[index - 1];
                 const selector = typeof previousStep?.element === "string" ? previousStep.element : "";
                 const target = selector ? await waitForElement(selector) : true;
                 if (!opts.driver.isActive()) return;
@@ -489,7 +318,7 @@ export function useFeatureTour({
                   setWorkspace(transition!.workspace!);
                   return;
                 }
-                const nextStep = activeTour.steps[nextStepIndex];
+                const nextStep = opts.driver.getConfig().steps?.[index + 1];
                 const nextSelector = typeof nextStep?.element === "string" ? nextStep.element : "";
                 const target = nextSelector ? await waitForElement(nextSelector) : true;
                 if (!opts.driver.isActive()) return;
@@ -524,7 +353,7 @@ export function useFeatureTour({
         startedTourRef.current = "";
       }
     };
-  }, [planningState, currentProfile, resumeStepIndex, setWorkspace, source, tour, tourRequested, workspace]);
+  }, [planningState, currentProfile, resumeStepIndex, setWorkspace, tour, tourRequested, workspace]);
 
   return tourStatus;
 }

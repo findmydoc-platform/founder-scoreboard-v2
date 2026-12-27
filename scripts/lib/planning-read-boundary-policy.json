@@ -33,16 +33,16 @@
     "BACKLOG": {
       "consumer": "BACKLOG",
       "owner": "Backlog feature owner",
-      "reason": "Preserve the explicitly selected capped unscoped compatibility API and legacy fixture callers. Visible Backlog levels and Structure use their scoped contracts; a failed or missing receipt never selects this path.",
+      "reason": "The capped unscoped compatibility API remains available to explicit callers. Visible Backlog levels request scoped selections. Missing or failed receipts cannot activate the compatibility path.",
       "evidence": "tests/unit/planning/kanban-workflow-state.test.ts; tests/integration/backlog-support.test.ts",
       "expiresWhen": "Remove only after the explicit unscoped compatibility operation and its retained callers are retired."
     },
     "DETAIL": {
-      "consumer": "DETAIL / DISCUSSION / TIMELINE identity reads, complete action evidence and retained CANDIDATES / structure compatibility",
+      "consumer": "DETAIL / DISCUSSION / TIMELINE identity reads, complete action evidence and retained CANDIDATES",
       "owner": "Tasks feature owner",
-      "reason": "Canonical target and required ancestors are selected by a service-only source descriptor and hydrated in one bounded, project-constrained batch. The adapter validates the complete ID set and parent chain, restores root-first order and excludes the descriptor from public models. User-bound publication certificates exclude descriptor fields in SQL and preserve original actor/source/deadline checks. Discussion and timeline remain independently requested. Independent Board/detail child navigation uses the declared CHILDREN operation. Explicit complete child/supporting evidence remains available to dependent actions and the separate structure migration; relationship, lifecycle and candidate compatibility readers retain their existing paths.",
+      "reason": "Canonical target and required ancestors are selected by a service-only source descriptor and hydrated in one bounded, project-constrained batch. The adapter validates the complete ID set and parent chain, restores root-first order and excludes the descriptor from public models. User-bound publication certificates exclude descriptor fields in SQL and preserve original actor/source/deadline checks. Discussion and timeline remain independently requested. Independent Board/detail child navigation uses the declared CHILDREN operation. Explicit complete child/supporting evidence remains available to dependent actions. Relationship, lifecycle and candidate compatibility readers retain their existing paths.",
       "evidence": "tests/integration/task-detail-independent-areas.test.ts; tests/integration/task-detail-authority.test.ts; tests/unit/planning/planning-detail-areas.test.ts; tests/unit/tasks/task-detail-server-page.test.tsx; tests/unit/tasks/task-detail-read-model.test.mjs; src/features/tasks/templates/task-detail-page.independent.stories.tsx",
-      "expiresWhen": "Revalidate DETAIL area or authority changes; retire retained complete child/supporting statements only after their last required action or structure consumer migrates, and candidate statements on accepted #651."
+      "expiresWhen": "Revalidate DETAIL area or authority changes. Retire complete child and supporting reads after their last dependent action migrates. Recheck candidate reads on acceptance of #651."
     },
     "STRATEGY": {
       "consumer": "STRATEGY",

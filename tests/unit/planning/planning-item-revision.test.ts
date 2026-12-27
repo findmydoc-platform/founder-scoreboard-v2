@@ -19,8 +19,7 @@ function database(taskOverrides: Record<string, unknown> = {}) {
     project_id: "findmydoc-founder-execution", trashed_at: null,
     status: "In Arbeit", approval_status: "approved", approval_revision: 2,
     owner: "owner", assignee: "owner", parent_task_id: null,
-    review_status: "not_requested", review_owner_profile_id: "reviewer",
-    score_final: false, placement: "backlog",
+    placement: "backlog",
     updated_at: revision, ...taskOverrides,
   };
   type RpcResult = { data: unknown; error: null | { code: string; message: string } };
@@ -28,7 +27,7 @@ function database(taskOverrides: Record<string, unknown> = {}) {
   const previewEvidence = vi.fn<(...args: unknown[]) => Promise<RpcResult>>(async () => ({
     data: { current: [], effective: [], hasEvidence: false }, error: null,
   }));
-  const rows: Record<string, Record<string, unknown>[]> = { tasks: [task], active_tasks: [task], profiles: [], sprints: [] };
+  const rows: Record<string, Record<string, unknown>[]> = { tasks: [task], active_tasks: [task], profiles: [] };
   const client = {
     rpc: (name: string, ...args: unknown[]) => name === "preview_planning_delivery_evidence"
       ? previewEvidence(...args)
@@ -96,7 +95,7 @@ const administrator = {
 
 test("Browser commits combined ownership, status, placement, evidence and notes atomically", async () => {
   const db = database({ parent_task_id: "initiative" });
-  db.rows.active_tasks.push({ id: "initiative", task_type: "initiative", status: "In Arbeit", review_status: "not_requested", score_final: false });
+  db.rows.active_tasks.push({ id: "initiative", task_type: "initiative", status: "In Arbeit" });
   const updatedAt = "2026-09-24T11:00:00.000Z";
   db.rpc.mockResolvedValue({ error: null, data: {
     task: { updated_at: updatedAt, approval_status: "approved", approval_revision: 2, placement: "board", status: "Blockiert", evidence_links: ["https://example.com/evidence", "https://example.com/second"] },

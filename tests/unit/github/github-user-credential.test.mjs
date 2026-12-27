@@ -32,7 +32,7 @@ function fixture() {
     if (url.pathname === "/rest/v1/github_app_user_tokens") {control.vaultReads++;await control.onVault();return Response.json(row);}
     if (url.pathname === "/rest/v1/task_comment_github_deliveries") return Response.json({ task_comment_id: 5, task_id: "task-1", author_profile_id: "author-1", status: "processing", lock_token: control.lockToken, locked_at: control.lockedAt });
     if (url.pathname === "/rest/v1/task_comments") return Response.json({ id: 5, task_id: "task-1", profile_id: "author-1" });
-    if (url.pathname === "/rest/v1/active_tasks") {const id=url.searchParams.get("id")?.replace(/^eq\./,"") || "task-1";return Response.json({ id, github_repo: "findmydoc-platform/management", github_issue_number: 1, task_type:"deliverable",status:"Offen",assignee:control.ownedTasks.has(id)?"author-1":"other-owner",owner:control.ownedTasks.has(id)?"author-1":"other-owner",review_status:"not_requested",score_final:false });}
+    if (url.pathname === "/rest/v1/active_tasks") {const id=url.searchParams.get("id")?.replace(/^eq\./,"") || "task-1";return Response.json({ id, github_repo: "findmydoc-platform/management", github_issue_number: 1, task_type:"deliverable",status:"Offen",assignee:control.ownedTasks.has(id)?"author-1":"other-owner",owner:control.ownedTasks.has(id)?"author-1":"other-owner" });}
     if (url.pathname === "/rest/v1/rpc/use_github_user_connection") {await control.onUse();return Response.json(true);}
     throw new Error(`Unexpected synthetic protocol ${url.pathname}`);
   });
@@ -159,7 +159,6 @@ test("reconciliation trigger changes during user-token acquisition block provide
  vi.stubGlobal("fetch",async(input,init)=>{
   const request=new Request(input,init),url=new URL(request.url);
   if(url.pathname.endsWith("/rpc/claim_task_comment_github_deliveries")) {const body=await request.json();state.control.lockToken=body.p_lock_token;return Response.json([{task_comment_id:5,task_id:"task-1",author_profile_id:"author-1",github_issue_number:1,status:"processing",attempts:0}]);}
-  if(url.pathname.endsWith("/rpc/claim_task_review_github_deliveries"))return Response.json([]);
   if(url.pathname.endsWith("/rpc/finalize_task_comment_github_delivery")){finalized.push(await request.json());return Response.json(true);}
   if(url.pathname==="/rest/v1/task_comments")return Response.json({id:5,task_id:"task-1",profile_id:"author-1",comment:"Synthetic authored comment"});
   return protocol(request);

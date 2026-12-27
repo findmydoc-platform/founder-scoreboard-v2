@@ -91,9 +91,9 @@ export async function verifyCatalogSecurity(client, failures) {
     ["relation_name", "privilege_name"],
   );
 
-  const transactionalScoreWrites = effectiveTablePrivileges.rows.filter(row => row.role_name === "authenticated"
+  const deniedAuthenticatedPrivileges = effectiveTablePrivileges.rows.filter(row => row.role_name === "authenticated"
     && authenticatedDeniedTablePrivileges.some(([table, privileges]) => row.relation_name === table && privileges.includes(row.privilege_name)));
-  addRows(failures, "authenticated transactional Score writes", transactionalScoreWrites, ["relation_name", "privilege_name"]);
+  addRows(failures, "forbidden authenticated table privileges", deniedAuthenticatedPrivileges, ["relation_name", "privilege_name"]);
 
   const serviceRoleOnlyTableNames = [...serviceRoleOnlyTablePrivilegeMap.keys()];
   const serviceRoleOnlyRelations = await client.query(

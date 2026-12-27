@@ -46,10 +46,7 @@ test("real Deliverable selection preserves the frozen complete reference and ind
       try {
         for (const example of fixture.searchCases) {
           const filters = { ...DEFAULT_PLANNING_FILTERS, ...example.filters } as PlanningFilterPreferences;
-          const retiredSearchFields = ["review owner", "Definition of Done field"];
-          const eligible = (ids: string[]) => retiredSearchFields.includes(example.name)
-            ? []
-            : ids.filter(id => id !== "fixture-unscheduled");
+          const eligible = (ids: string[]) => ids.filter(id => id !== "fixture-unscheduled");
           const reference = buildPlanningBoardViewModel({ data, filters, currentProfile: data.profiles[0] }).visibleTasks.map(task => task.id);
           expect(reference, example.name).toEqual(eligible(example.ids));
           const legacyReference = buildPlanningBoardViewModel({ data: legacyData, filters, currentProfile: legacyData.profiles.find(profile => profile.id === fixture.profiles[0].id)! }).visibleTasks;

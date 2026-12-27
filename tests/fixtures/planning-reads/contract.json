@@ -180,7 +180,7 @@
     {
       "id": "fixture-future",
       "order": 17,
-      "title": "Synthetic future Sprint"
+      "title": "Synthetic future project"
     },
     {
       "id": "fixture-unscheduled",
@@ -273,22 +273,20 @@
       ]
     },
     {
-      "name": "Sprint name",
+      "name": "deliverable title",
       "filters": {
-        "query": "future Sprint"
+        "query": "future project"
       },
       "ids": [
         "fixture-future"
       ]
     },
     {
-      "name": "review owner",
+      "name": "unmatched person",
       "filters": {
         "query": "prüfer"
       },
-      "ids": [
-        "fixture-literal"
-      ]
+      "ids": []
     },
     {
       "name": "old completed search",
@@ -354,13 +352,11 @@
       ]
     },
     {
-      "name": "Definition of Done field",
+      "name": "unmatched text",
       "filters": {
         "query": "LÖSCHPROBE"
       },
-      "ids": [
-        "fixture-literal"
-      ]
+      "ids": []
     },
     {
       "name": "assignee field",
@@ -453,13 +449,6 @@
     "personalAfterFinalChildCompletes": [
       "fixture-literal",
       "fixture-owner-fallback"
-    ],
-    "weekIncluded": [
-      "fixture-literal"
-    ],
-    "weekExcluded": [
-      "fixture-future",
-      "fixture-unscheduled"
     ],
     "deputy": {
       "activeFrom": "2026-11-13",

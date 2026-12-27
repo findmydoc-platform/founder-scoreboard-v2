@@ -25,7 +25,6 @@ const create = await importTestModule(
         repository: "findmydoc-platform/management",
       }),
     },
-    "@/features/reviews/model/task-review-state": {},
     "@/features/planning-items/model/planning-items-contract": contract,
     "@/features/planning-items/model/planning-items-github-sync-preview": {
       previewPlanningItemGitHubSync: () => ({ status: "accepted" }),
@@ -46,7 +45,6 @@ const update = await importTestModule(
     },
     "@/lib/github-repositories": {},
     "@/features/tasks/model/task-detail-permissions": {},
-    "@/features/reviews/model/task-review-state": {},
     "@/features/tasks/model/task-route-update-helpers": {},
     "@/lib/platform": {},
     "@/lib/status": {},

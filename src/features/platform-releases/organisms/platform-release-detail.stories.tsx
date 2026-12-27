@@ -63,9 +63,9 @@ export const HistoricalRelease: Story = {
 };
 
 const releaseWithScreenshot = releaseStoryFixture(["clinic-access", "post-schedule"]);
-const screenshotAlt = "Sprint & Score auf dem Smartphone";
-const screenshotUrl = new URL("../../../../public/product-updates/2026-08-14-mobile-founderops/sprint-score-phone.png", import.meta.url).href;
-const otherScreenshotUrl = new URL("../../../../public/product-updates/2026-08-13-planning-api-v2/planning-api-v2.png", import.meta.url).href;
+const screenshotAlt = "Kliniksuche auf dem Smartphone";
+const screenshotUrl = new URL("./fixtures/clinic-search-phone.svg", import.meta.url).href;
+const otherScreenshotUrl = new URL("../../../../public/assets/clinic-search-example.svg", import.meta.url).href;
 releaseWithScreenshot.manifest.changes[0].visualUrls = [screenshotUrl, otherScreenshotUrl];
 releaseWithScreenshot.manifest.changes[1].visualUrls = [otherScreenshotUrl];
 releaseWithScreenshot.manifest.visuals = [{

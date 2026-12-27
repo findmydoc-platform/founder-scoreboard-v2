@@ -59,7 +59,7 @@ function ScopedRefreshFlow() {
         return Response.json({...frame,model:{...base,items:[compact(parent),compact(item)],people:[itemPageProfile],taskOmittedFields:omitted,selection:{...receipt,query,itemIds:[item.id],contextIds:[parent.id],rankById:{[item.id]:1},total:1,coverage:"complete",continuation:null}}});
       }
       if(support&&query.area==="controls"){
-        setCounts(value=>({...value,controls:value.controls+1}));return Response.json({...frame,model:{...base,controls:{...receipt,coverage:"complete",levelTotals:{epic:0,initiative:1,deliverable:1},statuses:{epic:[],initiative:["Offen"],deliverable:["Offen"]},assignees:[{value:itemPageProfile.id,label:itemPageProfile.name}],epics:[],initiatives:[{value:parent.id,label:parent.title}],scopeCounts:{all:1,proposals:0,ready:1,unscheduled:1},orphanProgress:{orphanInitiatives:{total:0,completed:0,unfinished:0},orphanDeliverables:{total:0,completed:0,unfinished:0}}}}});
+        setCounts(value=>({...value,controls:value.controls+1}));return Response.json({...frame,model:{...base,controls:{...receipt,coverage:"complete",levelTotals:{epic:0,initiative:1,deliverable:1},statuses:{epic:[],initiative:["Offen"],deliverable:["Offen"]},assignees:[{value:itemPageProfile.id,label:itemPageProfile.name}],epics:[],initiatives:[{value:parent.id,label:parent.title}],scopeCounts:{all:1,proposals:0, ready: 0,unscheduled:1},orphanProgress:{orphanInitiatives:{total:0,completed:0,unfinished:0},orphanDeliverables:{total:0,completed:0,unfinished:0}}}}});
       }
       setCounts(value=>({...value,hidden:value.hidden+1}));
       return Response.json({error:"Unexpected Backlog support scope"},{status:503});

@@ -2,12 +2,7 @@ import { googleWorkspaceApi } from "@/features/team-workweek/model/google-worksp
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { privateWorkweekApi } from "../model/private-workweek-api";
 import { useCalendarPlanningState } from "../../../../tests/helpers/workweek-calendar-owner";
-import { useActiveProductUpdateClock } from "../../../../tests/helpers/product-update-story-clock";
-import { ProductUpdatesProvider } from "@/features/product-updates/organisms/product-updates-provider";
-import { productUpdates } from "@/features/product-updates/model/product-update-registry";
-import { FeatureTourProvider } from "@/features/product-tours/organisms/feature-tour-provider";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
-import "driver.js/dist/driver.css";
 import { useState, useSyncExternalStore } from "react";
 import { HeaderCalendarAction } from "@/features/planning/molecules/header-calendar-action";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
@@ -862,132 +857,11 @@ export const OffersRestartOnlyForARecoverablePublication: Story = {
   },
 };
 
-function WorkweekGuide({ apiClient }: { apiClient: BrowserApiClient }) {
-  const [data, setData] = useState(() => {
-    window.localStorage.setItem("founderops.product-updates.seen.sebastian", JSON.stringify(productUpdates.map((update) => update.id)));
-    return emptyPlanningShellState;
-  });
-  return <>
-    <button onClick={() => window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { detail: { tourId: "workweek-current-publication-v1" } }))}>Arbeitswoche kennenlernen</button>
-    <button onClick={() => window.dispatchEvent(new CustomEvent("fmd:open-product-updates"))}>Neuerungen öffnen</button>
-    <ProductUpdatesProvider profileId={profile.id} />
-    <PrivateTeamWorkweekCard apiClient={apiClient} profile={profile} />
-    <FeatureTourProvider planningState={{ acknowledgeFeatureTour: async (_profileId, tourId) => {
-      const { response, body } = await apiClient.requestJson<{ acknowledgement?: import("@/lib/types").ProfileFeatureTourAcknowledgement }>("/api/profile-feature-tours/seen", { method: "POST", json: { tourId } });
-      if (!response.ok || !body?.acknowledgement) return { ok: false, kind: "unconfirmed", error: "Bestätigung offen." };
-      setData(current => ({ ...current, profileFeatureTourAcknowledgements: [body.acknowledgement!] }));
-      return { ok: true };
-    } }} currentProfile={profile} data={data}
-      openTaskPanel={() => undefined} selectedTaskId={null} setWorkspace={() => undefined}
-      source="supabase" workspace="team" />
-  </>;
-}
-
-// Tour preparation waits up to eight seconds for a visible target before reporting an error.
-const workweekTourReadiness = { timeout: 8_000 };
-
-export const GuidesValidityAndPublicationInsideTheOwnerEditor: Story = {
-  args: { profile, apiClient: client({ immediateAllowed: true }) },
-  render: ({ apiClient }) => <WorkweekGuide apiClient={apiClient} />,
-  play: async ({ canvasElement }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await page.findByRole("button", { name: "Arbeitswoche kennenlernen" }));
-    const editor = await page.findByRole("dialog", { name: "Meine Arbeitswoche bearbeiten" });
-    const guide = await page.findByRole("dialog", { name: "Woche auswählen" }, workweekTourReadiness);
-    await expect(editor.contains(guide)).toBe(true);
-    await waitFor(() => expect(within(guide).getByRole("button", { name: "Tour schließen" })).toBeVisible());
-    await userEvent.click(within(guide).getByRole("button", { name: "Weiter" }));
-    const publishGuide = await page.findByRole("dialog", { name: "Entwurf speichern oder veröffentlichen" });
-    await expect(editor.contains(publishGuide)).toBe(true);
-    for (let index = 0; index < 6; index++) {
-      await userEvent.tab();
-      await expect(publishGuide.contains(canvasElement.ownerDocument.activeElement)).toBe(true);
-    }
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(page.queryByRole("dialog", { name: "Entwurf speichern oder veröffentlichen" })).not.toBeInTheDocument());
-    await expect(editor).toBeVisible();
-    await waitFor(() => expect(editor.contains(canvasElement.ownerDocument.activeElement)).toBe(true));
-    await expect(page.queryByText(/Arbeitswoche bestätigt/)).not.toBeInTheDocument();
-  },
-};
-
-export const WorkweekGuidePreview: Story = {
-  args: { profile, apiClient: client({ immediateAllowed: true }) },
-  render: ({ apiClient }) => <WorkweekGuide apiClient={apiClient} />,
-};
-
-export const StartsTheWorkweekGuideFromTheProductGallery: Story = {
-  beforeEach: useActiveProductUpdateClock,
-  args: { profile, apiClient: client({ immediateAllowed: true }) },
-  render: ({ apiClient }) => <WorkweekGuide apiClient={apiClient} />,
-  play: async ({ canvasElement }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(page.getByRole("button", { name: "Neuerungen öffnen" }));
-    await expect(await page.findByRole("dialog", { name: "Arbeitswochen auswählen und geplante Zeiten ändern" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Lass dich leiten" }));
-    const guide = await page.findByRole("dialog", { name: "Woche auswählen" }, workweekTourReadiness);
-    await expect(page.getByRole("dialog", { name: "Meine Arbeitswoche bearbeiten" }).contains(guide)).toBe(true);
-    await userEvent.click(within(guide).getByRole("button", { name: "Tour schließen" }));
-    await waitFor(() => expect(page.getByRole("button", { name: "Editor schließen" })).toHaveFocus());
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(page.getByRole("button", { name: "Arbeitswoche bearbeiten" })).toHaveFocus());
-    await expect(page.queryByText(/Arbeitswoche bestätigt/)).not.toBeInTheDocument();
-  },
-};
-
 export const RestartKeyboardPreview: Story = {
   args: { profile, apiClient: client({ immediateAllowed: true, restartAvailable: true, failRestartContextOnce: true, version: expiredDraft,
     restart: { after: restartedContext, result: { version: restartedDraft, restart: { state: "ready", recovery: null } } },
   }) },
 };
-
-export const LeavesUnsavedInputsIntactWhenTheGuideCloses: Story = {
-  args: { profile, apiClient: client({ immediateAllowed: true }) },
-  render: ({ apiClient }) => <WorkweekGuide apiClient={apiClient} />,
-  play: async ({ canvasElement }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await page.findByRole("button", { name: "Arbeitswoche bearbeiten" }));
-    await fireEvent.change(page.getByLabelText("Montag, Fenster 1, Ende"), { target: { value: "18:00" } });
-    await expect(page.getByLabelText("Montag, Fenster 1, Ende")).toHaveValue("18:00");
-    window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { detail: { tourId: "workweek-current-publication-v1" } }));
-    const guide = await page.findByRole("dialog", { name: "Woche auswählen" });
-    await userEvent.tab({ shift: true });
-    await expect(guide.contains(canvasElement.ownerDocument.activeElement)).toBe(true);
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(page.queryByRole("dialog", { name: "Woche auswählen" })).not.toBeInTheDocument());
-    await expect(page.getByLabelText("Montag, Fenster 1, Ende")).toHaveValue("18:00");
-    await waitFor(() => expect(page.getByRole("dialog", { name: "Meine Arbeitswoche bearbeiten" }).contains(canvasElement.ownerDocument.activeElement)).toBe(true));
-    await userEvent.keyboard("{Escape}");
-    await expect(await page.findByRole("alertdialog", { name: "Ungespeicherte Änderungen verwerfen?" })).toBeVisible();
-  },
-};
-
-export const ReleasesTheGuideEvenBeforeDriversFirstFrame: Story = {
-  args: { profile, apiClient: client({ immediateAllowed: true }) },
-  render: ({ apiClient }) => <WorkweekGuide apiClient={apiClient} />,
-  play: async ({ canvasElement }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await page.findByRole("button", { name: "Arbeitswoche bearbeiten" }));
-    await waitFor(() => expect(page.getByRole("button", { name: "Editor schließen" })).toHaveFocus());
-    const requestFrame = window.requestAnimationFrame;
-    const queuedFrames: FrameRequestCallback[] = [];
-    window.requestAnimationFrame = (callback) => queuedFrames.push(callback);
-    try {
-      window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { detail: { tourId: "workweek-current-publication-v1" } }));
-      const guide = await page.findByRole("dialog", { name: "Woche auswählen" });
-      await userEvent.click(within(guide).getByRole("button", { name: "Tour schließen" }));
-    } finally {
-      window.requestAnimationFrame = requestFrame;
-      queuedFrames.forEach((callback) => requestFrame(callback));
-    }
-    await waitFor(() => expect(page.getByRole("button", { name: "Editor schließen" })).toHaveFocus());
-    window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { detail: { tourId: "workweek-current-publication-v1" } }));
-    const restartedGuide = await page.findByRole("dialog", { name: "Woche auswählen" });
-    await userEvent.click(within(restartedGuide).getByRole("button", { name: "Tour schließen" }));
-    await waitFor(() => expect(page.getByRole("button", { name: "Editor schließen" })).toHaveFocus());
-  },
-};
-
 
 function legacyMondayClient(): BrowserApiClient {
   const before = client({ googleConnected: true, preparedSuccessor: { ...latestPublished, id: "legacy-monday", effectiveFrom: "2026-10-19" }, minimumEffectiveFrom: "2026-10-26" });

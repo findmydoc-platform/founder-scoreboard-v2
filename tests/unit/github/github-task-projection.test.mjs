@@ -26,7 +26,6 @@ function baseTask(overrides = {}) {
     githubIssueSyncError: "",
     githubIssueLastSyncedAt: "",
     linkedPullRequests: [],
-    sprintId: "",
     updatedAt: "revision-1",
     ...overrides,
   };

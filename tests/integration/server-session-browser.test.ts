@@ -558,21 +558,17 @@ test("Item phone help keeps the draft and resumes an explicit tour after approve
       if (target.pathname === "/planning" && target.searchParams.get("help") === "tour") tourNavigations.push(target.searchParams.get("tourId") || "");
     });
     // The existing gallery requests its selected tour through this public event.
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { cancelable: true, detail: { tourId: "team-workweek-v1" } })));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { cancelable: true, detail: { tourId: "planning-my-tasks-scope-v1" } })));
     await page.getByRole("button", { name: "Änderungen verwerfen" }).click();
     await page.waitForURL(`${appOrigin}/planning`);
-    await page.getByText("Gemeinsamen Kalender öffnen", { exact: true }).waitFor();
+    await page.getByText("Meine Aufgaben", { exact: true }).waitFor();
     expect(selectedPlanningReads).toBeGreaterThan(0);
     expect(planningQueryPlanReads).toBeGreaterThan(0);
     expect(planningColumnReads).toBeGreaterThan(0);
     expect(await updates.isVisible()).toBe(false);
-    expect(await page.getByRole("button", { name: "Mehr", exact: true, includeHidden: true }).getAttribute("aria-expanded")).toBe("true");
-    expect(tourNavigations).toEqual(["team-workweek-v1"]);
+    expect(tourNavigations).toEqual(["planning-my-tasks-scope-v1"]);
     expect(await page.getByRole("textbox", { name: "Titel", exact: true }).count()).toBe(0);
-    await page.getByRole("menuitem", { name: "Kalender öffnen" }).waitFor();
-    await page.getByRole("button", { name: "Weiter", exact: true }).click();
-    await page.getByText("Arbeitswoche vergleichen", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Verstanden", exact: true }).click();
+    await page.getByRole("button", { name: "Fertig", exact: true }).click();
     await expect.poll(() => page.getByRole("button", { name: "Mehr", exact: true }).getAttribute("aria-expanded")).toBe("false");
   } finally { await context.close(); }
 }, 120_000);

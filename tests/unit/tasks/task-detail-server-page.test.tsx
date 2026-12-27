@@ -21,8 +21,8 @@ test("canonical direct detail is delivered while unrelated Header slots remain p
   const task = taskDetailStoryTask({ id: "direct-target", title: "Canonical direct target", ownerId: profile.id });
   const model = { revision: task.updatedAt || "target-version", sourceRevision: "target-source", readArea: "target" as const,
     readActor: { profileId: profile.id, platformRole: profile.platformRole }, authorityDeadline: authority.deadline, observedAt: "2026-11-15T12:00:00Z", validUntil: null,
-    item: task, project: emptyPlanningShellState.project, ancestors: [], children: [], relatedItems: [], people: [], sprints: [], coverage: {},
-    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [], reviews: [] };
+    item: task, project: emptyPlanningShellState.project, ancestors: [], children: [], relatedItems: [], people: [], coverage: {},
+    discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [] };
   const headerRead = { ...authority, id: "direct-header", sessionRevision: session.revision, timeoutAt: authority.deadline };
   let release!: () => void, entered!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });

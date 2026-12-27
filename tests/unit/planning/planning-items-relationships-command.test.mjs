@@ -43,8 +43,6 @@ function task(id, overrides = {}) {
     assignee: "owner-one",
     parent_task_id: "initiative-one",
     trashed_at: null,
-    review_status: "not_requested",
-    score_final: false,
     ...overrides,
   };
 }

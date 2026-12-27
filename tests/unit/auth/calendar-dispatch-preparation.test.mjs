@@ -60,8 +60,8 @@ async function protocol(input, init) {
   }
   if (path === "/rest/v1/rpc/planning_board_publication_context") return Response.json({ profile_id: "calendar-member", platform_role: profileRole, source_revision: "42" });
   if (path === "/rest/v1/rpc/planning_deliverable_selection") return Response.json(emptyBoardSelection());
-  if (path === "/rest/v1/rpc/planning_workspace_snapshot") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "", review_objection_window_hours: 48, scope_revision: "42", active_task_count: 1, latest_updated_at: "2026-10-21T09:00:00Z" });
-  if (path === "/rest/v1/projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "", review_objection_window_hours: 48 });
+  if (path === "/rest/v1/rpc/planning_workspace_snapshot") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "", scope_revision: "42", active_task_count: 1, latest_updated_at: "2026-10-21T09:00:00Z" });
+  if (path === "/rest/v1/projects") return Response.json({ id: "findmydoc-founder-execution", name: "Planning", range_label: "" });
   if (["planning_item_strategy", "planning_item_raci_assignments", "task_links", "sprints", "task_relationship_edges", "profile_ui_preferences", "task_blockers"].some(table => path === `/rest/v1/${table}`)) return Response.json([], { headers: { "content-range": "*/0" } });
   if (path === "/rest/v1/active_tasks" && url.searchParams.get("select") !== "updated_at") return Response.json([], { headers: { "content-range": "*/0" } });
   if (path === "/rest/v1/active_tasks") return Response.json([{ updated_at: "2026-10-21T09:00:00Z" }], { headers: { "content-range": "0-0/1" } });

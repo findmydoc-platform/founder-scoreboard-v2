@@ -81,7 +81,6 @@ function createSupabaseFixture(options = {}) {
           id: "findmydoc-founder-execution",
           name: "findmydoc Planning",
           range_label: "",
-          review_objection_window_hours: 48,
           github_project_owner: "findmydoc-platform",
           github_project_number: 21,
         },

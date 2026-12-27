@@ -30,11 +30,9 @@ export function ApplicationHeaderOverflow({ phone, triggerRef, actions }: { phon
     };
     const closeForHelp = () => { setOpen(false); if (phone) requestAnimationFrame(() => triggerRef.current?.focus()); };
     window.addEventListener("fmd:reveal-header-action", revealTourTarget);
-    window.addEventListener("fmd:open-help-menu", closeForHelp);
     window.addEventListener("fmd:close-header-actions", closeForHelp);
     return () => {
       window.removeEventListener("fmd:reveal-header-action", revealTourTarget);
-      window.removeEventListener("fmd:open-help-menu", closeForHelp);
       window.removeEventListener("fmd:close-header-actions", closeForHelp);
     };
   }, [phone, triggerRef]);

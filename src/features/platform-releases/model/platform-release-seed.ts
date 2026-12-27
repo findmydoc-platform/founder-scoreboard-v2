@@ -18,7 +18,7 @@ function release(version: string, publishedAt: string, summary: string, titles: 
       "Ergebnislisten bleiben auch bei vielen Treffern übersichtlich.",
       "Mehrere seltene Darstellungsfehler wurden behoben.",
     ][index] || "Diese Änderung verbessert Stabilität und Verständlichkeit.",
-    visualUrls: index === 0 && version === "v0.52.0" ? ["/product-updates/2026-08-13-planning-api-v2/planning-api-v2.png"] : [],
+    visualUrls: index === 0 && version === "v0.52.0" ? ["/assets/clinic-search-example.svg"] : [],
   }));
   const pullRequests = changes.slice(0, 3).map((change, index) => ({
     number: 1842 - index,

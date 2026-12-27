@@ -1,5 +1,5 @@
 import type { AuthenticatedProfile, TaskStatus } from "@/lib/types";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import type { PlanningWorkspaceModel } from "@/features/planning-items/model/planning-workspace-model";
 import type { PlanningBoardStreamFrame } from "./planning-board-delivery";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "./planning-board-query";
@@ -18,13 +18,12 @@ export function planningBoardStoryResponse(input: RequestInfo | URL, init: Reque
   if (!headers.get("accept")?.includes("application/x-ndjson")) return Response.json(body);
   const requested = JSON.parse(new URL(input instanceof Request ? input.url : String(input), "http://localhost:3000").searchParams.get("scope") || "{}");
   const model = body.model, query = model.query || normalizePlanningBoardQuery(requested);
-  const statuses: TaskStatus[] = [...taskStatuses];
   const cardIds = model.board?.cardIds || model.items.filter(item => item.taskType === "deliverable").map(item => item.id);
-  const columns = model.board?.columns || Object.fromEntries(statuses.map(column => {
+  const columns = model.board?.columns || Object.fromEntries(DELIVERY_STATUSES.map(column => {
     const total = model.items.filter(item => cardIds.includes(item.id) && item.status === column).length;
     return [column, { total, loaded: total, availability: "ready", completeness: "complete", continuation: null } satisfies PlanningBoardColumn];
   })) as Record<TaskStatus, PlanningBoardColumn>;
-  const pending = taskStatuses.filter(column => (columns[column].total || 0) > 0);
+  const pending = DELIVERY_STATUSES.filter(column => (columns[column].total || 0) > 0);
   const readId = `story-query-${++sequence}`, source = model.scopeRevision || model.revision;
   const revision = model.queryRevision || model.board?.revision || model.revision;
   const observedAt = model.board?.observedAt || new Date().toISOString(), validUntil = model.board?.validUntil ?? null;
@@ -35,7 +34,7 @@ export function planningBoardStoryResponse(input: RequestInfo | URL, init: Reque
     ...model.board,
     metrics: { ...(model.board?.metrics || { total: cardIds.length, open: model.items.filter(item => cardIds.includes(item.id) && item.status !== "Erledigt").length, done: model.items.filter(item => cardIds.includes(item.id) && item.status === "Erledigt").length }), blocked: null },
     delivery: { id: readId, columns: pending }, cardIds: [],
-    columns: Object.fromEntries(statuses.map(column => [column, {
+    columns: Object.fromEntries(DELIVERY_STATUSES.map(column => [column, {
       ...columns[column], loaded: 0, continuation: null,
       availability: columns[column].total === 0 ? "ready" : "not-loaded",
       completeness: columns[column].total === 0 ? "complete" : "partial",

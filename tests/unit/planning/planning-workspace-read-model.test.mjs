@@ -5,7 +5,7 @@ import { importTestModule } from "../../helpers/vitest-module.mjs";
 function createSupabaseFixture(failedTable = "", counts = {}) {
   const calls = [];
   const data = {
-    projects: { id: "findmydoc-founder-execution", name: "findmydoc Planning", range_label: "", review_objection_window_hours: 48, scope_revision: "42" },
+    projects: { id: "findmydoc-founder-execution", name: "findmydoc Planning", range_label: "", scope_revision: "42" },
     profiles: [{ id: "person", name: "Person", github_login: "person-login" }],
     active_tasks: [
       { id: "epic", task_type: "epic", parent_task_id: null, approval_status: "not_required", updated_at: "2026-08-10T00:00:00.000Z" },

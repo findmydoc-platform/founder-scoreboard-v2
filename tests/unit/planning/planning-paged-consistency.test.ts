@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { createPlanningState, type PlanningStateAdapter, type PlanningWorkspaceRead } from "@/features/planning/model/internal/planning-state-owner";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn, type PlanningBoardQueryInput } from "@/features/planning/model/planning-board-query";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
-import { taskStatuses } from "@/lib/status";
+import { DELIVERY_STATUSES } from "@/lib/status";
 import type { Task, TaskStatus } from "@/lib/types";
 
 const session = { userId: "reader", user: { id: "reader" }, revision: "session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
@@ -10,7 +10,7 @@ const card = { id: "card", title: "Current card", status: "Offen", taskType: "de
 const history = { ...card, id: "history", title: "Historical card", status: "Erledigt" };
 function read(input: PlanningBoardQueryInput = {}, items = [card, history], revision = "r1"): PlanningWorkspaceRead {
   const query = normalizePlanningBoardQuery(input);
-  const columns = Object.fromEntries([...taskStatuses, "Pausiert"].map(status => [status, {
+  const columns = Object.fromEntries([...DELIVERY_STATUSES, "Pausiert"].map(status => [status, {
     total: status === "Offen" ? 1 : status === "Erledigt" ? 25 : 0,
     loaded: items.filter(item => item.status === status).length,
     completeness: status === "Erledigt" ? "partial" : "complete", continuation: status === "Erledigt" ? "next" : null,

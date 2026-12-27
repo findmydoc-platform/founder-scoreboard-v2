@@ -20,6 +20,6 @@ The root `PlanningStateProvider` retains accepted data and in-flight operations 
 
 Opening `Mehr` focuses its first item on the next animation frame. Keyboard navigation starts after that visible focus has entered the menu. Home, End, arrows and Escape retain their menu behavior. Dialogs opened from the menu receive focus and return it to the visible `Mehr` trigger on close. Account and notification dialogs retain their own focus return.
 
-Help can resume an explicit tour through its supported Planning route. Explicit tour requests take priority over the automatic updates gallery. The existing tour coordinator prepares visible targets for forward and backward movement, reveals phone actions through `Mehr` and closes them when the tour ends. Returning to the Help trigger closes its open dialog so the trigger remains reachable. This contract does not add product updates or new tour content.
+Help can resume an explicit tour through the Planning route. An explicit request takes priority over the automatic updates gallery. The coordinator checks the current release window when a tour starts or resumes, discards invalid saved progress and uses visible targets at each viewport.
 
 Credential verification and per-action authorization remain governed by [the credential contract](credential-verification.md). Item operations and type eligibility remain governed by [the Planning Item UI contract](planning-item-ui.md) and [the Task GitHub projection decision](adr/0001-deep-task-github-projection.md).

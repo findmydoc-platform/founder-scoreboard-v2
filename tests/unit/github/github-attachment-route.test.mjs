@@ -16,7 +16,7 @@ test("the real attachment route binds an operation to owner and content and reco
   };
   const ownerToken=sessionToken("user-1"),otherToken=sessionToken("user-2");
   const files=new Map();let writes=0,audits=0,lost=true,auditFails=false,syncFails=false,lostUnverifiable=false;
-  const task={id:"task-1",title:"Synthetic task",task_type:"deliverable",assignee:"author-1",owner:"author-1",status:"Offen",review_status:"not_requested",score_final:false,github_repo:"findmydoc-platform/management",github_issue_number:1,trashed_at:null};
+  const task={id:"task-1",title:"Synthetic task",task_type:"deliverable",assignee:"author-1",owner:"author-1",status:"Offen",github_repo:"findmydoc-platform/management",github_issue_number:1,trashed_at:null};
   vi.stubGlobal("fetch",async(input,options)=>{
     const request=new Request(input,options),url=new URL(request.url);
     if(url.hostname==="api.github.com") {

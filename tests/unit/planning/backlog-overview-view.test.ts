@@ -131,7 +131,7 @@ describe("backlog overview view", () => {
         ...receipt,
         coverage: "complete",
         levelTotals: { epic: 2, initiative: 5, deliverable: 40 },
-        scopeCounts: { all: 40, proposals: 2, ready: 32, unscheduled: 33 },
+        scopeCounts: { all: 40, proposals: 0, ready: 0, unscheduled: 33 },
         statuses: { epic: [], initiative: [], deliverable: ["Offen", "In Arbeit"] },
         assignees: [{ value: owner.id, label: "Authoritative name" }],
         epics: [],

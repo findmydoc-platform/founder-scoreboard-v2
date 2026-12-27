@@ -2,7 +2,6 @@ import type { UiTone } from "@/shared/atoms/ui-primitives";
 import type { TaskStatus } from "./types";
 
 export const DELIVERY_STATUSES = ["Offen", "In Arbeit", "Blockiert", "Erledigt"] as const satisfies readonly TaskStatus[];
-export const taskStatuses: TaskStatus[] = [...DELIVERY_STATUSES];
 
 export function normalizeStatus(status: string): TaskStatus {
   const lower = status.toLowerCase();
