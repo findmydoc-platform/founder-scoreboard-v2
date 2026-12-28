@@ -117,7 +117,7 @@ export function NotificationInbox({
                 <X size={16} aria-hidden="true" />
               </button>
             </div>
-            <p className="pb-1 text-xs leading-4 text-slate-600">
+            <p className="min-h-9 pb-1 text-xs leading-4 text-slate-600 sm:min-h-5">
               {countSlot.state === "error" ? "Ungelesene Anzahl nicht verfügbar." : "Gesehene Hinweise bleiben im Center offen."}
             </p>
           </div>

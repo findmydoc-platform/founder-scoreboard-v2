@@ -157,14 +157,14 @@ export function NotificationsOverview({
                   </button>
                 )}
               </div>
-              <div className="mt-1 grid min-h-7 max-w-[16rem] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-sm tabular-nums text-slate-600">
+              <div className="mt-1 grid min-h-10 max-w-[18rem] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-sm tabular-nums text-slate-600">
                 {count ? exactCount : <span>{personalNewCount} neu</span>}
                 <span>{personalTodayCount} heute</span>
               </div>
             </div>
             <ApplicationWorkspaceControls>
             <FilterSegmentedControl
-              className="[&_button]:min-h-11 max-sm:flex-nowrap max-sm:gap-1 max-sm:overflow-x-auto max-sm:[&_button]:shrink-0 max-sm:[&_button]:gap-1 max-sm:[&_button]:px-2 max-sm:[&_button]:text-sm! max-sm:[&_button_span+span]:min-w-6 max-sm:[&_button_span+span]:px-1"
+              className="[&_button]:min-h-11 max-sm:flex-nowrap max-sm:gap-1 max-sm:overflow-x-auto max-sm:[&_button]:shrink-0 max-sm:[&_button]:gap-1 max-sm:[&_button]:px-1 max-sm:[&_button]:text-sm! max-sm:[&_button_span+span]:min-w-6 max-sm:[&_button_span+span]:px-1"
               label="Persönliche Hinweise filtern"
               value={personalFilter}
               options={(["pending", "done", "all"] as PersonalNotificationFilter[]).map((filter) => ({

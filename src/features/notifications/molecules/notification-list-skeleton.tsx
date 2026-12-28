@@ -22,7 +22,7 @@ export function NotificationCenterSkeleton({ count }: { count?: ReactNode }) {
     <UiPanel padding="none" className="min-w-0 overflow-hidden">
       <div className="border-b border-slate-100 p-4">
         <Pulse className="h-7 w-36 max-sm:h-11 pointer-coarse:h-11" />
-        <div className="mt-1 flex min-h-7 items-center text-sm text-slate-600">{count ?? <Pulse className="h-4 w-48" />}</div>
+        <div className="mt-1 flex min-h-10 items-center text-sm text-slate-600">{count ?? <Pulse className="h-4 w-48" />}</div>
       </div>
       <NotificationListSkeleton />
     </UiPanel>
