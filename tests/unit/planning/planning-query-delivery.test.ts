@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createPlanningState, type PlanningWorkspaceRead } from "@/features/planning/model/internal/planning-state-owner";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn, type PlanningBoardQuery } from "@/features/planning/model/planning-board-query";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
@@ -169,6 +169,59 @@ test("native column receipts cannot reserve an unsolicited read or reenter a rep
   expect(await state.ensureBoardQuery(next)).toBe(true);
   expect(await state.acceptServerBoardColumn("native", packet)).toBe(false);
   expect(state.board().tasks.map(task => task.id)).toEqual(["replacement-Blockiert"]);
+});
+
+test("a replacement basis cannot extend the displayed lifetime of a still-missing column", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000);
+  let emit: ((event: Progress) => void) | undefined, calls = 0;
+  const transport = deferred<PlanningWorkspaceRead | null>();
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async task => ({ task }), readWorkspace: async (_workspace, _query, options) => {
+      if (++calls === 1) return read(query, "Blockiert", 2_000);
+      emit = options?.onBoardStream; return transport.promise;
+    },
+  } });
+  await planning.ensureBoardQuery(query);
+  const refreshed = planning.refreshWorkspace("planning");
+  let displayed: string[] = [];
+  const unsubscribe = planning.subscribe(() => { displayed = planning.board().tasks.map(task => task.id); });
+  try {
+    emit!({ kind: "basis", readId: "refresh", read: read(query, undefined, 5_000) });
+    emit!({ kind: "column", readId: "refresh", column: "Offen", read: read(query, "Offen", 5_000) });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(displayed).toEqual(["first-Offen", "first-Blockiert"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(displayed).toEqual(["first-Offen"]);
+    expect(planning.board().columnReadStatus?.Blockiert).toBe("loading");
+  } finally { unsubscribe(); transport.resolve(null); await refreshed; internal.dispose(); vi.useRealTimers(); }
+});
+
+test("interaction started between the refresh basis and a replacement column holds that column", async () => {
+  let emit: ((event: Progress) => void) | undefined, calls = 0;
+  const transport = deferred<PlanningWorkspaceRead | null>();
+  const state = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async task => ({ task }), readWorkspace: async (_workspace, _query, options) => {
+      if (++calls === 1) return read(query, "Blockiert");
+      emit = options?.onBoardStream; return transport.promise;
+    },
+  } }).planning;
+  await state.ensureBoardQuery(query);
+  const original = state.board().tasks[0];
+  const refreshed = state.refreshWorkspace("planning");
+  emit!({ kind: "basis", readId: "refresh", read: read(query) });
+  const release = state.beginBoardInteraction();
+  try {
+    const column = read(query, "Blockiert");
+    emit!({ kind: "column", readId: "refresh", column: "Blockiert", read: {
+      ...column, data: { ...column.data, tasks: [{ ...original, title: "Replacement" }] },
+    } });
+    expect(state.board().tasks).toEqual([original]);
+    release();
+    transport.resolve(null);
+    await refreshed;
+    expect(state.board().tasks[0].title).toBe("Replacement");
+  } finally { release(); transport.resolve(null); await refreshed; }
 });
 
 test("a same-query streamed refresh retains an operated card until the interaction ends", async () => {

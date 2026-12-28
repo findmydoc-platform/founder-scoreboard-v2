@@ -1,8 +1,10 @@
 "use client";
 import { usePlanningBusinessState } from "../hooks/use-planning-business-state";
-export function PlanningNotificationFeedback() {
+export function PlanningNotificationFeedback({ inlineEvents = [] }: { inlineEvents?: readonly { id: number }[] }) {
   const state = usePlanningBusinessState();
-  const operations = state?.notifications().operations.filter(operation => operation.phase !== "saved") || [];
+  const operations = state?.notifications().operations.filter(operation =>
+    operation.phase !== "saved" && !(operation.phase === "rejected" && inlineEvents.some(event => event.id === operation.eventId))
+  ) || [];
   if (!operations.length) return null;
   return <div className="min-w-0 text-sm text-slate-700 [overflow-wrap:anywhere]" aria-live="polite">
     {operations.map(operation => <div key={operation.releaseVersion || operation.eventId} role="status" className={operation.phase === "saving" ? "sr-only" : "my-2 rounded-md border border-amber-200 bg-amber-50 p-3"}>

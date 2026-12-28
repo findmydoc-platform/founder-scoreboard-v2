@@ -279,30 +279,30 @@ export function createBrowserPlanningState(options: PlanningPageState, isCurrent
         if (body.readAuthority!.deadline > session.expiresAt * 1000) throw new Error("Die ursprüngliche Leseberechtigung konnte nicht bestätigt werden.");
         return { readActor: body.readActor, readAuthority: body.readAuthority!, sourceRevision: body.sourceRevision };
       },
-      async readNotificationPreview() {
+      async readNotificationPreview(signal) {
         const session = await currentOperationSession();
         owner.internal.bindSession(session);
-        const { response, body } = await ownedApiClient.requestJson<Partial<import("../planning-notifications-state").NotificationPreviewReceipt> & { error?: string; code?: string }>("/api/notifications-data?area=preview");
+        const { response, body } = await ownedApiClient.requestJson<Partial<import("../planning-notifications-state").NotificationPreviewReceipt> & { error?: string; code?: string }>("/api/notifications-data?area=preview", { signal });
         if (!response.ok || !Array.isArray(body?.items) || !body.readActor || !body.sourceRevision || !body.observedAt || !body.validUntil) throw Object.assign(new Error(body?.error || "Benachrichtigungen konnten nicht geladen werden."), { status: response.status, code: body?.code });
         requireReadAuthority(body.readAuthority);
         if (body.readAuthority!.deadline > session.expiresAt * 1000) throw new Error("Die ursprüngliche Leseberechtigung konnte nicht bestätigt werden.");
         return { items: body.items, readActor: body.readActor, readAuthority: body.readAuthority!, sourceRevision: body.sourceRevision, observedAt: body.observedAt, validUntil: body.validUntil };
       },
-      async readNotificationCount() {
+      async readNotificationCount(signal) {
         const session = await currentOperationSession();
         owner.internal.bindSession(session);
-        const { response, body } = await ownedApiClient.requestJson<Partial<import("../planning-notifications-state").NotificationCountReceipt> & { error?: string; code?: string }>("/api/notifications-data?area=count");
+        const { response, body } = await ownedApiClient.requestJson<Partial<import("../planning-notifications-state").NotificationCountReceipt> & { error?: string; code?: string }>("/api/notifications-data?area=count", { signal });
         if (!response.ok || !Number.isSafeInteger(body?.unreadCount) || !body?.readActor || !body.sourceRevision || !body.observedAt || !body.validUntil) throw Object.assign(new Error(body?.error || "Ungelesene Anzahl konnte nicht geladen werden."), { status: response.status, code: body?.code });
         requireReadAuthority(body.readAuthority);
         if (body.readAuthority!.deadline > session.expiresAt * 1000) throw new Error("Die ursprüngliche Leseberechtigung konnte nicht bestätigt werden.");
         return { unreadCount: body.unreadCount!, readActor: body.readActor, readAuthority: body.readAuthority!, sourceRevision: body.sourceRevision, observedAt: body.observedAt, validUntil: body.validUntil };
       },
-      async readNotificationInbox(continuation) {
+      async readNotificationInbox(continuation, signal) {
         const session = await currentOperationSession();
         owner.internal.bindSession(session);
         const query = new URLSearchParams({ area: "inbox" });
         if (continuation) query.set("continuation", continuation);
-        const { response, body } = await ownedApiClient.requestJson<Partial<import("../planning-notifications-state").NotificationInboxReceipt> & { error?: string; code?: string }>(`/api/notifications-data?${query}`);
+        const { response, body } = await ownedApiClient.requestJson<Partial<import("../planning-notifications-state").NotificationInboxReceipt> & { error?: string; code?: string }>(`/api/notifications-data?${query}`, { signal });
         if (!response.ok || !Array.isArray(body?.events) || !Array.isArray(body.references) || !body.readActor || !body.sourceRevision || !body.observedAt || !body.validUntil || !body.coverage || !body.referenceCoverage || !(body.continuation === null || typeof body.continuation === "string")) throw Object.assign(new Error(body?.error || "Benachrichtigungen konnten nicht geladen werden."), { status: response.status, code: body?.code });
         requireReadAuthority(body.readAuthority);
         if (body.readAuthority!.deadline > session.expiresAt * 1000) throw new Error("Die ursprüngliche Leseberechtigung konnte nicht bestätigt werden.");

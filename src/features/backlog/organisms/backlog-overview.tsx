@@ -38,8 +38,8 @@ export function BacklogOverview({ planningState, currentProfile, updateTask, onO
   const canManageBacklog = Boolean(currentProfile?.id && isOperationalLeadRole(currentProfile.platformRole));
   const canCreate = canManageBacklog || Boolean(currentProfile?.id && currentProfile.platformRole === "founder" && level !== "epic");
   const view = useMemo(
-    () => buildSelectedBacklogOverviewViewModel(model, filters, canManageBacklog),
-    [canManageBacklog, filters, model],
+    () => buildSelectedBacklogOverviewViewModel(model, filters, canManageBacklog, backlog.retainedItemIds),
+    [canManageBacklog, filters, model, backlog.retainedItemIds],
   );
   const { selectionCurrent } = view;
   const canEdit = selectionCurrent && backlog.readStatus === "current";
@@ -120,7 +120,7 @@ export function BacklogOverview({ planningState, currentProfile, updateTask, onO
         {backlog.readStatus === "unavailable" ? <UiButton onClick={backlog.reload}>Backlog erneut laden</UiButton> : null}
       </UiNotice> : null}
       {backlog.supportReadStatus.controls === "unavailable" ? <UiNotice role="status" tone="warning">Backlog-Filter konnten nicht geladen werden. <UiButton onClick={backlog.loadControls}>Filter erneut laden</UiButton></UiNotice> : null}
-      {selectionCurrent || model.items.length ? <PlanningBacklogTree
+      {selectionCurrent || view.visibleLevelTasks.length || backlog.orphanGroups ? <PlanningBacklogTree
         childOwner={planningState}
         orphanGroups={backlog.orphanGroups}
         parentProgressById={selectionCurrent ? model.selection?.parentProgressById : undefined}

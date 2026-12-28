@@ -161,7 +161,9 @@ Each replacement login creates a random cookie generation. Refresh and callback 
 
 Proxy constructs its response after awaited renewal and forwards updated cookies to both the downstream request and browser response. SSR authorizes before loading protected data and retains the verification start preceding cookie-session work.
 
-Explicit login starts use a cross-tab Web Lock through the actual same-origin POST response and cookie application, then navigate to the server-selected provider. Unsupported locking fails visibly without starting login. The adapter coalesces equivalent reads/recovery, rejects obsolete responses and coordinates account changes across tabs. Logout clears protected subscribers/data before navigation; delayed protected bodies cannot repopulate another account's state.
+Explicit login starts use a cross-tab Web Lock through the actual same-origin POST response and cookie application, then navigate to the server-selected provider. Unsupported locking fails visibly without starting login. The adapter shares equivalent reads and recovery requests across consumers and coordinates account changes across tabs.
+
+When the tab gains focus during the first session check, existing callers wait for the fresh cookie check. A verified recovery replaces any older pending read. A confirmed sign-out or revision change also discards pending recovery results for the previous session. Logout immediately clears protected state and settles pending reads with no session. Delayed responses cannot restore a previous account.
 
 ## Browser session recovery
 

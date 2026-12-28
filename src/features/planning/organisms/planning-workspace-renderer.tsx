@@ -74,6 +74,7 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
     waitingGitHubCommentCount,
     workspace,
   } = controller;
+  const inbox = workspace === "notifications" ? planningState.notifications() : undefined;
 
   return (
     <section className={`min-w-0 px-4 pb-8 lg:px-6 ${workspace === "planning" ? "" : "pt-4"}`}>
@@ -133,21 +134,22 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
           onSaveOwnProfileSettings={saveOwnProfileSettings}
         />
       )}
-      {workspace === "notifications" && (
+      {inbox && (
         <NotificationsOverview
           count={notificationCountSlot(planningState.notificationCount())}
           onRetryCount={() => { void planningState.refreshNotificationCount(); }}
-          continuation={planningState.notifications().continuation}
-          loadingMore={planningState.notifications().furtherReadStatus === "loading"}
-          pageError={planningState.notifications().furtherReadStatus === "unavailable"}
-          onLoadMore={() => { const cursor = planningState.notifications().continuation; if (cursor) void planningState.loadNotificationPage(cursor); }}
+          continuation={inbox.continuation}
+          loadingMore={inbox.furtherReadStatus === "loading"}
+          pageError={inbox.furtherReadStatus === "unavailable"}
+          onLoadMore={() => { const cursor = inbox.continuation; if (cursor) void planningState.loadNotificationPage(cursor); }}
           onRetryInbox={() => { void planningState.refreshNotifications(); }}
-          references={planningState.notifications().references}
-          referenceCoverage={planningState.notifications().referenceCoverage}
+          references={inbox.references}
+          referenceCoverage={inbox.referenceCoverage}
           onInteractionChange={active => planningState.setNotificationInteraction(active)}
-          completeness={planningState.notifications().completeness}
-          readStatus={planningState.notifications().readStatus}
-          pendingEventIds={planningState.notifications().operations.filter(operation => operation.phase === "saving" || operation.phase === "unconfirmed").flatMap(operation => operation.eventId || [])}
+          hasPage={inbox.hasPage}
+          completeness={inbox.completeness}
+          readStatus={inbox.readStatus}
+          operations={inbox.operations}
           currentProfile={currentProfile}
           data={data}
           onOpenNotification={openNotification}

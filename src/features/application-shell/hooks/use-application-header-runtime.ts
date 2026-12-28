@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePlanningHeaderData } from "@/features/planning/hooks/use-planning-header-data";
+import { useNotificationNavigation } from "@/features/notifications/hooks/use-notification-navigation";
 import { notificationTarget } from "@/features/notifications/model/notification-target";
 import { notificationCountSlot } from "@/features/notifications/model/notification-count-slot";
 import type { HeaderNotification } from "@/lib/types";
@@ -12,8 +13,12 @@ export function useApplicationHeaderRuntime(lifecycle: ApplicationHeaderLifecycl
   const [quickLinksOpen, setQuickLinksOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const headerData = usePlanningHeaderData({ planningState, enabled, notificationsWorkspace, previewOpen: notificationsOpen });
+  const navigateAfterSeen = useNotificationNavigation(planningState);
   const requestNavigation = navigation.requestNavigation || ((continueNavigation: () => void | Promise<void>) => { void continueNavigation(); });
-  const navigate = (href: string) => requestNavigation(() => navigation.navigate(href));
+  const navigate = (href: string) => requestNavigation(() => {
+    planningState.cancelNotificationNavigation();
+    navigation.navigate(href);
+  });
   const openTeam = (editWorkweek = false, week?: string) => {
     const params = new URLSearchParams();
     if (editWorkweek) params.set("workweek", "edit");
@@ -23,11 +28,7 @@ export function useApplicationHeaderRuntime(lifecycle: ApplicationHeaderLifecycl
   const openNotification = (event: HeaderNotification) => {
     planningState.setNotificationPreviewActive(false);
     setNotificationsOpen(false);
-    requestNavigation(() => {
-      return planningState.updateNotificationStatus(event.id, "seen").then(result => {
-        if (result.ok && result.phase === "saved") navigation.navigate(notificationTarget(event).href);
-      });
-    });
+    requestNavigation(() => navigateAfterSeen(event.id, () => navigation.navigate(notificationTarget(event).href)));
   };
   return {
     headerData,

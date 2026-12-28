@@ -9,7 +9,7 @@ import { releaseStoryFixture } from "@/features/platform-releases/organisms/plat
 import { TaskDetailPage } from "@/features/tasks/templates/task-detail-page";
 import { taskDetailModelToPlanningShellState } from "@/features/tasks/model/task-detail-planning-shell-projection";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
-import type { HeaderNotification } from "@/lib/types";
+import type { HeaderNotification, PlanningHeaderData } from "@/lib/types";
 import { createBrowserSessionAdapter } from "@/lib/credentials/browser";
 import { itemPageBoardResponse, itemPageHeaderData, itemPageModel, itemPageProfile, itemPageUser, mockItemPageBrowser } from "../../../../tests/helpers/task-detail-page-browser-fixture";
 
@@ -31,8 +31,11 @@ function notificationHeader(targetPath = "") {
 let completeNotificationResponse: (() => void) | undefined;
 let completeCountResponse: (() => void) | undefined;
 let notificationAreaRequests: string[] = [];
+const finishDismissal = new Map<number, () => void>();
+let finishPreview: (() => void) | undefined;
+let finishRevision: (() => void) | undefined;
 
-function NotificationPlanningPage({ host = "planning", targetPath = "", outcome, loaded = true, delayedCount = false, demandPreview = false }: { host?: "planning" | "item" | "releases"; targetPath?: string; outcome?: "saved" | "rejected" | "unconfirmed" | "delayed"; delayedResult?: "rejected" | "unconfirmed"; loaded?: boolean; unboundHeader?: boolean; delayedCount?: boolean; demandPreview?: boolean }) {
+function NotificationPlanningPage({ host = "planning", targetPath = "", outcome, loaded = true, delayedCount = false, demandPreview = false }: { host?: "planning" | "item" | "releases"; targetPath?: string; outcome?: "saved" | "rejected" | "unconfirmed" | "delayed"; delayedResult?: "rejected" | "unconfirmed"; loaded?: boolean; unboundHeader?: boolean; delayedCount?: boolean; demandPreview?: boolean; rapidDismissals?: boolean; delayRevision?: boolean }) {
   const pageHeader = delayedCount || demandPreview ? emptyPlanningHeaderData : notificationHeader(targetPath);
   if (host === "item") return <TaskDetailPage taskId="item-page-task" initialModel={itemPageModel()} headerData={pageHeader}
     source="supabase" authRequired initialAuthUser={itemPageUser} initialCurrentProfile={itemPageProfile} />;
@@ -58,29 +61,63 @@ const meta = {
     completeNotificationResponse = undefined;
     completeCountResponse = undefined;
     notificationAreaRequests = [];
+    finishDismissal.clear();
+    finishPreview = undefined;
+    finishRevision = undefined;
     const seenKey = `founderops.product-updates.seen.${itemPageProfile.id}`;
     const previousSeen = localStorage.getItem(seenKey);
     localStorage.setItem(seenKey, JSON.stringify(productUpdates.map(update => update.id)));
-    let currentHeader = notificationHeader(args.targetPath);
+    let currentHeader: PlanningHeaderData = notificationHeader(args.targetPath);
+    if (args.rapidDismissals) {
+      currentHeader.notifications = readyHeaderSlot({ unreadCount: 9, items: [
+        notification,
+        { ...notification, id: 598, title: "Second notification" },
+        { ...notification, id: 599, title: "Remaining notification" },
+      ] });
+    }
     const headerAuthority = { userId: itemPageUser.id, deadline: Date.now() + 60_000 };
     const restoreBrowser = await mockItemPageBrowser({ headerData: notificationHeader(args.targetPath), respond: (input, init) => {
       const request = new URL(String(input), window.location.origin), path = request.pathname;
       if (path === "/api/planning-header-data") return Response.json({ headerData: currentHeader, readAuthority: args.unboundHeader ? undefined : headerAuthority });
+      if (args.delayRevision && path === "/api/notifications-data" && request.searchParams.get("area") === "revision") {
+        notificationAreaRequests.push("revision");
+        return new Promise<Response>(resolve => {
+          finishRevision = () => {
+            currentHeader.notifications = readyHeaderSlot({ unreadCount: 0, items: [] });
+            resolve(Response.json({ readAuthority: headerAuthority, readActor: { profileId: itemPageProfile.id, platformRole: itemPageProfile.platformRole }, sourceRevision: "new-revision" }));
+          };
+        });
+      }
       if (path === "/api/notifications-data" && ["preview", "count"].includes(request.searchParams.get("area") || "")) {
         notificationAreaRequests.push(request.searchParams.get("area")!);
         const slot = currentHeader.notifications.data;
-        const receipt = { readAuthority: args.unboundHeader && slot.unreadCount === 7 ? undefined : headerAuthority, readActor: { profileId: itemPageProfile.id, platformRole: itemPageProfile.platformRole }, sourceRevision: "notification-story-source", observedAt: new Date(Date.now() - 100).toISOString(), validUntil: new Date(Date.now() + 60_000).toISOString() };
+        const receipt = { readAuthority: args.unboundHeader && slot.unreadCount === 7 ? undefined : headerAuthority, readActor: { profileId: itemPageProfile.id, platformRole: itemPageProfile.platformRole }, sourceRevision: args.delayRevision && !slot.unreadCount ? "new-revision" : "notification-story-source", observedAt: new Date(Date.now() - 100).toISOString(), validUntil: new Date(Date.now() + 60_000).toISOString() };
+        if (args.rapidDismissals && request.searchParams.get("area") === "preview" && statusActions.length) {
+          return new Promise<Response>(resolve => { finishPreview = () => resolve(Response.json({ ...receipt, items: slot.items })); });
+        }
         if (request.searchParams.get("area") === "preview") return Response.json({ ...receipt, items: slot.items });
         if (args.delayedCount) return new Promise<Response>(resolve => { completeCountResponse = () => resolve(Response.json({ ...receipt, unreadCount: slot.unreadCount })); });
         return Response.json({ ...receipt, unreadCount: slot.unreadCount });
       }
       if (path === "/api/planning-board-data") return itemPageBoardResponse(input, init, args.loaded === false ? [] : [{ ...boardItem, detailAvailability: "summary" }]);
       if (path === "/api/tasks/item-page-task/detail-data") return Response.json({ taskDetail: boardDetail, unavailable: [] });
+      if (args.rapidDismissals && path.startsWith("/api/notifications/") && init?.method === "PATCH") {
+        const id = Number(path.split("/").at(-1));
+        const action = JSON.parse(String(init.body)).action;
+        statusActions.push(action);
+        return new Promise<Response>(resolve => {
+          finishDismissal.set(id, () => {
+            const { items, unreadCount } = currentHeader.notifications.data;
+            currentHeader.notifications = readyHeaderSlot({ unreadCount: unreadCount - 1, items: items.filter(item => item.id !== id) });
+            resolve(Response.json({ ok: true, action, status: "dismissed" }));
+          });
+        });
+      }
       if (path === "/api/notifications/597" && init?.method === "PATCH") {
         const action = JSON.parse(String(init.body)).action;
         statusActions.push(action);
         if (args.outcome === "unconfirmed") return Response.json({ error: "Response was lost" }, { status: 503 });
-        if (args.outcome === "rejected") return Response.json({ error: "Die Benachrichtigung kann nicht geöffnet werden." }, { status: 422 });
+        if (args.outcome === "rejected") return Response.json({ error: action === "dismiss" ? "Die Benachrichtigung kann nicht geschlossen werden." : "Die Benachrichtigung kann nicht geöffnet werden." }, { status: 422 });
         const accepted = () => {
           currentHeader = { ...currentHeader, notifications: readyHeaderSlot({ unreadCount: 7, items: [] }) };
           return Response.json({ ok: true, action, status: action === "dismiss" ? "dismissed" : "pending" });
@@ -186,6 +223,46 @@ export const UnconfirmedSeenDoesNotNavigateOrReplay: Story = {
   },
 };
 
+export const CardSelectionSupersedesDelayedNotificationNavigation: Story = {
+  args: { outcome: "delayed", targetPath: "/tasks/other-item" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Benachrichtigungen" }));
+    await userEvent.click(canvas.getByRole("link", { name: /Open planning assignment/ }));
+    await expect(await canvas.findByText("Wird als gesehen markiert.")).toBeVisible();
+    await userEvent.click(await canvas.findByRole("link", { name: "Reliable planning" }));
+    const panel = within(await canvas.findByRole("dialog", { name: "Reliable planning" }, { timeout: 5000 }));
+    const edit = await panel.findByRole("button", { name: "Bearbeiten" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await userEvent.click(edit);
+    const title = await panel.findByRole("textbox", { name: "Titel" });
+    await userEvent.type(title, " draft");
+    completeNotificationResponse!();
+    await waitFor(() => expect(canvas.queryByText("Wird als gesehen markiert.")).not.toBeInTheDocument());
+    await expect(getRouter().push).not.toHaveBeenCalled();
+    await expect(title).toHaveValue("Reliable planning draft");
+    await expect(statusActions).toEqual(["seen"]);
+  },
+};
+
+export const SidebarSelectionSupersedesDelayedNotificationNavigation: Story = {
+  args: { outcome: "delayed" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Benachrichtigungen" }));
+    await userEvent.click(canvas.getByRole("link", { name: /Open planning assignment/ }));
+    await expect(await canvas.findByText("Wird als gesehen markiert.")).toBeVisible();
+    const menu = canvas.queryByRole("button", { name: "Navigation öffnen" });
+    if (menu) await userEvent.click(menu);
+    await userEvent.click(await canvas.findByRole("link", { name: "Backlog" }));
+    await expect(getRouter().push).toHaveBeenCalledWith("/backlog");
+    completeNotificationResponse!();
+    await waitFor(() => expect(canvas.queryByText("Wird als gesehen markiert.")).not.toBeInTheDocument());
+    await expect(getRouter().push).toHaveBeenCalledTimes(1);
+    await expect(statusActions).toEqual(["seen"]);
+  },
+};
+
 export const LogoutDiscardsDelayedNotificationNavigation: Story = {
   args: { outcome: "delayed" },
   play: async ({ canvasElement }) => {
@@ -236,7 +313,7 @@ export const CardsKeepTheirDirtyPanelWorkflow: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("link", { name: "Reliable planning" }));
-    const panel = within(await canvas.findByRole("dialog", { name: "Reliable planning" }));
+    const panel = within(await canvas.findByRole("dialog", { name: "Reliable planning" }, { timeout: 5000 }));
     const edit = await panel.findByRole("button", { name: "Bearbeiten" });
     await waitFor(() => expect(edit).toBeEnabled());
     await userEvent.click(edit);
@@ -258,6 +335,80 @@ export const CardsKeepTheirDirtyPanelWorkflow: Story = {
   },
 };
 
+export const ReopeningWhileCheckingForChangesKeepsTheObservation: Story = {
+  args: { demandPreview: true, delayRevision: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = await canvas.findByRole("button", { name: "Benachrichtigungen" });
+    await waitFor(() => expect(bell).toHaveTextContent("1"));
+    await userEvent.click(bell);
+    await expect(await canvas.findByRole("link", { name: /Open planning assignment/ })).toBeVisible();
+    await userEvent.click(bell);
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(finishRevision).toBeDefined());
+    await userEvent.click(bell);
+    finishRevision!();
+    await expect(await canvas.findByText("Keine neuen Hinweise.")).toBeVisible();
+    await expect(bell).not.toHaveTextContent("1");
+    await expect(notificationAreaRequests).toEqual(["count", "preview", "revision", "count", "preview"]);
+  },
+};
+
+export const RapidDismissalsStayHiddenUntilThePreviewCatchesUp: Story = {
+  args: { demandPreview: true, rapidDismissals: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = await canvas.findByRole("button", { name: "Benachrichtigungen" });
+    await waitFor(() => expect(bell).toHaveTextContent("9"));
+    await userEvent.click(bell);
+    const preview = within(await canvas.findByRole("dialog", { name: "Benachrichtigungen" }));
+    const remaining = await preview.findByRole("link", { name: /Remaining notification/ });
+    const closeFirst = () => userEvent.click(preview.getAllByRole("button", { name: "Notification schließen" })[0]);
+    const visibleTitles = () => preview.getAllByRole("link").filter(link => link.closest("article"));
+    await closeFirst();
+    await closeFirst();
+    await waitFor(() => expect(finishDismissal.size).toBe(2));
+    await expect(visibleTitles()).toEqual([remaining]);
+    finishDismissal.get(598)!();
+    await waitFor(() => expect(canvas.getAllByText(/Benachrichtigung wird geschlossen/)).toHaveLength(1));
+    await expect(visibleTitles()).toEqual([remaining]);
+    finishDismissal.get(597)!();
+    await waitFor(() => expect(finishPreview).toBeDefined(), { timeout: 2500 });
+    await expect(visibleTitles()).toEqual([remaining]);
+    await expect(remaining).toHaveFocus();
+    finishPreview!();
+    await waitFor(() => expect(bell).toHaveTextContent("7"));
+    await expect(visibleTitles()).toEqual([remaining]);
+    await expect(notificationAreaRequests.filter(area => area === "preview")).toHaveLength(2);
+    await expect(notificationAreaRequests.filter(area => area === "count")).toHaveLength(2);
+    await expect(statusActions).toEqual(["dismiss", "dismiss"]);
+  },
+};
+
+export const ClosingDuringTwoDismissalsWaitsForTheLastWrite: Story = {
+  args: { demandPreview: true, rapidDismissals: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = await canvas.findByRole("button", { name: "Benachrichtigungen" });
+    await waitFor(() => expect(bell).toHaveTextContent("9"));
+    await userEvent.click(bell);
+    const preview = within(await canvas.findByRole("dialog", { name: "Benachrichtigungen" }));
+    await preview.findByRole("link", { name: /Remaining notification/ });
+    for (let index = 0; index < 2; index++) {
+      await userEvent.click(preview.getAllByRole("button", { name: "Notification schließen" })[0]);
+    }
+    await waitFor(() => expect(finishDismissal.size).toBe(2));
+    finishDismissal.get(598)!();
+    await waitFor(() => expect(canvas.getAllByText(/Benachrichtigung wird geschlossen/)).toHaveLength(1));
+    await userEvent.click(bell);
+    await expect(canvas.queryByRole("dialog", { name: "Benachrichtigungen" })).not.toBeInTheDocument();
+    finishDismissal.get(597)!();
+    await waitFor(() => expect(bell).toHaveTextContent("7"), { timeout: 2500 });
+    await expect(notificationAreaRequests.filter(area => area === "preview")).toHaveLength(1);
+    await expect(notificationAreaRequests.filter(area => area === "count")).toHaveLength(2);
+  },
+};
+
 export const DismissKeepsTheAuthoritativeUnreadCount: Story = {
   args: { outcome: "delayed" },
   play: async ({ canvasElement }) => {
@@ -268,18 +419,53 @@ export const DismissKeepsTheAuthoritativeUnreadCount: Story = {
     const bellLeft = inbox.getBoundingClientRect().left;
     const headingTop = heading.getBoundingClientRect().top;
     await userEvent.click(inbox);
+    const preview = canvas.getByRole("dialog", { name: "Benachrichtigungen" });
+    const initialHeight = preview.getBoundingClientRect().height;
     await userEvent.click(canvas.getByRole("button", { name: "Notification schließen" }));
     await expect(await canvas.findByText("Benachrichtigung wird geschlossen.")).toBeVisible();
+    const pendingHeight = preview.getBoundingClientRect().height;
+    await expect(pendingHeight).toBe(initialHeight);
+    const close = canvas.getByRole("button", { name: "Vorschau schließen" });
+    await expect(close).toHaveFocus();
+    await expect(canvas.queryByText("Benachrichtigungen werden geladen.")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Keine neuen Hinweise.")).not.toBeInTheDocument();
     await expect(inbox.getBoundingClientRect().left).toBe(bellLeft);
     await expect(heading.getBoundingClientRect().top).toBe(headingTop);
     await expect(inbox).toHaveTextContent("…");
     await expect(statusActions).toEqual(["dismiss"]);
-    await userEvent.click(canvas.getByRole("button", { name: "Complete notification response" }));
+    completeNotificationResponse!();
     await waitFor(() => expect(inbox).toHaveTextContent("7"));
-    await userEvent.click(inbox);
     await expect(await canvas.findByText("Keine neuen Hinweise.")).toBeVisible();
+    await expect(preview.getBoundingClientRect().height).toBe(pendingHeight);
+    await expect(close).toHaveFocus();
+    await userEvent.click(inbox);
+    await userEvent.click(inbox);
+    await expect(canvas.getByText("Keine neuen Hinweise.")).toBeVisible();
     await expect(getRouter().push).not.toHaveBeenCalled();
     await expect(statusActions).toEqual(["dismiss"]);
+  },
+};
+
+export const RejectedDismissalReturnsAtTheSamePosition: Story = {
+  args: { outcome: "rejected" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = await canvas.findByRole("button", { name: "Benachrichtigungen" });
+    await waitFor(() => expect(bell).toHaveTextContent("1"));
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    const boardTop = board.getBoundingClientRect().top;
+    await userEvent.click(bell);
+    const title = () => canvas.getByRole("link", { name: /Open planning assignment/ });
+    const top = title().getBoundingClientRect().top;
+    await userEvent.click(canvas.getByRole("button", { name: "Notification schließen" }));
+    const error = await canvas.findByText("Die Benachrichtigung kann nicht geschlossen werden.");
+    await expect(error.closest("article")).toBe(title().closest("article"));
+    await expect(title().getBoundingClientRect().top).toBe(top);
+    await expect(bell).toHaveTextContent("1");
+    await expect(statusActions).toEqual(["dismiss"]);
+    await userEvent.click(bell);
+    await expect(canvas.queryByText("Die Benachrichtigung kann nicht geschlossen werden.")).not.toBeInTheDocument();
+    await expect(board.getBoundingClientRect().top).toBe(boardTop);
   },
 };
 

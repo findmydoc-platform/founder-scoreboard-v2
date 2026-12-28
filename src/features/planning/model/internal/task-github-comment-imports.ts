@@ -95,6 +95,10 @@ export function createTaskGitHubImports(options: {
  }
  return {
   importComments, check, blocksTask, acceptRead,
+  expireRead(taskId: string, through: number) {
+   for (const [id, receipt] of receipts) if (receipt.taskId === taskId && receipt.stamp <= through) receipts.set(id, { taskId, row: null, stamp: through });
+   if ((scopes.get(taskId)?.stamp || 0) <= through) scopes.set(taskId, { completeness: "partial", readStatus: "stale", stamp: through });
+  },
   view: (id: string) => current(id) && operations.has(id) ? structuredClone(operations.get(id)!.view) : null,
   comments: (id: string, data: PlanningShellState) => ({ comments: current(id) ? data.taskExternalComments.filter(row => row.taskId === id && row.source === "github") : [], completeness: scopes.get(id)?.completeness || "partial" as const, readStatus: current(id) ? scopes.get(id)?.readStatus || "not-loaded" : "forbidden" as const }),
   acceptTaskRead(id: string, started: number, accepted: boolean, revision?: string) { const operation = operations.get(id); if (operation && accepted && revision && operation.after < started && operation.view.phase !== "saving") operation.view = { ...operation.view, taskReadStatus: "current" }; },

@@ -29,6 +29,23 @@ export const Idle: Story = {
   args: { notifications: { state: "idle", data: { unreadCount: 0, items: [] } } },
 };
 
+export const ClosedPreviewDoesNotSpin: Story = {
+  args: { open: false, notifications: { state: "loading", data: { unreadCount: 0, items: [] } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Benachrichtigungen" })).toHaveAttribute("aria-busy", "false");
+  },
+};
+
+export const StaleEmptyPreviewDoesNotClaimTheInboxIsEmpty: Story = {
+  args: { notifications: { state: "ready", freshness: "stale", data: { unreadCount: 1, items: [] } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByText("Keine neuen Hinweise.")).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Benachrichtigungen" })).toHaveAttribute("aria-busy", "false");
+  },
+};
+
 export const Empty: Story = {
   args: { notifications: { state: "ready", data: { unreadCount: 0, items: [] } } },
   play: async ({ canvasElement }) => {
@@ -90,6 +107,7 @@ export const PreviewRefreshFailureKeepsContent: Story = {
     await expect(canvas.getByRole("link", { name: /A usable notification/ })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Benachrichtigungen erneut laden" }));
     await expect(args.onRetryPreview).toHaveBeenCalledOnce();
+    await expect(canvas.getByRole("button", { name: "Vorschau schließen" })).toHaveFocus();
   },
 };
 

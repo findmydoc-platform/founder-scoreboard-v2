@@ -126,12 +126,13 @@ export function createPlanningCandidateReads({ read, binding, publish, now }: {
       clearTimeout(value.expiry);
       value.expiry = setTimeout(() => { expire(value); publish(); }, Math.max(0, Math.min(accepted.readAuthority.deadline, Date.parse(page.validUntil)) - now()));
     } catch (error) {
+      if (value.pending !== pending || pending.controller.signal.aborted) return;
       const current = binding();
       if (sameSession(pending.binding, current) && typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403)) {
         clear(); entries.set(key(query), value); value.receipt = undefined;
         value.view = { ...value.view, readStatus: "forbidden", items: [], total: null, coverage: "unknown", continuation: null, defaultChoice: unknownDefault(query) };
         publish();
-      } else if (value.pending === pending) {
+      } else {
         if (pending.append && valid(value) && typeof error === "object" && error !== null && "status" in error && error.status !== 409) {
           value.view = { ...pending.previous, furtherReadStatus: "unavailable" };
         } else value.view = { ...value.view, readStatus: "unavailable", furtherReadStatus: "unavailable", coverage: "unknown", continuation: null };

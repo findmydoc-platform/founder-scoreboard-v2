@@ -113,6 +113,88 @@ test("notification status cannot update after its ownership read loses the admit
 });
 
 
+test.each([["seen", "dismissed"], ["dismiss", "resolved"]])("notification %s reports a concurrent %s status when the pending row no longer matches", async (action, status) => {
+  const protocol = administratorProtocol({ role: "founder" });
+  const authFetch = globalThis.fetch;
+  const event = { id: 7, recipient_profile_id: "synthetic-profile", status: "pending", seen_at: null, dismissed_at: null };
+  let writes = 0;
+  vi.stubGlobal("fetch", async (input, init) => {
+    const request = new Request(input, init), url = new URL(request.url);
+    if (url.pathname !== "/rest/v1/notification_events") return authFetch(request);
+    if (request.method === "GET") return Response.json(event);
+    writes++;
+    event.status = status;
+    return Response.json([]);
+  });
+  const { PATCH } = await importTestModule("src/app/api/notifications/[id]/route.ts", { "server-only": {} });
+  const response = await PATCH(protocol.request("/api/notifications/7", "PATCH", { action }), { params: Promise.resolve({ id: "7" }) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, action, status });
+  assert.equal(writes, 1);
+});
+
+test.each([["founder", "synthetic-profile"], ["deputy", null]])("a %s cannot close a notification reassigned during the request", async (role, recipient) => {
+  const protocol = administratorProtocol({ role });
+  const authFetch = globalThis.fetch;
+  const event = { id: 7, recipient_profile_id: recipient, status: "pending", seen_at: null, dismissed_at: null };
+  vi.stubGlobal("fetch", async (input, init) => {
+    const request = new Request(input, init), url = new URL(request.url);
+    if (url.pathname !== "/rest/v1/notification_events") return authFetch(request);
+    if (request.method === "GET") return Response.json(event);
+    event.recipient_profile_id = "another-profile";
+    const recipientFilter = url.searchParams.get("recipient_profile_id");
+    if (recipientFilter && recipientFilter !== "eq.another-profile") return Response.json([]);
+    Object.assign(event, await request.json());
+    return Response.json([{ status: event.status }]);
+  });
+  const { PATCH } = await importTestModule("src/app/api/notifications/[id]/route.ts", { "server-only": {} });
+  const response = await PATCH(protocol.request("/api/notifications/7", "PATCH", { action: "dismiss" }), { params: Promise.resolve({ id: "7" }) });
+  assert.equal(response.status, 403);
+  assert.equal(event.status, "pending");
+  assert.equal(event.seen_at, null);
+});
+
+test("reopening an already seen notification does not publish an identical update", async () => {
+  const protocol = administratorProtocol({ role: "founder" });
+  const authFetch = globalThis.fetch;
+  let writes = 0;
+  vi.stubGlobal("fetch", async (input, init) => {
+    const request = new Request(input, init), url = new URL(request.url);
+    if (url.pathname !== "/rest/v1/notification_events") return authFetch(request);
+    if (request.method === "GET") return Response.json({ id: 7, recipient_profile_id: "synthetic-profile", status: "pending", seen_at: "2026-10-28T00:00:00Z", dismissed_at: null });
+    writes++;
+    return Response.json([{ status: "pending" }]);
+  });
+  const { PATCH } = await importTestModule("src/app/api/notifications/[id]/route.ts", { "server-only": {} });
+  const response = await PATCH(protocol.request("/api/notifications/7", "PATCH", { action: "seen" }), { params: Promise.resolve({ id: "7" }) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, action: "seen", status: "pending" });
+  assert.equal(writes, 0);
+});
+
+test.each(["seen", "dismiss"])("a concurrent first seen timestamp survives %s", async action => {
+  const protocol = administratorProtocol({ role: "founder" });
+  const authFetch = globalThis.fetch;
+  const seen = "2026-10-28T00:00:00Z";
+  const event = { id: 7, recipient_profile_id: "synthetic-profile", status: "pending", seen_at: null, dismissed_at: null };
+  vi.stubGlobal("fetch", async (input, init) => {
+    const request = new Request(input, init), url = new URL(request.url);
+    if (url.pathname !== "/rest/v1/notification_events") return authFetch(request);
+    if (request.method === "GET") return Response.json(event);
+    event.seen_at ||= seen;
+    if (url.searchParams.get("seen_at") === "is.null") return Response.json([]);
+    Object.assign(event, await request.json());
+    return Response.json([{ status: event.status }]);
+  });
+  const { PATCH } = await importTestModule("src/app/api/notifications/[id]/route.ts", { "server-only": {} });
+  const response = await PATCH(protocol.request("/api/notifications/7", "PATCH", { action }), { params: Promise.resolve({ id: "7" }) });
+  const status = action === "seen" ? "pending" : "dismissed";
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, action, status });
+  assert.equal(event.status, status);
+  assert.equal(event.seen_at, seen);
+});
+
 test("Google disconnect preview stops new reads after losing its owner binding", async () => {
   const protocol = administratorProtocol({ role: "founder" });
   const authFetch = globalThis.fetch;

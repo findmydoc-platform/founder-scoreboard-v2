@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createPlanningState, type PlanningStateAdapter, type PlanningWorkspaceRead } from "@/features/planning/model/internal/planning-state-owner";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "@/features/planning/model/planning-board-query";
 import type { PlanningBoardSummaryFrame } from "@/features/planning/model/planning-board-summaries";
@@ -57,6 +57,120 @@ function nativeOwner(adapter: Partial<PlanningStateAdapter> = {}) {
       }, ...adapter },
   });
 }
+
+test("a save during a filter change keeps cards attributed to the displayed query", async () => {
+  const replacement = deferred<PlanningWorkspaceRead | null>();
+  const { planning, internal } = nativeOwner({ readWorkspace: () => replacement.promise });
+  const blocked = planning.board().tasks[1];
+  const loading = planning.scheduleBoardQuery({ filters: { status: "Blockiert" } }, { immediate: true });
+  try {
+    expect(await planning.saveTask(blocked, { title: "Retitled" })).toMatchObject({ ok: true });
+    expect(planning.board().query?.filters.status).toBe("Alle");
+    expect(planning.board().tasks.map(task => task.id)).toEqual(cardIds);
+    expect(planning.board().tasks[1].title).toBe("Retitled");
+  } finally { replacement.resolve(null); await loading; internal.dispose(); }
+});
+
+test("a same-query refresh replaces each visible column in place without an empty intermediate board", async () => {
+  const stream = deferred<PlanningWorkspaceRead | null>();
+  let emit: NonNullable<Parameters<PlanningStateAdapter["readWorkspace"]>[2]>["onBoardStream"];
+  const { planning, internal } = nativeOwner({
+    readWorkspace: async (_workspace, _query, options) => { emit = options?.onBoardStream; return stream.promise; },
+  });
+  const ids = () => planning.board().tasks.map(task => task.id);
+  const rendered: number[] = [];
+  const unsubscribe = planning.subscribe(() => rendered.push(ids().length));
+  const loading = planning.refreshWorkspace("planning");
+  try {
+    emit!({ kind: "basis", readId: "refresh", read: read() });
+    expect(ids()).toEqual(cardIds);
+    expect(planning.board().freshness).toBe("stale");
+    const open = read("Offen");
+    emit!({ kind: "column", readId: "refresh", column: "Offen", read: {
+      ...open, data: { ...open.data, tasks: open.data.tasks.map(task => ({ ...task, title: "Current open card" })) },
+    } });
+    expect(planning.board().tasks[0]).toMatchObject({ title: "Current open card" });
+    expect(ids()).toEqual(cardIds);
+    const blocked = read("Blockiert");
+    emit!({ kind: "column", readId: "refresh", column: "Blockiert", read: {
+      ...blocked, data: { ...blocked.data, tasks: blocked.data.tasks.map(task => ({ ...task, title: "Current blocked card" })) },
+    } });
+    stream.resolve(null);
+    await loading;
+    expect(planning.board().freshness).toBe("current");
+    expect(planning.board().tasks.map(task => task.title)).toEqual(["Current open card", "Current blocked card"]);
+    expect(new Set(rendered)).toEqual(new Set([2]));
+  } finally { unsubscribe(); stream.resolve(null); await loading; internal.dispose(); }
+});
+
+test("returning to a retained query resumes the abandoned summary without repeating its cards", async () => {
+  const calls: string[] = [];
+  const { planning, internal } = nativeOwner({
+    readWorkspace: async (_workspace, input) => {
+      calls.push(input?.filters?.query || "original");
+      const selected = read("Offen"), next = normalizePlanningBoardQuery(input);
+      return { ...selected, query: next, board: { ...selected.board!, query: next, queryKey: planningBoardQueryKey(next), summaryRequests: [] } };
+    },
+    readBoardSummaries: async token => { calls.push(token); return { summaries: summaries(), readAuthority: authority }; },
+  });
+  try {
+    await planning.ensureBoardQuery({ filters: { query: "replacement" } });
+    await planning.ensureBoardQuery(query);
+    expect(await planning.acceptServerBoardSummary("independent-summary", summaries())).toBe(false);
+    await vi.waitFor(() => expect(planning.board().result?.summaryRequests?.[0].status).toBe("current"));
+    expect(planning.board().result?.childProgressById[cardIds[1]]).toEqual(progress);
+    expect(planning.board().tasks.map(task => task.id)).toEqual(cardIds);
+    expect(calls).toEqual(["replacement", "original-summary-batch"]);
+  } finally { internal.dispose(); }
+});
+
+test.each(["visibility", "query"])("a %s return completes an interrupted stream without repeating a ready column", async reason => {
+  const calls: string[] = [];
+  let emit: NonNullable<Parameters<PlanningStateAdapter["readWorkspace"]>[2]>["onBoardStream"];
+  const stream = deferred<PlanningWorkspaceRead | null>();
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async task => ({ task }),
+    readPlanningSourceVersion: async () => { calls.push("version"); return "42"; },
+    readWorkspace: async (_workspace, input, options) => {
+      if (input?.column === "Blockiert") {
+        calls.push("Blockiert");
+        const selected = read("Blockiert");
+        return { ...selected, board: { ...selected.board!, summaryRequests: [] } };
+      }
+      if (input?.filters?.query === "other") {
+        calls.push("other");
+        const selected = read("Offen"), next = normalizePlanningBoardQuery(input);
+        return { ...selected, query: next, board: { ...selected.board!, query: next, queryKey: planningBoardQueryKey(next), summaryRequests: [] } };
+      }
+      calls.push("initial");
+      emit = options?.onBoardStream;
+      return stream.promise;
+    },
+    readBoardSummaries: async token => { calls.push(token); return { summaries: summaries(), readAuthority: authority }; },
+  } });
+  let leave = planning.activatePlanningView();
+  const reading = planning.ensureBoardQuery(query);
+  try {
+    emit!({ kind: "basis", readId: "initial", read: read() });
+    emit!({ kind: "column", readId: "initial", column: "Offen", read: read("Offen") });
+    expect(planning.board().tasks.map(task => task.id)).toEqual([cardIds[0]]);
+    if (reason === "visibility") leave();
+    else await planning.ensureBoardQuery({ filters: { query: "other" } });
+    stream.resolve(null);
+    await expect(reading).resolves.toBe(false);
+    const before = reason === "visibility" ? ["initial"] : ["initial", "other"];
+    expect(calls).toEqual(before);
+    if (reason === "visibility") {
+      leave = planning.activatePlanningView();
+      await planning.checkPlanningSource();
+    } else await planning.ensureBoardQuery(query);
+    await vi.waitFor(() => expect(planning.board().columnReadStatus?.Blockiert).toBe("current"));
+    expect(planning.board().result?.summaryRequests?.[0].status).toBe("current");
+    expect(planning.board().result?.childProgressById[cardIds[0]]).toEqual(progress);
+    expect(planning.board().tasks.map(task => task.id)).toEqual(cardIds);
+    expect(calls).toEqual([...before, "Blockiert", "original-summary-batch"]);
+  } finally { stream.resolve(null); await reading; leave(); internal.dispose(); }
+});
 
 test("an unsolicited summary cannot reserve authority and malformed or incompatible native summaries remain unknown", async () => {
   const changes: Array<(frame: PlanningBoardSummaryFrame) => PlanningBoardSummaryFrame> = [

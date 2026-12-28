@@ -175,6 +175,7 @@ export function usePlanningAppController({
     openTaskPanel,
     refreshCurrentWorkspaceModel,
     selectedTask,
+    selectedTaskId,
     setFilters,
     setTaskDialogDefaults,
     setWorkspace,

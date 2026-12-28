@@ -389,7 +389,7 @@ export function TaskOverviewPanel({
             permissions.canEditBrief ? (
               <>
                 <UiField>
-                  Kontext <span className="font-normal text-slate-400">(optional)</span>
+                  Kontext <span className="font-normal text-slate-600">(optional)</span>
                   <TaskMentionTextArea
                     profiles={profiles}
                     data-task-overview-field
@@ -425,7 +425,7 @@ export function TaskOverviewPanel({
             permissions.canEditBrief ? (
               <>
               <UiField>
-                Kontext <span className="font-normal text-slate-400">(optional)</span>
+                Kontext <span className="font-normal text-slate-600">(optional)</span>
                 <TaskMentionTextArea
                   profiles={profiles}
                   data-task-overview-field

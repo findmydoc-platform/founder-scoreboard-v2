@@ -133,6 +133,14 @@ export function createTaskCommentCreations(options: {
   views:(taskId?:string)=>options.active()?[...operations.values()].filter(item=>(!taskId||item.view.taskId===taskId)&&item.authorized&&current(item.view.taskId)).map(item=>structuredClone(item.view)):[],
   view(taskId:string,data:PlanningShellState){const pending=[...operations.values()].some(item=>item.view.taskId===taskId&&["saving","unconfirmed"].includes(item.view.phase));return{comments:current(taskId)?data.taskComments.filter(row=>row.taskId===taskId):[],completeness:pending?"partial" as const:scopes.get(taskId)?.completeness||"partial" as const,readStatus:readStatus(taskId)};},
   beginRead(id:string){scopes.set(id,{completeness:scopes.get(id)?.completeness||"partial",readStatus:"loading",stamp:scopes.get(id)?.stamp||0});},
+  cancelRead(id: string, readStatus: PlanningReadStatus) {
+   const scope = scopes.get(id);
+   if (scope?.readStatus === "loading") scopes.set(id, { ...scope, readStatus });
+  },
+  expireRead(taskId: string, through: number) {
+   for (const [id, receipt] of receipts) if (receipt.taskId === taskId && receipt.stamp <= through) receipts.set(id, { taskId, comment: null, stamp: through });
+   if ((scopes.get(taskId)?.stamp || 0) <= through) scopes.set(taskId, { completeness: "partial", readStatus: "stale", stamp: through });
+  },
   failed(id:string,status:"forbidden"|"unavailable"){scopes.set(id,{completeness:"partial",readStatus:status,stamp:scopes.get(id)?.stamp||0});if(status==="forbidden"){denied.add(id);authorities.set(id,(authorities.get(id)||0)+1);for(const[key,item]of operations)if(item.view.taskId===id){operations.delete(key);recovery.remove(key);}}},
   projectConfirmed(data:PlanningShellState):PlanningShellState{const known=new Set(data.taskComments.map(row=>row.id));return{...data,taskComments:[...data.taskComments.filter(row=>!denied.has(row.taskId)&&(!receipts.has(row.id)||receipts.get(row.id)!.comment)).map(row=>receipts.get(row.id)?.comment||row),...[...receipts.values()].filter(receipt=>receipt.comment&&!denied.has(receipt.taskId)&&!known.has(receipt.comment.id)).map(receipt=>receipt.comment!)]};},
   clear(){recovery.clear();operations.clear();receipts.clear();scopes.clear();authorities.clear();denied.clear();reads.clear();checks.clear();attempts.clear();},

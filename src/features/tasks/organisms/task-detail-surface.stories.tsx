@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState, useTransition, useSyncExternalStore } from "react";
 import { useTaskDetailDataLoader } from "@/features/tasks/hooks/use-task-detail-data-loader";
+import { useTaskMutationCommands } from "@/features/tasks/hooks/use-task-mutation-commands";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -149,6 +150,91 @@ function initiativeWithDeliverable(approvalStatus: "proposed" | "approved" | "re
   });
   return { task: initiative, allTasks: [initiative, deliverable], subIssues: [deliverable] };
 }
+
+function DelayedChange({ fail, ...args }: React.ComponentProps<typeof TaskDetailSurface> & { fail: boolean }) {
+  const [reply] = useState(() => Promise.withResolvers<{ affectedTaskIds: string[] }>());
+  const [owner] = useState(() => createPlanningState({
+    userId: "decision-user", initialData: { ...emptyPlanningShellState, tasks: [args.task, task], profiles },
+    adapter: { readWorkspace: async () => null, saveTask: async () => { await reply.promise; return { task: {} }; }, removeTask: () => reply.promise },
+  }));
+  const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
+  const [selectedTaskId, select] = useState<string | null>(args.task.id);
+  const [pending, startTransition] = useTransition();
+  const [error, setSaveError] = useState("");
+  const unexpected = async () => { throw new Error("Unexpected request"); };
+  const { decideTaskApproval, updateTask } = useTaskMutationCommands({
+    selectedTaskId, planningState: owner.planning, data, currentProfile: profiles[0], source: "supabase",
+    closeTaskPanel: () => select(null), refreshCurrentWorkspaceModel: unexpected, setTaskDialogDefaults: () => {}, setSaveError,
+    startTransition, canChangeTaskStatus: () => true, canCorrectOperationally: false, canManageTaskMeta: true, canManageFinalTaskStatus: true,
+    githubInstallationAvailable: false, githubUserConnected: false, apiClient: { requestJson: unexpected, requestForm: unexpected, requestBlob: unexpected },
+  });
+  const selected = data.tasks.find(row => row.id === selectedTaskId);
+  return <>
+    <button onClick={() => select(task.id)}>Andere Karte öffnen</button>
+    <button onClick={() => fail ? reply.reject(Object.assign(new Error("Änderung abgelehnt. Bitte Begründung ergänzen."), { status: 422 })) : reply.resolve({ affectedTaskIds: [args.task.id] })}>Antwort freigeben</button>
+    <output aria-label="Speicherung">{pending ? "Läuft" : "Fertig"}</output>
+    {selected && <TaskDetailSurface key={selected.id} {...args} task={selected} allTasks={data.tasks} pending={pending} error={error}
+      onBeginEdit={() => owner.planning.beginTaskEdit(selected)} onUpdate={(patch, options) => updateTask(selected, patch, options)}
+      onDecideApproval={(action, note) => decideTaskApproval(selected, action, note)} />}
+  </>;
+}
+
+export const DelayedDecisionKeepsTheNextCardOpen: Story = {
+  args: { task: initiativeWithDeliverable("proposed").task },
+  render: args => <DelayedChange {...args} fail={false} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Ablehnen" }));
+    const confirm = within(await canvas.findByRole("dialog"));
+    await userEvent.type(confirm.getByRole("textbox"), "Bitte neu abstimmen");
+    await userEvent.click(confirm.getByRole("button", { name: "Ablehnen" }));
+    await waitFor(() => expect(canvas.getByLabelText("Speicherung")).toHaveTextContent("Läuft"));
+    await userEvent.click(canvas.getByRole("button", { name: "Andere Karte öffnen" }));
+    await expect(canvas.getByText(task.title)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Antwort freigeben" }));
+    await waitFor(() => expect(canvas.getByLabelText("Speicherung")).toHaveTextContent("Fertig"));
+    await expect(canvas.getByText(task.title)).toBeVisible();
+    await expect(canvas.queryByText("Änderung abgelehnt. Bitte Begründung ergänzen.")).not.toBeInTheDocument();
+  },
+};
+
+export const FailedDecisionKeepsItsErrorOffTheNextCard: Story = {
+  args: DelayedDecisionKeepsTheNextCardOpen.args,
+  render: args => <DelayedChange {...args} fail />,
+  play: DelayedDecisionKeepsTheNextCardOpen.play,
+};
+
+async function saveDelayedTitle(canvasElement: HTMLElement, switchCards: boolean) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: "Bearbeiten" }));
+  await userEvent.type(canvas.getByRole("textbox", { name: "Titel" }), " Entwurf");
+  await userEvent.click(canvas.getByRole("button", { name: "Speichern" }));
+  await waitFor(() => expect(canvas.getByLabelText("Speicherung")).toHaveTextContent("Läuft"));
+  if (switchCards) await userEvent.click(canvas.getByRole("button", { name: "Andere Karte öffnen" }));
+  await userEvent.click(canvas.getByRole("button", { name: "Antwort freigeben" }));
+  await waitFor(() => expect(canvas.getByLabelText("Speicherung")).toHaveTextContent("Fertig"));
+  return canvas;
+}
+
+export const FailedSaveKeepsItsErrorOffTheNextCard: Story = {
+  args: DelayedDecisionKeepsTheNextCardOpen.args,
+  render: args => <DelayedChange {...args} fail />,
+  play: async ({ canvasElement }) => {
+    const canvas = await saveDelayedTitle(canvasElement, true);
+    await expect(canvas.getByText(task.title)).toBeVisible();
+    await expect(canvas.queryByText("Änderung abgelehnt. Bitte Begründung ergänzen.")).not.toBeInTheDocument();
+  },
+};
+
+export const FailedSaveKeepsItsDraftAndExplanation: Story = {
+  args: FailedSaveKeepsItsErrorOffTheNextCard.args,
+  render: FailedSaveKeepsItsErrorOffTheNextCard.render,
+  play: async ({ canvasElement }) => {
+    const canvas = await saveDelayedTitle(canvasElement, false);
+    await expect(canvas.getByRole("textbox", { name: "Titel" })).toHaveValue("Onboarding verbessern Entwurf");
+    await expect(canvas.getByRole("alert")).toHaveTextContent("Änderung abgelehnt. Bitte Begründung ergänzen.");
+  },
+};
 
 export const RejectedInitiativeKeepsExistingDeliverables: Story = {
   args: { ...initiativeWithDeliverable("rejected"), surface: "modal" },

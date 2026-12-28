@@ -7,7 +7,10 @@ import {
   sessionAuthority,
   type AdministratorAccessSnapshot,
 } from "@/features/administrator-access/model/administrator-access";
-import { createAdministratorAccessSynchronizer } from "@/features/administrator-access/model/administrator-access-synchronizer";
+import {
+  createAdministratorAccessSynchronizer,
+  type AdministratorAccessReadToken,
+} from "@/features/administrator-access/model/administrator-access-synchronizer";
 import { createBrowserApiClient, type BrowserApiClient } from "@/lib/browser-api-client";
 import type { PlatformRole } from "@/lib/types";
 
@@ -45,6 +48,8 @@ export function useAdministratorAccessController({
   const [now, setNow] = useState(() => Date.now());
   const channelRef = useRef<BroadcastChannel | null>(null);
   const synchronizerRef = useRef(createAdministratorAccessSynchronizer());
+  const pendingRead = useRef<{ token: AdministratorAccessReadToken; automatic: boolean; startedAt: number } | null>(null);
+  const pendingChange = useRef<{ method: "POST" | "DELETE" } | null>(null);
   const authority = useMemo(() => sessionAuthority({
     platformRole: platformRole || "viewer",
     credentialKind: "session",
@@ -63,57 +68,67 @@ export function useAdministratorAccessController({
     return next;
   }, [leaveAdministration, platformRole]);
 
+  const finishChange = useCallback(() => {
+    if (!pendingChange.current) return;
+    pendingChange.current = null;
+    setBusy(false);
+  }, []);
+
   const applyAuthoritativeSnapshot = useCallback((snapshot: AdministratorAccessSnapshot, broadcast = false) => {
     synchronizerRef.current.recordAuthoritativeChange();
+    finishChange();
     return applySnapshot(snapshot, broadcast);
-  }, [applySnapshot]);
+  }, [applySnapshot, finishChange]);
 
-  const revalidate = useCallback(async () => {
+  const readAccess = useCallback(async (automatic: boolean) => {
+    const pending = pendingRead.current;
+    if (automatic && pending && synchronizerRef.current.acceptsRead(pending.token)
+      && Date.now() - pending.startedAt < revalidationIntervalMs) return null;
     const readToken = synchronizerRef.current.beginRead();
-    const { response, body } = await apiClient.requestJson<AccessResponse>("/api/administrator-access", {
-      useDevProfileOverride: false,
-    });
-    if (!response.ok || !body?.administratorAccess) return null;
-    if (!synchronizerRef.current.acceptsRead(readToken)) return null;
-    return applySnapshot(body.administratorAccess);
-  }, [apiClient, applySnapshot]);
+    pendingRead.current = { token: readToken, automatic, startedAt: Date.now() };
+    try {
+      const { response, body } = await apiClient.requestJson<AccessResponse>("/api/administrator-access", {
+        useDevProfileOverride: false,
+      });
+      if (!response.ok || !body?.administratorAccess) return null;
+      if (!synchronizerRef.current.acceptsRead(readToken)) return null;
+      if (!automatic && !body.administratorAccess.active) finishChange();
+      return applySnapshot(body.administratorAccess);
+    } catch {
+      return null;
+    } finally {
+      if (pendingRead.current?.token === readToken) pendingRead.current = null;
+    }
+  }, [apiClient, applySnapshot, finishChange]);
+  const revalidate = useCallback(() => {
+    // A newer authority check supersedes an unconfirmed grant, never a pending revocation.
+    if (pendingChange.current?.method === "POST") finishChange();
+    return readAccess(false);
+  }, [finishChange, readAccess]);
 
-  const activate = useCallback(async () => {
+  const changeAccess = useCallback(async (method: "POST" | "DELETE") => {
+    const change = { method };
+    pendingChange.current = change;
+    const fallback = method === "POST" ? "Adminzugang konnte nicht aktiviert werden." : "Adminzugang konnte nicht beendet werden.";
     synchronizerRef.current.recordAuthoritativeChange();
     setBusy(true);
     setMessage("");
     try {
       const { response, body } = await apiClient.requestJson<AccessResponse>("/api/administrator-access", {
-        method: "POST",
+        method,
         useDevProfileOverride: false,
       });
-      if (!response.ok || !body?.administratorAccess) throw new Error(body?.error || "Adminzugang konnte nicht aktiviert werden.");
+      if (pendingChange.current !== change) return;
+      if (!response.ok || !body?.administratorAccess) throw new Error(body?.error || fallback);
       applyAuthoritativeSnapshot(body.administratorAccess, true);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Adminzugang konnte nicht aktiviert werden.");
+      if (pendingChange.current === change) setMessage(error instanceof Error ? error.message : fallback);
     } finally {
-      setBusy(false);
+      if (pendingChange.current === change) finishChange();
     }
-  }, [apiClient, applyAuthoritativeSnapshot]);
-
-  const end = useCallback(async () => {
-    synchronizerRef.current.recordAuthoritativeChange();
-    setBusy(true);
-    setMessage("");
-    try {
-      const { response, body } = await apiClient.requestJson<AccessResponse>("/api/administrator-access", {
-        method: "DELETE",
-        useDevProfileOverride: false,
-      });
-      if (!response.ok || !body?.administratorAccess) throw new Error(body?.error || "Adminzugang konnte nicht beendet werden.");
-      applyAuthoritativeSnapshot(body.administratorAccess, true);
-      if (pathname === "/administration" && platformRole !== "ceo") router.replace("/planning");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Adminzugang konnte nicht beendet werden.");
-    } finally {
-      setBusy(false);
-    }
-  }, [apiClient, applyAuthoritativeSnapshot, pathname, platformRole, router]);
+  }, [apiClient, applyAuthoritativeSnapshot, finishChange]);
+  const activate = useCallback(() => changeAccess("POST"), [changeAccess]);
+  const end = useCallback(() => changeAccess("DELETE"), [changeAccess]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -141,20 +156,32 @@ export function useAdministratorAccessController({
   }, [administratorAccess, applyAuthoritativeSnapshot]);
 
   useEffect(() => {
-    const verify = () => void revalidate();
+    const synchronizer = synchronizerRef.current;
+    let disposed = false;
+    let hidden = document.visibilityState === "hidden";
+    const verify = () => void readAccess(true);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") verify();
+      if (document.visibilityState !== "visible") {
+        hidden = true;
+        return;
+      }
+      if (hidden && pendingRead.current?.automatic) pendingRead.current = null;
+      hidden = false;
+      verify();
     };
-    window.addEventListener("focus", verify);
+    window.addEventListener("focus", onVisibility);
     document.addEventListener("visibilitychange", onVisibility);
-    verify();
+    queueMicrotask(() => { if (!disposed) verify(); });
     const interval = window.setInterval(verify, revalidationIntervalMs);
     return () => {
-      window.removeEventListener("focus", verify);
+      disposed = true;
+      synchronizer.recordAuthoritativeChange();
+      finishChange();
+      window.removeEventListener("focus", onVisibility);
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(interval);
     };
-  }, [revalidate]);
+  }, [finishChange, readAccess]);
 
   const remainingSeconds = administratorAccess.active && administratorAccess.expiresAt
     ? Math.max(0, Math.ceil((new Date(administratorAccess.expiresAt).getTime() - now) / 1_000))

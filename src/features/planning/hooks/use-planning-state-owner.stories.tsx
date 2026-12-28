@@ -116,6 +116,7 @@ function BoardEditingStory({ loseResponse = false, missingEvidence = false }: { 
   const controller = { ...board, planningState: owner.planning, data, currentProfile: storyProfile, visibleTasks: data.tasks, canChangeTaskStatus: () => true, canManageFinalTaskStatus: true, canManageTaskMeta: true, filters: { initiativeId: "Alle" }, filtersAvailable: true, openTaskPanel, startTaskPanel: openTaskPanel, planningLevel: "deliverable", planningParentFilterId: "all", selectedTaskId: null, setFilters: () => {}, setTaskDialogDefaults: () => {}, setView: () => {}, viewerOpenSubIssueIdsByDeliverableId: {}, view: "board" } as unknown as PlanningAppController;
   return <>
     <output aria-label="Board write attempts">{attempts}</output>
+    <output aria-label="Board read status">{owner.planning.board().readStatus}</output>
     {error && <p role="alert">{error}</p>}
     <PlanningTaskViewRenderer controller={controller} />
   </>;
@@ -168,6 +169,25 @@ export const BoardChecksUnconfirmedTaskAndAllowsIndependentEdit: Story = {
     await expect(canvas.getByRole("button", { name: "Status für Andere Aufgabe ändern" })).toHaveTextContent("In Arbeit");
     await expect(canvas.getByLabelText("Board write attempts")).toHaveTextContent("2");
     await expect(canvas.getByText("Speicherung unklar")).toBeVisible();
+  },
+};
+
+export const NativeDragSurvivesPointerCancellationAndBackgroundRefresh: Story = {
+  render: () => <BoardEditingStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const source = canvas.getByRole("article");
+    const transfer = new DataTransfer();
+    fireEvent.pointerDown(source);
+    fireEvent.dragStart(source, { dataTransfer: transfer, clientX: 150, clientY: 100 });
+    fireEvent.pointerCancel(source);
+    await waitFor(() => expect(source).toHaveStyle({ opacity: "0.55" }));
+    window.dispatchEvent(new Event("planning-story-background"));
+    await waitFor(() => expect(canvas.getByLabelText("Board read status")).toHaveTextContent("stale"));
+    await expect(within(source).getByText("P2")).toBeVisible();
+    fireEvent.dragEnd(source, { dataTransfer: transfer });
+    await expect(await canvas.findByText("P1")).toBeVisible();
+    await expect(canvas.getByLabelText("Board write attempts")).toHaveTextContent("0");
   },
 };
 

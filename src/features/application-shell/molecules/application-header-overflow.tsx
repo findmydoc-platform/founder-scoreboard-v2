@@ -15,12 +15,17 @@ export function usePhoneHeader() {
 
 type GlobalActions = { links: ReactNode; calendar: ReactNode; notifications: ReactNode; help: ReactNode; github: ReactNode; account: ReactNode };
 
-export function ApplicationHeaderOverflow({ phone, triggerRef, actions }: { phone: boolean; triggerRef: RefObject<HTMLButtonElement | null>; actions: GlobalActions }) {
+export function ApplicationHeaderOverflow({ phone, triggerRef, actions, focusActions }: {
+  phone: boolean;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  actions: GlobalActions;
+  focusActions?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const initialItemRef = useRef<"first" | "last">("first");
   const id = useId();
-  const visible = phone && open;
+  const visible = phone && open && !focusActions;
 
   useEffect(() => {
     const revealTourTarget = (event: Event) => {
@@ -52,6 +57,8 @@ export function ApplicationHeaderOverflow({ phone, triggerRef, actions }: { phon
       window.removeEventListener("pointerdown", closeOutside);
     };
   }, [triggerRef, visible]);
+
+  if (focusActions) return <>{focusActions}{actions.account}</>;
 
   if (!phone) return <>
     <div className="hidden sm:contents">{actions.links}{actions.calendar}</div>

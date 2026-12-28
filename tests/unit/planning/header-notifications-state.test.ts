@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
@@ -270,11 +270,15 @@ test("a Planning invalidation refreshes count without reading the unopened previ
   await planning.refreshNotifications();
   await planning.refreshNotificationCount();
   reads.length = 0;
-  internal.invalidateHeader(["notifications"]);
-  expect(reads).toEqual(["count"]);
-  expect(planning.notifications().readStatus).toBe("stale");
-  await planning.refreshNotificationCount();
-  internal.dispose();
+  vi.useFakeTimers();
+  try {
+    internal.invalidateHeader(["notifications"]);
+    expect(planning.notifications().readStatus).toBe("stale");
+    expect(reads).toEqual([]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reads).toEqual(["count"]);
+    expect(planning.notificationCount().value).toBe(16);
+  } finally { vi.useRealTimers(); internal.dispose(); }
 });
 
 test("an early exact server count does not wait for inbox, and session replacement rejects the old inbox result", async () => {
@@ -297,4 +301,115 @@ test("an early exact server count does not wait for inbox, and session replaceme
   expect(planning.notifications().readStatus).toBe("not-loaded");
   expect(planning.notificationCount().value).toBeNull();
   internal.dispose();
+});
+
+test("a late release list cannot restore content after a denied acknowledgement", async () => {
+  const { platformReleaseSeed } = await import("@/features/platform-releases/model/platform-release-seed");
+  const pending = deferred<typeof platformReleaseSeed>();
+  const { planning, internal } = createPlanningState({ userId: "header-user", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPlatformReleases: () => pending.promise,
+    markPlatformReleaseSeen: async () => { throw Object.assign(new Error("Forbidden"), { status: 403 }); },
+  } });
+  try {
+    const first = planning.loadPlatformReleases();
+    await planning.markPlatformReleaseSeen(platformReleaseSeed[0].version);
+    pending.resolve(platformReleaseSeed);
+    expect(await first).toBe(false);
+    expect(planning.platformReleases()).toEqual({ releases: [], readStatus: "forbidden" });
+  } finally { internal.dispose(); }
+});
+
+test("dismissing a regular notification keeps the current release list", async () => {
+  const { platformReleaseSeed } = await import("@/features/platform-releases/model/platform-release-seed");
+  let reads = 0;
+  const { planning, internal } = createPlanningState({ userId: "header-user", initialData: notificationData, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPlatformReleases: async () => { reads++; return [{ ...platformReleaseSeed[0], notificationId: 99 }]; },
+    updateNotification: async () => ({ action: "dismiss", status: "dismissed" }),
+  } });
+  vi.useFakeTimers();
+  try {
+    await planning.loadPlatformReleases();
+    await planning.updateNotificationStatus(1, "dismiss");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(planning.platformReleases().readStatus).toBe("current");
+    expect(reads).toBe(1);
+    await planning.updateNotificationStatus(99, "dismiss");
+    expect(planning.platformReleases().readStatus).toBe("stale");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reads).toBe(2);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test("checking a lost ordinary dismissal does not refetch the independent release list", async () => {
+  const { planning, internal } = createPlanningState({ userId: "header-user", initialData: notificationData, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPlatformReleases: async () => { reads++; return []; },
+    updateNotification: async () => { throw new Error("Response lost"); },
+  } });
+  let reads = 0;
+  try {
+    await planning.loadPlatformReleases();
+    await planning.updateNotificationStatus(1, "dismiss");
+    expect(await planning.checkNotificationStatus(1)).toBe(true);
+    expect(reads).toBe(1);
+  } finally { internal.dispose(); }
+});
+
+test("a stale release acknowledgement refreshes once on visibility restoration", async () => {
+  let reads = 0;
+  const { planning, internal } = createPlanningState({ userId: "header-user", initialData: notificationData, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPlatformReleases: async () => { reads++; return []; },
+    markPlatformReleaseSeen: async () => undefined,
+  } });
+  try {
+    await planning.loadPlatformReleases();
+    planning.setNotificationHeaderActive(false);
+    await planning.markPlatformReleaseSeen("v1.0.0");
+    expect(reads).toBe(1);
+    planning.setNotificationHeaderActive(true);
+    await planning.checkNotificationSource({ preview: false, inbox: false });
+    expect(planning.platformReleases().readStatus).toBe("current");
+    expect(reads).toBe(2);
+  } finally { internal.dispose(); }
+});
+
+test.each(["detail", "notification"] as const)("a %s first view keeps the linked release, preview and inbox consistent", async origin => {
+  const { platformReleaseSeed } = await import("@/features/platform-releases/model/platform-release-seed");
+  const release = { ...platformReleaseSeed[0], notificationId: 5, seenAt: null };
+  const entry = { ...notification, id: release.notificationId, entityType: "platform_release", entityId: release.version };
+  const reply = deferred<{ action: "seen"; status: "pending" }>();
+  const seen = vi.fn(async () => undefined);
+  const patch = vi.fn(() => reply.promise);
+  const read = vi.fn(async () => [release]);
+  const { planning, internal } = createPlanningState({
+    userId: "header-user", initialData: { ...notificationData, notificationEvents: [notification, entry] },
+    initialHeaderData: { ...notificationHeader, notifications: readyHeaderSlot({ unreadCount: 2, items: [notification, entry] }) },
+    adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+      readPlatformReleases: read, markPlatformReleaseSeen: seen, updateNotification: patch },
+  });
+  vi.useFakeTimers();
+  try {
+    await planning.loadPlatformReleases();
+    if (origin === "detail") {
+      await planning.markPlatformReleaseSeen(release.version);
+      expect(seen).toHaveBeenCalledTimes(1);
+      expect(patch).not.toHaveBeenCalled();
+    } else {
+      const open = planning.updateNotificationStatus(entry.id, "seen");
+      const automatic = planning.markPlatformReleaseSeen(release.version);
+      reply.resolve({ action: "seen", status: "pending" });
+      await Promise.all([open, automatic]);
+      await planning.markPlatformReleaseSeen(release.version);
+      expect(patch).toHaveBeenCalledTimes(1);
+      expect(seen).not.toHaveBeenCalled();
+    }
+    expect(planning.header().data.notifications.data.items.map(event => event.id)).toEqual([notification.id]);
+    expect(planning.notifications().events[1].seenAt).toBeTruthy();
+    expect(planning.platformReleases().releases[0].seenAt).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally { internal.dispose(); vi.useRealTimers(); }
 });

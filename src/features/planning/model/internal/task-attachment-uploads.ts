@@ -80,6 +80,9 @@ export function createTaskAttachmentUploads(options: {
   views: (taskId: string) => current(taskId) ? [...operations.values()].filter(operation => operation.view.taskId === taskId).map(operation => structuredClone(operation.view)) : [],
   checkTask(taskId: string) { const operation = [...operations.values()].find(operation => operation.view.taskId === taskId && pending(operation.view)); return operation ? check(operation.view.id) : Promise.resolve({ outcome: "not-pending" as const, readStatus: "not-needed" as const }); },
   acceptRead,
+  expireRead(taskId: string, through: number) {
+   for (const [id, receipt] of receipts) if (receipt.taskId === taskId && receipt.stamp <= through) receipts.set(id, { taskId, row: null, stamp: through });
+  },
   acceptTaskRead(taskId: string, started: number, accepted: boolean, revision?: string) { if (accepted && revision) for (const operation of operations.values()) if (operation.view.taskId === taskId && operation.after < started && operation.view.phase !== "uploading") operation.view = { ...operation.view, taskReadStatus: "current" }; },
   projectConfirmed(data: PlanningShellState): PlanningShellState { return { ...data, taskActivity: [...data.taskActivity.filter(row => !attachmentActivity(row)), ...[...receipts.values()].filter(receipt => receipt.row && !denied.has(receipt.taskId)).map(receipt => receipt.row!)] }; },
   protect(data: PlanningShellState): PlanningShellState { return { ...data, tasks: data.tasks.map(task => [...operations.values()].some(operation => operation.view.taskId === task.id && ["uploaded", "unconfirmed"].includes(operation.view.phase) && operation.view.taskReadStatus !== "current") ? { ...task, updatedAt: undefined } : task) }; },

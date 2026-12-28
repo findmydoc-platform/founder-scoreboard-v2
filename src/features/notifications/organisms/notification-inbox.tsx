@@ -16,6 +16,7 @@ import { UiBadge, UiEmptyState } from "@/shared/atoms/ui-primitives";
 export function NotificationInbox({
   notifications,
   feedback,
+  operations = [],
   count,
   open,
   onToggle,
@@ -26,6 +27,7 @@ export function NotificationInbox({
   onRetryPreview,
 }: {
   feedback?: ReactNode;
+  operations?: readonly import("@/features/planning/model/planning-notifications-state").NotificationOperationView[];
   notifications: HeaderDataSlot<HeaderNotificationsData>;
   count?: HeaderDataSlot<number | null>;
   open: boolean;
@@ -45,7 +47,19 @@ export function NotificationInbox({
   const countStale = countSlot.freshness === "stale";
   const items = notifications.data.items.filter(event => isVisibleNotification(event.type, event.entityType));
   const previewError = notifications.error || (notifications.state === "error" ? "Benachrichtigungen konnten nicht geladen werden." : null);
-  const loading = (open && notifications.state === "idle") || notifications.state === "loading";
+  const loading = open && (notifications.state === "idle" || notifications.state === "loading");
+  const emptyPreview = !items.length && !previewError && !operations.some(operation => operation.eventId && operation.phase === "unconfirmed");
+  const checkingPreview = emptyPreview && !loading && notifications.freshness === "stale";
+
+  function dismiss(id: number) {
+    // Reserve the actual final row, including wrapped text, until this dialog closes.
+    const dialog = dialogRef.current;
+    if (items.length === 1 && dialog) {
+      const row = dialog.querySelector("article");
+      if (row) dialog.style.setProperty("--preview-row-height", `${row.getBoundingClientRect().height}px`);
+    }
+    onDismiss?.(id);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -89,7 +103,7 @@ export function NotificationInbox({
               <h2 className="text-sm font-semibold text-slate-950">Hinweise</h2>
               {countSlot.state === "idle" || countSlot.state === "loading" || (countSlot.state === "ready" && countStale) ? (
                 <span aria-live="polite" className="inline-flex text-slate-600">
-                  <LoaderCircle size={14} aria-hidden="true" className="motion-safe:animate-spin" />
+                  {!checkingPreview && <LoaderCircle size={14} aria-hidden="true" className="motion-safe:animate-spin" />}
                   <span className="sr-only">{countStale ? "Stand wird geprüft" : "Ungelesene Anzahl wird geladen."}</span>
                 </span>
               ) : countSlot.state === "error" && onRetryCount ? (
@@ -126,13 +140,18 @@ export function NotificationInbox({
             {previewError && (
               <div className="grid gap-1 p-2 text-xs text-slate-600">
                 <span role="alert">{previewError}</span>
-                {onRetryPreview && <button type="button" onClick={onRetryPreview} className="min-h-11 text-left font-semibold text-blue-700">Benachrichtigungen erneut laden</button>}
+                {onRetryPreview && <button type="button" onClick={() => { closeRef.current?.focus({ preventScroll: true }); onRetryPreview(); }} className="min-h-11 text-left font-semibold text-blue-700">Benachrichtigungen erneut laden</button>}
               </div>
             )}
-            {!items.length && !previewError && (loading
+            {emptyPreview && (loading
               ? <NotificationListSkeleton preview />
-              : <UiEmptyState className="px-4 py-8">Keine neuen Hinweise.</UiEmptyState>)}
+              : <UiEmptyState role="status" className="min-h-[var(--preview-row-height,5.5rem)] px-4">
+                {checkingPreview
+                  ? <><LoaderCircle size={18} aria-hidden="true" className="motion-safe:animate-spin" /><span className="sr-only">Vorschau wird aktualisiert.</span></>
+                  : "Keine neuen Hinweise."}
+              </UiEmptyState>)}
             {items.map((event) => {
+              const rejection = operations.find(operation => operation.eventId === event.id && operation.phase === "rejected");
               const content = (
                 <>
                   <UiBadge tone={notificationBadgeTone(event.type)} size="xs" className="text-[11px]">
@@ -158,8 +177,9 @@ export function NotificationInbox({
                     >
                       {content}
                     </Link>
-                    {onDismiss && <NotificationDismissButton preview focusFallback={closeRef} onDismiss={() => onDismiss(event.id)} />}
+                    {onDismiss && <NotificationDismissButton preview focusFallback={closeRef} onDismiss={() => dismiss(event.id)} />}
                   </div>
+                  {rejection && <p role="status" className="mt-1 text-sm text-amber-900">{rejection.error}</p>}
                 </article>
               );
             })}

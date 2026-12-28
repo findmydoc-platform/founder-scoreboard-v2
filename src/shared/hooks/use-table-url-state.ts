@@ -109,19 +109,38 @@ export function useTableUrlState<State extends object>({
   const replaceTimerRef = useRef<number | null>(null);
 
   const initialUrlState = useRef({ params: serializedParams, retained: Boolean(initialState) });
+  const restore = useCallback((next: State) => {
+    const same = (Object.keys(schema) as Array<keyof State>).every(key => valuesEqual(schema[key], stateRef.current[key], next[key]));
+    if (same) return;
+    stateRef.current = next;
+    setState(next);
+  }, [schema]);
   useEffect(() => {
     if (initialUrlState.current.retained && initialUrlState.current.params === serializedParams) return;
     initialUrlState.current.retained = false;
+    const before = stateRef.current;
     const timeout = window.setTimeout(() => {
-      stateRef.current = urlState;
-      setState(urlState);
+      if (before === stateRef.current && replaceTimerRef.current === null) restore(urlState);
     }, 0);
     return () => window.clearTimeout(timeout);
-  }, [urlState, serializedParams]);
+  }, [urlState, serializedParams, restore]);
 
-  useEffect(() => () => {
-    if (replaceTimerRef.current !== null) window.clearTimeout(replaceTimerRef.current);
-  }, []);
+  useEffect(() => {
+    const cancelReplace = () => {
+      if (replaceTimerRef.current !== null) window.clearTimeout(replaceTimerRef.current);
+      replaceTimerRef.current = null;
+    };
+    const navigateHistory = () => {
+      cancelReplace();
+      initialUrlState.current.retained = false;
+      restore(readTableUrlState(namespace, schema, new URLSearchParams(window.location.search)));
+    };
+    window.addEventListener("popstate", navigateHistory);
+    return () => {
+      cancelReplace();
+      window.removeEventListener("popstate", navigateHistory);
+    };
+  }, [namespace, pathname, restore, schema]);
 
   const commit = useCallback((nextState: State, history: TableUrlHistoryMode) => {
     const apply = () => {

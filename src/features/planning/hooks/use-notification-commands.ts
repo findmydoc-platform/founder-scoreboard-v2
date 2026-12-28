@@ -3,11 +3,10 @@
 import { useRouter } from "next/navigation";
 import type { AppWorkspace } from "@/features/planning/organisms/app-sidebar";
 import { workspacePath } from "@/features/planning/model/workspace-routes";
-import { navigateAfterNotificationStatusUpdate } from "@/features/notifications/model/notification-navigation";
+import { useNotificationNavigation } from "@/features/notifications/hooks/use-notification-navigation";
 import { notificationTarget } from "@/features/notifications/model/notification-target";
 import type { PlanningCommandContext } from "@/features/planning/hooks/planning-command-context";
 import type { HeaderNotification } from "@/lib/types";
-import { type NotificationUserAction } from "@/lib/notification-lifecycle";
 
 type UseNotificationCommandsOptions = PlanningCommandContext & {
   openTaskPanel: (taskId: string) => void;
@@ -21,53 +20,28 @@ export function useNotificationCommands({
   planningState,
   data,
   openTaskPanel,
-  setSaveError,
   setWorkspace,
   workspace,
 }: UseNotificationCommandsOptions) {
   const router = useRouter();
 
-  const updateNotificationStatus = (eventId: number, action: NotificationUserAction): Promise<void> => {
-    return planningState.updateNotificationStatus(eventId, action).then(result => {
-      if (!result.ok && result.error) setSaveError(result.error);
-    });
-  };
+  const navigateAfterSeen = useNotificationNavigation(planningState);
 
   const openNotification = (event: HeaderNotification) => {
     const target = notificationTarget(event);
-    if (event.targetPath) {
-      void navigateAfterNotificationStatusUpdate(
-        () => updateNotificationStatus(event.id, "seen"),
-        () => router.push(target.href),
-      );
-      return;
-    }
-    if (target.taskId) {
-      const task = data.tasks.find((item) => item.id === event.entityId);
-      if (!task || !taskOverlayWorkspaces.has(workspace)) {
-        void navigateAfterNotificationStatusUpdate(
-          () => updateNotificationStatus(event.id, "seen"),
-          () => router.push(target.href),
-        );
-        return;
+    void navigateAfterSeen(event.id, () => {
+      if (!event.targetPath && target.taskId && taskOverlayWorkspaces.has(workspace) && data.tasks.some(task => task.id === target.taskId)) {
+        openTaskPanel(target.taskId);
+      } else if (!event.targetPath && !target.taskId && target.href === workspacePath(target.workspace)) {
+        setWorkspace(target.workspace);
+      } else {
+        router.push(target.href);
       }
-      void updateNotificationStatus(event.id, "seen");
-      openTaskPanel(task.id);
-    } else {
-      if (target.href !== workspacePath(target.workspace)) {
-        void navigateAfterNotificationStatusUpdate(
-          () => updateNotificationStatus(event.id, "seen"),
-          () => router.push(target.href),
-        );
-        return;
-      }
-      void updateNotificationStatus(event.id, "seen");
-      setWorkspace(target.workspace);
-    }
+    });
   };
 
   const dismissNotification = (eventId: number) => {
-    void updateNotificationStatus(eventId, "dismiss");
+    void planningState.updateNotificationStatus(eventId, "dismiss");
   };
 
   return {

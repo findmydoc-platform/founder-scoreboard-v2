@@ -52,7 +52,8 @@ export function useTaskCollaborationCommands({
       return;
     }
     void planningState.importTaskGitHubComments(task, { automatic: options.silent }).then(result => {
-      if (!options.silent && !result.ok && result.kind !== "ended") setSaveError(result.error);
+      // The task's import notice already owns errors from dispatched requests.
+      if (!options.silent && !result.ok && result.kind === "blocked") setSaveError(result.error);
     });
   }, [planningState, setSaveError, source]);
 

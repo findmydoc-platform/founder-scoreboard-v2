@@ -206,3 +206,29 @@ test("relationship source scopes cannot coalesce or reuse each other's candidate
     expect(planning.candidates(b).query.sourceId).toBe("second-source");
   } finally { internal.dispose(); }
 });
+
+test.each([" Säulen ", "weitere"] as const)("a late denial for a released search cannot invalidate its replacement %s", async text => {
+  const prior = deferred<void>();
+  let first = true;
+  const { planning, internal } = createPlanningState({ userId: "candidate-user", initialData: emptyPlanningShellState, initialCurrentProfile: actor, adapter: {
+    saveTask: async () => ({ task }), readWorkspace: async () => null,
+    readCandidates: async () => {
+      if (!first) return receipt();
+      first = false;
+      await prior.promise;
+      throw Object.assign(new Error("Forbidden"), { status: 403 });
+    },
+  } });
+  try {
+    const consumer = new AbortController();
+    const released = planning.loadCandidates(query, { immediate: true, signal: consumer.signal });
+    consumer.abort();
+    expect((await released).ok).toBe(false);
+    const next = { ...query, query: text };
+    expect((await planning.loadCandidates(next, { immediate: true })).ok).toBe(true);
+    prior.resolve();
+    await prior.promise;
+    await Promise.resolve();
+    expect(planning.candidates(next)).toMatchObject({ readStatus: "current", items: [item] });
+  } finally { internal.dispose(); }
+});

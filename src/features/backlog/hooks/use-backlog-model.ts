@@ -46,6 +46,7 @@ export function useBacklogModel(planningState: PlanningState, filters: BacklogTa
   const [pageRequest, setPageRequest] = useState<{ key: string; status: "loading" | "unavailable" | "idle" } | null>(null);
   const pageController = useRef<AbortController | null>(null);
   const queryKey = JSON.stringify(query);
+  if (pageRequest && pageRequest.key !== queryKey) setPageRequest(null);
   const pageStatus = pageRequest?.key === queryKey ? pageRequest.status : "idle";
   const loadMore = useCallback(() => {
     const selection = planningState.backlog().model.selection;
@@ -91,15 +92,16 @@ export function useBacklogModel(planningState: PlanningState, filters: BacklogTa
     clearTimeout(pending.current?.timer);
     controlsController.current?.abort();
   }, [planningState]);
+  const reload = useCallback(() => { if (query) request(query, false); }, [query, request]);
   useEffect(() => {
     if (!query || shared.readStatus !== "stale") return;
-    const timer = setTimeout(() => { void planningState.refreshWorkspace("backlog"); }, 500);
+    const timer = setTimeout(reload, 500);
     return () => clearTimeout(timer);
-  }, [planningState, query, shared.readStatus, shared.invalidationEpoch]);
+  }, [reload, query, shared.readStatus, shared.invalidationEpoch]);
   const commitSearch = useCallback((value: string) => {
     if (!query) return;
     const next = normalizeBacklogSelection({ ...query, filters: { ...query.filters, query: value } });
     if (next) request(next, false);
   }, [query, request]);
-  return { ...shared, orphanGroups: filters.level === "epic" ? { orphanInitiatives, orphanDeliverables } : undefined, commitSearch, loadMore, pageStatus, reload: () => { void planningState.refreshWorkspace("backlog"); }, loadControls };
+  return { ...shared, orphanGroups: filters.level === "epic" ? { orphanInitiatives, orphanDeliverables } : undefined, commitSearch, loadMore, pageStatus, reload, loadControls };
 }

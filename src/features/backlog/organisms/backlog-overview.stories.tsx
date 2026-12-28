@@ -42,6 +42,10 @@ function Fixture({ scenario = "success" }: { scenario?: string }) {
          const scope = JSON.parse(path.searchParams.get("scope") || "null");
          if (scope?.view === "backlog" && ++reads > 1) {
            return new Promise<BrowserApiJsonResult<T>>(resolve => {
+             if (scenario === "level-change") {
+               completeRead = () => resolve({ response: new Response(null, { status: 503 }), body: { error: "Unavailable" } as T });
+               return;
+             }
              completeRead = () => resolve(current.response(url) as BrowserApiJsonResult<T>);
            });
          }
@@ -68,6 +72,25 @@ const meta = { title: "Planning/Backlog/CoordinatedOrdering", component: Fixture
 async function openBetaRankMenu(canvasElement: HTMLElement) {
  const canvas = within(canvasElement); await canvas.findByText("Deliverable-Rangfolge"); await userEvent.click(canvas.getByText("Deliverable-Rangfolge")); await userEvent.click(canvas.getAllByRole("button", { name: "Backlog-Aktionen für Deliverable Beta" })[0]); return canvas;
 }
+export const PendingLevelNeverPromotesParentContextToResults: Story = {
+  args: { scenario: "level-change" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText("Deliverable-Rangfolge");
+    await userEvent.click(canvas.getByRole("combobox", { name: "Planungsebene im Backlog" }));
+    await userEvent.click(await within(document.body).findByRole("option", { name: /^Initiativen/ }));
+    await expect(await canvas.findByText("Backlog wird geladen.")).toBeVisible();
+    const expectNoResultsYet = async () => {
+      await expect(canvas.queryByRole("link", { name: "Approved Initiative" })).not.toBeInTheDocument();
+      await expect(canvas.queryByText("Noch keine Initiativen vorhanden.")).not.toBeInTheDocument();
+    };
+    await expectNoResultsYet();
+    controls.get("level-change")!.completeRead();
+    await expect(await canvas.findByRole("button", { name: "Backlog erneut laden" })).toBeVisible();
+    await expectNoResultsYet();
+  },
+};
+
 export const PendingRankSurvivesNavigationAndAcceptsActualRows: Story = { args: { scenario: "order-delayed" }, play: async ({ canvasElement }) => {
  const canvas = await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getByText("Detail Beta order: 20")).toBeVisible(); await expect(canvas.getByText("Rangfolge wird gespeichert …")).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); controls.get("order-delayed")!.completeMove(); await waitFor(() => expect(canvas.getByText("Detail Alpha order: 20")).toBeVisible()); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); await expect(canvas.queryByText("Rangfolge wird gespeichert …")).not.toBeInTheDocument(); expect(controls.get("order-delayed")!.writes()).toBe(1);
 } };

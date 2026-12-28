@@ -7,6 +7,7 @@ export function usePlanningWorkspace(initialWorkspace: AppWorkspace = "planning"
   const pathname = usePathname();
   const router = useRouter();
   const navigateHref = useCallback((href: string) => {
+    planningState?.cancelNotificationNavigation();
     if (pathname === href) return;
     const nextWorkspace = workspaceRoutes.find(route => route.href === href)?.id;
     if (nextWorkspace) planningState?.prepareWorkspaceHydration(nextWorkspace);

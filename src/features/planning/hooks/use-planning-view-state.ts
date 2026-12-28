@@ -38,6 +38,7 @@ export function usePlanningViewState({
   const [localSelectedTaskId, setLocalSelectedTaskId] = useState<string | null>(null);
   const selectedTaskId = workspace === "planning" ? planningState.planningInteraction().selectedTaskId : localSelectedTaskId;
   const setSelectedTaskId = useCallback((taskId: string | null) => {
+    if (taskId) planningState.cancelNotificationNavigation();
     if (workspace === "planning") planningState.rememberPlanningInteraction({ selectedTaskId: taskId });
     else setLocalSelectedTaskId(taskId);
   }, [planningState, workspace]);

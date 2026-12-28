@@ -226,7 +226,7 @@ export function PlatformReleaseDetail({ release, referenceState, onRetryReferenc
 
   useEffect(() => {
     if (release.seenAt || !release.notificationId) return;
-    void planningState?.markPlatformReleaseSeen(release.version);
+    void planningState?.markPlatformReleaseSeen(release.version, release.notificationId);
   }, [planningState, release.notificationId, release.seenAt, release.version]);
 
   return (

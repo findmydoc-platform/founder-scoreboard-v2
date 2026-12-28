@@ -443,3 +443,56 @@ export const UnavailablePublicationDoesNotClaimZeroPlannedPeople: Story = {
     await expect(canvas.queryByText("Niemand eingeplant.")).not.toBeInTheDocument();
   },
 };
+
+const calendarRead = fn();
+let confirmCalendarRetry: () => void;
+function countedCalendarClient(denyFirst = false): BrowserApiClient {
+  calendarRead.mockClear();
+  const client = publicationCountClient("complete");
+  return { requestJson: async (...args: Parameters<BrowserApiClient["requestJson"]>) => {
+    calendarRead();
+    if (denyFirst && calendarRead.mock.calls.length === 1) {
+      return { response: new Response(null, { status: 403 }), body: { error: "Kalenderzugriff entzogen." } };
+    }
+    if (denyFirst && calendarRead.mock.calls.length === 2) await new Promise<void>(resolve => { confirmCalendarRetry = resolve; });
+    return client.requestJson(...args);
+  } } as unknown as BrowserApiClient;
+}
+
+async function openWorkweek(canvas: ReturnType<typeof within>) {
+  await userEvent.click(canvas.getByRole("button", { name: "Kalender öffnen" }));
+  await userEvent.click(canvas.getByRole("tab", { name: "Arbeitswoche" }));
+}
+
+export const CalendarRetriesDeniedReadsOnlyWhenReopened: Story = {
+  render: () => <HookDialog apiClient={countedCalendarClient(true)} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openWorkweek(canvas);
+    await canvas.findAllByText("Kein Zugriff auf veröffentlichte Arbeitszeiten.");
+    await userEvent.keyboard("{Escape}");
+    await expect(calendarRead).toHaveBeenCalledTimes(1);
+    await openWorkweek(canvas);
+    await waitFor(() => expect(calendarRead).toHaveBeenCalledTimes(2));
+    await expect(await canvas.findByText("Team-Arbeitswoche wird geladen.")).toBeVisible();
+    await expect(canvas.queryByText("Noch nicht veröffentlicht")).not.toBeInTheDocument();
+    confirmCalendarRetry();
+    await canvas.findAllByText("09:00–17:00");
+    await expect(calendarRead).toHaveBeenCalledTimes(2);
+  },
+};
+
+export const CalendarReusesFreshHoursUntilInvalidated: Story = {
+  render: () => <HookDialog apiClient={countedCalendarClient()} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openWorkweek(canvas);
+    await canvas.findAllByText("09:00–17:00");
+    await userEvent.keyboard("{Escape}");
+    await openWorkweek(canvas);
+    await canvas.findAllByText("09:00–17:00");
+    await expect(calendarRead).toHaveBeenCalledTimes(1);
+    invalidateFixturePublication();
+    await waitFor(() => expect(calendarRead).toHaveBeenCalledTimes(2));
+  },
+};

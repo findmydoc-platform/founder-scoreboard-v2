@@ -18,8 +18,10 @@ test("notification navigation waits for status persistence to finish", async () 
       lifecycle.push("persistence-started");
       await persistenceFinished;
       lifecycle.push("persistence-finished");
+      return { ok: true, phase: "saved" };
     },
     () => lifecycle.push("navigation-started"),
+    () => true,
   );
 
   assert.deepEqual(lifecycle, ["persistence-started"]);
@@ -34,6 +36,33 @@ test("notification navigation waits for status persistence to finish", async () 
   ]);
 });
 
+
+test.each(["rejected", "unconfirmed", "session-ended"])("a %s notification cannot navigate", async phase => {
+  const destinations = [];
+  await navigateAfterNotificationStatusUpdate(
+    async () => ({ ok: false, phase }),
+    () => destinations.push("/tasks/a"),
+    () => true,
+  );
+  assert.deepEqual(destinations, []);
+});
+
+test("a previous notification cannot redirect after a later choice wins", async () => {
+  const destinations = [];
+  let finish;
+  const earlier = new Promise(resolve => { finish = resolve; });
+  let current = "a";
+  const first = navigateAfterNotificationStatusUpdate(() => earlier, () => destinations.push("/tasks/a"), () => current === "a");
+  current = "b";
+  await navigateAfterNotificationStatusUpdate(
+    async () => ({ ok: true, phase: "saved" }),
+    () => destinations.push("/tasks/b"),
+    () => current === "b",
+  );
+  finish({ ok: true, phase: "saved" });
+  await first;
+  assert.deepEqual(destinations, ["/tasks/b"]);
+});
 
 test("notification links keep ordinary events and current initiatives reachable while stale links stay in the inbox", async () => {
   const { notificationTarget } = await importTestModule("src/features/notifications/model/notification-target.ts");

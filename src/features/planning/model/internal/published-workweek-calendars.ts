@@ -60,13 +60,13 @@ export function createPublishedWorkweekCalendars(options: {
     for (const [date, day] of perDay) dayValues[date] = rowsFor(day.members.keys()).filter(row => overlaps(row, date));
     const hasSnapshot = active && !range.denied && (range.loaded || retainedRanges.length > 0);
     const snapshot = hasSnapshot && current ? structuredClone({ currentWorkweeks: rowsFor(current.ids), calendarWorkweeks: rowsFor(Object.values(dayValues).flat().map(row => row.id)), calendarByDay: dayValues, upcomingWorkweeks: rowsFor(current.upcoming).sort((left, right) => left.effectiveFrom.localeCompare(right.effectiveFrom)), publishedOwnerIds: current.owners, referenceDate: current.referenceDate, hasCalendarRange: range.hasCalendarRange, nextActivationAt: current.nextActivationAt }) : null;
-    const value: WorkweekCalendarView = { scope: { ...scope }, readStatus: !active ? "not-loaded" : range.denied ? "forbidden" : range.status === "current" && !cacheFresh ? "stale" : range.status, coverage: active && !range.denied ? range.coverage : "none", freshness: cacheFresh && range.status === "current" ? "current" : "stale", cacheFresh, invalidation, acceptedRead: range.acceptedRead, error: active ? range.error : "", snapshot };
+    const value: WorkweekCalendarView = { scope: { ...scope }, readStatus: !active ? "not-loaded" : range.denied && range.status !== "loading" ? "forbidden" : range.status === "current" && !cacheFresh ? "stale" : range.status, coverage: active && !range.denied ? range.coverage : "none", freshness: cacheFresh && range.status === "current" ? "current" : "stale", cacheFresh, invalidation, acceptedRead: range.acceptedRead, error: active ? range.error : "", snapshot };
     freezeView(value);
     views.set(keyFor(scope), { fresh: cacheFresh, value });
     return value;
   }
   function withhold() {
-    authority++; invalidation++; requests.clear(); entities.clear(); current = undefined;
+    authority++; requests.clear(); entities.clear(); current = undefined;
     for (const range of ranges.values()) { range.days.forEach(day => { day.members.clear(); day.completeAt = 0; }); range.coverage = "none"; range.loaded = false; range.denied = true; range.status = "forbidden"; range.error = "Kein Zugriff auf veröffentlichte Arbeitszeiten."; range.invalidated = true; }
     changed();
   }
@@ -128,7 +128,7 @@ export function createPublishedWorkweekCalendars(options: {
   return {
     publicState: { workweekCalendar: view, loadWorkweekCalendar: load },
     invalidatePublishedWorkweeks() { if (!options.active()) return; authority++; invalidation++; requests.clear(); for (const range of ranges.values()) { range.invalidated = true; if (range.loaded && !range.denied) range.status = "stale"; } changed(); },
-    invalidateAuthority: withhold,
+    invalidateAuthority() { invalidation++; withhold(); },
     clear() { authority++; invalidation++; requests.clear(); entities.clear(); ranges.clear(); views.clear(); current = undefined; },
   };
 }

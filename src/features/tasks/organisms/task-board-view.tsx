@@ -7,7 +7,7 @@ import { groupDirectChildrenByParent } from "@/features/tasks/model/task-card-pr
 import { DELIVERY_STATUSES } from "@/lib/status";
 import type { Profile, Task, TaskBlocker, TaskRelation, TaskStatus } from "@/lib/types";
 
-type ColumnLoading = import("@/features/planning/model/planning-board-query").PlanningBoardColumn & { readStatus: import("@/features/planning/model/planning-state").PlanningReadStatus; onLoadMore(): void; onRefresh(): void };
+type ColumnLoading = import("@/features/planning/model/planning-board-query").PlanningBoardColumn & { disabled?: boolean; readStatus: import("@/features/planning/model/planning-state").PlanningReadStatus; onLoadMore(): void; onRefresh(): void };
 
 type TaskBoardViewProps = {
   pendingSummaryIds?: ReadonlySet<string>;
@@ -101,8 +101,9 @@ export function TaskBoardView({
         const loading = history?.readStatus === "loading";
         const stale = history?.readStatus === "stale";
         const failed = history?.readStatus === "unavailable";
+        const retainingCards = history?.availability === "not-loaded" && tasks.length > 0;
         const canRequestPage = Boolean(history?.continuation || stale || failed);
-        const showReadStatus = history && (canRequestPage || loading || history.loaded !== history.total);
+        const showReadStatus = history && (canRequestPage || !retainingCards && (loading || history.loaded !== history.total));
         const total = history ? history.total : tasks.length;
         const isEmpty = total === 0;
         const isDropTarget = dragOverStatus === status;
@@ -187,11 +188,14 @@ export function TaskBoardView({
                 </div>
               )}
               {history ? <div className={showReadStatus ? "grid gap-2" : "contents"}>
-                <p role="status" aria-live="polite" className={showReadStatus && (!loading || tasks.length > 0) ? "text-center text-xs text-slate-500" : "sr-only"}>{history.total === null ? loading ? `${status} wird geladen …` : "Anzahl unbekannt" : `${history.loaded} von ${history.total} geladen`}</p>
-                {failed ? <p role="alert" className="text-xs text-slate-600">Weitere Karten konnten nicht geladen werden.</p> : null}
+                <p role="status" aria-live="polite" className={showReadStatus && !retainingCards && (!loading || tasks.length > 0) ? "text-center text-xs text-slate-500" : "sr-only"}>
+                  {retainingCards ? loading ? `${status} wird aktualisiert.` : "Bisherige Karten bleiben sichtbar."
+                    : history.total === null ? loading ? `${status} wird geladen …` : "Anzahl unbekannt" : `${history.loaded} von ${history.total} geladen`}
+                </p>
+                {failed ? <p role="alert" className="text-xs text-slate-600">{retainingCards ? "Karten konnten nicht aktualisiert werden." : "Weitere Karten konnten nicht geladen werden."}</p> : null}
                 {stale ? <p role="status" className="text-xs text-slate-600">Die Ergebnisliste hat sich geändert. Der angezeigte Stand ist veraltet.</p> : null}
-                {canRequestPage ? <button ref={keepPageFocus} type="button" aria-disabled={loading} onClick={() => {
-                  if (loading) return;
+                {canRequestPage ? <button ref={keepPageFocus} type="button" aria-disabled={loading || history.disabled} onClick={() => {
+                  if (loading || history.disabled) return;
                   if (stale) history.onRefresh(); else history.onLoadMore();
                 }} className="min-h-11 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 aria-disabled:opacity-60">
                   {loading ? `${status} wird geladen …` : failed ? completedLabel ? "Erledigte erneut laden" : `${status} erneut laden` : stale ? completedLabel ? "Erledigte aktualisieren" : `${status} aktualisieren` : completedLabel ? "Weitere erledigte laden" : `Weitere Karten in ${status} laden`}
