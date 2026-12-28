@@ -34,7 +34,7 @@ Operational table state uses `useTableUrlState(namespace, schema)`.
 - Invalid schema values are ignored.
 - Unknown parameters are preserved.
 - Search uses delayed `replaceState`; discrete filters, chips, reset, and sort use `pushState`.
-- Browser Back and Forward cancel any pending search URL replacement and restore the visible table. A URL update that echoes the current filters preserves the pending search delay.
+- Browser Back and Forward cancel any pending search URL replacement and restore the visible table. A URL update that echoes the current filters preserves the pending search delay. Loading new filter choices also preserves the pending search. Leaving the page cancels it so the replacement cannot change another route.
 - Open panels, popovers, scroll positions, and row selections are not URL state.
 
 Namespaces belong to their owning views. Retired Sprint and Review parameters do not select a view.

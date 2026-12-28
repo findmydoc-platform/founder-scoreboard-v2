@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
+import { vi } from "vitest";
 import { CustomDatePicker } from "./custom-date-picker";
 
 function DatePickerStory() {
@@ -28,5 +29,22 @@ export const SelectsADate: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Fixtermin" }));
     await userEvent.click(page.getByRole("gridcell", { name: /15\. September 2026/ }));
     await expect(canvas.getByRole("button", { name: "Fixtermin" })).toHaveTextContent("15.09.2026");
+  },
+};
+
+export const TypingATimeBeforeTheFirstFrame: Story = {
+  render: () => <CustomDatePicker aria-label="Beginn" mode="datetime" value="2026-09-12T10:00" onChange={() => {}} />,
+  play: async ({ canvasElement }) => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      await userEvent.click(within(canvasElement).getByRole("button", { name: "Beginn" }));
+      const time = within(document.body).getByRole("textbox", { name: "Uhrzeit" });
+      await userEvent.clear(time);
+      await userEvent.keyboard("12");
+      vi.advanceTimersToNextFrame();
+      await userEvent.keyboard(":30");
+      await expect(time).toHaveFocus();
+      await expect(time).toHaveValue("12:30");
+    } finally { vi.useRealTimers(); }
   },
 };

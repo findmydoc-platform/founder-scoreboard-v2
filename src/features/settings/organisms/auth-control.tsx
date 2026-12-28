@@ -79,6 +79,7 @@ export function AuthControl({
   const modeRead = useRef<Promise<string> | null>(null);
   const [workspaceAccountResult, setWorkspaceAccountResult] = useState<WorkspaceAccount | null>(null);
   const userId = user?.id;
+  if (workspaceAccountResult && workspaceAccountResult.userId !== userId) setWorkspaceAccountResult(null);
   useEffect(() => {
     let active = true;
     modeRead.current ??= fetch("/api/auth/login-mode", { cache: "no-store" })

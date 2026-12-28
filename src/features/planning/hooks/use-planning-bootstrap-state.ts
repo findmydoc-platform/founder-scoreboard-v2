@@ -131,7 +131,7 @@ export function usePlanningBootstrapState({
 
   return {
     ...auth,
-    githubConnectionState:githubConnection.readStatus==="loading"?"checking" as const:githubConnection.state,
+    githubConnectionState:githubConnection.state,
     githubInstallationAvailable:githubConnection.installationAvailable,
     githubUserConnected:githubConnection.userConnected,
     waitingGitHubCommentCount:githubConnection.waitingCommentCount,

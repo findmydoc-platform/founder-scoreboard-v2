@@ -37,11 +37,11 @@ export function GoogleWorkspaceDisconnectDialog({
       aria-modal="true"
       aria-labelledby="google-disconnect-title"
       aria-describedby={previewReady ? "google-disconnect-description" : undefined}
-      className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/40 p-4"
+      className="fixed inset-0 z-[80] grid grid-rows-1 place-items-center bg-slate-950/40 p-4"
     >
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-start gap-3 px-5 py-5">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-700" aria-hidden="true">
+      <div className="flex max-h-full w-full max-w-lg flex-col rounded-xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex min-h-0 items-start gap-3 overflow-y-auto overscroll-contain px-5 py-5">
+          <span className="hidden h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-700 min-[400px]:grid" aria-hidden="true">
             <Unplug size={19} />
           </span>
           <div>
@@ -61,9 +61,9 @@ export function GoogleWorkspaceDisconnectDialog({
             </p></>}
           </div>
         </div>
-        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4">
-          <UiButton variant="secondary" size="lg" onClick={onCancel} disabled={pending}>Abbrechen</UiButton>
-          <UiButton variant="red" size="lg" data-autofocus onClick={onConfirm} disabled={pending || !previewReady || previewPending || !confirmationCurrent}>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4">
+          <UiButton className="max-[400px]:w-full" variant="secondary" size="lg" data-autofocus onClick={onCancel} disabled={pending}>Abbrechen</UiButton>
+          <UiButton className="max-[400px]:w-full" variant="red" size="lg" onClick={onConfirm} disabled={pending || !previewReady || previewPending || !confirmationCurrent}>
             {pending ? "Trennung läuft …" : "Verbindung trennen"}
           </UiButton>
         </div>

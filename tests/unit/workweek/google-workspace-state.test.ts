@@ -86,7 +86,26 @@ test("a status read overlapping completed disconnect cannot restore its older co
   const reading = planning.loadGoogleWorkspace(); await Promise.resolve();
   write.resolve({ status: 200, value: { result: { state: "completed", recovery: null } } }); await writing;
   old.resolve({ status: 200, value: { connection: connected } }); await reading;
-  expect(planning.googleWorkspace()).toMatchObject({ connection: { state: "not_connected" }, operation: { phase: "completed" } });
+  expect(planning.googleWorkspace()).toMatchObject({ connection: { state: "not_connected" }, operation: { phase: "completed" }, readStatus: "current" });
+});
+
+test.each([200, 403])("preview denial does not swallow the result of a concurrent connection check (%s)", async status => {
+  const pending = deferred<{ status: number; value: { connection?: typeof connected; error?: string } }>();
+  let first = true;
+  const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {
+    ...base, readGoogleWorkspace: async () => first ? { status: 200, value: { connection: connected } } : pending.promise,
+    readGoogleDisconnect: async () => ({ status: 403, value: { error: "Kein Zugriff" } }),
+  } });
+  await planning.loadGoogleWorkspace();
+  first = false;
+  const reading = planning.loadGoogleWorkspace();
+  await planning.loadGoogleDisconnectPreview();
+  pending.resolve({ status, value: status === 200 ? { connection: connected } : { error: "Kein Zugriff" } });
+  await reading;
+  expect(planning.googleWorkspace()).toMatchObject({
+    connection: status === 403 ? null : connected, readStatus: status === 403 ? "forbidden" : "current",
+    previewStatus: "forbidden", previewBasis: null, preview: null,
+  });
 });
 
 test.each([200, 409])("missing or session-suppressed disconnect confirmation %s stays unknown", async status => {

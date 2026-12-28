@@ -26,19 +26,21 @@ export function ColumnFilterPopover({
     ignoreOutsideSelector: "[data-custom-control-popover]",
   });
 
+  const ready = open && Boolean(position);
   useEffect(() => {
-    if (!open || !position) return;
+    if (!ready) return;
     const frame = requestAnimationFrame(() => {
+      if (popoverRef.current?.contains(document.activeElement)) return;
       popoverRef.current?.querySelector<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
-      )?.focus();
+      )?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, position, popoverRef]);
+  }, [ready, popoverRef]);
 
   const close = (restoreFocus = false) => {
     setOpen(false);
-    if (restoreFocus) requestAnimationFrame(() => triggerRef.current?.focus());
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
   };
 
   return (

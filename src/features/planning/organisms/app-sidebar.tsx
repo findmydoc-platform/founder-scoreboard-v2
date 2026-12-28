@@ -2,7 +2,8 @@
 
 import { ChevronsLeft, ChevronsRight, Sparkles, X } from "lucide-react";
 import Link from "next/link";
-import { forwardRef, useEffect, useRef, useSyncExternalStore, type MouseEvent } from "react";
+import { forwardRef, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent } from "react";
+import { PlanningStateLifetimeContext } from "../model/internal/planning-state-lifetime-context";
 import { appNavigationSections, appNavItems, appWorkspaceIds, hiddenWorkspaceIds, type AppWorkspace, type VisibleAppWorkspace } from "@/features/planning/model/workspace-routes";
 import { PlatformReleaseSidebarCard } from "@/features/platform-releases/organisms/platform-release-sidebar-card";
 import { AppBrand } from "@/shared/atoms/app-brand";
@@ -36,6 +37,7 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
   onMouseLeave,
   onRequestNavigation,
 }, ref) {
+  const lifetime = useContext(PlanningStateLifetimeContext);
   const desktopSidebarExpanded = useSyncExternalStore(subscribeToDesktopSidebar, desktopSidebarExpandedSnapshot, expandedServerSnapshot);
   const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mobileDialogRef = useModalDialog<HTMLDivElement>({
@@ -97,6 +99,8 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
         onClick={(event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           if (!onRequestNavigation) {
+            // A loading route can be replaced before its page controller mounts.
+            if (!active && item.id !== "platform-releases") lifetime?.prepareNavigation(item.id);
             if (variant === "mobile") onMobileClose?.();
             return;
           }

@@ -2,7 +2,7 @@
 
 import type { User } from "@supabase/supabase-js";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useWorkspaceNavigation } from "@/features/planning/hooks/use-planning-workspace";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { PlatformReleaseReferenceEntry } from "@/features/platform-releases/model/platform-release-model";
@@ -35,14 +35,14 @@ type Props = {
 export function PlatformReleasesShell({ authUser = null, children, currentPlatformRole, initialCurrentProfile = null, initialAdministratorAccess, headerData, calendarProfiles, returnToArchive = false, initialReleaseReferenceEntry }: Props) {
   const owner = usePlanningStateOwner({ initialData: emptyPlanningShellState, initialHeaderData: headerData, initialCurrentProfile, initialAdministratorAccess, initialUserId: authUser?.id || "", initialWorkspace: "decision-log", initialReleaseReferenceEntry });
   const { planningState, data } = owner;
-  const router = useRouter();
+  const navigateWorkspace = useWorkspaceNavigation(planningState);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
-  const { busy: authBusy, reconnectGitHub, signOut, signedOut } = usePlatformReleaseAuth(authUser?.id);
+  const { busy: authBusy, reconnectGitHub, signOut, signOutState } = usePlatformReleaseAuth(authUser?.id);
   const administrator = useAdministratorAccessController({ initialAccess: initialAdministratorAccess, platformRole: initialCurrentProfile?.platformRole || currentPlatformRole });
-  const protectedUnavailable = signedOut || planningState.protectedCache() === null;
+  const protectedUnavailable = signOutState !== "active" || planningState.protectedCache() === null;
   const enabled = Boolean(authUser) && !protectedUnavailable;
   const githubConnection = planningState.githubConnection();
   const queue = projectGitHubSyncQueue(data.tasks, data.taskComments);
@@ -50,7 +50,7 @@ export function PlatformReleasesShell({ authUser = null, children, currentPlatfo
   useEffect(() => {
     if (enabled && !isLocalLoginSimulationEnabled()) void planningState.loadGitHubConnection();
   }, [enabled, planningState]);
-  const navigate = (href: string) => { setMobileOpen(false); router.push(href); };
+  const navigate = (href: string) => { setMobileOpen(false); navigateWorkspace(href); };
   return (
     <PlanningBusinessStateContext.Provider value={planningState}><div className="min-h-screen bg-white text-slate-950">
       {!protectedUnavailable ? <AppSidebar
@@ -59,6 +59,7 @@ export function PlatformReleasesShell({ authUser = null, children, currentPlatfo
         canAccessAdministration={administrator.authority.capabilities.manageAdministratorEligibility}
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
+        onRequestNavigation={navigate}
       /> : null}
       <main className="app-sidebar-main min-w-0">
         <ApplicationHeader
@@ -74,19 +75,23 @@ export function PlatformReleasesShell({ authUser = null, children, currentPlatfo
               canOpenAdministration: administrator.authority.capabilities.manageAdministratorEligibility,
               onActivateAdministrator: () => void administrator.activate(), onEndAdministrator: () => void administrator.end(),
             } : undefined,
-            github: { count: queue.count, failedCount: queue.failedCount, installationAvailable: githubConnection.installationAvailable, connectionState: githubConnection.readStatus === "loading" ? "checking" : githubConnection.state, localMode: isLocalLoginSimulationEnabled(), open: githubOpen, onOpen: () => { setGithubOpen(true); if (enabled && !isLocalLoginSimulationEnabled()) void planningState.loadGitHubConnection(); } },
+            github: { count: queue.count, failedCount: queue.failedCount, installationAvailable: githubConnection.installationAvailable, connectionState: githubConnection.state, localMode: isLocalLoginSimulationEnabled(), open: githubOpen, onOpen: () => setGithubOpen(true) },
           }}
         />
         {enabled && administrator.message ? <p role="status" className="px-6 py-3 text-sm text-red-700">{administrator.message}</p> : null}
-        {protectedUnavailable ? <p role="status" className="p-6">Die Sitzung ist beendet. Der Zugriff auf die Releases ist gesperrt.</p> : children}
+        {protectedUnavailable ? <p role="status" className="p-6">
+          {signOutState === "pending" ? "Abmeldung läuft."
+            : signOutState === "failed" ? "Die Abmeldung konnte nicht bestätigt werden. Lade die Seite neu, um deine Sitzung zu prüfen."
+              : "Die Sitzung ist beendet. Der Zugriff auf die Releases ist gesperrt."}
+        </p> : children}
       </main>
       {enabled ? <TaskGitHubSyncQueue
         open={githubOpen} tasks={data.tasks} comments={data.taskComments} pending={pending}
         githubInstallationAvailable={githubConnection.installationAvailable} githubUserConnected={githubConnection.userConnected}
-        githubConnectionState={githubConnection.readStatus === "loading" ? "checking" : githubConnection.state}
+        githubConnectionState={githubConnection.state}
         waitingGitHubCommentCount={githubConnection.waitingCommentCount} githubReauthFailed={githubConnection.state === "reconnect_required"}
         authBusy={authBusy} localMode={isLocalLoginSimulationEnabled()} notice={error || commands.githubSyncNotice}
-        onClose={() => setGithubOpen(false)} onOpenTask={id => { setGithubOpen(false); navigate(`/tasks/${encodeURIComponent(id)}`); }}
+        onClose={() => setGithubOpen(false)} onOpenTask={id => navigate(`/tasks/${encodeURIComponent(id)}`)}
         onReconnect={reconnectGitHub}
         onSyncLinkedGitHubTasks={commands.syncLinkedGitHubTasks} onSyncTaskToGitHub={commands.syncTaskToGitHub}
         syncOperations={planningState.taskGitHubSyncs()} onCheckSync={id => { void planningState.checkTaskGitHubSync(id); }}

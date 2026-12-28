@@ -92,6 +92,8 @@ export function useModalDialog<T extends HTMLElement = HTMLElement>({
       if (!wasTopModal) return;
       const returnTarget = returnFocusRef.current;
       window.requestAnimationFrame(() => {
+        const focused = document.activeElement;
+        if (focused && focused !== document.body && !dialog?.contains(focused) && !focused.closest("[inert]")) return;
         if (returnTarget?.isConnected && !returnTarget.closest("[inert]")) {
           returnTarget.focus({ preventScroll: true });
           return;

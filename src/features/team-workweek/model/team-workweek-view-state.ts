@@ -8,7 +8,6 @@ export type PublishedTeamWorkweekViewState =
 export function resolvePublishedTeamWorkweekViewState({
   hasLoadedSuccessfully,
   message,
-  pending,
   workweekCount,
 }: {
   hasLoadedSuccessfully: boolean;
@@ -18,6 +17,6 @@ export function resolvePublishedTeamWorkweekViewState({
 }): PublishedTeamWorkweekViewState {
   if (!hasLoadedSuccessfully) return message ? "initial-error" : "loading";
   if (message) return "stale-matrix";
-  if (!pending && workweekCount === 0) return "empty";
+  if (workweekCount === 0) return "empty";
   return "matrix";
 }

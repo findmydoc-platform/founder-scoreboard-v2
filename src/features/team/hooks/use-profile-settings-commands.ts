@@ -6,7 +6,7 @@ import type { Profile } from "@/lib/types";
 
 export function useProfileSettingsCommands({ planningState, setSaveError }: Pick<PlanningCommandContext, "planningState" | "setSaveError">) {
   const saveProfileSettings = async (profile: Profile, patch: Partial<Profile>, editor?: TeamProfileEditor, resave = false) => {
-    setSaveError("");
+    if (!editor) setSaveError("");
     const input: TeamProfilePatch = {
       ...(patch.platformRole !== undefined ? { platformRole: patch.platformRole } : {}),
       ...(patch.orgRole !== undefined ? { orgRole: patch.orgRole } : {}),
@@ -16,7 +16,7 @@ export function useProfileSettingsCommands({ planningState, setSaveError }: Pick
     };
     const result = await (editor ? resave ? editor.resave(input) : editor.save(input) : planningState.saveTeamProfile(profile.id, input));
     if (result.ok) return;
-    setSaveError(result.error);
+    if (!editor) setSaveError(result.error);
     throw new Error(result.error);
   };
   return { saveProfileSettings };

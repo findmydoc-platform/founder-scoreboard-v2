@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ApplicationWorkspaceControls } from "@/features/application-shell/molecules/application-workspace-context";
 import { quickFilters } from "@/features/planning/model/planning-app-model";
 import {
@@ -77,8 +77,10 @@ function ProfileSettingsForm({
   profileUiPreference,
 }: Omit<ProfileSettingsOverviewProps, "currentProfile"> & { currentProfile: Profile; profileUiPreference: NonNullable<PlanningShellState["profileUiPreferences"][number]> | null }) {
   const settings = planningState.profileSettings(currentProfile.id);
-  const confirmationPending = settings.save.phase === "unconfirmed" || settings.save.phase === "saving";
-  const [editor] = useState(() => planningState.beginOwnProfileEdit({ profile: currentProfile, uiPreference: profileUiPreference, notificationPreferences: data.notificationPreferences.filter(item => item.profileId === currentProfile.id) }));
+  const [submitting, setSubmitting] = useState(false);
+  const confirmationPending = submitting || settings.save.phase === "unconfirmed" || settings.save.phase === "saving" || settings.save.checkStatus === "checking";
+  const beginEdit = () => planningState.beginOwnProfileEdit({ profile: currentProfile, uiPreference: profileUiPreference, notificationPreferences: data.notificationPreferences.filter(item => item.profileId === currentProfile.id) });
+  const [editor, setEditor] = useState(beginEdit);
   const editing = editor.view();
   const initialDraft = buildInitialDraft({ currentProfile, data, profileUiPreference });
   const [draft, setDraft] = useState<ProfileSettingsDraft>(() => initialDraft);
@@ -86,6 +88,8 @@ function ProfileSettingsForm({
   const [activeSection, setActiveSection] = useState<ProfileSettingsSectionId>("profile");
   const [advancedBoardOpen, setAdvancedBoardOpen] = useState(false);
   const [message, setMessage] = useState("");
+  const [failure, setFailure] = useState("");
+  const colorChanges = useRef(0);
   const operationalProfile = currentProfile.platformRole === "ceo" || currentProfile.platformRole === "deputy" || currentProfile.platformRole === "founder";
   const visibleSections = profileSettingsSections.filter((section) => {
     if (section.id === "api") return operationalProfile;
@@ -94,6 +98,12 @@ function ProfileSettingsForm({
   const draftSnapshot = serializeDraft(draft);
   const savedSnapshot = serializeDraft(savedDraft);
   const isDirty = draftSnapshot !== savedSnapshot;
+  if (!isDirty && !confirmationPending && settings.save.phase === "saved" && serializeDraft(initialDraft) !== savedSnapshot) {
+    setDraft(initialDraft);
+    setSavedDraft(initialDraft);
+    setEditor(beginEdit);
+    setMessage("");
+  }
   const colorPicker = buildProfileColorPickerModel({
     currentColor: draft.color,
     currentProfileId: currentProfile.id,
@@ -114,16 +124,20 @@ function ProfileSettingsForm({
 
   const updateDraft = <Key extends keyof ProfileSettingsDraft>(key: Key, value: ProfileSettingsDraft[Key]) => {
     setMessage("");
+    setFailure("");
+    if (key === "color") colorChanges.current++;
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
   const updatePlanningFilters = (patch: Partial<PlanningFilterPreferences>) => {
     setMessage("");
+    setFailure("");
     setDraft((current) => ({ ...current, planningFilters: { ...current.planningFilters, ...patch } }));
   };
 
   const updateNotificationEvent = (eventType: string, enabled: boolean) => {
     setMessage("");
+    setFailure("");
     setDraft((current) => ({
       ...current,
       notificationEvents: {
@@ -135,11 +149,14 @@ function ProfileSettingsForm({
 
   const save = async (resave = false) => {
     setMessage("");
+    setFailure("");
+    const submittedColorChange = colorChanges.current;
     const colorPatch = buildProfileColorSavePatch({
       draftColor: draft.color,
       persistedColor: savedDraft.color,
       duplicateMode: colorPicker.duplicateMode,
     });
+    setSubmitting(true);
     try {
       await onSaveOwnProfileSettings({
         profilePatch: {
@@ -154,14 +171,17 @@ function ProfileSettingsForm({
           planningFilters: draft.planningFilters,
         },
       }, editor, resave);
+      setSavedDraft(draft);
+      setMessage(source === "supabase" ? "Gespeichert." : "Lokal gespeichert.");
     } catch (error) {
       if (error instanceof ProfileColorConflictError) {
+        if (submittedColorChange !== colorChanges.current) return;
         setDraft((current) => restoreProfileColorAfterConflict(current, savedDraft.color));
       }
-      return;
+      if (error instanceof Error && editor.view().phase === "rejected") setFailure(error.message);
+    } finally {
+      setSubmitting(false);
     }
-    setSavedDraft(draft);
-    setMessage(source === "supabase" ? "Gespeichert." : "Lokal gespeichert.");
   };
 
   return (
@@ -220,6 +240,7 @@ function ProfileSettingsForm({
         </div>
       </div>
 
+      {failure && <UiNotice role="alert" className="mt-4" tone="warning">{failure}</UiNotice>}
       {settings.save.phase === "conflict" && (
         <div className="mt-4 space-y-2" role="status">
           <UiNotice tone="warning">Das Profil wurde zwischenzeitlich geändert. Deine Eingaben bleiben erhalten. Prüfe den aktuellen Stand vor dem erneuten Speichern.</UiNotice>
@@ -242,7 +263,6 @@ function ProfileSettingsForm({
             {settings.save.phase === "unconfirmed" ? "Speicherung unklar" : isDirty ? "Ungespeicherte Änderungen" : message}
           </div>
           <div className="flex items-center gap-2">
-            {isDirty && message && <UiNotice tone="success" size="compact">{message}</UiNotice>}
             {isDirty && (
               <UiButton onClick={() => { void save(); }} disabled={pending || confirmationPending || editing.phase === "conflict" || settings.readStatus === "forbidden"} variant="primary">
                 Speichern

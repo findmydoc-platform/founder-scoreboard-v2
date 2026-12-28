@@ -11,6 +11,7 @@ type Operation = {
     after: number;
     uncertain: boolean;
     needsTaskRead: boolean;
+    check?: Promise<PlanningTaskSaveCheck>;
     classification?: TaskGitHubSyncClientClassification;
 };
 export function createTaskGitHubSyncState(options: {
@@ -31,7 +32,6 @@ export function createTaskGitHubSyncState(options: {
     now(): number;
 }) {
     const operations = new Map<string, Operation>();
-    const checks = new Map<string, Promise<PlanningTaskSaveCheck>>();
     const authorities = new Map<string, number>();
     let batch: GitHubSyncBatchView = { phase: "idle", taskIds: [], skippedTaskIds: [], commentDelivery: emptyDelivery(), notice: "" };
     let batchPromise: Promise<GitHubSyncBatchView> | null = null;
@@ -65,9 +65,8 @@ export function createTaskGitHubSyncState(options: {
         const operation = operations.get(id);
         if (!operation)
             return Promise.resolve({ outcome: "not-pending", readStatus: "not-needed" });
-        const existing = checks.get(id);
-        if (existing)
-            return existing;
+        if (operation.check)
+            return operation.check;
         const generation = options.generation(), authority = authorities.get(id) || 0;
         operation.view.checking = true;
         options.changed();
@@ -75,6 +74,8 @@ export function createTaskGitHubSyncState(options: {
             const status = await options.refresh(id, operation.after);
             if (!options.active() || generation !== options.generation() || !current(id) || authority !== (authorities.get(id) || 0))
                 return { outcome: "session-ended", readStatus: "not-needed" };
+            if (operations.get(id) !== operation)
+                return { outcome: "not-pending", readStatus: "not-needed" };
             operation.view.checking = false;
             operation.view.taskReadStatus = status;
             operation.view.serverTask = status === "current" || status === "stale" ? structuredClone(options.current().tasks.find(task => task.id === id) || null) : null;
@@ -83,9 +84,8 @@ export function createTaskGitHubSyncState(options: {
                 options.invalidateConnection();
             return { outcome: operation.uncertain || operation.needsTaskRead && status !== "current" ? "unconfirmed" : "not-pending", readStatus: status };
         })();
-        checks.set(id, checking);
-        void checking.finally(() => { if (checks.get(id) === checking)
-            checks.delete(id); });
+        operation.check = checking;
+        void checking.finally(() => { delete operation.check; });
         return checking;
     }
     async function sync(task: Task, command: TaskGitHubSyncCommand = { createIfMissing: false }, inBatch = false, automatic = false): Promise<TaskGitHubSyncView> {
@@ -192,9 +192,15 @@ export function createTaskGitHubSyncState(options: {
             for (const task of tasks) {
                 if (!options.active() || generation !== options.generation())
                     break;
+                const pending = operations.get(task.id);
+                if (!current(task.id) || pending?.view.phase !== "queued") {
+                    batch = { ...batch, skippedTaskIds: [...batch.skippedTaskIds, task.id] };
+                    if (task.taskType === "deliverable") failedParents.add(task.id);
+                    continue;
+                }
                 if (task.taskType === "sub_issue" && failedParents.has(task.parentTaskId)) {
                     batch = { ...batch, skippedTaskIds: [...batch.skippedTaskIds, task.id] };
-                    operations.get(task.id)!.view = blocked(task, { createIfMissing: !hasGitHubIssue(task) }, "Der GitHub-Abgleich der übergeordneten Aufgabe ist noch unklar. Dieses Sub-Issue wurde noch nicht übertragen.");
+                    pending.view = blocked(task, { createIfMissing: !hasGitHubIssue(task) }, "Der GitHub-Abgleich der übergeordneten Aufgabe ist noch unklar. Dieses Sub-Issue wurde noch nicht übertragen.");
                     options.changed();
                     continue;
                 }
@@ -262,7 +268,7 @@ export function createTaskGitHubSyncState(options: {
                     return task;
                 }) };
         },
-        deny(id: string) { authorities.set(id, (authorities.get(id) || 0) + 1); operations.delete(id); checks.delete(id); },
-        clear() { feedbackSequence++; feedbackNotice = ""; operations.clear(); checks.clear(); authorities.clear(); batch = { phase: "idle", taskIds: [], skippedTaskIds: [], commentDelivery: emptyDelivery(), notice: "" }; batchPromise = null; },
+        deny(id: string) { authorities.set(id, (authorities.get(id) || 0) + 1); operations.delete(id); },
+        clear() { feedbackSequence++; feedbackNotice = ""; operations.clear(); authorities.clear(); batch = { phase: "idle", taskIds: [], skippedTaskIds: [], commentDelivery: emptyDelivery(), notice: "" }; batchPromise = null; },
     };
 }

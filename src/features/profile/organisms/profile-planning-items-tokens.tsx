@@ -92,7 +92,7 @@ export function ProfilePlanningItemsTokens({
                 </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-slate-500">{tokens.activeTokenCount} von {TEAM_PLANNING_ITEMS_MAX_ACTIVE_TOKENS} aktiven Tokens</span>
+                <span className="text-xs text-slate-500">{tokens.loaded ? tokens.activeTokenCount : "–"} von {TEAM_PLANNING_ITEMS_MAX_ACTIVE_TOKENS} aktiven Tokens</span>
                 <UiButton onClick={tokens.createToken} disabled={!tokens.canCreate} variant="primary">
                   <KeyRound size={16} />
                   Token erstellen
@@ -143,10 +143,10 @@ export function ProfilePlanningItemsTokens({
                   pending={tokens.pending}
                   token={token}
                 />
-              )) : tokens.loaded ? (
-                <div className="rounded-md border border-dashed border-slate-200 px-3 py-4 text-sm text-slate-500">Noch kein persönlicher Planning-API-Token.</div>
-              ) : (
-                <div className="rounded-md border border-dashed border-slate-200 px-3 py-4 text-sm text-slate-500">Tokens werden geladen.</div>
+              )) : !tokens.readError && (
+                <div role="status" className="rounded-md border border-dashed border-slate-200 px-3 py-4 text-sm text-slate-500">
+                  {tokens.loaded ? "Noch kein persönlicher Planning-API-Token." : "Tokens werden geladen."}
+                </div>
               )}
             </div>
           </SettingsRow>

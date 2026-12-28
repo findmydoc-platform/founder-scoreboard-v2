@@ -33,12 +33,13 @@ export function GoogleWorkspaceConnectionCard({
     previewReady,
     previewError,
     message,
-    pending, unavailable, canContinue, canDisconnect,
+    pending, checking, unavailable, canContinue, canDisconnect, disconnectConfirmed,
     startConnect,
   } = useGoogleWorkspaceConnection(planningState);
   const connected = connection.state === "connected";
   const reconnect = connection.state === "reconnect_required";
   const cleanupPending = canContinue || ["cleaning", "cleanup_pending", "remove_pending"].includes(disconnectView.state) || disconnectView.pendingSeriesCount > 0;
+  const showRetry = message && !disconnectConfirmed;
   const previewChanged = Boolean(displayedBasis && planningState.googleWorkspace().previewBasis !== displayedBasis);
 
   const confirmDisconnect = async () => {
@@ -49,14 +50,14 @@ export function GoogleWorkspaceConnectionCard({
   return (
     <>
       <UiPanel padding={compact ? "sm" : "md"} aria-labelledby="google-workspace-connection-title">
-        <div className={classNames(compact ? "flex items-start justify-between gap-2" : "flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between")}>
+        <div className={classNames(compact ? "flex items-start justify-between gap-2" : "flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between", compact && (showRetry || canContinue) && "flex-col")}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="google-workspace-connection-title" className={classNames("font-semibold text-slate-950", compact ? "text-sm" : "text-base")}>
                 Google Workspace
               </h2>
               <UiBadge tone={connected ? "emerald" : reconnect ? "amber" : "slate"} size={compact ? "xs" : "md"}>
-                {pending ? "Wird geprüft" : unavailable ? "Nicht verfügbar" : googleWorkspaceConnectionLabel(connection.state)}
+                {checking ? "Wird geprüft" : unavailable ? "Nicht verfügbar" : googleWorkspaceConnectionLabel(connection.state)}
               </UiBadge>
             </div>
             {connected && <p className="mt-1 break-words text-xs font-medium text-slate-700">
@@ -67,7 +68,7 @@ export function GoogleWorkspaceConnectionCard({
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
-            {message && (
+            {showRetry && (
               <UiButton size={compact ? "sm" : "lg"} onClick={() => void load()} disabled={pending}>
                 Erneut prüfen
               </UiButton>
@@ -105,7 +106,7 @@ export function GoogleWorkspaceConnectionCard({
         </div>
         {(!compact || message || callbackError || cleanupPending || reconnect) && <div className={compact ? "mt-2" : "mt-4"} aria-live="polite">
           {message || callbackError ? (
-            <UiNotice size={compact ? "compact" : "sm"} tone="warning">{message || callbackError}</UiNotice>
+            <UiNotice size={compact ? "compact" : "sm"} tone={disconnectConfirmed ? "success" : "warning"}>{message || callbackError}</UiNotice>
           ) : cleanupPending ? (
             <UiNotice size={compact ? "compact" : "sm"} tone="warning">
               {disconnectView.pendingSeriesCount > 0
@@ -134,7 +135,7 @@ export function GoogleWorkspaceConnectionCard({
         previewPending={previewPending}
         previewReady={Boolean(displayedBasis) && basisOwner === planningState && !previewWithheld}
         confirmationCurrent={previewReady && !previewChanged}
-        previewError={previewChanged ? "Die Vorschau hat sich geändert. Prüfe sie, bevor du die Verbindung trennst." : previewError}
+        previewError={previewChanged && !pending ? "Die Vorschau hat sich geändert. Prüfe sie, bevor du die Verbindung trennst." : previewError}
         onCancel={() => setDisconnectOpen(false)}
         onConfirm={() => void confirmDisconnect()}
       />

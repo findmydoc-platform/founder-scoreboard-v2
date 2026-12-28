@@ -167,19 +167,17 @@ export function usePrivateTeamWorkweekState(planningState: PlanningState, initia
     setPending(true);
     setMessage("");
     try {
-      const [draftResponse, conflictResponse] = await Promise.all([
-        planningState.loadPrivateWorkweek(requestedWeek), planningState.loadWorkweekConflict(),
-      ]);
+      const draftResponse = await planningState.loadPrivateWorkweek(requestedWeek);
       const body = draftResponse.value;
       const response = { ok: draftResponse.status >= 200 && draftResponse.status < 300 };
       if (!response.ok || body?.version === undefined || typeof body.minimumEffectiveFrom !== "string") {
         throw new Error(body?.error || "Private Grundwoche konnte nicht geladen werden.");
       }
       if (!mounted.current || sequence !== loadSequence.current) return false;
-      if (conflictResponse.status < 200 || conflictResponse.status >= 300 || conflictResponse.value?.conflict === undefined) {
-        throw new Error(conflictResponse.value?.error || "Synchronisationskonflikt konnte nicht geladen werden.");
+      const accepted = planningState.privateWorkweek();
+      if (accepted.readStatus !== "current" || accepted.conflictReadStatus !== "current") {
+        throw new Error("Die Arbeitswoche hat sich geändert. Lade den aktuellen Stand erneut.");
       }
-      if (!mounted.current || sequence !== loadSequence.current) return false;
       setWeekContext(body.weekContext || null);
       setCurrentEditBase(body.editBase || null);
       const chosen = body.weekContext && selectedWorkweek(body.weekContext.weekStart);
@@ -199,7 +197,7 @@ export function usePrivateTeamWorkweekState(planningState: PlanningState, initia
         activationMode: preservedDraft.activationMode,
         effectiveFrom: preservedDraft.activationMode === "immediate" ? refreshedDraft.effectiveFrom : preservedDraft.effectiveFrom > body.minimumEffectiveFrom ? preservedDraft.effectiveFrom : body.minimumEffectiveFrom,
       });
-      setConflict(conflictResponse.value!.conflict || null);
+      setConflict(accepted.conflict);
       setContextRefreshRequired(false);
       return true;
     } catch (error) {
@@ -372,6 +370,7 @@ export function usePrivateTeamWorkweekState(planningState: PlanningState, initia
   };
 
   const refreshContext = (preservedDraft?: PrivateTeamWorkweekDraft, week?: string) => {
+    if (!mounted.current) return false;
     setContextRefreshRequired(true);
     return load(preservedDraft, week, true);
   };
@@ -652,10 +651,11 @@ export function usePrivateTeamWorkweekState(planningState: PlanningState, initia
               : { tone: "slate" as const, label: "Noch nicht eingerichtet" };
   const conflictContextReady = shared.readStatus === "current"
     && [shared.save, shared.publication, shared.reconciliation].every(operation => operation.phase !== "unconfirmed" || operation.checked);
+  const firstLoad = !context && pending && !operating;
   const card = {
-    badge,
-    description: contextRefreshRequired ? "Lade den aktuellen Stand vor weiteren Änderungen." : version ? "Entwurf gespeichert. Noch nicht im Team sichtbar." : latestPublished ? showConfirmedTeamBaseline ? "Letzter bestätigter Teamstand bleibt sichtbar." : latestIsPrepared ? "Die geplante Woche ist bereits im Kalender sichtbar." : "Deine Arbeitszeiten sind in Team und Google bestätigt." : "Deine Arbeitszeiten fehlen noch.",
-    triggerLabel: version ? "Bearbeitung fortsetzen" : latestPublished ? "Arbeitswoche bearbeiten" : "Arbeitswoche einrichten",
+    badge: firstLoad ? { tone: "slate" as const, label: "Wird geladen" } : badge,
+    description: firstLoad ? "Deine Arbeitszeiten werden geladen." : contextRefreshRequired ? "Lade den aktuellen Stand vor weiteren Änderungen." : version ? "Entwurf gespeichert. Noch nicht im Team sichtbar." : latestPublished ? showConfirmedTeamBaseline ? "Letzter bestätigter Teamstand bleibt sichtbar." : latestIsPrepared ? "Die geplante Woche ist bereits im Kalender sichtbar." : "Deine Arbeitszeiten sind in Team und Google bestätigt." : "Deine Arbeitszeiten fehlen noch.",
+    triggerLabel: firstLoad ? "Arbeitswoche öffnen" : version ? "Bearbeitung fortsetzen" : latestPublished ? "Arbeitswoche bearbeiten" : "Arbeitswoche einrichten",
     triggerWeek: latestIsPrepared && !version ? latestPublished!.effectiveFrom : null,
     triggerDisabled: pending && !version,
     showReconcile: Boolean(latestPublished && !latestIsPrepared),
@@ -694,6 +694,8 @@ export function usePrivateTeamWorkweekState(planningState: PlanningState, initia
   return {
     card,
     editor,
+    readStatus: shared.readStatus,
+    reload: () => load(undefined, initialWeek),
     addWindow,
     conflict,
     dirty,

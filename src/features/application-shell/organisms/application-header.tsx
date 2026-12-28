@@ -20,6 +20,12 @@ export function ApplicationHeader({ area, lifecycle, navigation, context, focus,
   const phone = usePhoneHeader();
   const returnFocusRef = useRef<HTMLButtonElement>(null);
   const runtime = useApplicationHeaderRuntime(lifecycle, navigation);
+  const openGitHub = () => {
+    lifecycle.github.onOpen();
+    if (lifecycle.enabled && !lifecycle.github.localMode && lifecycle.planningState.githubConnection().readStatus === "unavailable") {
+      void lifecycle.planningState.loadGitHubConnection();
+    }
+  };
   const inbox = lifecycle.planningState.notifications();
   useApplicationHelpNavigation(runtime.navigate);
   const account = lifecycle.account ? (
@@ -57,7 +63,7 @@ export function ApplicationHeader({ area, lifecycle, navigation, context, focus,
         onDismiss={runtime.dismissNotification}
       />,
       help: <PlanningHelpMenu menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} />,
-      github: <GitHubSyncTrigger {...lifecycle.github} menuItem={phone} />,
+      github: <GitHubSyncTrigger {...lifecycle.github} onOpen={openGitHub} menuItem={phone} />,
       account,
     }} />
   );

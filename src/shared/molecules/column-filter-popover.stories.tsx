@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { CustomSelect } from "@/shared/atoms/custom-select";
 import { ColumnFilterPopover } from "./column-filter-popover";
 
@@ -36,5 +36,27 @@ export const OpensAndResets: Story = {
     await expect(page.getByRole("dialog", { name: "Priorität filtern" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Zurücksetzen" }));
     await expect(onReset).toHaveBeenCalledOnce();
+  },
+};
+
+export const FilterRepositionKeepsTypingFocus: Story = {
+  args: { children: <input aria-label="Suchtext" /> },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", { name: "Priorität filtern" });
+    await userEvent.click(trigger);
+    const dialog = within(document.body).getByRole("dialog", { name: "Priorität filtern" });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Zurücksetzen" })).toHaveFocus());
+    const initialTop = dialog.getBoundingClientRect().top;
+    const input = within(dialog).getByRole("textbox", { name: "Suchtext" });
+    await userEvent.type(input, "A");
+    trigger.parentElement!.style.paddingTop = "40px";
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => {
+      if (dialog.getBoundingClientRect().top === initialTop) throw new Error("The filter has not moved yet");
+    });
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await userEvent.keyboard("B");
+    await expect(input).toHaveValue("AB");
+    await expect(input).toHaveFocus();
   },
 };

@@ -7,13 +7,16 @@ import { createBrowserSessionAdapter } from "@/lib/credentials/browser";
 export function usePlatformReleaseAuth(initialUserId = "") {
   const lastAccount = useRef(initialUserId);
   const [busy, setBusy] = useState(false);
-  const [signedOut, setSignedOut] = useState(false);
+  const [signOutState, setSignOutState] = useState<"active" | "pending" | "failed" | "ended">("active");
   useEffect(() => {
     const sessions = createBrowserSessionAdapter();
     const unsubscribe = sessions.subscribe(session => {
       const replaced = Boolean(lastAccount.current && session?.userId && lastAccount.current !== session.userId);
       // Clear the old SSR document before navigation can begin or a delayed response arrives.
-      flushSync(() => setSignedOut(!session || replaced));
+      flushSync(() => {
+        if (session && !replaced) setSignOutState("active");
+        else setSignOutState(previous => previous === "pending" ? "pending" : "ended");
+      });
       if (replaced) { window.location.reload(); return; }
       if (session?.userId) lastAccount.current = session.userId;
     });
@@ -22,11 +25,12 @@ export function usePlatformReleaseAuth(initialUserId = "") {
   }, []);
 
   const signOut = async () => {
-    setSignedOut(true);
+    setSignOutState("pending");
     setBusy(true);
     const success = await createBrowserSessionAdapter().logout();
     setBusy(false);
     if (success) window.location.assign("/");
+    else setSignOutState(previous => previous === "pending" ? "failed" : previous);
   };
 
   const reconnectGitHub = () => {
@@ -36,5 +40,5 @@ export function usePlatformReleaseAuth(initialUserId = "") {
     window.location.assign(destination.href);
   };
 
-  return { busy, reconnectGitHub, signOut, signedOut };
+  return { busy, reconnectGitHub, signOut, signOutState };
 }

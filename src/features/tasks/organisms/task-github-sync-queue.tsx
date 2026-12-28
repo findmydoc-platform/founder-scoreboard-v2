@@ -32,12 +32,13 @@ function issueLabel(task: Task) {
 }
 
 function queueState(task: Task, parent: Task | undefined, hasIssue: boolean, hasOpenComments: boolean, hasFailedComments: boolean): QueueRow["state"] {
+  if (task.githubIssueSyncStatus === "pending" && !isExpiredGitHubSyncPending(task)) {
+    return task.githubIssueSyncError.includes("läuft bereits") ? "locked" : "running";
+  }
   if (task.taskType === "sub_issue" && parent?.githubIssueSyncStatus === "failed") return "parent_failed";
   if (task.taskType === "sub_issue" && (!parent || !hasGitHubIssue(parent))) return "waiting_for_parent";
   if (!hasIssue) return "missing";
-  if (isExpiredGitHubSyncPending(task)) return "open";
-  if (task.githubIssueSyncStatus === "pending" && task.githubIssueSyncError.includes("läuft bereits")) return "locked";
-  if (task.githubIssueSyncStatus === "pending") return "running";
+  if (task.githubIssueSyncStatus === "pending") return "open";
   if (task.githubIssueSyncStatus === "failed") return "failed";
   if (hasFailedComments) return "comments_failed";
   if (hasOpenComments) return "comments_waiting";
@@ -106,13 +107,17 @@ export function TaskGitHubSyncQueue({
     onClose();
   }, [onClose]);
   const dialogRef = useModalDialog<HTMLDivElement>({ open, onClose: closeQueue });
+  const openTask = (taskId: string) => {
+    closeQueue();
+    onOpenTask(taskId);
+  };
 
   if (!open) return null;
 
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const queue = projectGitHubSyncQueue(tasks, comments);
   const operations=new Map(syncOperations.map(view=>[view.taskId,view]));
-  const attention=syncOperations.filter(view=>["unconfirmed","partiallyConfirmed"].includes(view.phase));
+  const attention=syncOperations.filter(view=>view.retryAllowed || ["unconfirmed","partiallyConfirmed"].includes(view.phase));
   const queuedIds=new Set(queue.tasks.map(task=>task.id));
   const queueTasks=[...queue.tasks,...tasks.filter(task=>!queuedIds.has(task.id)&&attention.some(view=>view.taskId===task.id))];
   const rows = queueTasks
@@ -137,9 +142,15 @@ export function TaskGitHubSyncQueue({
       } satisfies QueueRow;
     });
 
-  const bulkRunnableRows = rows.filter((row) => row.state !== "running" && row.state !== "locked" && row.state !== "unconfirmed" && row.state !== "parent_unconfirmed");
+  const awaitingCheck = (task: Task | undefined) => {
+    const operation = task && operations.get(task.id);
+    return operation?.checking || operation?.phase === "retryable" && !operation.retryAllowed;
+  };
+  const runnable = (row: QueueRow) => !["running", "locked", "unconfirmed", "parent_unconfirmed"].includes(row.state)
+    && !awaitingCheck(row.task) && !awaitingCheck(row.parent);
+  const bulkRunnableRows = rows.filter(row => queuedIds.has(row.task.id) && runnable(row));
   const canRunLinkedSync = githubInstallationAvailable && !pending && bulkRunnableRows.length > 0;
-  const rowActionDisabled = (row: QueueRow) => pending || !githubInstallationAvailable || row.state === "running" || row.state === "locked" || row.state === "waiting_for_parent" || row.state === "parent_failed" || row.state === "unconfirmed" || row.state === "parent_unconfirmed";
+  const rowActionDisabled = (row: QueueRow) => pending || !githubInstallationAvailable || !runnable(row) || row.state === "waiting_for_parent" || row.state === "parent_failed";
 
   return (
     <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="GitHub-Sync">
@@ -185,7 +196,7 @@ export function TaskGitHubSyncQueue({
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5">
-          {syncOperations.map(view=><TaskGitHubSyncNotice key={view.taskId} view={view} onCheck={()=>onCheckSync?.(view.taskId)} onRetry={tasks.find(task=>task.id===view.taskId)?()=>{const task=tasks.find(task=>task.id===view.taskId)!;onSyncTaskToGitHub(task,{createIfMissing:!hasGitHubIssue(task)});}:undefined}/>)}
+          {syncOperations.map(view => <TaskGitHubSyncNotice key={view.taskId} view={view} onCheck={() => onCheckSync?.(view.taskId)} />)}
           <h3 className="border-b border-slate-100 py-4 text-base font-semibold text-slate-950">
             {rows.length > 0 ? `${rows.length} ${rows.length === 1 ? "Aufgabe benötigt" : "Aufgaben benötigen"} einen GitHub-Abgleich` : "GitHub ist aktuell"}
           </h3>
@@ -200,12 +211,12 @@ export function TaskGitHubSyncQueue({
                   aria-hidden="true"
                 />
                 <div className="min-w-0">
-                  <TaskReferenceLink task={row.task} onOpenTask={onOpenTask} showIcon={false} className="max-w-full text-left text-sm font-semibold leading-5 text-slate-950">
+                  <TaskReferenceLink task={row.task} onOpenTask={openTask} showIcon={false} className="max-w-full text-left text-sm font-semibold leading-5 text-slate-950">
                     {row.task.title}
                   </TaskReferenceLink>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                     {row.hasIssue ? (
-                      <TaskReferenceLink task={row.task} onOpenTask={onOpenTask} showIcon={false} className="font-semibold text-blue-700">
+                      <TaskReferenceLink task={row.task} onOpenTask={openTask} showIcon={false} className="font-semibold text-blue-700">
                         {row.issueLabel}
                       </TaskReferenceLink>
                     ) : (
@@ -250,6 +261,8 @@ export function TaskGitHubSyncQueue({
               ? "Aktionen werden ausgeführt..."
               : bulkRunnableRows.length > 0
                 ? `${bulkRunnableRows.length} ${bulkRunnableRows.length === 1 ? "Aktion" : "Aktionen"} ausführen`
+                : rows.some(row => !rowActionDisabled(row))
+                  ? "Einzeln wiederholen"
                 : rows.length > 0
                   ? "Keine ausführbaren Aktionen"
                 : "GitHub ist aktuell"}

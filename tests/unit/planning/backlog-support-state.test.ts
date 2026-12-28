@@ -31,6 +31,111 @@ function selectedFrame(deadline: number): PlanningWorkspaceRead {
     backlogSelection: { ...receipt(deadline), query: selectedQuery, itemIds: [selected.id], contextIds: [], rankById: { [selected.id]: 1008 }, total: 1, continuation: null } };
 }
 
+test.each(["selection", "controls"] as const)("the higher Backlog revision wins when %s arrives first", async first => {
+  const deadline = Date.now() + 60_000;
+  const newer = selectedFrame(deadline), older = controls(deadline);
+  newer.backlogSelection = { ...newer.backlogSelection!, sourceRevision: "9007199254740993" };
+  older.backlogControls = { ...older.backlogControls!, sourceRevision: "9007199254740992" };
+  const rows = deferred<PlanningWorkspaceRead>(), options = deferred<SupportRead>();
+  const owner = createPlanningState({ userId, initialData: emptyPlanningShellState, initialCurrentProfile: actor,
+    initialSession: { userId, user: { id: userId }, revision: "support-session", expiresAt: deadline / 1000 }, adapter: {
+      saveTask: async () => ({ task: selected }), readWorkspace: async () => null,
+      readBacklogSelection: () => rows.promise, readBacklogSupport: () => options.promise,
+    } });
+  try {
+    const membership = owner.planning.loadBacklogSelection(selectedQuery);
+    const filters = owner.planning.loadBacklogSupport(controlsQuery);
+    if (first === "selection") {
+      rows.resolve(newer);
+      expect(await membership).toBe(true);
+      options.resolve(older);
+      expect(await filters).toBe(false);
+    } else {
+      options.resolve(older);
+      expect(await filters).toBe(true);
+      rows.resolve(newer);
+      expect(await membership).toBe(true);
+    }
+    const view = owner.planning.backlog();
+    expect(view.model.selection?.sourceRevision).toBe("9007199254740993");
+    expect(view.model.controls).toBeUndefined();
+    expect(view.supportReadStatus.controls).toBe("stale");
+    expect(await owner.planning.loadBacklogSupport(controlsQuery)).toBe(false);
+    expect(owner.planning.backlog().supportReadStatus.controls).toBe("unavailable");
+  } finally { owner.internal.dispose(); }
+});
+
+test.each([{ ...actor, id: "replacement" }, { ...actor, platformRole: "viewer" as const }])("a profile change discards pending Backlog rows and admits only the new profile ($id, $platformRole)", async nextActor => {
+  const deadline = Date.now() + 60_000;
+  const held = deferred<PlanningWorkspaceRead>();
+  const replacement = selectedFrame(deadline);
+  replacement.readActor = { profileId: nextActor.id, platformRole: nextActor.platformRole };
+  let dispatches = 0;
+  let signal: AbortSignal | undefined;
+  const owner = createPlanningState({ userId, initialData: emptyPlanningShellState, initialCurrentProfile: actor,
+    initialSession: { userId, user: { id: userId }, revision: "support-session", expiresAt: deadline / 1000 }, adapter: {
+      saveTask: async () => ({ task: selected }),
+      readWorkspace: async () => ({ data: emptyPlanningShellState, currentProfile: nextActor }),
+      readBacklogSelection: async (scope, options) => {
+        if (scope.filters.query) { signal = options?.signal; return held.promise; }
+        return ++dispatches === 3 ? replacement : selectedFrame(deadline);
+      },
+      readBacklogSupport: async () => controls(deadline),
+    } });
+  try {
+    expect(await owner.planning.loadBacklogSelection(selectedQuery)).toBe(true);
+    expect(await owner.planning.loadBacklogSupport(controlsQuery)).toBe(true);
+    const pending = owner.planning.loadBacklogSelection({ ...selectedQuery, filters: { ...selectedQuery.filters, query: "new" } });
+    expect(owner.planning.backlog().retainedSelection?.itemIds).toEqual([selected.id]);
+    await owner.planning.refreshWorkspace("tools");
+    held.resolve(selectedFrame(deadline));
+    expect(await pending).toBe(false);
+    expect(signal?.aborted).toBe(true);
+    expect(owner.planning.backlog().retainedSelection).toBeUndefined();
+    expect(owner.planning.backlog().model.controls).toBeUndefined();
+    expect(owner.planning.backlog()).toMatchObject({ readStatus: "stale", model: { items: [] } });
+    expect(await owner.planning.loadBacklogSelection(selectedQuery)).toBe(false);
+    expect(await owner.planning.loadBacklogSelection(selectedQuery)).toBe(true);
+    expect(owner.planning.backlog().model.selection?.itemIds).toEqual([selected.id]);
+  } finally { owner.internal.dispose(); }
+});
+
+test.each(["selection", "controls"] as const)("a denied %s read withdraws the Backlog and cancels competing publication", async scope => {
+  const deadline = Date.now() + 60_000;
+  const held = deferred<PlanningWorkspaceRead>();
+  const denial = Object.assign(new Error("Backlog unavailable"), { status: 403 });
+  let signal: AbortSignal | undefined;
+  let first = true;
+  const owner = createPlanningState({ userId, initialData: emptyPlanningShellState, initialCurrentProfile: actor,
+    initialSession: { userId, user: { id: userId }, revision: "support-session", expiresAt: deadline / 1000 }, adapter: {
+      saveTask: async () => ({ task: selected }), readWorkspace: async () => null,
+      readBacklogSelection: async (_query, options) => {
+        if (first) { first = false; return selectedFrame(deadline); }
+        if (scope === "selection") throw denial;
+        signal = options?.signal;
+        return held.promise;
+      },
+      readBacklogSupport: async (_query, options) => {
+        if (scope === "controls") throw denial;
+        signal = options?.signal;
+        return held.promise;
+      },
+    } });
+  try {
+    await owner.planning.loadBacklogSelection(selectedQuery);
+    const rows = owner.planning.loadBacklogSelection(selectedQuery, { refresh: true });
+    const filters = owner.planning.loadBacklogSupport(controlsQuery);
+    await (scope === "controls" ? filters : rows);
+    expect(signal?.aborted).toBe(true);
+    held.resolve(scope === "controls" ? selectedFrame(deadline) : controls(deadline));
+    await Promise.all([rows, filters]);
+    expect(owner.planning.backlog()).toMatchObject({ readStatus: "forbidden", model: { items: [], people: [] } });
+    expect(owner.planning.backlog().model.selection).toBeUndefined();
+    expect(owner.planning.backlog().model.controls).toBeUndefined();
+    expect(owner.planning.backlog().retainedSelection).toBeUndefined();
+  } finally { owner.internal.dispose(); }
+});
+
 test("Backlog controls stay independent of held membership and expire at their original deadline", async () => {
   let now = Date.now(); const member = deferred<PlanningWorkspaceRead>(); const reads: string[] = []; let memberSignal: AbortSignal | undefined;
   const controlsDeadline = now + 1000, selectedDeadline = now + 120_000;

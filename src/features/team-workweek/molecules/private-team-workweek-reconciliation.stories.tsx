@@ -100,6 +100,8 @@ export const RetainsUpdatedReconciliationAcrossNavigationAndFailedContextRefresh
     await userEvent.click(canvas.getByRole("button", { name: "Abgleich bestätigen" }));
     await expect(await canvas.findByText("Abgleich: confirmed")).toBeVisible();
     await waitFor(() => expect(canvas.getAllByText("11:00–17:00").length).toBeGreaterThan(0));
+    await expect(args.value.privateReads()).toBe(1);
+    await expect(args.value.conflictReads()).toBe(1);
     await userEvent.click(canvas.getByRole("button", { name: "Zum Team zurück" }));
     await expect(await canvas.findByText(/Der Google-Abgleich ist bestätigt.*Bearbeitungskontext nicht erreichbar/)).toBeVisible();
     await expect(args.value.planning.privateWorkweek()).toMatchObject({ reconciliation: { phase: "confirmed", result: { state: "updated" } }, contextRefreshRequired: true });
@@ -109,8 +111,8 @@ export const RetainsUpdatedReconciliationAcrossNavigationAndFailedContextRefresh
     await expect(visibleTimes).toBeVisible();
     await expect(args.value.posts()).toBe(1);
     await expect(args.value.calendarReads()).toBe(4);
-    await expect(args.value.privateReads()).toBe(3);
-    await expect(args.value.conflictReads()).toBe(3);
+    await expect(args.value.privateReads()).toBe(2);
+    await expect(args.value.conflictReads()).toBe(2);
   },
 };
 

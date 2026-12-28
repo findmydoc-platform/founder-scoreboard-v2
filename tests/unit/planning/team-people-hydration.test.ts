@@ -17,6 +17,75 @@ function fixture() {
   return { session, readAuthority, read, data: { ...emptyPlanningShellState, profiles: [actor, member] } };
 }
 
+test("a prepared Team navigation accepts its bound directory without a second people request", async () => {
+  const { session, read, data } = fixture();
+  let requests = 0;
+  const state = createPlanningState({ userId: session.userId, initialSession: session, initialCurrentProfile: actor,
+    initialWorkspace: "planning", initialData: { ...emptyPlanningShellState, profiles: [actor] },
+    adapter: { saveTask: async task => ({ task }), readWorkspace: async () => { requests++; return null; } },
+  });
+  try {
+    state.planning.prepareWorkspaceHydration("team");
+    state.internal.acceptHydration(data, session.userId, "team", read);
+    await Promise.resolve();
+    expect(requests).toBe(0);
+    expect(state.planning.team()).toMatchObject({ readStatus: "current", completeness: "complete", profiles: [actor, member] });
+  } finally { state.internal.dispose(); }
+});
+
+test("an expired Team entry requests a fresh directory without exposing expired people", async () => {
+  const { session, read, readAuthority, data } = fixture();
+  const requests: string[] = [];
+  const state = createPlanningState({ userId: session.userId, initialSession: session, initialCurrentProfile: actor,
+    initialWorkspace: "planning", initialData: { ...emptyPlanningShellState, profiles: [actor] },
+    adapter: { saveTask: async task => ({ task }), readWorkspace: async workspace => {
+      requests.push(workspace);
+      return { data: { ...data, profiles: [actor] }, coverage: { profiles: "complete" }, scopeRevision: "source-2", currentProfile: actor, readAuthority };
+    } },
+  });
+  try {
+    state.planning.prepareWorkspaceHydration("team");
+    state.internal.acceptHydration(data, session.userId, "team", { ...read, readAuthority: { ...readAuthority, deadline: Date.now() - 1 } });
+    expect(state.planning.team().profiles).not.toContainEqual(member);
+    await Promise.resolve();
+    expect(requests).toEqual(["team"]);
+    expect(state.planning.team()).toMatchObject({ readStatus: "current", profiles: [actor], completeness: "complete" });
+  } finally { state.internal.dispose(); }
+});
+
+test("a late Team page cannot restart a newer denied directory request", async () => {
+  const { session, read, data } = fixture();
+  const requests: string[] = [];
+  const state = createPlanningState({ userId: session.userId, initialSession: session, initialCurrentProfile: actor,
+    initialWorkspace: "planning", initialData: { ...emptyPlanningShellState, profiles: [actor] },
+    adapter: { saveTask: async task => ({ task }), readWorkspace: async workspace => {
+      requests.push(workspace);
+      throw Object.assign(new Error("Access denied"), { status: 403 });
+    } },
+  });
+  try {
+    state.planning.prepareWorkspaceHydration("team");
+    await state.planning.refreshWorkspace("team");
+    state.internal.acceptHydration(data, session.userId, "team", read);
+    expect(requests).toEqual(["team"]);
+    expect(state.planning.team()).toMatchObject({ readStatus: "forbidden", profiles: [] });
+  } finally { state.internal.dispose(); }
+});
+
+test.each(["administration", "decision-log"] as const)("a %s shell leaves content to its own reader", workspace => {
+  const { session, data } = fixture();
+  const requests: string[] = [];
+  const state = createPlanningState({ userId: session.userId, initialSession: session, initialCurrentProfile: actor,
+    initialWorkspace: "team", initialData: data,
+    adapter: { saveTask: async task => ({ task }), readWorkspace: async name => { requests.push(name); return null; } },
+  });
+  try {
+    state.internal.acceptHydration(emptyPlanningShellState, session.userId, workspace);
+    expect(requests).toEqual([]);
+    expect(state.planning.team().profiles).toEqual([actor, member]);
+  } finally { state.internal.dispose(); }
+});
+
 test("a delayed Team page cannot overwrite a confirmed profile write", async () => {
   const { session, readAuthority, read, data } = fixture();
   let profiles = data.profiles;

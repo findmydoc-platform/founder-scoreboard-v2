@@ -132,9 +132,14 @@ export const PlanningMentionLoadsDetailsInSharedState: Story = {
 export const MissingPlanningTaskLoadsFromMention: Story = {
   args: { missingTask: true },
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const loading = { name: "Aufgabendetails werden geladen" };
     await openMention(canvasElement);
-    await expect(await within(canvasElement).findByText("Aufgabendetails werden geladen …")).toBeVisible();
+    await expect(await canvas.findByRole("status", loading)).toBeVisible();
+    await expect(canvas.getByRole("main", { busy: true })).toBeVisible();
+    await expect(canvas.getByLabelText("Hauptnavigation")).toBeInTheDocument();
     await completeAndExpectMention(canvasElement);
+    await expect(canvas.queryByRole("status", loading)).not.toBeInTheDocument();
   },
 };
 

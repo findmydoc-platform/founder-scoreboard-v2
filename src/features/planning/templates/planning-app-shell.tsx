@@ -16,19 +16,17 @@ import { FeatureTourProvider } from "@/features/product-tours/organisms/feature-
 import { ProductUpdatesProvider } from "@/features/product-updates/organisms/product-updates-provider";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import type { AdministratorAccessController } from "@/features/administrator-access/hooks/use-administrator-access-controller";
-import type { AdministrationWorkspaceModel } from "@/features/administration/model/administration-read-model";
 
 type PlanningAppShellProps = {
   authRequired: boolean;
   controller: PlanningAppController;
   administratorAccessController: AdministratorAccessController;
-  initialAdministrationModel?: AdministrationWorkspaceModel | null;
   onAdministratorAccessInvalid: () => void;
   source: "supabase";
   initialBacklogModel?: BacklogModel;
 };
 
-export function PlanningAppShell({ authRequired, controller, administratorAccessController, initialAdministrationModel = null, onAdministratorAccessInvalid, source, initialBacklogModel }: PlanningAppShellProps) {
+export function PlanningAppShell({ authRequired, controller, administratorAccessController, onAdministratorAccessInvalid, source, initialBacklogModel }: PlanningAppShellProps) {
   const {
     authAvailable,
     authBusy,
@@ -154,7 +152,6 @@ export function PlanningAppShell({ authRequired, controller, administratorAccess
         <PlanningWorkspaceRenderer
           controller={controller}
           administrationCapabilities={administratorAccessController.authority.capabilities}
-          initialAdministrationModel={initialAdministrationModel}
           onAdministratorAccessInvalid={onAdministratorAccessInvalid}
           source={source}
           initialBacklogModel={initialBacklogModel}

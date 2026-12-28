@@ -5,6 +5,7 @@ import type { ProfileSettingsResult } from "./profile-settings-contract";
 export type ProfileApiTokenDraft = { label: string; allowUpdates: boolean; allowEmptyEpicDeletes: boolean; allowGitHubSync: boolean };
 export type ProfileApiTokenOperation = { action: "issue" | "revoke"; tokenId?: string; submitted?: Readonly<ProfileApiTokenDraft>; phase: "saving" | "saved" | "rejected" | "unconfirmed"; error: string };
 export type ProfileApiTokensView = {
+  hasList: boolean;
   tokens: readonly TeamPlanningItemTokenRecord[];
   canIssueEmptyEpicDeletes: boolean;
   readStatus: PlanningReadStatus;

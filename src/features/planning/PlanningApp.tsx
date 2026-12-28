@@ -9,7 +9,6 @@ import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
 import type { NotionDecisionLogResult } from "@/lib/notion-decision-log";
 import type { AuthenticatedProfile, PlanningShellState, PlanningHeaderData } from "@/lib/types";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
-import type { AdministrationWorkspaceModel } from "@/features/administration/model/administration-read-model";
 import type { AdministratorAccessSnapshot } from "@/features/administrator-access/model/administrator-access";
 import { useCallback, useMemo } from "react";
 import { useAdministratorAccessController } from "@/features/administrator-access/hooks/use-administrator-access-controller";
@@ -32,7 +31,6 @@ type Props = {
   initialAuthError?: string;
   initialDecisionLogResult?: NotionDecisionLogResult;
   initialBacklogModel?: BacklogModel;
-  initialAdministrationModel?: AdministrationWorkspaceModel | null;
   initialAdministratorAccess?: AdministratorAccessSnapshot;
 };
 
@@ -53,7 +51,6 @@ export function PlanningApp({
   initialAuthError = "",
   initialDecisionLogResult,
   initialBacklogModel,
-  initialAdministrationModel = null,
   initialAdministratorAccess,
 }: Props) {
   const apiClient = useMemo(() => createBrowserApiClient(), []);
@@ -87,5 +84,5 @@ export function PlanningApp({
     setWorkspace("planning");
   }, [revalidateAdministratorAccess, setWorkspace]);
 
-  return <PlanningBusinessStateContext.Provider value={controller.planningState}>{children}<PlanningAppShell authRequired={authRequired} controller={controller} administratorAccessController={administratorAccessController} initialAdministrationModel={initialAdministrationModel} onAdministratorAccessInvalid={handleAdministratorAccessInvalid} source={source} initialBacklogModel={initialBacklogModel} /></PlanningBusinessStateContext.Provider>;
+  return <PlanningBusinessStateContext.Provider value={controller.planningState}>{children}<PlanningAppShell authRequired={authRequired} controller={controller} administratorAccessController={administratorAccessController} onAdministratorAccessInvalid={handleAdministratorAccessInvalid} source={source} initialBacklogModel={initialBacklogModel} /></PlanningBusinessStateContext.Provider>;
 }

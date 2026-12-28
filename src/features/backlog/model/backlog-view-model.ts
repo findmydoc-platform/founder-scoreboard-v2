@@ -123,17 +123,18 @@ function buildBacklogFilterView(
   };
 }
 
-export function buildSelectedBacklogOverviewViewModel(model: BacklogModel, filters: BacklogTableFilters, canManageBacklog: boolean, retainedItemIds: readonly string[] = []) {
+export function buildSelectedBacklogOverviewViewModel(model: BacklogModel, filters: BacklogTableFilters, canManageBacklog: boolean, retainedSelection?: BacklogModel["selection"]) {
   const selection = model.selection;
+  const displayed = selection || retainedSelection;
   const selectionCurrent = Boolean(selection && (Object.keys(DEFAULT_BACKLOG_FILTERS) as Array<keyof BacklogTableFilters>).every(key =>
     selection.query.filters[key] === (key === "query" ? filters.query.trim().toLowerCase() : filters[key])));
   const byId = new Map(model.items.map(task => [task.id, task]));
-  const ids = selection?.itemIds || retainedItemIds;
+  const ids = displayed?.itemIds || [];
   const parents = new Map(model.items.filter(task => task.taskType === "initiative").map(task => [task.id, task]));
   const records = ids.flatMap(id => {
     const task = byId.get(id);
     if (!task || task.taskType !== filters.level || task.taskType === "deliverable" && task.placement !== "backlog") return [];
-    return [buildBacklogItem(task, parents, taskIsDone(task) ? 0 : selection?.rankById[id] || 0)];
+    return [buildBacklogItem(task, parents, taskIsDone(task) ? 0 : displayed?.rankById[id] || 0)];
   });
   const controls = model.controls;
   const options = (label: string, values: readonly { value: string; label: string }[] | undefined, selected: string) => {
@@ -149,7 +150,7 @@ export function buildSelectedBacklogOverviewViewModel(model: BacklogModel, filte
   const filterView = buildBacklogFilterView(filters, (reference, value) =>
     references[reference]?.find(option => option.value === value)?.label || (controls ? "Nicht verfügbar" : "Kontext wird geladen"));
   const levelTasks = records.map(item => item.task);
-  return { ...filterView, selectionCurrent, allItems: records, visibleItems: records,
+  return { ...filterView, selectionCurrent, displayed: selectionCurrent || records.length ? displayed : undefined, allItems: records, visibleItems: records,
     orderedTasks: levelTasks.filter(task => !taskIsDone(task)).sort(byBacklogOrder), levelTasks, visibleLevelTasks: levelTasks, visibleTaskIds: new Set(levelTasks.map(task => task.id)),
     rankEditingEnabled: canManageBacklog && backlogUsesGlobalRank(filters) && selectionCurrent,
     filterOptions: { ...filterView.filterOptions,

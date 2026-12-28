@@ -1,5 +1,5 @@
-import { WorkspaceContentSkeleton } from "@/features/planning/templates/workspace-loading-shell";
+import { WorkspaceLoadingShell } from "@/features/planning/templates/workspace-loading-shell";
 
 export default function AdministrationLoading() {
-  return <WorkspaceContentSkeleton variant="generic" />;
+  return <WorkspaceLoadingShell workspace="administration" />;
 }

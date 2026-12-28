@@ -127,7 +127,17 @@ export function createPublishedWorkweekCalendars(options: {
   }
   return {
     publicState: { workweekCalendar: view, loadWorkweekCalendar: load },
-    invalidatePublishedWorkweeks() { if (!options.active()) return; authority++; invalidation++; requests.clear(); for (const range of ranges.values()) { range.invalidated = true; if (range.loaded && !range.denied) range.status = "stale"; } changed(); },
+    invalidatePublishedWorkweeks() {
+      if (!options.active()) return;
+      authority++;
+      invalidation++;
+      requests.clear();
+      for (const range of ranges.values()) {
+        range.invalidated = true;
+        range.status = range.denied ? "forbidden" : range.loaded ? "stale" : "not-loaded";
+      }
+      changed();
+    },
     invalidateAuthority() { invalidation++; withhold(); },
     clear() { authority++; invalidation++; requests.clear(); entities.clear(); ranges.clear(); views.clear(); current = undefined; },
   };

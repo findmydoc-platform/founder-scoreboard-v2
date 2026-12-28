@@ -7,7 +7,9 @@ export function createProfileApiTokensState(context: { active(): boolean; genera
   let tokens: TeamPlanningItemTokenRecord[] = [];
   let canIssueEmptyEpicDeletes = false;
   let readStatus: PlanningReadStatus = "not-loaded";
+  let hasList = false;
   let denied = false;
+  let displayGeneration = 0;
   let sequence = 0;
   let acceptedRead = 0;
   let confirmedAt = 0;
@@ -17,7 +19,7 @@ export function createProfileApiTokensState(context: { active(): boolean; genera
   function changed() { snapshot = undefined; context.changed(); }
   function view(): ProfileApiTokensView {
     const active = context.active();
-    return snapshot ||= { tokens: active && !denied ? tokens : [], canIssueEmptyEpicDeletes: active && !denied && canIssueEmptyEpicDeletes, readStatus: active ? denied ? "forbidden" : readStatus : "not-loaded", operations: active && !denied ? operations.map(operation => ({ ...operation, submitted: operation.submitted ? { ...operation.submitted } : undefined })) : [] };
+    return snapshot ||= { hasList: active && !denied && hasList, tokens: active && !denied ? tokens : [], canIssueEmptyEpicDeletes: active && !denied && canIssueEmptyEpicDeletes, readStatus: active ? denied ? "forbidden" : readStatus : "not-loaded", operations: active && !denied ? operations.map(operation => ({ ...operation, submitted: operation.submitted ? { ...operation.submitted } : undefined })) : [] };
   }
   function load() {
     if (!context.active() || !context.adapter.readProfileApiTokens) return Promise.resolve(false);
@@ -32,7 +34,7 @@ export function createProfileApiTokensState(context: { active(): boolean; genera
       try {
         const result = await read();
         if (!context.active() || context.generation() !== generation || started !== acceptedRead) return false;
-        if (started >= confirmedAt) { tokens = result.tokens; canIssueEmptyEpicDeletes = result.canIssueEmptyEpicDeletes; readStatus = "current"; }
+        if (started >= confirmedAt) { hasList = true; tokens = result.tokens; canIssueEmptyEpicDeletes = result.canIssueEmptyEpicDeletes; readStatus = "current"; }
         else readStatus = "stale";
         denied = false;
         changed();
@@ -40,7 +42,13 @@ export function createProfileApiTokensState(context: { active(): boolean; genera
       } catch (error) {
         if (!context.active() || context.generation() !== generation || started !== acceptedRead) return false;
         const status = error && typeof error === "object" ? (error as { status?: number }).status : undefined;
-        if (status === 401 || status === 403) denied = true;
+        if (status === 401 || status === 403) {
+          denied = true;
+          displayGeneration++;
+          hasList = false;
+          tokens = [];
+          canIssueEmptyEpicDeletes = false;
+        }
         readStatus = denied ? "forbidden" : "unavailable";
         changed();
         return false;
@@ -57,6 +65,7 @@ export function createProfileApiTokensState(context: { active(): boolean; genera
     if (denied) return { ok: false, kind: "rejected", status: 403, error: "API-Tokens sind nicht verfügbar." };
     if (operations.some(item => item.action === "issue" && (item.phase === "saving" || item.phase === "unconfirmed"))) return { ok: false, kind: "unconfirmed", error: "Die vorherige Token-Erstellung ist noch nicht bestätigt. Prüfe zuerst die Token-Liste." };
     const generation = context.generation();
+    const display = displayGeneration;
     const operation: ProfileApiTokenOperation = { action: "issue", submitted: { ...draft }, phase: "saving", error: "" };
     operations.push(operation);
     changed();
@@ -65,11 +74,15 @@ export function createProfileApiTokensState(context: { active(): boolean; genera
       const result = await context.adapter.issueProfileApiToken(draft);
       if (!context.active() || context.generation() !== generation) return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt." };
       if (!result.token || !result.tokenRecord) throw new Error("Die Token-Erstellung ist noch nicht bestätigt.");
+      operation.phase = "saved";
+      if (display !== displayGeneration) {
+        changed();
+        if (!denied) void load();
+        return { ok: false, kind: "rejected", status: 403, error: "Der Token wurde erstellt. Der Zugriff auf die einmalige Anzeige ist nicht mehr freigegeben." };
+      }
       tokens = [result.tokenRecord, ...tokens.filter(token => token.id !== result.tokenRecord.id)];
       confirmedAt = ++sequence;
-      operation.phase = "saved";
       changed();
-      if (denied) return { ok: false, kind: "rejected", status: 403, error: "Der Token wurde erstellt. Der Zugriff auf die einmalige Anzeige ist nicht mehr freigegeben." };
       return { ok: true, token: result.token };
     } catch (error) {
       if (!context.active() || context.generation() !== generation) return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt." };
@@ -110,5 +123,5 @@ export function createProfileApiTokensState(context: { active(): boolean; genera
       return result;
     }
   }
-  return { view, load, issue, revoke, clear() { snapshot = undefined; tokens = []; operations.length = 0; canIssueEmptyEpicDeletes = false; denied = false; readStatus = "not-loaded"; loading = undefined; sequence++; acceptedRead = sequence; } };
+  return { view, load, issue, revoke, clear() { snapshot = undefined; hasList = false; tokens = []; operations.length = 0; canIssueEmptyEpicDeletes = false; denied = false; readStatus = "not-loaded"; loading = undefined; sequence++; acceptedRead = sequence; } };
 }

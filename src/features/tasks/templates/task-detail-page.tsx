@@ -1,6 +1,8 @@
 ﻿"use client";
 
 import { TaskGitHubSyncNotice } from "@/features/tasks/molecules/task-github-sync-notice";
+import { InitiativeApprovalOperationNotice } from "@/features/planning/molecules/initiative-approval-operation-notice";
+import { TaskLifecycleNotice } from "@/features/tasks/molecules/task-lifecycle-notice";
 import { hasGitHubIssue } from "@/lib/platform";
 
 import type { User } from "@supabase/supabase-js";
@@ -14,6 +16,7 @@ import { useAdministratorAccessController } from "@/features/administrator-acces
 import type { AdministratorAccessSnapshot } from "@/features/administrator-access/model/administrator-access";
 import { AppSidebar } from "@/features/planning/organisms/app-sidebar";
 import { PlanningOverlayLayer } from "@/features/planning/organisms/planning-overlay-layer";
+import { WorkspaceLoadingShell } from "@/features/planning/templates/workspace-loading-shell";
 import { useTaskDiscardGuard } from "@/features/tasks/hooks/use-task-discard-guard";
 import { useTaskDetailDataLoader } from "@/features/tasks/hooks/use-task-detail-data-loader";
 import { UiButton, UiNotice } from "@/shared/atoms/ui-primitives";
@@ -86,14 +89,19 @@ export function TaskDetailPage({
     initialProtectedDataLoaded: Boolean(initialAuthUser),
     operationalCorrection: administratorAccessController.authority.capabilities.operationalCorrection,
   });
-  const task = controller.data.tasks.find((item) => item.id === taskId) || null;
+  const detail = controller.planningState.taskDetail(taskId);
+  const task = detail.task;
+  const removal = controller.planningState.taskLifecycle().findLast(operation => operation.taskId === taskId && operation.kind !== "create");
+  const removed = detail.removed || removal?.phase === "saving" || removal?.phase === "unconfirmed";
+  const approvals = controller.planningState.initiativeApprovalOperations(taskId).filter(operation => operation.phase !== "saving" && operation.phase !== "confirmed");
+  const sync = controller.planningState.taskGitHubSync(taskId);
   const [, startDetailTransition] = useTransition();
   const detailLoader = useTaskDetailDataLoader({
     scoped: Boolean(detailHydration),
-    initiallyCurrent: Boolean(detailHydration && controller.planningState.taskDetail(taskId).readStatus === "current"),
+    initiallyCurrent: Boolean(detailHydration && detail.readStatus === "current"),
     planningState: controller.planningState,
     selectedTask: task,
-    taskId: controller.authUser && controller.protectedDataLoaded ? taskId : undefined,
+    taskId: !removed && controller.authUser && controller.protectedDataLoaded ? taskId : undefined,
     initialError: initialDetailDataError,
     source,
     startTransition: startDetailTransition,
@@ -101,7 +109,7 @@ export function TaskDetailPage({
 
   const navigateApproved = (href: string) => {
     controller.setMobileNavOpen(false);
-    router.push(href);
+    controller.navigateWorkspaceHref(href);
   };
   const navigate = (href: string) => discardGuard.request(() => navigateApproved(href));
   const safeReturnHref = safeTaskDetailReturnTo(returnHref) || "/planning";
@@ -112,17 +120,19 @@ export function TaskDetailPage({
     navigate(safeReturnHref);
   };
 
-  if (!task) return (
-    <div role="status" className="min-h-screen bg-slate-50 p-6" aria-live="polite" aria-label={detailLoader.selectedTaskDetailError ? "Aufgabendetails konnten nicht geladen werden" : "Aufgabendetails werden geladen"}>
-      <UiNotice tone={detailLoader.selectedTaskDetailError ? "danger" : "info"}>
-        {detailLoader.selectedTaskDetailError || "Aufgabendetails werden geladen …"}
-      </UiNotice>
-      {detailLoader.selectedTaskDetailError ? <UiButton className="mt-3" onClick={detailLoader.retrySelectedTaskDetail}>Erneut laden</UiButton> : null}
-    </div>
-  );
+  const detailError = detail.readStatus === "forbidden" ? "Die Aufgabe ist nicht mehr verfügbar." : detailLoader.selectedTaskDetailError;
+  if (!task && !removed) {
+    if (!detailError) return <WorkspaceLoadingShell workspace="planning" variant="task-detail" />;
+    return (
+      <div role="status" className="min-h-screen bg-slate-50 p-6" aria-live="polite" aria-label="Aufgabendetails konnten nicht geladen werden">
+        <UiNotice tone="danger">{detailError}</UiNotice>
+        <UiButton className="mt-3" onClick={detailLoader.retrySelectedTaskDetail}>Erneut laden</UiButton>
+      </div>
+    );
+  }
 
   const currentInitiative = initiativeForPlanningItem(controller.data.tasks, task);
-  const selectedRelations = controller.data.taskRelations.filter((relation) => relation.taskId === task.id || relation.relatedTaskId === task.id);
+  const selectedRelations = controller.data.taskRelations.filter((relation) => relation.taskId === taskId || relation.relatedTaskId === taskId);
   const githubSyncQueue = projectGitHubSyncQueue(controller.data.tasks, controller.data.taskComments);
 
   return (
@@ -162,8 +172,12 @@ export function TaskDetailPage({
       />
 
       <div className="mx-auto max-w-[1392px] px-6 py-6 sm:px-8">
-        {controller.planningState.taskGitHubSync(task.id)?<TaskGitHubSyncNotice view={controller.planningState.taskGitHubSync(task.id)!} onCheck={()=>{void controller.planningState.checkTaskGitHubSync(task.id);}} onRetry={()=>controller.syncTaskToGitHub(task,{createIfMissing:!hasGitHubIssue(task)})}/>:null}
-        <TaskDetailSurface
+        {removal && <TaskLifecycleNotice operation={removal} onCheck={controller.planningState.checkTaskLifecycle} />}
+        {removal?.phase === "saving" && <UiNotice role="status" tone="info">{removal.kind === "reject" ? "Die Ablehnung wird gespeichert." : "Die Initiative wird zurückgezogen."}</UiNotice>}
+        {detail.removed && <UiNotice role="status" tone="info">{removal?.kind === "reject" ? "Die Initiative wurde abgelehnt." : "Die Aufgabe wurde aus der Planung entfernt."}</UiNotice>}
+        {approvals.map(operation => <InitiativeApprovalOperationNotice key={operation.id} operation={operation} onCheck={id => { void controller.planningState.checkInitiativeApproval(id); }} />)}
+        {task && sync && <TaskGitHubSyncNotice view={sync} onCheck={() => { void controller.planningState.checkTaskGitHubSync(taskId); }} onRetry={() => controller.syncTaskToGitHub(task, { createIfMissing: !hasGitHubIssue(task) })} />}
+        {task && <TaskDetailSurface
           detailReadMode={detailHydration ? "scoped" : "complete"}
           surface="page"
           task={task}
@@ -179,7 +193,7 @@ export function TaskDetailPage({
           currentProfile={controller.currentProfile}
           operationalCorrection={controller.canCorrectOperationally}
           pending={controller.isPending}
-          error={controller.saveError}
+          error={approvals.some(operation => operation.error === controller.saveError) ? "" : controller.saveError}
           detailDataError={detailLoader.selectedTaskDetailError}
           detailDataLoading={detailLoader.selectedTaskDetailLoading}
           onRetryDetailData={detailLoader.retrySelectedTaskDetail}
@@ -228,7 +242,7 @@ export function TaskDetailPage({
           onAddRelation={(payload, basis) => controller.addTaskRelation(basis || task, payload)}
           onRemoveRelation={(relation) => controller.removeTaskRelation(task, relation)}
           onDecideApproval={(action, note, basis) => controller.decideTaskApproval(basis || task, action, note)}
-        />
+        />}
       </div>
 
       <TaskGitHubSyncQueue

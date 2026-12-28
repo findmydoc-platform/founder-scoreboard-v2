@@ -46,6 +46,26 @@ export const PreservesTypingBeforeInitialFocus: Story = {
   },
 };
 
+export const ClosingAConfirmationDoesNotInterruptNewTyping: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Öffnen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Prüfen" }));
+    const back = canvas.getByRole("button", { name: "Zurück" });
+    await waitFor(() => expect(back).toHaveFocus());
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      await userEvent.click(back);
+      const note = canvas.getByRole("textbox", { name: "Hinweis" });
+      await userEvent.type(note, "A");
+      vi.advanceTimersToNextFrame();
+      await userEvent.keyboard("B");
+      await expect(note).toHaveFocus();
+      await expect(note).toHaveValue("AB");
+    } finally { vi.useRealTimers(); }
+  },
+};
+
 export const RestoresFocusAcrossNestedDialogs: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

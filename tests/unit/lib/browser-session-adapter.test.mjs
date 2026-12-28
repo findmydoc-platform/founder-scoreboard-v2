@@ -150,6 +150,65 @@ async function focusedAdapter(fetch) {
   return { session, changes, focus: () => window.dispatchEvent(new Event("focus")) };
 }
 
+test.each(["local", "provider"])("focus and a concurrent refresh cannot interrupt a pending %s login", async flow => {
+  const held = Promise.withResolvers();
+  const fetch = vi.fn().mockReturnValueOnce(held.promise).mockImplementation(async () => Response.json({ session: view("old") }));
+  const { session, changes, focus } = await focusedAdapter(fetch);
+  const location = { reload: vi.fn(), assign: vi.fn() };
+  Object.assign(window, { location });
+  vi.stubGlobal("navigator", { locks: { request: async (_name, _options, run) => run({}) } });
+  const start = () => flow === "local" ? session.startLocalLogin() : session.startLogin("?next=/planning");
+  const first = start(), second = start();
+  focus();
+  const refreshing = session.refresh();
+  held.resolve(Response.json({ redirectTo: "/auth/continue" }));
+  expect(await Promise.all([first, second, refreshing])).toEqual([true, true, null]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(changes).toEqual([null]);
+  expect(location.reload).toHaveBeenCalledTimes(flow === "local" ? 1 : 0);
+  expect(location.assign).toHaveBeenCalledTimes(flow === "provider" ? 1 : 0);
+});
+
+test("a login cannot start a second cookie change while logout is still pending", async () => {
+  const held = Promise.withResolvers();
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ session: view() }))
+    .mockReturnValueOnce(held.promise).mockResolvedValueOnce(Response.json({}));
+  const { session } = await focusedAdapter(fetch);
+  vi.stubGlobal("navigator", { locks: { request: async (_name, _options, run) => run({}) } });
+  await session.current();
+  const leaving = session.logout();
+  await Promise.resolve();
+  const login = session.startLocalLogin();
+  held.resolve(Response.json({ outcome: "cleared" }));
+  expect(await Promise.all([leaving, login])).toEqual([true, false]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("a login waiting for its lock cannot change the cookies after a newer logout", async () => {
+  const lock = Promise.withResolvers();
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ session: view() }))
+    .mockResolvedValueOnce(Response.json({ outcome: "cleared" }));
+  const { session } = await focusedAdapter(fetch);
+  vi.stubGlobal("navigator", { locks: { request: async (_name, _options, run) => run(await lock.promise) } });
+  await session.current();
+  const login = session.startLocalLogin();
+  expect(await session.logout()).toBe(true);
+  lock.resolve({});
+  expect(await login).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("a failed login releases the next focus check", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ session: view("confirmed") }));
+  const { session, focus } = await focusedAdapter(fetch);
+  vi.stubGlobal("navigator", { locks: { request: async (_name, _options, run) => run({}) } });
+  expect(await session.startLocalLogin()).toBe(false);
+  focus();
+  expect(await session.refresh()).toEqual(view("confirmed"));
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 test.each(["response", "transport"])("a superseded first session %s cannot briefly sign out a returning tab", async outcome => {
   const initial = Promise.withResolvers(), latest = Promise.withResolvers();
   const fetch = vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(latest.promise);

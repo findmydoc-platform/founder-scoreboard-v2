@@ -128,3 +128,19 @@ export const WithholdsDisplayedConflictOnSessionReplacement: Story = {
     await expect(args.value.planning.privateWorkweek().conflict).toBeNull();
   },
 };
+
+export const HidesTheOpenPrivateDraftWhenTheSessionEnds: Story = {
+  args: { value: fixture("published") },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Arbeitswoche bearbeiten" }));
+    const input = await canvas.findByLabelText("Montag, Fenster 1, Ende");
+    await fireEvent.change(input, { target: { value: "18:00" } });
+    await expect(input).toHaveValue("18:00");
+    args.value.replaceSession();
+    await waitFor(() => expect(canvas.queryByRole("dialog")).not.toBeInTheDocument());
+    await expect(canvas.queryByDisplayValue("18:00")).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "Arbeitswoche einrichten" })).not.toBeInTheDocument();
+    await expect(args.value.posts()).toBe(0);
+  },
+};

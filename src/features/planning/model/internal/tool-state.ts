@@ -23,6 +23,7 @@ export function createToolsState(options: { initial: readonly FmdTool[]; loaded:
   const receipts = new Map<string, { started: number; acceptedAt: number; basisVersion: string | undefined }>();
   const accepted = new Map<string, number>(), operations = new Map<string, ToolOperation>(), previews = new Map<string, ToolPreviewView>();
   let reading: { started: number; promise: Promise<boolean> } | undefined;
+  let latestRead = 0;
   function visible() {
     if (!options.active() || denied) return [];
     const tools = [...records];
@@ -33,9 +34,9 @@ export function createToolsState(options: { initial: readonly FmdTool[]; loaded:
     }
     return sortFmdTools(tools);
   }
-  function beginRead() { readStatus = "loading"; return ++sequence; }
+  function beginRead() { readStatus = "loading"; latestRead = ++sequence; return latestRead; }
   function acceptRead(result: ToolRead, started: number, includesHeader = false) {
-    if (started < acceptedReadAt) return false;
+    if (started < acceptedReadAt || started < latestRead) return false;
     const previous = quickLinksIdentity(records), incoming = new Map(result.tools.map(tool => [tool.id, tool])); let stale = false;
     const protectedTool = (id: string, incoming?: FmdTool) => {
       const own = receipts.get(id);
@@ -49,19 +50,21 @@ export function createToolsState(options: { initial: readonly FmdTool[]; loaded:
       accepted.set(tool.id, started); return false;
     });
     for (const tool of incoming.values()) if (!protectedTool(tool.id, tool)) { records.push(tool); accepted.set(tool.id, started); receipts.delete(tool.id); } else stale = true;
-    acceptedReadAt = started; if (result.completeness === "complete") completeReadAt = started;
+    latestRead = acceptedReadAt = started; if (result.completeness === "complete") completeReadAt = started;
     denied = false; completeness = result.completeness; readStatus = stale ? "stale" : "current";
     if (!includesHeader && previous !== quickLinksIdentity(records)) options.invalidateQuickLinks(); return true;
   }
   function failed(error: unknown, started: number) {
     if (started < acceptedReadAt) return;
-    readStatus = [401, 403].includes(statusCode(error) || 0) ? "forbidden" : "unavailable";
+    const forbidden = [401, 403].includes(statusCode(error) || 0);
+    if (started < latestRead && !forbidden) return;
+    readStatus = forbidden ? "forbidden" : "unavailable";
     if (readStatus === "forbidden") { denied = true; authority++; acceptedReadAt = ++sequence; records = []; completeness = "partial"; operations.clear(); previews.clear(); }
   }
   async function refresh() {
     if (!options.active()) return false;
     if (!options.adapter.readTools) return options.refreshWorkspace();
-    if (reading && reading.started >= mutationBoundary) return reading.promise;
+    if (reading && reading.started >= Math.max(mutationBoundary, acceptedReadAt, latestRead)) return reading.promise;
     const generation = options.generation(), started = beginRead(), headerRead = options.beginHeaderRead(); options.changed();
     const promise = (async () => {
       try {
@@ -143,5 +146,5 @@ export function createToolsState(options: { initial: readonly FmdTool[]; loaded:
       preview.checking = false; options.changed(); return { phase: "uploaded", verification: preview.verification };
     },
   };
-  return { publicState, beginRead, acceptRead, failed, projectConfirmed: (data: PlanningShellState): PlanningShellState => ({ ...data, fmdTools: denied ? [] : records }), projectVisible: (data: PlanningShellState): PlanningShellState => ({ ...data, fmdTools: visible() }), clear() { records = []; operations.clear(); previews.clear(); accepted.clear(); receipts.clear(); reading = undefined; completeness = "partial"; readStatus = "not-loaded"; } };
+  return { publicState, reserveRead: () => ++sequence, beginRead, acceptRead, failed, projectConfirmed: (data: PlanningShellState): PlanningShellState => ({ ...data, fmdTools: denied ? [] : records }), projectVisible: (data: PlanningShellState): PlanningShellState => ({ ...data, fmdTools: visible() }), clear() { records = []; operations.clear(); previews.clear(); accepted.clear(); receipts.clear(); reading = undefined; completeness = "partial"; readStatus = "not-loaded"; } };
 }

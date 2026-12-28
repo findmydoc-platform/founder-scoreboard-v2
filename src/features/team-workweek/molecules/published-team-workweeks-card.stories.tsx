@@ -1,6 +1,6 @@
 import { useCalendarPlanningState } from "../../../../tests/helpers/workweek-calendar-owner";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { PublishedTeamWorkweeksCard } from "./published-team-workweeks-card";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
 
@@ -108,25 +108,66 @@ export const IgnoresAnOlderWeekResponse: Story = {
 
 function cachedWeekClient(): BrowserApiClient {
   let reads = 0;
-  return { requestJson: async () => {
+  return { requestJson: fn(async () => {
     if (++reads > 2) await new Promise(() => {});
     return { response: new Response(null, { status: 200 }), body: {
       currentWorkweeks: [workweek], calendarWorkweeks: [workweek], referenceDate: "2026-09-07",
     } };
-  } } as unknown as BrowserApiClient;
+  }) } as unknown as BrowserApiClient;
 }
 
-export const ShowsCachedWeekWhileRefreshing: Story = {
+export const ReusesAFreshWeekUntilInvalidated: Story = {
   args: { apiClient: cachedWeekClient(), profiles: [profile], initialDate: "2026-09-07" },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await canvas.findAllByText("09:00–17:00");
     await userEvent.click(canvas.getByRole("button", { name: "Nächste Woche" }));
     await canvas.findAllByText("09:00–17:00");
     await userEvent.click(canvas.getByRole("button", { name: "Vorherige Woche" }));
     await expect(await canvas.findAllByText("09:00–17:00")).not.toHaveLength(0);
+    await new Promise(resolve => window.setTimeout(resolve, 0));
+    await expect(args.apiClient.requestJson).toHaveBeenCalledTimes(2);
     invalidatePublished();
+    await waitFor(() => expect(args.apiClient.requestJson).toHaveBeenCalledTimes(3));
     await userEvent.click(canvas.getByRole("button", { name: "Nächste Woche" }));
     await expect(canvas.queryByText("09:00–17:00")).not.toBeInTheDocument();
+  },
+};
+
+export const WaitsForVisibilityAndRechecksOnlyAnExpiredOrInvalidatedWeek: Story = {
+  args: { apiClient: { requestJson: fn(async () => ({
+    response: new Response(null, { status: 200 }),
+    body: { currentWorkweeks: [workweek], calendarWorkweeks: [workweek], referenceDate: "2026-09-07" },
+  })) } as unknown as BrowserApiClient, profiles: [profile], initialDate: "2026-09-07" },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByText("09:00–17:00");
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    const now = Date.now;
+    const setVisibility = async (value: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", { value, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise(resolve => window.setTimeout(resolve, 0));
+    };
+    try {
+      await setVisibility("hidden");
+      invalidatePublished();
+      await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+      await expect(args.apiClient.requestJson).toHaveBeenCalledTimes(1);
+      await setVisibility("visible");
+      await waitFor(() => expect(args.apiClient.requestJson).toHaveBeenCalledTimes(2));
+      await setVisibility("hidden");
+      await setVisibility("visible");
+      await expect(args.apiClient.requestJson).toHaveBeenCalledTimes(2);
+      await setVisibility("hidden");
+      Date.now = () => now() + 60_000;
+      await setVisibility("visible");
+      await waitFor(() => expect(args.apiClient.requestJson).toHaveBeenCalledTimes(3));
+      await expect(canvas.getAllByText("09:00–17:00").length).toBeGreaterThan(0);
+    } finally {
+      Date.now = now;
+      if (original) Object.defineProperty(document, "visibilityState", original);
+      else Reflect.deleteProperty(document, "visibilityState");
+    }
   },
 };

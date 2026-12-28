@@ -41,7 +41,7 @@ export function createAdministrationDeliveryState(options: {
             if (!options.adapter.executeAdministrationDelivery)
                 throw Object.assign(new Error("Zustellung ist nicht verfügbar."), { status: 400 });
             const response = await options.adapter.executeAdministrationDelivery(selection);
-            if (response.status === 401 || response.status === 403)
+            if (active() && (response.status === 401 || response.status === 403))
                 options.deny(response.status, response.code);
             if (!active())
                 return withheld(entry.view);
@@ -74,7 +74,7 @@ export function createAdministrationDeliveryState(options: {
                 status?: number;
                 code?: string;
             };
-            if (failure.status === 401 || failure.status === 403)
+            if (active() && (failure.status === 401 || failure.status === 403))
                 options.deny(failure.status, failure.code);
             if (!active())
                 return withheld(entry.view);

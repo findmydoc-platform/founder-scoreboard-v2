@@ -77,10 +77,7 @@ const { useTaskGitHubSyncCommand } = await importTestModule(
   "src/features/tasks/hooks/use-task-github-sync-command.ts",
   {
     react: {
-      useState: (initial) => [
-        typeof initial === "function" ? initial() : initial,
-        () => undefined,
-      ],
+      useRef: (initial) => ({ current: initial }),
     },
     "@/features/tasks/model/github-sync-queue": {
       githubBulkSyncTasks: ({ tasks }) => tasks,

@@ -16,12 +16,18 @@ export function IntegrationsDeliveryAdministration({ busy, model, onDeliver, onS
   planningState?: import("@/features/planning/model/planning-state").PlanningState;
   onSaveGitHubProject?: (owner: string, number: number, mentionTeamSlug: string) => Promise<void>;
 }) {
-  const [editor] = useState(() => planningState?.resumeAdministrationProjectEdit() || (model.githubProject ? planningState?.beginAdministrationProjectEdit(model.githubProject) : null));
+  const [opening] = useState(model.githubProject);
+  const [editor, setEditor] = useState(() => planningState?.resumeAdministrationProjectEdit());
   useEffect(() => () => editor?.close(),[editor]);
   const result=editor?.view();
   const [project, setProject] = useState(() => result?.submitted || { id:model.githubProject?.id || "findmydoc-founder-execution", owner: model.githubProject?.owner || "", number: model.githubProject?.number || 0, mentionTeamSlug: model.githubProject?.mentionTeamSlug || "" });
   const projectBusy=editor ? Boolean(result&&["saving","unconfirmed","conflict","blocked","ended"].includes(result.phase)) : busy;
-  const saveProject=() => editor ? editor.save(project) : onSaveGitHubProject?.(project.owner,project.number,project.mentionTeamSlug);
+  const saveProject = () => {
+    if (!planningState || !opening) return onSaveGitHubProject?.(project.owner, project.number, project.mentionTeamSlug);
+    const current = editor ?? planningState.beginAdministrationProjectEdit(opening);
+    if (!editor) setEditor(current);
+    return current.save(project);
+  };
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [testProfileId, setTestProfileId] = useState(model.people.find((person) => person.googleChatReady)?.id || "");
   const latestByEvent = new Map<number,typeof model.notificationDeliveries[number]>();

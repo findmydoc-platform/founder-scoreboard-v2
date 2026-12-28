@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { createBrowserPlanningState, type BrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
@@ -21,13 +21,14 @@ function Queue({ browser, data, onClose }: {
     const connection = browser.owner.planning.githubConnection();
     return <><output aria-label="Sync action error">{error}</output><TaskGitHubSyncQueue open tasks={data.tasks} comments={data.taskComments} pending={browser.owner.planning.githubSyncBatch().phase === "running"} githubInstallationAvailable={connection.installationAvailable} githubUserConnected={connection.userConnected} githubConnectionState={connection.readStatus === "loading" ? "checking" : connection.state} waitingGitHubCommentCount={connection.waitingCommentCount} githubReauthFailed={false} authBusy={false} notice={commands.githubSyncNotice} onClose={onClose} onOpenTask={() => { }} onReconnect={() => { }} onSyncLinkedGitHubTasks={commands.syncLinkedGitHubTasks} onSyncTaskToGitHub={commands.syncTaskToGitHub} syncOperations={browser.owner.planning.taskGitHubSyncs()} onCheckSync={id => { void browser.owner.planning.checkTaskGitHubSync(id); }}/></>;
 }
-function Harness({ mode = "unknown" }: {
+function Harness({ mode = "unknown", firstResult }: {
     mode?: "unknown" | "partial" | "bulk" | "navigation" | "retry";
+    firstResult?: Promise<void>;
 }) {
     const [writes, setWrites] = useState(0), [reads, setReads] = useState(0), [statusReads, setStatusReads] = useState(0), [open, setOpen] = useState(true), [release, setRelease] = useState<(() => void) | null>(null);
     const [browser] = useState(() => {
         const parent = { ...task, id: "parent", title: "A Parent" }, child = { ...task, id: "child", title: "A Child", parentTaskId: "parent", taskType: "sub_issue" as const }, other = { ...task, id: "other", title: "B Independent" };
-        const initialData = { ...emptyPlanningShellState, tasks: mode === "bulk" ? [child, other, parent] : [task] };
+        const initialData = { ...emptyPlanningShellState, tasks: firstResult ? [task, other] : mode === "bulk" ? [child, other, parent] : [task] };
         const created = createBrowserPlanningState({ initialUserId: "sync-user", initialWorkspace: "planning", initialCurrentProfile: null, initialHeaderData: emptyPlanningHeaderData, initialData });
         created.runtime.session = { userId: "sync-user", revision: "sync-session", expiresAt: 4102444800, user: { id: "sync-user" } };
         let attempts = 0;
@@ -47,6 +48,10 @@ function Harness({ mode = "unknown" }: {
                     expect(options?.expectedSession).toMatchObject({ userId: "sync-user", revision: "sync-session" });
                     attempts++;
                     setWrites(n => n + 1);
+                    if (firstResult && attempts === 1) {
+                        await firstResult;
+                        throw new Error("Antwort der ersten Aufgabe fehlt");
+                    }
                     if (mode === "unknown")
                         throw new Error("Antwort verloren");
                     if (mode === "navigation")
@@ -73,8 +78,25 @@ function Harness({ mode = "unknown" }: {
 const meta = { title: "Features/Tasks/Organisms/CoordinatedGitHubSync", component: Harness, parameters: { layout: "fullscreen" } } satisfies Meta<typeof Harness>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+export const DelayedFirstFailureStaysWithItsTask: Story = {
+  play: async ({ mount, userEvent }) => {
+    const first = Promise.withResolvers<void>();
+    const canvas = await mount(<Harness mode="bulk" firstResult={first.promise} />);
+    const rows = canvas.getAllByRole("article");
+    await userEvent.click(within(rows[0]).getByRole("button", { name: "Synchronisieren" }));
+    await userEvent.click(within(rows[1]).getByRole("button", { name: "Synchronisieren" }));
+    try {
+      await waitFor(() => expect(canvas.getByLabelText("Task projection")).toHaveTextContent("sync-story:synced"));
+    } finally {
+      first.resolve();
+    }
+    await expect(await canvas.findByText("GitHub-Abgleich unklar")).toBeVisible();
+    await expect(canvas.getByLabelText("Sync action error")).toBeEmptyDOMElement();
+    await expect(canvas.getByLabelText("Projection writes")).toHaveTextContent("2");
+  },
+};
 export const UnknownChecksWithoutAnotherProjection: Story = { args: { mode: "unknown" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(await canvas.findByRole("button", { name: "Synchronisieren" })); await expect(await canvas.findByText("GitHub-Abgleich unklar")).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "GitHub schließen" })); await userEvent.click(canvas.getByRole("button", { name: "GitHub öffnen" })); await expect(await canvas.findByText("GitHub-Abgleich unklar")).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Aktuellen Stand prüfen" })); await expect(await canvas.findByText(/Ob der GitHub-Abgleich vollständig erfolgt ist, bleibt unklar/)).toBeVisible(); await expect(canvas.getByLabelText("Projection writes")).toHaveTextContent("1"); await expect(canvas.getByLabelText("Projection checks")).toHaveTextContent("1"); await expect(canvas.getByRole("button", { name: "Synchronisieren" })).toBeDisabled(); } };
-export const FinalizedTaskSurvivesCleanupFailure: Story = { args: { mode: "partial" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(await canvas.findByRole("button", { name: "Synchronisieren" })); await expect(await canvas.findByRole("heading", { name: "GitHub-Abgleich teilweise bestätigt" })).toBeVisible(); await expect(canvas.getByLabelText("Task projection")).toHaveTextContent("sync-story:synced"); await expect(canvas.getByText("Lock-Abschluss noch offen", { selector: "p" })).toBeVisible(); await expect(canvas.getByLabelText("Projection writes")).toHaveTextContent("1"); } };
+export const FinalizedTaskSurvivesCleanupFailure: Story = { args: { mode: "partial" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(await canvas.findByRole("button", { name: "Synchronisieren" })); await expect(await canvas.findByRole("heading", { name: "GitHub-Abgleich teilweise bestätigt" })).toBeVisible(); await expect(canvas.getByLabelText("Task projection")).toHaveTextContent("sync-story:synced"); await expect(canvas.getByText("Lock-Abschluss noch offen", { selector: "p" })).toBeVisible(); await expect(canvas.getByRole("button", { name: "Erneut versuchen" })).toBeEnabled(); await expect(canvas.queryByRole("button", { name: "1 Aktion ausführen" })).not.toBeInTheDocument(); await expect(canvas.getByLabelText("Projection writes")).toHaveTextContent("1"); } };
 export const ExistingRetryRunsOnlyAfterDeliberateClick: Story = { args: { mode: "retry" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(await canvas.findByRole("button", { name: "Synchronisieren" })); await expect(await canvas.findByText("GitHub-Abgleich prüfen")).toBeVisible(); const row = within(canvas.getByRole("article")); await userEvent.click(row.getByRole("button", { name: "Erneut versuchen" })); await expect(canvas.getByLabelText("Task projection")).toHaveTextContent("sync-story:synced"); await expect(canvas.getByLabelText("Projection writes")).toHaveTextContent("2"); } };
 export const BulkSkipsChildAndKeepsRealWaitingCount: Story = { args: { mode: "bulk" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(await canvas.findByRole("button", { name: "3 Aktionen ausführen" })); await expect(await canvas.findByText(/Kommentarzustellung: 3 zugestellt/)).toBeVisible(); await expect(canvas.getByLabelText("Projection writes")).toHaveTextContent("2"); await expect(canvas.getByLabelText("Connection reads")).toHaveTextContent("2"); await expect(canvas.getByLabelText("Waiting total")).toHaveTextContent("12"); await expect(canvas.getByLabelText("Task projection")).toHaveTextContent("child:not_synced"); await expect(canvas.getByLabelText("Task projection")).toHaveTextContent("other:synced"); } };
 export const HeldProjectionSurvivesQueueRemount: Story = { args: { mode: "navigation" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(await canvas.findByRole("button", { name: "Synchronisieren" })); await userEvent.click(canvas.getByRole("button", { name: "GitHub schließen" })); await userEvent.click(await canvas.findByRole("button", { name: "Serverantwort freigeben" })); await expect(canvas.getByLabelText("Task projection")).toHaveTextContent("sync-story:synced"); await userEvent.click(canvas.getByRole("button", { name: "GitHub öffnen" })); await expect(await canvas.findByText("Alle geladenen freigegebenen Aufgaben sind mit GitHub abgeglichen.")).toBeVisible(); await expect(canvas.getByLabelText("Projection writes")).toHaveTextContent("1"); } };

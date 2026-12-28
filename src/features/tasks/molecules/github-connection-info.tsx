@@ -15,7 +15,8 @@ export function githubConnectionLabel({
   state: GitHubUserConnectionState;
 }) {
   if (localMode && !installationAvailable) return "GitHub App lokal nicht verfügbar";
-  if (state === "checking" || state === "unknown") return "Verbindung wird geprüft";
+  if (state === "unknown") return "Verbindungsstatus nicht verfügbar";
+  if (state === "checking") return "Verbindung wird geprüft";
   if (!installationAvailable) return "GitHub App nicht verfügbar";
   if (state === "connected") return "Vollständig verbunden";
   if (state === "reconnect_required") return "Autorenverbindung erneuern";
@@ -121,7 +122,9 @@ export function GitHubConnectionInfo({
               )}
               <div>
                 <div className="font-medium text-slate-800">
-                  {isNeutral
+                  {isNeutral && effectiveState === "unknown"
+                    ? "Status der GitHub App unbekannt"
+                    : isNeutral
                     ? "GitHub App wird geprüft"
                     : installationAvailable
                       ? "GitHub App installiert"
@@ -152,7 +155,7 @@ export function GitHubConnectionInfo({
                       ? "Autorenkonto verbunden"
                       : authorNeedsAction
                         ? "Autorenkonto nicht verbunden"
-                        : "Autorenkonto wird geprüft"}
+                        : effectiveState === "unknown" ? "Status des Autorenkontos unbekannt" : "Autorenkonto wird geprüft"}
                 </div>
                 {localMode ? (
                   <p className="mt-1 text-xs leading-5 text-slate-500">

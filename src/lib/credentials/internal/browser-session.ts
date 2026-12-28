@@ -15,6 +15,7 @@ let known: BrowserSessionSnapshot | null | undefined;
 let epoch = 0;
 let reading: PromiseWithResolvers<BrowserSessionSnapshot | null> | undefined;
 let logoutPending: Promise<boolean> | undefined;
+let loginStarting: Promise<boolean | "unsupported"> | undefined;
 const recoveries = new Map<string, Promise<BrowserSessionRecovery>>();
 const listeners = new Set<(session: BrowserSessionSnapshot | null) => void>();
 let channel: BroadcastChannel | undefined;
@@ -55,7 +56,7 @@ function startRead() {
   return pending.promise;
 }
 function refresh() {
-  if (logoutPending) return Promise.resolve(null);
+  if (logoutPending || loginStarting) return Promise.resolve(null);
   return reading?.promise ?? startRead();
 }
 async function recover(expected: BrowserSessionSnapshot): Promise<BrowserSessionRecovery> {
@@ -94,7 +95,7 @@ async function clearIfCurrent(expected: BrowserSessionSnapshot) {
 function ensureChannel() {
   if (typeof window !== "undefined" && !focusInstalled) {
     focusInstalled = true;
-    window.addEventListener("focus", () => { if (logoutPending) return; epoch++; startRead().catch(() => undefined); });
+    window.addEventListener("focus", () => { if (logoutPending || loginStarting) return; epoch++; startRead().catch(() => undefined); });
   }
   if (typeof window !== "undefined" && !channel && typeof BroadcastChannel !== "undefined") {
     channel = new BroadcastChannel("founderops-session");
@@ -128,9 +129,10 @@ function logout() {
 }
 async function performLogin(query: string, local: boolean) {
   if (typeof navigator === "undefined" || !navigator.locks) return "unsupported" as const;
+  const requested = epoch;
   try {
     return await navigator.locks.request("founderops-session-login", { ifAvailable: true }, async lock => {
-      if (!lock) return false;
+      if (!lock || requested !== epoch || logoutPending) return false;
       replaceSession(null); changed("changing"); const started = epoch;
       const response = await fetch(local ? "/api/auth/local-login" : `/api/auth/session/login${query}`, {
         method: "POST", credentials: "same-origin", cache: "no-store", headers: { "content-type": "application/json" }, body: "{}",
@@ -145,8 +147,8 @@ async function performLogin(query: string, local: boolean) {
     });
   } catch { return false; }
 }
-let loginStarting: Promise<boolean | "unsupported"> | undefined;
 function beginLogin(query: string, local: boolean) {
+  if (logoutPending) return Promise.resolve(false);
   if (loginStarting) return loginStarting;
   const pending = performLogin(query, local); loginStarting = pending;
   pending.finally(() => { if (loginStarting === pending) loginStarting = undefined; });

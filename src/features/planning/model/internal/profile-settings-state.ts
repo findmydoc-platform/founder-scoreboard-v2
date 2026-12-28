@@ -26,6 +26,7 @@ function upsert<T>(values: T[], saved: T, same: (item: T) => boolean) {
   return values.some(same) ? values.map(item => same(item) ? saved : item) : [...values, saved];
 }
 const governanceFields = ["platformRole", "orgRole", "deputyFor", "deputyActiveFrom", "deputyActiveUntil"] as const;
+const businessFields = ["focus", "color", "notificationsEnabled", ...governanceFields] as const;
 
 export function createProfileSettingsState(context: Context) {
   const ceoDemotions = new Map<string, Set<string>>();
@@ -117,6 +118,7 @@ export function createProfileSettingsState(context: Context) {
     patch = { ...patch, expected: patch.expected || { profile: profileBasis(profile, (["focus", "color", "notificationsEnabled"] as const).filter(field => field in (patch.profilePatch || {}))), ...(patch.uiPreferences ? { ui: uiBasis(base.profileUiPreferences.find(item => item.profileId === profileId) || null) } : {}), events: Object.fromEntries(Object.keys(patch.notificationEvents || {}).map(event => [event, base.notificationPreferences.find(item => item.profileId === profileId && item.channel === "google_chat" && item.eventType === event)?.enabled ?? null])) } };
     const started = context.nextSequence();
     const submitted = { ...patch }; delete submitted.expected;
+    checks.delete(profileId);
     saves.set(profileId, { phase: "saving", submitted: structuredClone(submitted), error: "" });
     context.changed();
     try {
@@ -205,6 +207,7 @@ export function createProfileSettingsState(context: Context) {
     if (previous?.phase === "saving" || previous?.phase === "unconfirmed") return { ok: false, kind: "unconfirmed", error: "Die vorherige Profiländerung ist noch nicht bestätigt." };
     const generation = context.generation();
     if (patch.platformRole === "ceo") ceoDemotions.set(profileId, new Set(context.confirmed().profiles.filter(profile => profile.id !== profileId && profile.platformRole === "ceo").map(profile => profile.id)));
+    teamChecks.delete(profileId);
     teamSaves.set(profileId, { profileId, phase: "saving", submitted: structuredClone(patch), error: "", followup: "not-needed" });
     context.changed();
     try {
@@ -213,6 +216,7 @@ export function createProfileSettingsState(context: Context) {
       if (!basisProfile) throw Object.assign(new Error("Das Profil ist nicht mehr verfügbar."), { status: 403 });
       const expectedFields = governanceFields.filter(field => field in patch);
       if (patch.platformRole && patch.platformRole !== "deputy") for (const field of ["deputyFor", "deputyActiveFrom", "deputyActiveUntil"] as const) if (!expectedFields.includes(field)) expectedFields.push(field);
+      const started = context.nextSequence();
       const saved = await context.saveTeam(profileId, patch, expected || profileBasis(basisProfile, expectedFields));
       if (!context.active() || context.generation() !== generation) return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt." };
       if (saved.id !== profileId) throw new Error("Die Profiländerung ist noch nicht bestätigt.");
@@ -221,9 +225,10 @@ export function createProfileSettingsState(context: Context) {
       if (!existing) throw new Error("Das Profil ist nicht mehr verfügbar.");
       const confirmedSequence = context.nextSequence();
       const governance: TeamProfilePatch = {};
-      for (const field of governanceFields) if (field in saved) {
+      for (const field of governanceFields) if (field in saved && acceptOwnReceipt(
+        `profiles:${profileId}:${field}`, "profiles", profileBasis(basisProfile, [field]), profileBasis(existing, [field]), profileBasis(saved, [field]), started, confirmedSequence,
+      )) {
         Object.assign(governance, { [field]: saved[field] });
-        confirmedAt.set(`profiles:${profileId}:${field}`, confirmedSequence);
       }
       context.update({ ...current, profiles: upsert(current.profiles, { ...existing, ...governance, persistenceBasis: mergeProfileBasis(existing, saved, governanceFields.filter(field => field in governance)) }, profile => profile.id === profileId) });
       const acceptedSave: TeamProfileSaveView = { profileId, phase: "saved", submitted: structuredClone(patch), error: "", followup: "loading" };
@@ -258,7 +263,7 @@ export function createProfileSettingsState(context: Context) {
     if (save) teamSaves.set(profileId, { ...save, checkStatus: "checking" });
     context.changed();
     const checking = context.refreshTeam().then(ok => {
-      if (!context.active() || context.generation() !== generation) return false;
+      if (!context.active() || context.generation() !== generation || teamChecks.get(profileId) !== checking) return false;
       const latest = teamSaves.get(profileId);
       if (latest) {
         const followup = teamDenied ? "forbidden" : !ok ? "unavailable" : context.readStatus("team") === "stale" ? "stale" : teamCompleteness === "complete" ? "current" : "partial";
@@ -279,7 +284,7 @@ export function createProfileSettingsState(context: Context) {
     if (save) saves.set(profileId, { ...save, checkStatus: "checking" });
     context.changed();
     const checking = context.refresh().then(ok => {
-      if (!context.active() || context.generation() !== generation) return false;
+      if (!context.active() || context.generation() !== generation || checks.get(profileId) !== checking) return false;
       const latest = saves.get(profileId);
       if (latest) saves.set(profileId, { ...latest, checkStatus: denied ? "forbidden" : ok ? "checked" : "unavailable" });
       context.changed();
@@ -321,7 +326,7 @@ export function createProfileSettingsState(context: Context) {
         for (const profile of raw.profiles) {
           const previous = values.get(profile.id);
           const next = { ...previous, ...profile };
-          const acceptedBusinessFields: ("focus" | "color" | "notificationsEnabled" | typeof governanceFields[number])[] = [];
+          const acceptedBusinessFields: (typeof businessFields[number])[] = [];
           for (const field of Object.keys(profile).filter(field => field !== "persistenceBasis") as (keyof Profile)[]) {
             if (omittedProfileFields.includes(field)) {
               if (previous && Object.prototype.hasOwnProperty.call(previous, field)) Object.assign(next, { [field]: previous[field] });
@@ -329,10 +334,10 @@ export function createProfileSettingsState(context: Context) {
               continue;
             }
             const key = `profiles:${profile.id}:${field}`;
-            const ownField = field === "focus" || field === "color" || field === "notificationsEnabled";
-            const successor = ownField && readSupersedesOwnReceipt(key, profileBasis(profile, [field]), started);
+            const businessField = businessFields.find(name => name === field);
+            const successor = businessField && readSupersedesOwnReceipt(key, profileBasis(profile, [businessField]), started);
             if (Math.max(confirmedAt.get(key) || 0, readAt.get(key) || 0) > started && !successor) { Object.assign(next, { [field]: previous?.[field] }); stale = true; }
-            else { if (successor) confirmedAt.delete(key); ownReceipts.delete(key); readAt.set(key, started); if (["focus", "color", "notificationsEnabled", ...governanceFields].includes(field)) acceptedBusinessFields.push(field as typeof acceptedBusinessFields[number]); }
+            else { if (successor) confirmedAt.delete(key); ownReceipts.delete(key); readAt.set(key, started); if (businessField) acceptedBusinessFields.push(businessField); }
           }
           next.persistenceBasis = mergeProfileBasis(previous || profile, profile, acceptedBusinessFields);
           values.set(profile.id, next);

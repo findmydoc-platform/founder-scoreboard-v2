@@ -22,8 +22,7 @@ import type { AuthenticatedProfile } from "@/lib/types";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { redirectForWorkspaceGate } from "@/lib/workspace-gate-redirect";
-import { createSupabaseAdministrationReadModel } from "@/features/administration/server/administration-read-model-supabase";
-import { planningWorkspaceHydration, teamWorkspaceHydration } from "@/features/planning/model/planning-workspace-hydration";
+import { planningWorkspaceHydration, supportingWorkspaceHydration, teamWorkspaceHydration } from "@/features/planning/model/planning-workspace-hydration";
 
 function hasSupportingHeaderDelivery(value: unknown): value is {
   serverHeaderRead: PlanningServerHeaderRead;
@@ -93,13 +92,15 @@ async function loadSupportingWorkspacePageData(
     const permission = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "account.profile.read" });
     if (!permission.ok || (permission.profile?.id || null) !== (profile?.id || null)
       || (permission.profile?.platformRole || null) !== (profile?.platformRole || null)) return { status: "unavailable" as const };
-    return permission.account.loadProfile({ headerSlots: ["quickLinks", "calendarEvents"] });
+    const page = await permission.account.loadProfile({ headerSlots: ["quickLinks", "calendarEvents"] });
+    return page.status === "ready" ? { ...page, workspaceRead: supportingWorkspaceHydration(workspace, page, permission) } : page;
   }
   const action = workspace === "events" ? "events.read" : workspace === "tools" ? "tools.read" : workspace === "team" ? "team.read" : "notifications.read";
   const permission = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action });
   if (!permission.ok || (profile !== undefined && (permission.profile?.id !== profile?.id || permission.profile?.platformRole !== profile?.platformRole))) return { status: "unavailable" as const };
   if (workspace === "team") return permission.resource.loadTeamPeoplePage();
-  return permission.resource.loadWorkspace({ headerSlots: ["quickLinks", "calendarEvents"] });
+  const page = await permission.resource.loadWorkspace({ headerSlots: ["quickLinks", "calendarEvents"] });
+  return page.status === "ready" && workspace !== "notifications" ? { ...page, workspaceRead: supportingWorkspaceHydration(workspace, page, permission) } : page;
 }
 
 async function loadDecisionLogPageData(profile?: AuthenticatedProfile | null) {
@@ -136,18 +137,12 @@ export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planni
       if (!auth.authority?.capabilities.manageAdministratorEligibility) redirect("/planning");
       const permission = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "administration.directory.read" });
       if (!permission.ok || !permission.authority) return <WorkspaceDataUnavailablePage workspace="administration" authUserEmail={auth.user?.email || ""} />;
-      const administration = await createSupabaseAdministrationReadModel(permission.administrator.directory).load({
-        capabilities: permission.authority.capabilities,
-      });
-      if (administration.status !== "ready") {
-        return <WorkspaceDataUnavailablePage workspace="administration" authUserEmail={auth.user?.email || ""} />;
-      }
+      // The active administration view reads the directory under its own current access lease.
       return (
         <PlanningApp
           initialData={emptyPlanningShellState}
           initialHeaderData={emptyPlanningHeaderData}
           initialWorkspace="administration"
-          initialAdministrationModel={administration.model}
           initialAdministratorAccess={permission.authority.administratorAccess}
           source="supabase"
           authRequired
@@ -236,7 +231,7 @@ export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planni
       return (
         <PlanningApp
           initialData={supportingWorkspaceModelToPlanningShellState(initialWorkspace, supportingWorkspace.model)}
-          initialWorkspaceRead={teamRead}
+          initialWorkspaceRead={"workspaceRead" in supportingWorkspace ? supportingWorkspace.workspaceRead : teamRead}
           initialServerHeaderRead={headerDelivery?.serverHeaderRead}
           initialHeaderData={supportingWorkspace.headerData}
           initialWorkspace={initialWorkspace}

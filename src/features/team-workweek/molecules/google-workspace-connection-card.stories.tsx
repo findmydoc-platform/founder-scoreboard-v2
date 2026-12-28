@@ -1,6 +1,6 @@
 import { useCalendarPlanningState } from "../../../../tests/helpers/workweek-calendar-owner";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { GoogleWorkspaceConnectionCard as SharedGoogleWorkspaceConnectionCard } from "./google-workspace-connection-card";
 import type { BrowserApiClient } from "@/lib/browser-api-client";
 
@@ -38,7 +38,30 @@ export const LoadsDisconnectPreviewOnlyWhenRequested: Story = {
     const dialog = within(canvas.getByRole("alertdialog"));
     await expect(dialog.getByRole("status")).toHaveTextContent("Trennungsvorschau wird geladen");
     await expect(dialog.getByRole("button", { name: "Verbindung trennen" })).toBeDisabled();
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Abbrechen" })).toHaveFocus());
     await userEvent.click(dialog.getByRole("button", { name: "Abbrechen" }));
+    await expect(canvas.queryByRole("alertdialog")).not.toBeInTheDocument();
+  },
+};
+
+export const PreviewKeepsConfirmationAndCancelWithinThePhoneDialog: Story = {
+  render: args => <div style={{ width: 320, height: 568, transform: "translateZ(0)" }}><GoogleWorkspaceConnectionCard {...args} /></div>,
+  args: { apiClient: { requestJson: async (path: string) => ({
+    response: new Response(null, { status: 200 }),
+    body: path.endsWith("/disconnect")
+      ? { disconnect: { state: "idle", activePublicationCount: 1, futureSeriesCount: 2, pendingSeriesCount: 0, teamVisibilityWillBeDisabled: true } }
+      : { connection: { state: "connected" } },
+  }) } as unknown as BrowserApiClient },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Verbindung trennen" }));
+    const dialog = await canvas.findByRole("alertdialog");
+    const controls = within(dialog);
+    await controls.findByText(/2 FounderOps-Terminserien/);
+    for (const button of controls.getAllByRole("button")) {
+      await expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(dialog.getBoundingClientRect().bottom);
+    }
+    await userEvent.click(controls.getByRole("button", { name: "Abbrechen" }));
     await expect(canvas.queryByRole("alertdialog")).not.toBeInTheDocument();
   },
 };

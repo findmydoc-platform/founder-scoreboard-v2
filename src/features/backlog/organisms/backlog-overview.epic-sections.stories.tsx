@@ -117,6 +117,7 @@ export const IndependentEpicSectionsKeepRollupsAndRetryWhileFilteringOnlyThePrim
   const epic=await primary.findByRole("link",{name:"Epic 1"});await expect(epic).toHaveAttribute("href","/tasks/level-1");
   await expect(initiatives.getByRole("progressbar",{name:"1 von 21 Initiativen erledigt"})).toBeVisible();await expect(deliverables.getByRole("progressbar",{name:"1 von 21 Deliverables erledigt"})).toBeVisible();
   await expect(initiatives.queryByRole("link",{name:"Initiative ohne Epic 1"})).not.toBeInTheDocument();
+  await expect(initiatives.getByRole("status", { name: "Initiativen ohne Epic werden geladen" })).toHaveAttribute("aria-busy", "true");
   rejectHeldInitiatives();await expect(await initiatives.findByText("Initiativen ohne Epic konnten nicht geladen werden.")).toBeVisible();await expect(epic).toBeVisible();
   await userEvent.click(initiatives.getByRole("button",{name:"Initiativen ohne Epic erneut laden"}));await expect(await initiatives.findByRole("link",{name:"Initiative ohne Epic 1"})).toBeVisible();
   await userEvent.click(deliverables.getByRole("button",{name:"Weitere Deliverables laden"}));await expect(await deliverables.findByRole("link",{name:"Deliverable ohne Initiative 21"})).toHaveAttribute("href","/tasks/orphanDeliverables-21");
@@ -136,7 +137,8 @@ export const UnknownNestedMembershipLoadsOnExpandAndRejectsCollapsedLateResults:
   await expect(canvas.getByLabelText("Abfragen children")).toHaveTextContent("0");
   const trigger=row.getByRole("button",{name:"Epic 1: direkte Kinder aufklappen"});await userEvent.click(trigger);
   await waitFor(()=>expect(canvas.getByLabelText("Abfragen children")).toHaveTextContent("1"));
-  await expect(row.getByText("Unteraufgaben werden geladen.")).toBeVisible();rejectHeldChildren();
+  await expect(row.getByRole("status", { name: "Unteraufgaben werden geladen" })).toHaveAttribute("aria-busy", "true");
+  rejectHeldChildren();
   await expect(await row.findByText("Unteraufgaben konnten nicht geladen werden.")).toBeVisible();await expect(parent).toBeVisible();
   await userEvent.click(row.getByRole("button",{name:"Erneut laden"}));await waitFor(()=>expect(canvas.getByLabelText("Abfragen children")).toHaveTextContent("2"));
   await userEvent.click(row.getByRole("button",{name:"Epic 1: direkte Kinder einklappen"}));await expect(pendingChildrenAborted()).toBe(true);completeObsoleteChildren();

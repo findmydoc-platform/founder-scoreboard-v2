@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 export type TableUrlField<Value> = {
   defaultValue: Value;
@@ -107,6 +107,10 @@ export function useTableUrlState<State extends object>({
   const [state, setState] = useState<State>(initialState || urlState);
   const stateRef = useRef<State>(initialState || urlState);
   const replaceTimerRef = useRef<number | null>(null);
+  const cancelReplace = useCallback(() => {
+    if (replaceTimerRef.current !== null) window.clearTimeout(replaceTimerRef.current);
+    replaceTimerRef.current = null;
+  }, []);
 
   const initialUrlState = useRef({ params: serializedParams, retained: Boolean(initialState) });
   const restore = useCallback((next: State) => {
@@ -118,6 +122,7 @@ export function useTableUrlState<State extends object>({
   useEffect(() => {
     if (initialUrlState.current.retained && initialUrlState.current.params === serializedParams) return;
     initialUrlState.current.retained = false;
+    if (replaceTimerRef.current !== null) return;
     const before = stateRef.current;
     const timeout = window.setTimeout(() => {
       if (before === stateRef.current && replaceTimerRef.current === null) restore(urlState);
@@ -125,26 +130,26 @@ export function useTableUrlState<State extends object>({
     return () => window.clearTimeout(timeout);
   }, [urlState, serializedParams, restore]);
 
+  // New filter options must not cancel a search in the same table.
+  const navigateHistory = useEffectEvent(() => {
+    cancelReplace();
+    initialUrlState.current.retained = false;
+    restore(readTableUrlState(namespace, schema, new URLSearchParams(window.location.search)));
+  });
   useEffect(() => {
-    const cancelReplace = () => {
-      if (replaceTimerRef.current !== null) window.clearTimeout(replaceTimerRef.current);
-      replaceTimerRef.current = null;
-    };
-    const navigateHistory = () => {
-      cancelReplace();
-      initialUrlState.current.retained = false;
-      restore(readTableUrlState(namespace, schema, new URLSearchParams(window.location.search)));
-    };
     window.addEventListener("popstate", navigateHistory);
     return () => {
       cancelReplace();
       window.removeEventListener("popstate", navigateHistory);
     };
-  }, [namespace, pathname, restore, schema]);
+  }, [namespace, pathname, cancelReplace]);
 
   const commit = useCallback((nextState: State, history: TableUrlHistoryMode) => {
+    cancelReplace();
+    const originPath = window.location.pathname;
     const apply = () => {
       replaceTimerRef.current = null;
+      if (window.location.pathname !== originPath) return;
       const params = writeTableUrlState(namespace, schema, nextState, new URLSearchParams(window.location.search));
       const query = params.toString();
       const nextUrl = `${pathname}${query ? `?${query}` : ""}${window.location.hash}`;
@@ -152,16 +157,11 @@ export function useTableUrlState<State extends object>({
     };
 
     if (history === "replace") {
-      if (replaceTimerRef.current !== null) window.clearTimeout(replaceTimerRef.current);
       replaceTimerRef.current = window.setTimeout(apply, 180);
       return;
     }
-    if (replaceTimerRef.current !== null) {
-      window.clearTimeout(replaceTimerRef.current);
-      replaceTimerRef.current = null;
-    }
     apply();
-  }, [namespace, pathname, schema]);
+  }, [namespace, pathname, schema, cancelReplace]);
 
   const updateState = useCallback((patch: Partial<State> | ((current: State) => State), history: TableUrlHistoryMode = "push") => {
     const current = stateRef.current;

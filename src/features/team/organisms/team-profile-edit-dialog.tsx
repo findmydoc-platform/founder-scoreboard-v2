@@ -85,7 +85,7 @@ export function TeamProfileEditDialog({
             <UiButton className="min-h-11" onClick={() => { void editor?.refreshConflict(); }} disabled={saveState.checkStatus === "checking"}>Aktuellen Stand laden</UiButton>
             <UiButton className="min-h-11" onClick={() => { void onResave(); }} disabled={!editing?.canResave || controlDisabled} variant="primary">Erneut speichern</UiButton>
           </div>}
-          {saveState && <TeamProfileSaveNotice profiles={profiles} save={saveState} onCheck={onCheck} />}
+          {saveState && saveState.phase !== "conflict" && <TeamProfileSaveNotice profiles={profiles} save={saveState} onCheck={onCheck} />}
           <div className="grid gap-3 sm:grid-cols-2">
             <UiField as="div">
               Plattformrolle

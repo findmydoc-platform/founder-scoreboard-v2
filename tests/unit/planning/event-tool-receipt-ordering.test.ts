@@ -5,6 +5,106 @@ import type { FounderEvent, FmdTool, PlanningShellState } from "@/lib/types";
 const event: FounderEvent = { id: 1, title: "Original", category: "other", startsAt: "2099-01-10T10:00:00.000Z", endsAt: "", location: "", description: "", audienceMode: "all", participantProfileIds: [], reminderDaysBefore: 7, reminderGeneratedAt: "", status: "planned", createdBy: "person", createdAt: "r1", updatedAt: "baseline" };
 const tool: FmdTool = { id: "tool", name: "Original", category: "tool", kind: "Werkzeuge", description: "Useful tool description", url: "https://example.test/", owner: "Team", status: "active", isCurated: true, previewImageUrl: "", previewImageSource: "none", sortOrder: 10, updatedAt: "baseline" };
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { promise, resolve }; }
+for (const domain of ["events", "tools"] as const) {
+  test(`abandoning a planned ${domain} navigation leaves the active request in charge`, async () => {
+    const pending = deferred<void>();
+    const owner = createPlanningState({
+      userId: "account", initialWorkspace: domain, initialData: { ...emptyPlanningShellState, events: [event], fmdTools: [tool] },
+      initialSession: { userId: "account", user: { id: "account" }, revision: "r1", expiresAt: Date.now() / 1000 + 300 },
+      adapter: {
+        saveTask: async task => ({ task }),
+        readWorkspace: async () => {
+          await pending.promise;
+          return { data: { ...emptyPlanningShellState, events: [event], fmdTools: [tool] } };
+        },
+      },
+    });
+    try {
+      const { planning } = owner;
+      planning.prepareWorkspaceHydration(domain);
+      expect(planning[domain]().readStatus).toBe("current");
+      const refresh = planning.refreshWorkspace(domain);
+      planning.prepareWorkspaceHydration(domain);
+      pending.resolve();
+      expect(await refresh).toBe(true);
+      expect(planning[domain]().readStatus).toBe("current");
+    } finally { owner.internal.dispose(); }
+  });
+
+  test(`${domain} does not reuse an in-flight read from before a denied navigation`, async () => {
+    const pending = deferred<void>();
+    let reads = 0;
+    const owner = createPlanningState({
+      userId: "account", initialWorkspace: domain, initialData: { ...emptyPlanningShellState, events: [event], fmdTools: [tool] },
+      adapter: {
+        saveTask: async () => ({ task: {} }),
+        readWorkspace: async () => { throw Object.assign(new Error("Denied"), { status: 403 }); },
+        readEvents: async range => {
+          if (++reads === 1) await pending.promise;
+          return { events: [event], coverage: { range, completeness: "complete" } };
+        },
+        readTools: async () => {
+          if (++reads === 1) await pending.promise;
+          return { tools: [tool], completeness: "complete" };
+        },
+      },
+    });
+    try {
+      const { planning } = owner;
+      const load = () => domain === "events" ? planning.refreshEvents() : planning.refreshTools();
+      const earlier = load();
+      expect(await planning.refreshWorkspace(domain)).toBe(false);
+      expect(planning[domain]().readStatus).toBe("forbidden");
+      const retry = load();
+      pending.resolve();
+      expect(reads).toBe(2);
+      expect(await earlier).toBe(false);
+      expect(await retry).toBe(true);
+      expect(planning[domain]().readStatus).toBe("current");
+    } finally { pending.resolve(); owner.internal.dispose(); }
+  });
+
+  test.each(["loading", "current", "unavailable"] as const)(`${domain} keeps the latest %s result when a navigation response arrives`, async status => {
+    const navigation = deferred<void>();
+    const refresh = deferred<void>();
+    const owner = createPlanningState({
+      userId: "account", initialWorkspace: domain, initialData: { ...emptyPlanningShellState, events: [event], fmdTools: [tool] },
+      adapter: {
+        saveTask: async () => ({ task: {} }),
+        readWorkspace: async () => {
+          await navigation.promise;
+          return {
+            data: { ...emptyPlanningShellState, events: [{ ...event, updatedAt: "older" }], fmdTools: [{ ...tool, updatedAt: "older" }] },
+            eventCoverage: { range: null, completeness: "complete" }, toolCoverage: "complete",
+          };
+        },
+        readEvents: async range => {
+          if (status === "loading") await refresh.promise;
+          if (status === "unavailable") throw new Error("Offline");
+          return { events: [{ ...event, updatedAt: "latest" }], coverage: { range, completeness: "complete" } };
+        },
+        readTools: async () => {
+          if (status === "loading") await refresh.promise;
+          if (status === "unavailable") throw new Error("Offline");
+          return { tools: [{ ...tool, updatedAt: "latest" }], completeness: "complete" };
+        },
+      },
+    });
+    try {
+      const { planning } = owner;
+      const pending = planning.refreshWorkspace(domain);
+      const updating = domain === "events" ? planning.refreshEvents() : planning.refreshTools();
+      if (status !== "loading") await updating;
+      navigation.resolve();
+      await pending;
+      const view = domain === "events" ? planning.events() : planning.tools();
+      expect(view.readStatus).toBe(status);
+      expect(("events" in view ? view.events : view.tools)[0].updatedAt).toBe(status === "current" ? "latest" : "baseline");
+      refresh.resolve();
+      expect(await updating).toBe(status !== "unavailable");
+    } finally { refresh.resolve(); owner.internal.dispose(); }
+  });
+}
 for (const domain of ["events", "tools"] as const)
     for (const path of ["domain", "workspace"] as const)
         for (const order of ["read-first", "receipt-first"] as const)

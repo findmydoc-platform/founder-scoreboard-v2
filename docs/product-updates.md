@@ -36,3 +36,5 @@ For new or expanded user-facing functionality, review the registry, screenshot, 
 The gallery and Driver.js serve different purposes. The gallery explains the change with screenshots. The required tour then shows where to click. Set `featureTourId` on the update and add a matching, dedicated tour in `src/features/product-tours/model/feature-tour-registry.ts`. Reusing one tour across several product updates is not allowed.
 
 The update acknowledgement is intentionally local and profile-scoped. This keeps the feature lightweight, avoids schema coupling, and lets new update IDs queue independently if several releases have not yet been viewed. Expired entries are filtered before unseen-state selection and manual opening.
+
+Changing profile closes the old gallery and cancels a queued tour. A tour that crosses workspaces may resume only for the requesting profile and destination. Leaving the original view cancels pending target lookups. Reopening the gallery cancels a tour that has not started yet.

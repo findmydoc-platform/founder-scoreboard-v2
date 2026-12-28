@@ -41,7 +41,6 @@ const meta = {
       body: { administration: administrationStoryModel },
     }),
     capabilities,
-    initialModel: null,
     onAdministratorAccessInvalid: fn(),
   },
 } satisfies Meta<typeof HostWithOwner>;
@@ -60,6 +59,56 @@ export const LoadsOnMount: Story = {
   },
 };
 
+export const PendingDirectoryPreservesTheWorkspace: Story = {
+  play: async ({ args, mount }) => {
+    const read = Promise.withResolvers<void>();
+    const client = {
+      ...args.apiClient,
+      requestJson: fn(async () => {
+        await read.promise;
+        return { response: Response.json({}), body: { administration: administrationStoryModel } };
+      }),
+    } as BrowserApiClient;
+    const canvas = await mount(<HostWithOwner {...args} apiClient={client} />);
+    const loading = { name: "Administration wird geladen" };
+    try {
+      await expect(canvas.getByRole("status", loading)).toBeVisible();
+      await expect(canvas.queryByText("Administrationsdaten werden geladen.")).not.toBeInTheDocument();
+    } finally {
+      read.resolve();
+    }
+    await expect(await canvas.findByRole("heading", { name: "Aufmerksamkeit erforderlich" })).toBeVisible();
+    await expect(canvas.queryByRole("status", loading)).not.toBeInTheDocument();
+  },
+};
+
+export const RetryAfterUnavailableFirstRead: Story = {
+  render: function Offline(args) {
+    const [client] = useState(() => {
+      let online = false;
+      return {
+        ...args.apiClient,
+        requestJson: fn(async () => {
+          if (!online) {
+            online = true;
+            throw new Error("Offline");
+          }
+          return { response: Response.json({}), body: { administration: administrationStoryModel } };
+        }),
+      } as BrowserApiClient;
+    });
+    return <HostWithOwner {...args} apiClient={client} />;
+  },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Administrationsdaten konnten nicht geladen werden.");
+    await expect(canvas.queryByText("Administrationsdaten werden geladen.")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Erneut laden" }));
+    await expect(await canvas.findByRole("heading", { name: "Aufmerksamkeit erforderlich" })).toBeVisible();
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+  },
+};
+
 export const ClearsOnAuthorityLoss: Story = {
   args: {
     apiClient: apiClientWith({
@@ -72,7 +121,6 @@ export const ClearsOnAuthorityLoss: Story = {
         error: "Der Adminzugang ist abgelaufen.",
       },
     }),
-    initialModel: administrationStoryModel,
     onAdministratorAccessInvalid: fn(),
   },
   play: async ({ args, canvasElement }) => {
@@ -89,10 +137,10 @@ const promptTemplates: PlanningPromptTemplate[] = [
   { kind: "sub_issue", text: "Beschreibe einen konkreten Arbeitsschritt.", version: 1 },
 ];
 
-function promptTemplatesClient({ delayedReload, profiles = [
+function promptTemplatesClient({ delayedReload, beforeSave, profiles = [
   { id: "alex", name: "Alex Beispiel" },
   { id: "kim", name: "Kim Beispiel" },
-] }: { delayedReload?: Promise<void>; profiles?: { id: string; name: string }[] } = {}) {
+] }: { delayedReload?: Promise<void>; beforeSave?: () => Promise<number>; profiles?: { id: string; name: string }[] } = {}) {
   let templates = promptTemplates;
   let audience: PlanningPromptTemplateAudience = { mode: "selected", profileIds: [] };
   let rejectNextPublish = true;
@@ -102,6 +150,8 @@ function promptTemplatesClient({ delayedReload, profiles = [
     requestJson: fn(async (path: string, options?: { method?: string; json?: PlanningPromptTemplateEdit | PlanningPromptTemplateAudienceEdit }) => {
       if (path === "/api/administration-data") return result({ administration: administrationStoryModel });
       if (options?.method === "PATCH") {
+        const status = await beforeSave?.();
+        if (status && status !== 200) return result({ error: "Speichern abgelehnt" }, status);
         audience = { ...audience, ...options.json };
         return result({ audience });
       }
@@ -188,6 +238,69 @@ export const PromptTemplateDraftAndPublish: Story = {
 };
 
 
+export const SavingAudienceSurvivesATabSwitch: Story = {
+  play: async ({ args, mount, userEvent }) => {
+    const request = Promise.withResolvers<number>();
+    const save = fn(() => request.promise);
+    const client = promptTemplatesClient({ beforeSave: save });
+    const canvas = await mount(<HostWithOwner {...args} apiClient={client} />);
+    const open = async () => {
+      await userEvent.click(await canvas.findByRole("tab", { name: "Prompt-Vorlagen" }));
+      return within(await canvas.findByRole("region", { name: "Zielgruppe" }));
+    };
+    const first = await open();
+    await userEvent.click(first.getByRole("checkbox", { name: "Alex Beispiel" }));
+    await userEvent.click(first.getByRole("button", { name: "Zielgruppe speichern" }));
+    await userEvent.click(canvas.getByRole("tab", { name: "Übersicht" }));
+    const reopened = await open();
+    await expect(reopened.getByRole("checkbox", { name: "Alex Beispiel" })).toBeChecked();
+    await expect(reopened.getByRole("checkbox", { name: "Alex Beispiel" })).toBeDisabled();
+    request.resolve(200);
+    await expect(await reopened.findByText("Zielgruppe gespeichert.")).toBeVisible();
+    await expect(reopened.getByRole("checkbox", { name: "Alex Beispiel" })).toBeChecked();
+    await expect(save).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const AccessDenialHidesPromptTemplatesBeforeNavigation: Story = {
+  play: async ({ args, mount, userEvent }) => {
+    const invalid = fn();
+    const client = promptTemplatesClient({ beforeSave: async () => 403 });
+    const canvas = await mount(<HostWithOwner {...args} apiClient={client} onAdministratorAccessInvalid={invalid} />);
+    await userEvent.click(await canvas.findByRole("tab", { name: "Prompt-Vorlagen" }));
+    await userEvent.click(await canvas.findByRole("checkbox", { name: "Alex Beispiel" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Zielgruppe speichern" }));
+    await expect(invalid).toHaveBeenCalledTimes(1);
+    await expect(canvas.queryByRole("region", { name: "Zielgruppe" })).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("textbox", { name: "Allgemeine Prompt-Vorlage" })).not.toBeInTheDocument();
+  },
+};
+
+export const AccessDenialAfterLeavingAdministrationDoesNotRedirect: Story = {
+  play: async ({ args, mount, userEvent }) => {
+    const request = Promise.withResolvers<number>();
+    const invalid = fn();
+    const client = promptTemplatesClient({ beforeSave: () => request.promise });
+    function Navigation() {
+      const [open, setOpen] = useState(true);
+      return open ? (
+        <>
+          <button onClick={() => setOpen(false)}>Verlassen</button>
+          <HostWithOwner {...args} apiClient={client} onAdministratorAccessInvalid={invalid} />
+        </>
+      ) : <p>Profil</p>;
+    }
+    const canvas = await mount(<Navigation />);
+    await userEvent.click(await canvas.findByRole("tab", { name: "Prompt-Vorlagen" }));
+    await userEvent.click(await canvas.findByRole("checkbox", { name: "Alex Beispiel" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Zielgruppe speichern" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Verlassen" }));
+    request.resolve(403);
+    await expect(await canvas.findByText("Profil")).toBeVisible();
+    await expect(invalid).not.toHaveBeenCalled();
+  },
+};
+
 export const PromptTemplateAudience: Story = {
   render: args => <HostWithOwner {...args} apiClient={promptTemplatesClient()} />,
   play: async ({ canvasElement, userEvent }) => {
@@ -254,7 +367,11 @@ export const PromptTemplateConcurrentReload: Story = {
 
       await userEvent.type(general.getByRole("textbox"), " Neue Fassung.");
       await userEvent.click(general.getByRole("button", { name: "Veröffentlichen" }));
-      await userEvent.click(await general.findByRole("button", { name: "Aktive Fassung neu laden" }));
+      const reload = await general.findByRole("button", { name: "Aktive Fassung neu laden" });
+      await userEvent.click(reload);
+      await expect(reload).toBeDisabled();
+      await userEvent.click(reload);
+      await expect(general.getByText("Aktive Fassung 1")).toBeVisible();
 
       await userEvent.clear(deliverable.getByRole("textbox"));
       await userEvent.type(deliverable.getByRole("textbox"), publishedText);

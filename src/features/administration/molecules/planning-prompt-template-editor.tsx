@@ -28,7 +28,7 @@ function readStoredDraft(key: string): Draft | null {
 export function PlanningPromptTemplateEditor({ profileId, template, onReload, onPublish }: {
   profileId: string;
   template: PlanningPromptTemplate;
-  onReload: () => void;
+  onReload?: () => void;
   onPublish: (edit: PlanningPromptTemplateEdit) => Promise<PublishResult>;
 }) {
   const editorId = useId();
@@ -121,7 +121,7 @@ export function PlanningPromptTemplateEditor({ profileId, template, onReload, on
           <UiButton type="submit" variant="primary" className="min-h-11"
             disabled={busy || !draft?.text.trim() || hasNewVersion || needsReload}
           >{busy ? "Wird veröffentlicht …" : "Veröffentlichen"}</UiButton>
-          {needsReload && !hasNewVersion && <UiButton className="min-h-11" onClick={onReload}>Aktive Fassung neu laden</UiButton>}
+          {needsReload && !hasNewVersion && <UiButton className="min-h-11" disabled={!onReload} onClick={onReload}>Aktive Fassung neu laden</UiButton>}
           <p className="text-sm text-slate-600" role="status">
             {published ? "Prompt-Vorlage veröffentlicht." : draft && !storageFailed ? "Entwurf auf diesem Gerät gespeichert." : ""}
           </p>

@@ -6,6 +6,10 @@ import {
 } from "@/features/product-tours/hooks/use-feature-tour";
 
 export function FeatureTourProvider(props: FeatureTourProviderProps) {
+  return <FeatureTourSession key={JSON.stringify([props.workspace, props.currentProfile?.id])} {...props} />;
+}
+
+function FeatureTourSession(props: FeatureTourProviderProps) {
   const tourStatus = useFeatureTour(props);
 
   if (!tourStatus) return null;

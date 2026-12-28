@@ -12,6 +12,7 @@ import type { PlanningLevel } from "@/features/planning/model/planning-level";
 import { normalizeStatus } from "@/lib/status";
 import type { Task } from "@/lib/types";
 import { classNames, UiBadge, UiButton, UiEmptyState } from "@/shared/atoms/ui-primitives";
+import { UiSkeletonPulse } from "@/shared/atoms/skeleton-primitives";
 
 export type BacklogPlanningLevel = PlanningLevel;
 
@@ -160,7 +161,9 @@ function TreeRow({
       {hasChildren && isExpanded ? <div className="border-t border-slate-100 bg-slate-50/40">
         {independent && detail?.childrenReadStatus === "forbidden" ? <p role="status" className="px-4 py-3 text-sm">Unteraufgaben dürfen nicht angezeigt werden.</p>
           : independent && detail?.childrenReadStatus === "unavailable" ? <div className="grid justify-items-start gap-2 px-4 py-3"><p role="status">Unteraufgaben konnten nicht geladen werden.</p><UiButton onClick={retry}>Erneut laden</UiButton></div>
-            : independent && !completeChildren ? <p role="status" className="px-4 py-3 text-sm">Unteraufgaben werden geladen.</p>
+            : independent && !completeChildren ? visibleChildren.length
+              ? <span role="status" className="sr-only">Unteraufgaben werden aktualisiert.</span>
+              : <div className="px-4 py-3"><UiSkeletonPulse role="status" aria-busy="true" aria-label="Unteraufgaben werden geladen" className="h-5 w-56 max-w-full" /></div>
               : knownEmpty ? <p className="px-4 py-3 text-sm">Keine direkten Kinder vorhanden.</p> : null}
         <ul className="border-t border-slate-100 bg-slate-50/40">
           {visibleChildren.map((child) => (
@@ -204,6 +207,7 @@ function Group({
   visibleCount,
   progress,
   notice,
+  loadingChildren,
 }: {
   children: ReactNode;
   collapsed: boolean;
@@ -215,6 +219,7 @@ function Group({
   visibleCount: number;
   progress?: ReturnType<typeof taskChildProgress> | null;
   notice?: ReactNode;
+  loadingChildren?: boolean;
 }) {
   const contentId = `backlog-group-${groupId}`;
   const rollup = progress === undefined ? taskChildProgress(rollupTasks) : progress;
@@ -250,6 +255,7 @@ function Group({
         </span>
       </button>
       {!collapsed && notice ? <div className="border-b border-slate-100 px-4 py-3 text-sm text-slate-600">{notice}</div> : null}
+      {!collapsed && loadingChildren ? <span role="status" className="sr-only">Unteraufgaben werden aktualisiert.</span> : null}
       <ul id={contentId} hidden={collapsed}>{children}</ul>
     </section>
   );
@@ -278,10 +284,9 @@ function ParentGroup({ owner, parent, parentProgress, collectionCoverage, tasks,
   const failed = detail?.childrenReadStatus === "unavailable" || detail?.childrenReadStatus === "stale";
   const retry = () => { if (owner && parentId && lease.current) void owner.loadTaskDetail(parentId, { area: "children", signal: lease.current.signal }); };
   const notice = !independent ? null : forbidden ? <p role="status">Unteraufgaben dürfen nicht angezeigt werden.</p>
-    : failed ? <><p role="status">Unteraufgaben konnten nicht geladen werden.</p><UiButton type="button" onClick={retry}>Erneut laden</UiButton></>
-      : !currentChildren ? <p role="status">Unteraufgaben werden geladen.</p> : null;
+    : failed ? <><p role="status">Unteraufgaben konnten nicht geladen werden.</p><UiButton type="button" onClick={retry}>Erneut laden</UiButton></> : null;
   return <Group groupId={groupId} itemType={itemType} title={title} collapsed={collapsed} onToggle={onToggle}
-    rollupTasks={rollupTasks} progress={progress} visibleCount={displayed.length} notice={notice}>
+    rollupTasks={rollupTasks} progress={progress} visibleCount={displayed.length} notice={notice} loadingChildren={independent && !notice && !currentChildren}>
     {displayed.map(renderRow)}
   </Group>;
 }
@@ -374,7 +379,7 @@ export function PlanningBacklogTree({
     const notice = <div className="grid justify-items-start gap-2">
       {state.readStatus === "forbidden" ? <p role="status">{label} dürfen nicht angezeigt werden.</p>
         : state.readStatus === "unavailable" ? <><p role="status">{label} konnten nicht geladen werden.</p><UiButton onClick={state.reload}>{label} erneut laden</UiButton></>
-          : state.readStatus !== "current" ? <p role="status">{label} werden geladen.</p>
+          : state.readStatus !== "current" ? <UiSkeletonPulse role="status" aria-busy="true" aria-label={`${label} werden geladen`} className="h-5 w-56 max-w-full" />
             : state.selection?.total === 0 ? <p>Keine {label} vorhanden.</p> : null}
       {state.pageStatus === "unavailable" && state.readStatus === "current" ? <p role="status">Weitere Einträge konnten nicht geladen werden.</p> : null}
       {state.selection?.continuation ? <UiButton disabled={state.pageStatus === "loading"} onClick={state.loadMore}>{itemType === "initiative" ? "Weitere Initiativen laden" : "Weitere Deliverables laden"}</UiButton> : null}
