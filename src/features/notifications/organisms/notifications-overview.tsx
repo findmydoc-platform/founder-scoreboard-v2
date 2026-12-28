@@ -59,6 +59,7 @@ export function NotificationsOverview({
   data,
   onOpenNotification,
   onDismissNotification,
+  hasPage = false,
   completeness = "partial",
   operations = [],
   readStatus = "current",
@@ -73,6 +74,7 @@ export function NotificationsOverview({
   referenceCoverage,
   onInteractionChange,
 }: {
+  hasPage?: boolean;
   completeness?: "complete" | "partial";
   operations?: readonly import("@/features/planning/model/planning-notifications-state").NotificationOperationView[];
   readStatus?: import("@/features/planning/model/planning-state").PlanningReadStatus;
@@ -91,6 +93,8 @@ export function NotificationsOverview({
   onOpenNotification: (event: NotificationEvent) => void;
   onDismissNotification: (eventId: number) => void;
 }) {
+  const centerRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [personalFilter, setPersonalFilter] = useState<PersonalNotificationFilter>("pending");
   const interaction = useRef({ focused: false, scrolling: false, timer: undefined as ReturnType<typeof setTimeout> | undefined });
@@ -114,10 +118,19 @@ export function NotificationsOverview({
   const personalNewCount = personalNotifications.filter((event) => event.status === "pending" && !event.seenAt).length;
   const personalTodayCount = personalNotifications.filter((event) => isToday(event.createdAt)).length;
   const refreshing = readStatus === "loading";
+  const missingPage = !hasPage && !personalNotifications.length;
   const retryAvailable = readStatus === "unavailable" || readStatus === "stale" && pageError && !continuation;
   const canLoadMore = !loadingMore && !refreshing && readStatus !== "stale";
   const partial = completeness === "partial";
   const missingDetails = referenceCoverage && referenceCoverage !== "complete";
+  function setInteractionFocus(focused: boolean) {
+    interaction.current.focused = focused;
+    if (!interaction.current.scrolling) onInteraction.current?.(focused);
+  }
+  function retry(load: () => void) {
+    centerRef.current?.focus({ preventScroll: true });
+    load();
+  }
   const exactCount = <>
     {count?.state === "ready" && count.data !== null && count.freshness !== "stale" && <span>{count.data} ungelesen insgesamt</span>}
     {count?.state === "loading" || count?.state === "idle" || count?.state === "ready" && count.freshness === "stale" ? (
@@ -126,14 +139,36 @@ export function NotificationsOverview({
         <span className="sr-only">{count.freshness === "stale" ? "Ungelesene Anzahl wird geprüft." : "Ungelesene Anzahl wird geladen."}</span>
       </span>
     ) : null}
-    {count?.state === "error" ? onRetryCount ? <button type="button" onClick={() => { headingRef.current?.focus({ preventScroll: true }); onRetryCount(); }} aria-label="Ungelesene Anzahl erneut laden" className="min-h-7 text-left text-sm! font-semibold! text-blue-700 max-sm:-my-2 pointer-coarse:-my-2">Anzahl erneut laden</button> : <span>Ungelesene Anzahl nicht verfügbar.</span> : null}
+    {count?.state === "error" ? onRetryCount ? <button type="button" onClick={() => retry(onRetryCount)} aria-label="Ungelesene Anzahl erneut laden" className="min-h-7 text-left text-sm! font-semibold! text-blue-700 max-sm:-my-2 pointer-coarse:-my-2">Anzahl erneut laden</button> : <span>Ungelesene Anzahl nicht verfügbar.</span> : null}
   </>;
-  if (readStatus === "forbidden") return <div className="p-4 text-sm text-slate-700"><p role="status">Kein Zugriff auf Benachrichtigungen.</p>{exactCount}</div>;
-  if (readStatus === "not-loaded" || readStatus === "loading" && !personalNotifications.length) return <NotificationCenterSkeleton count={count && exactCount} />;
-  if (readStatus === "stale" && !personalNotifications.length) return <div className="p-4 text-sm text-slate-700"><p role="status">Der Stand der Benachrichtigungen wird geprüft.</p>{exactCount}{onRetryInbox ? <button type="button" onClick={onRetryInbox} className="min-h-11 font-semibold text-blue-700">Benachrichtigungen erneut laden</button> : null}</div>;
-  if (readStatus === "unavailable" && !personalNotifications.length) return <div className="p-4 text-sm text-slate-700"><p role="status">Benachrichtigungen konnten nicht geladen werden.</p>{exactCount}{onRetryInbox ? <button type="button" onClick={onRetryInbox} className="min-h-11 font-semibold text-blue-700">Benachrichtigungen erneut laden</button> : null}</div>;
+  let placeholder;
+  if (readStatus === "forbidden") {
+    placeholder = <div className="p-4 text-sm text-slate-700"><p role="status">Kein Zugriff auf Benachrichtigungen.</p>{exactCount}</div>;
+  } else if (readStatus === "not-loaded" || refreshing && missingPage) {
+    placeholder = <NotificationCenterSkeleton count={count && exactCount} />;
+  } else if (missingPage && (readStatus === "stale" || readStatus === "unavailable")) {
+    placeholder = <div className="p-4 text-sm text-slate-700">
+      <p role="status">{readStatus === "stale" ? "Der Stand der Benachrichtigungen wird geprüft." : "Benachrichtigungen konnten nicht geladen werden."}</p>
+      {exactCount}
+      {onRetryInbox && <button type="button" onClick={() => retry(onRetryInbox)} className="min-h-11 font-semibold text-blue-700">Benachrichtigungen erneut laden</button>}
+    </div>;
+  }
   return (
-    <div className="grid min-w-0 gap-4" onFocusCapture={() => { interaction.current.focused = true; onInteraction.current?.(true); }} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) { interaction.current.focused = false; if (!interaction.current.scrolling) onInteraction.current?.(false); } }}>
+    <div
+      ref={centerRef}
+      tabIndex={-1}
+      role="region"
+      aria-label="Benachrichtigungscenter"
+      className="grid min-w-0 gap-4"
+      onFocusCapture={event => setInteractionFocus(event.target !== event.currentTarget)}
+      onBlurCapture={event => {
+        // The workspace can render these filters in a separate header portal.
+        if (!event.currentTarget.contains(event.relatedTarget) && !filtersRef.current?.contains(event.relatedTarget)) {
+          setInteractionFocus(false);
+        }
+      }}
+    >
+      {placeholder ?? (
         <UiPanel padding="none" className="min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-4 py-4">
             <div className="min-w-0 flex-1 max-sm:basis-full">
@@ -156,7 +191,7 @@ export function NotificationsOverview({
                   </span>
                 )}
                 {retryAvailable && onRetryInbox && (
-                  <button type="button" onClick={() => { headingRef.current?.focus({ preventScroll: true }); onRetryInbox(); }}
+                  <button type="button" onClick={() => retry(onRetryInbox)}
                     className="ml-auto inline-flex min-h-7 shrink-0 items-center justify-center gap-1 rounded px-1 text-sm! text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500"
                     aria-label="Benachrichtigungen erneut laden" title="Benachrichtigungen erneut laden">
                     <RefreshCw size={14} aria-hidden="true" />
@@ -170,17 +205,19 @@ export function NotificationsOverview({
               </div>
             </div>
             <ApplicationWorkspaceControls>
-            <FilterSegmentedControl
-              className="[&_button]:min-h-11 max-sm:flex-nowrap max-sm:gap-1 max-sm:overflow-x-auto max-sm:[&_button]:shrink-0 max-sm:[&_button]:gap-1 max-sm:[&_button]:px-1 max-sm:[&_button]:text-sm! max-sm:[&_button_span+span]:min-w-6 max-sm:[&_button_span+span]:px-1"
-              label="Persönliche Hinweise filtern"
-              value={personalFilter}
-              options={(["pending", "done", "all"] as PersonalNotificationFilter[]).map((filter) => ({
-                value: filter,
-                label: personalFilterLabels[filter],
-                count: personalFilterCount(filter, personalNotifications),
-              }))}
-              onChange={setPersonalFilter}
-            />
+              <div ref={filtersRef} className="contents">
+                <FilterSegmentedControl
+                  className="[&_button]:min-h-11 max-sm:flex-nowrap max-sm:gap-1 max-sm:overflow-x-auto max-sm:[&_button]:shrink-0 max-sm:[&_button]:gap-1 max-sm:[&_button]:px-1 max-sm:[&_button]:text-sm! max-sm:[&_button_span+span]:min-w-6 max-sm:[&_button_span+span]:px-1"
+                  label="Persönliche Hinweise filtern"
+                  value={personalFilter}
+                  options={(["pending", "done", "all"] as PersonalNotificationFilter[]).map((filter) => ({
+                    value: filter,
+                    label: personalFilterLabels[filter],
+                    count: personalFilterCount(filter, personalNotifications),
+                  }))}
+                  onChange={setPersonalFilter}
+                />
+              </div>
             </ApplicationWorkspaceControls>
           </div>
 
@@ -243,7 +280,7 @@ export function NotificationsOverview({
           </div>
           {!filteredPersonalNotifications.length && (
             <div className="p-4">
-              <UiEmptyState minHeight="sm">{continuation || partial ? "Keine geladenen Hinweise für diesen Filter." : "Keine Hinweise für diesen Filter."}</UiEmptyState>
+              <UiEmptyState minHeight="sm">{continuation || partial || readStatus !== "current" ? "Keine geladenen Hinweise für diesen Filter." : "Keine Hinweise für diesen Filter."}</UiEmptyState>
             </div>
           )}
           {count && !partial && <span className="sr-only">{personalNewCount} neu in geladenen Hinweisen</span>}
@@ -264,6 +301,7 @@ export function NotificationsOverview({
             </div>
           )}
         </UiPanel>
+      )}
     </div>
   );
 }

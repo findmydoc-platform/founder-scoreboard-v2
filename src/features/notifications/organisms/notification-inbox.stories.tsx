@@ -107,6 +107,7 @@ export const PreviewRefreshFailureKeepsContent: Story = {
     await expect(canvas.getByRole("link", { name: /A usable notification/ })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Benachrichtigungen erneut laden" }));
     await expect(args.onRetryPreview).toHaveBeenCalledOnce();
+    await expect(canvas.getByRole("button", { name: "Vorschau schließen" })).toHaveFocus();
   },
 };
 

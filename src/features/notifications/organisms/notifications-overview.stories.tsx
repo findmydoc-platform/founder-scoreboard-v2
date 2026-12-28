@@ -86,6 +86,35 @@ export const FailedInboxCanBeRetried: Story = {
   },
 };
 
+function FirstInboxRetry() {
+  const [reading, setReading] = useState(false);
+  const [countReady, setCountReady] = useState(false);
+  return <NotificationsOverview
+    data={emptyPlanningShellState}
+    currentProfile={null}
+    readStatus={reading ? "loading" : "unavailable"}
+    count={countReady ? { state: "ready", data: 2 } : { state: "error", data: null }}
+    onRetryInbox={() => setReading(true)}
+    onRetryCount={() => setCountReady(true)}
+    onOpenNotification={() => {}}
+    onDismissNotification={() => {}}
+  />;
+}
+
+export const RetryBeforeFirstInboxPageKeepsFocus: Story = {
+  render: () => <FirstInboxRetry />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Benachrichtigungen erneut laden" }));
+    await expect(canvas.getByText("Benachrichtigungen werden geladen.")).toBeInTheDocument();
+    const center = canvas.getByRole("region", { name: "Benachrichtigungscenter" });
+    await expect(center).toHaveFocus();
+    await userEvent.click(canvas.getByRole("button", { name: "Ungelesene Anzahl erneut laden" }));
+    await expect(canvas.getByText("2 ungelesen insgesamt")).toBeVisible();
+    await expect(center).toHaveFocus();
+  },
+};
+
 export const PendingRefreshIsNotARetry: Story = {
   args: { readStatus: "stale", data: { ...emptyPlanningShellState, notificationEvents: [event] }, onRetryInbox: fn() },
   play: async ({ canvasElement }) => {
@@ -144,21 +173,91 @@ export const MissingReferencesDoNotHideNotifications: Story = {
   },
 };
 
-function InteractiveInboxFixture() {
+function InteractiveInboxFixture({ startEmpty = false, retry }: { startEmpty?: boolean; retry?: "accepted" | "forbidden" }) {
+  const [replacement] = useState(() => Promise.withResolvers<void>());
   const [owner] = useState(() => {
     const actor = { id: "person", name: "Reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
     let reads = 0;
     return createPlanningState({ userId: "reader", initialCurrentProfile: actor, initialData: emptyPlanningShellState, adapter: {
       saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
-      readNotificationInbox: async () => { const version = ++reads; return { events: [{ ...event, title: version === 1 ? "Before update" : "After update" }], coverage: "complete" as const, continuation: null, references: [], referenceCoverage: "complete" as const, sourceRevision: `source-${version}`, observedAt: new Date(Date.now() - 1).toISOString(), validUntil: new Date(Date.now() + 60_000).toISOString(), readAuthority: { userId: "reader", deadline: Date.now() + 60_000 }, readActor: { profileId: actor.id, platformRole: actor.platformRole } }; },
+      readNotificationInbox: async () => {
+        const version = ++reads;
+        if (retry && version === 2) throw Object.assign(new Error("Unavailable"), { status: 503 });
+        if (retry === "forbidden" && version > 2) throw Object.assign(new Error("Denied"), { status: 403 });
+        if (startEmpty && version > 1) await replacement.promise;
+        return {
+          events: startEmpty && version === 1 ? [] : [{ ...event, title: version === 1 ? "Before update" : "After update" }],
+          coverage: "complete", continuation: null, references: [], referenceCoverage: "complete",
+          sourceRevision: `source-${version}`, observedAt: new Date(Date.now() - 1).toISOString(), validUntil: new Date(Date.now() + 60_000).toISOString(),
+          readAuthority: { userId: "reader", deadline: Date.now() + 60_000 }, readActor: { profileId: actor.id, platformRole: actor.platformRole },
+        };
+      },
     } });
   });
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
   useEffect(() => { void owner.planning.loadNotificationPage(); return () => owner.internal.dispose(); }, [owner]);
-  return <><button type="button" onClick={() => { void owner.planning.loadNotificationPage(); }}>Remote update</button><NotificationsOverview data={data} currentProfile={null} readStatus={owner.planning.notifications().readStatus} onOpenNotification={() => {}} onDismissNotification={() => {}} onInteractionChange={active => owner.planning.setNotificationInteraction(active)} /></>;
+  const inbox = owner.planning.notifications();
+  return <>
+    <button type="button" onClick={() => { void owner.planning.loadNotificationPage(); }}>Remote update</button>
+    {startEmpty && <button type="button" onClick={() => replacement.resolve()}>Finish update</button>}
+    <NotificationsOverview data={data} currentProfile={null} hasPage={inbox.hasPage} readStatus={inbox.readStatus} completeness={inbox.completeness}
+      onRetryInbox={() => { void owner.planning.loadNotificationPage(); }}
+      onOpenNotification={() => {}} onDismissNotification={() => {}} onInteractionChange={active => owner.planning.setNotificationInteraction(active)} />
+  </>;
 }
+
+export const RetryOfAnEmptyListKeepsFocusWhenAccessEnds: Story = {
+  render: () => <InteractiveInboxFixture startEmpty retry="forbidden" />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Keine Hinweise für diesen Filter.")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Remote update" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Benachrichtigungen erneut laden" }));
+    await expect(await canvas.findByText("Kein Zugriff auf Benachrichtigungen.")).toBeVisible();
+    await expect(canvas.getByRole("region", { name: "Benachrichtigungscenter" })).toHaveFocus();
+    await expect(canvas.queryByRole("button", { name: /Erledigt/ })).not.toBeInTheDocument();
+  },
+};
+
+export const RetryShowsNewInboxRowsWithoutAnotherClick: Story = {
+  render: () => <InteractiveInboxFixture retry="accepted" />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Before update")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Remote update" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Benachrichtigungen erneut laden" }));
+    await expect(await canvas.findByText("After update")).toBeVisible();
+    await expect(canvas.queryByText("Before update")).not.toBeInTheDocument();
+    await expect(canvas.getByRole("region", { name: "Benachrichtigungscenter" })).toHaveFocus();
+  },
+};
+
+export const EmptyInboxRefreshKeepsFilterFocus: Story = {
+  render: () => <ApplicationWorkspaceContext>
+    <ApplicationWorkspaceContextOutlet />
+    <InteractiveInboxFixture startEmpty />
+  </ApplicationWorkspaceContext>,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Keine Hinweise für diesen Filter.")).toBeVisible();
+    const filter = await canvas.findByRole("button", { name: /Offen/ });
+    filter.focus();
+    const top = filter.getBoundingClientRect().top;
+    canvas.getByRole("button", { name: "Remote update" }).click();
+    await expect(await canvas.findByText(/Benachrichtigungen (werden geladen|wird geprüft)/)).toBeInTheDocument();
+    await expect(filter).toHaveFocus();
+    await expect(canvas.queryByText("Keine Hinweise für diesen Filter.")).not.toBeInTheDocument();
+    canvas.getByRole("button", { name: "Finish update" }).click();
+    await expect(await canvas.findByText("After update")).toBeVisible();
+    await expect(filter).toHaveFocus();
+    await expect(filter.getBoundingClientRect().top).toBe(top);
+  },
+};
 export const FocusedFilterKeepsItsInboxUntilBlur: Story = {
-  render: () => <InteractiveInboxFixture />,
+  render: () => <ApplicationWorkspaceContext>
+    <ApplicationWorkspaceContextOutlet />
+    <InteractiveInboxFixture />
+  </ApplicationWorkspaceContext>,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Before update")).toBeVisible();
@@ -169,6 +268,9 @@ export const FocusedFilterKeepsItsInboxUntilBlur: Story = {
     await expect(await canvas.findByText("Aktualisierung ausstehend.")).toBeInTheDocument();
     await expect(filter).toHaveFocus();
     await expect(canvas.getByText("Before update").getBoundingClientRect().top).toBe(itemTop);
+    const nextFilter = canvas.getByRole("button", { name: /Alle/ });
+    nextFilter.focus();
+    await expect(nextFilter).toHaveFocus();
     await expect(canvas.getByText("Before update")).toBeVisible();
     canvas.getByRole("button", { name: "Remote update" }).focus();
     await expect(await canvas.findByText("After update")).toBeVisible();

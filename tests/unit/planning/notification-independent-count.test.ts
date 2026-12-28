@@ -615,6 +615,26 @@ test("a lost response cannot leave an active count spinning or cause a second wr
   } finally { internal.dispose(); vi.useRealTimers(); }
 });
 
+test("an empty inbox stays available during refresh only until the original page expires", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, inbox } = notificationReader(async () => ({ action: "seen", status: "pending" }));
+  const held = deferred<ReturnType<typeof inboxPage>>();
+  try {
+    expect(planning.notifications().hasPage).toBe(false);
+    inbox.mockResolvedValueOnce({ ...inboxPage(1, null), events: [] });
+    await planning.refreshNotifications();
+    expect(planning.notifications()).toMatchObject({ hasPage: true, events: [], readStatus: "current" });
+    inbox.mockReturnValueOnce(held.promise);
+    const reading = planning.refreshNotifications();
+    expect(planning.notifications()).toMatchObject({ hasPage: true, readStatus: "loading" });
+    held.reject(new Error("Unavailable"));
+    expect(await reading).toBe(false);
+    expect(planning.notifications()).toMatchObject({ hasPage: true, readStatus: "unavailable" });
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect(planning.notifications().hasPage).toBe(false);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
 test("an authority change with a hidden inbox requires a new read on return", async () => {
   vi.useFakeTimers({ now: 1_000 });
   const { planning, internal, inbox } = notificationReader(async () => ({ action: "seen", status: "pending" }));
@@ -622,6 +642,7 @@ test("an authority change with a hidden inbox requires a new read on return", as
     await planning.refreshNotifications();
     planning.setNotificationInboxActive(false);
     internal.invalidateNotificationAuthority();
+    expect(planning.notifications().hasPage).toBe(false);
     expect(planning.notifications().events).toEqual([]);
     expect(inbox).toHaveBeenCalledTimes(1);
     inbox.mockResolvedValueOnce(inboxPage(3, null));

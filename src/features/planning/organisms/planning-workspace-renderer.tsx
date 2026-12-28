@@ -146,6 +146,7 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
           references={inbox.references}
           referenceCoverage={inbox.referenceCoverage}
           onInteractionChange={active => planningState.setNotificationInteraction(active)}
+          hasPage={inbox.hasPage}
           completeness={inbox.completeness}
           readStatus={inbox.readStatus}
           operations={inbox.operations}

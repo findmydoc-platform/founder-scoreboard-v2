@@ -905,7 +905,23 @@ export function createHeaderNotificationsState(options: {
       options.changed();
       return accepted;
     },
-    notifications: () => { options.isActive(); return { completeness: notificationCompleteness, events: projectedEvents(), deliveries, readStatus: notificationStatus, continuation: inboxContinuation, furtherReadStatus, references, referenceCoverage, operations: [...operations.values()].filter(value => value.releaseVersion ? !releasesDenied : !notificationsDenied && visibleEvent(value.eventId)).map(value => ({ ...value })) }; },
+    notifications() {
+      options.isActive();
+      return {
+        hasPage: Boolean(inboxReceipt && options.acceptsNotificationReceipt?.(inboxReceipt)),
+        completeness: notificationCompleteness,
+        events: projectedEvents(),
+        deliveries,
+        readStatus: notificationStatus,
+        continuation: inboxContinuation,
+        furtherReadStatus,
+        references,
+        referenceCoverage,
+        operations: [...operations.values()]
+          .filter(value => value.releaseVersion ? !releasesDenied : !notificationsDenied && visibleEvent(value.eventId))
+          .map(value => ({ ...value })),
+      };
+    },
     acceptNotificationEntry,
     checkNotificationSource,
     refreshNotifications: () => options.isActive() ? options.refreshNotifications() : Promise.resolve(false),
