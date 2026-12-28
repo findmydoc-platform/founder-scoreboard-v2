@@ -85,3 +85,37 @@ export const LinkedAccountWithUnavailableAvatar: Story = {
     await expect(within(canvasElement).queryByRole("img", { name: "Google-Profilbild" })).not.toBeInTheDocument();
   },
 };
+
+let accountCheck: PromiseWithResolvers<Response>;
+
+export const UnlinkedAccountFinishesCheckingWithoutMovingProfile: Story = {
+  args: LinkedAccount.args,
+  beforeEach: () => {
+    accountCheck = Promise.withResolvers<Response>();
+    return loginMode("linking", () => accountCheck.promise);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Account-Menü öffnen" }));
+    const profile = canvas.getByRole("button", { name: "Mein Profil" });
+    const top = profile.getBoundingClientRect().top;
+    await expect(canvas.getByText("Workspace-Adresse wird geprüft")).toBeVisible();
+    accountCheck.resolve(Response.json({ linked: false }));
+    await expect(await canvas.findByRole("link", { name: "Google-Konto verknüpfen" })).toBeVisible();
+    await expect(canvas.queryByText("Workspace-Adresse wird geprüft")).not.toBeInTheDocument();
+    await expect(canvas.getByText("Google nicht verbunden")).toBeVisible();
+    await expect(profile.getBoundingClientRect().top).toBe(top);
+  },
+};
+
+export const FailedAccountCheckEndsLoadingWithoutOfferingLinking: Story = {
+  args: LinkedAccount.args,
+  beforeEach: () => loginMode("linking", async () => Response.json({ linked: false }, { status: 503 })),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Account-Menü öffnen" }));
+    await expect(await canvas.findByText("Adresse nicht verfügbar")).toBeVisible();
+    await expect(canvas.queryByRole("link", { name: "Google-Konto verknüpfen" })).not.toBeInTheDocument();
+    await expect(canvas.queryByText("old@example.com")).not.toBeInTheDocument();
+  },
+};

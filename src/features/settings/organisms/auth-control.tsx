@@ -16,6 +16,20 @@ export type TestProfileMenuOption = {
   label: string;
 };
 
+type WorkspaceAccount = {
+  userId: string;
+  linked: boolean | null;
+  workspaceEmail?: string;
+  workspaceAvatarUrl?: string;
+};
+
+function accountAddress(mode: string | null, user: DisplayUser | null, account: WorkspaceAccount | null) {
+  if (mode === "legacy") return user?.email || "GitHub angemeldet";
+  if (!account) return "Workspace-Adresse wird geprüft";
+  if (account.linked === false) return "Google nicht verbunden";
+  return account.workspaceEmail || "Adresse nicht verfügbar";
+}
+
 function getUserMetadataString(user: DisplayUser | null, key: string) {
   const value = user && "user_metadata" in user ? user.user_metadata?.[key] : undefined;
   return typeof value === "string" ? value : "";
@@ -62,26 +76,32 @@ export function AuthControl({
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [loginMode, setLoginMode] = useState<string | null>(null);
-  const [workspaceAccountResult, setWorkspaceAccountResult] = useState<{ userId: string; linked: boolean; workspaceEmail?: string; workspaceAvatarUrl?: string } | null>(null);
+  const modeRead = useRef<Promise<string> | null>(null);
+  const [workspaceAccountResult, setWorkspaceAccountResult] = useState<WorkspaceAccount | null>(null);
   const userId = user?.id;
   useEffect(() => {
     let active = true;
-    fetch("/api/auth/login-mode", { cache: "no-store" }).then(response => response.json()).then(data => {
-      if (active) setLoginMode(data.mode);
-    }).catch(() => { if (active) setLoginMode("unavailable"); });
+    modeRead.current ??= fetch("/api/auth/login-mode", { cache: "no-store" })
+      .then(response => response.json()).then(data => data.mode || "unavailable").catch(() => "unavailable");
+    void modeRead.current.then(mode => { if (active) setLoginMode(mode); });
     return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (!userId || loginMode === "legacy") return;
-    let active = true;
-    fetch("/api/auth/account-state", { cache: "no-store" }).then(response => response.ok ? response.json() : null).then(data => {
-      if (active) setWorkspaceAccountResult(data ? { ...data, userId } : null);
-    }).catch(() => { if (active) setWorkspaceAccountResult(null); });
-    return () => { active = false; };
+    if (!userId || !loginMode || loginMode === "legacy") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/auth/account-state", { cache: "no-store", signal })
+      .then(response => response.ok ? response.json() : null)
+      .catch(() => null)
+      .then(data => {
+        if (!signal.aborted) setWorkspaceAccountResult(data ? { ...data, userId } : { userId, linked: null });
+      });
+    return () => controller.abort();
   }, [userId, loginMode]);
   const loginReady = loginMode === "legacy" || loginMode === "linking" || loginMode === "google";
   const googleLogin = loginMode !== "legacy";
   const workspaceAccount = workspaceAccountResult?.userId === user?.id ? workspaceAccountResult : null;
+  const address = accountAddress(loginMode, user, workspaceAccount);
 
   const githubLogin = (user && "githubLogin" in user ? user.githubLogin : "") || getUserMetadataString(user, "user_name") || getUserMetadataString(user, "preferred_username");
   const avatarUrl = loginMode === "legacy" ? (user && "avatarUrl" in user ? user.avatarUrl : "") || getUserMetadataString(user, "avatar_url") : workspaceAccount?.linked ? workspaceAccount.workspaceAvatarUrl || "" : "";
@@ -158,7 +178,7 @@ export function AuthControl({
           )}
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold text-slate-950">{displayName}</div>
-            <div className="truncate text-xs text-slate-500">{workspaceAccount?.workspaceEmail || (loginMode === "legacy" ? user.email || "GitHub angemeldet" : "Workspace-Adresse wird geprüft")}</div>
+            <div className="truncate text-xs text-slate-500">{address}</div>
           </div>
           <button
             type="button"
@@ -239,13 +259,11 @@ export function AuthControl({
                   {displayName.slice(0, 1).toUpperCase() || "?"}
                 </div>
               )}
-              <div className="min-w-0">
+              <div className="min-h-18 min-w-0">
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">FounderOps-Konto</div>
                 <div className="mt-1 truncate font-semibold text-slate-950">{displayName}</div>
                 {workspaceAccount?.linked && <div className="truncate text-xs text-emerald-700">Google verbunden</div>}
-                {workspaceAccount?.workspaceEmail ? <div className="truncate text-xs text-slate-500">{workspaceAccount.workspaceEmail}</div>
-                  : loginMode === "legacy" && user.email ? <div className="truncate text-xs text-slate-500">{user.email}</div>
-                    : <div className="truncate text-xs text-slate-500">Workspace-Adresse wird geprüft</div>}
+                <div className="truncate text-xs text-slate-500">{address}</div>
               </div>
             </div>
             {testProfileOptions.length > 0 && onTestProfileChange ? (
@@ -337,7 +355,6 @@ export function AuthControl({
                 )}
               </div>
             ) : null}
-            {loginMode === "linking" && workspaceAccount?.linked === false && <a className="min-h-11 rounded border border-blue-200 p-3 text-blue-800" href="/auth/link-google">Google-Konto verknüpfen</a>}
             <button
               type="button"
               data-account-menu-autofocus={testProfileOptions.length > 0 ? undefined : true}
@@ -359,6 +376,7 @@ export function AuthControl({
             >
               Abmelden
             </button>
+            {loginMode === "linking" && workspaceAccount?.linked === false && <a className="min-h-11 rounded border border-blue-200 p-3 text-blue-800" href="/auth/link-google">Google-Konto verknüpfen</a>}
           </div>
         </div>
       )}

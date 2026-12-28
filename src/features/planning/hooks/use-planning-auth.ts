@@ -52,6 +52,7 @@ export function usePlanningAuth({
   const [protectedDataLoaded, setProtectedDataLoaded] = useState(!authRequired || initialProtectedDataLoaded);
   const serverCurrentProfile = planningState.currentProfile();
   const [authError, setAuthError] = useState(initialAuthError);
+  const [planningDataError, setPlanningDataError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -64,6 +65,7 @@ export function usePlanningAuth({
       protectedDataUserIdRef.current = "";
 
       setProtectedDataLoaded(false);
+      setPlanningDataError("");
       onSignedOut();
     };
     let displayedUser = initialAuthUser?.id || "";
@@ -103,6 +105,7 @@ export function usePlanningAuth({
     const authUserId = authUser.id;
 
     async function loadProtectedPlanningShellState() {
+      setPlanningDataError("");
       if (!taskCount) setProtectedDataLoaded(false);
       try {
         const accepted = await planningState.refreshWorkspace(workspace);
@@ -111,7 +114,7 @@ export function usePlanningAuth({
         if (!accepted || !profile) {
           protectedDataUserIdRef.current = "";
           setProtectedDataLoaded(false);
-          setAuthError("Planungsdaten konnten nicht geladen werden.");
+          setPlanningDataError("Planungsdaten konnten nicht geladen werden.");
           return;
         }
         protectedDataUserIdRef.current = authUserId;
@@ -121,7 +124,7 @@ export function usePlanningAuth({
         if (!active) return;
         protectedDataUserIdRef.current = "";
         setProtectedDataLoaded(false);
-        setAuthError(error instanceof Error ? error.message : "Planungsdaten konnten nicht geladen werden.");
+        setPlanningDataError(error instanceof Error ? error.message : "Planungsdaten konnten nicht geladen werden.");
       }
     }
 
@@ -184,7 +187,7 @@ export function usePlanningAuth({
     authChecked,
     protectedDataLoaded,
     setProtectedDataLoaded,
-    authError,
+    authError: authError || planningDataError,
     authNotice,
     authBusy,
     signIn,

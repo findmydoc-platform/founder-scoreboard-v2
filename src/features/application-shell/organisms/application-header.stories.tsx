@@ -58,11 +58,15 @@ function PlanningComposition({ state = "ready", tours = false, areaTitle = "Plan
   </main>;
 }
 
+let accountReads: string[] = [];
 const meta = {
   title: "Application shell/Composition",
   component: PlanningComposition,
   parameters: { layout: "fullscreen", viewport: { defaultViewport: "desktop" } },
-  beforeEach: () => mockAccountLifecycle("google", { linked: true, workspaceEmail: "mara@example.com" }),
+  beforeEach: () => {
+    accountReads = [];
+    return mockAccountLifecycle("google", { linked: true, workspaceEmail: "mara@example.com" }, undefined, area => accountReads.push(area));
+  },
 } satisfies Meta<typeof PlanningComposition>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -102,6 +106,19 @@ export const FocusAndRestore: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Fokusmodus beenden" }));
     await expect(canvas.getByRole("button", { name: "Kuratierte Links" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Neue Aufgabe fürs Backlog" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Account-Menü öffnen" }));
+    await expect(await canvas.findByText("Google verbunden")).toBeVisible();
+    await expect(accountReads).toEqual(["login-mode", "account-state"]);
+  },
+};
+
+export const LegacyHeaderSkipsWorkspaceAccount: Story = {
+  beforeEach: () => mockAccountLifecycle("legacy", undefined, undefined, area => accountReads.push(area)),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Account-Menü öffnen" }));
+    await expect(await canvas.findByText("mara@example.com")).toBeVisible();
+    await expect(accountReads).toEqual(["login-mode"]);
   },
 };
 

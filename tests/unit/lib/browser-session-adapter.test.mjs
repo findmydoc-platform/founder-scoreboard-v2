@@ -139,3 +139,96 @@ test("concurrent global logout calls share one bound request and an unknown init
   expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("logout"))).toHaveLength(1);
   releaseLogout(); expect(await Promise.all([first, second])).toEqual([true, true]); expect(await session.current()).toBeNull(); unsubscribe();
 });
+
+async function focusedAdapter(fetch) {
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("BroadcastChannel", undefined);
+  vi.stubGlobal("fetch", fetch);
+  const session = await adapter();
+  const changes = [];
+  session.subscribe(next => changes.push(next));
+  return { session, changes, focus: () => window.dispatchEvent(new Event("focus")) };
+}
+
+test.each(["response", "transport"])("a superseded first session %s cannot briefly sign out a returning tab", async outcome => {
+  const initial = Promise.withResolvers(), latest = Promise.withResolvers();
+  const fetch = vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(latest.promise);
+  const { session, changes, focus } = await focusedAdapter(fetch);
+  const current = session.current();
+  focus();
+  const joined = session.refresh();
+  const results = Promise.allSettled([current, joined]);
+
+  if (outcome === "response") initial.resolve(Response.json({ session: view() }));
+  else initial.reject(new Error("Obsolete read"));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(changes).toEqual([]);
+  latest.resolve(Response.json({ session: view("latest") }));
+  expect(await results).toEqual(Array(2).fill({ status: "fulfilled", value: view("latest") }));
+  expect(changes).toEqual([view("latest")]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each(["recover", "clearIfCurrent"])("a delayed focus read cannot roll back the verified revision from %s", async action => {
+  const delayed = Promise.withResolvers();
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ session: view() }))
+    .mockReturnValueOnce(delayed.promise)
+    .mockResolvedValueOnce(Response.json({ outcome: action === "recover" ? "refreshed" : "superseded", session: view("new") }));
+  const { session, changes, focus } = await focusedAdapter(fetch);
+  const original = await session.current();
+  focus();
+  const returning = session.refresh();
+  await session[action](original);
+  delayed.resolve(Response.json({ session: original }));
+  expect(await returning).toEqual(view("new"));
+  expect(await session.current()).toEqual(view("new"));
+  expect(changes).toEqual([original, view("new")]);
+});
+
+test.each([null, view("different"), view("changed", "user-b")])("a confirmed session change to %j takes priority over an older recovery", async replacement => {
+  const delayed = Promise.withResolvers();
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ session: view() }))
+    .mockReturnValueOnce(delayed.promise)
+    .mockResolvedValueOnce(Response.json({ session: replacement }));
+  const { session, changes } = await focusedAdapter(fetch);
+  const original = await session.current();
+  const recovering = session.recover(original);
+  await session.refresh();
+  delayed.resolve(Response.json({ outcome: "refreshed", session: view("late") }));
+  expect(await recovering).toEqual({ kind: "superseded" });
+  expect(await session.current()).toEqual(replacement);
+  expect(changes).toEqual([original, replacement]);
+});
+
+test("a late rejection after confirmed sign-out cannot start a recovery or clear another session", async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ session: view() }))
+    .mockResolvedValueOnce(Response.json({ session: null }));
+  const { session } = await focusedAdapter(fetch);
+  const old = await session.current();
+  expect(await session.refresh()).toBeNull();
+  expect(await session.recover(old)).toEqual({ kind: "superseded" });
+  await session.clearIfCurrent(old);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test("logout settles both cold reads immediately even if neither response has arrived", async () => {
+  const initial = Promise.withResolvers(), returning = Promise.withResolvers();
+  const fetch = vi.fn().mockReturnValueOnce(initial.promise).mockReturnValueOnce(returning.promise)
+    .mockResolvedValueOnce(Response.json({ session: view() }))
+    .mockResolvedValueOnce(Response.json({ outcome: "cleared", session: null }));
+  const { session, focus, changes } = await focusedAdapter(fetch);
+  const first = session.current();
+  focus();
+  const second = session.refresh();
+  expect(await session.logout()).toBe(true);
+  const result = await Promise.race([Promise.all([first, second]), new Promise(resolve => setImmediate(() => resolve("pending")))]);
+  initial.resolve(Response.json({ session: view() }));
+  returning.resolve(Response.json({ session: view() }));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(result).toEqual([null, null]);
+  expect(changes).toEqual([null]);
+  expect(await session.current()).toBeNull();
+});

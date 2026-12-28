@@ -24,34 +24,42 @@ export function ApplicationHeader({ area, lifecycle, navigation, context, focus,
   useApplicationHelpNavigation(runtime.navigate);
   const account = lifecycle.account ? (
     <AuthControl
+      key={`account:${lifecycle.account.user?.id || "signed-out"}`}
       {...lifecycle.account}
       onOpenProfile={() => runtime.navigate("/profile")}
       onOpenAdministration={() => runtime.navigate("/administration")}
     />
   ) : null;
-  const standardActions = (
+  const focusActions = focus?.active ? (
     <>
-      <ApplicationHeaderOverflow phone={phone} triggerRef={returnFocusRef} actions={{
-        links: <FmdToolQuickLinks menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} quickLinks={runtime.headerData.quickLinks} open={runtime.quickLinksOpen} onToggle={runtime.toggleQuickLinks} onRetry={runtime.retryQuickLinks} />,
-        calendar: <HeaderCalendarAction menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} planningState={lifecycle.enabled ? lifecycle.planningState : undefined} events={runtime.headerData.calendarEvents} onOpenTeam={runtime.openTeam} profiles={lifecycle.profiles} profilesSlot={lifecycle.calendarProfiles} />,
-        notifications: <NotificationInbox
-          feedback={<PlanningNotificationFeedback inlineEvents={runtime.headerData.notifications.data.items} />}
-          operations={inbox.operations}
-          notifications={runtime.headerData.notifications}
-          count={runtime.notificationCount}
-          onRetryCount={runtime.retryNotificationCount}
-          onRetryPreview={runtime.retryNotificationPreview}
-          open={runtime.notificationsOpen}
-          onToggle={runtime.toggleNotifications}
-          onOpen={runtime.openNotification}
-          onOpenCenter={runtime.openNotificationCenter}
-          onDismiss={runtime.dismissNotification}
-        />,
-        help: <PlanningHelpMenu menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} />,
-        github: <GitHubSyncTrigger {...lifecycle.github} menuItem={phone} />,
-        account,
-      }} />
+      {area.status}
+      <button type="button" onClick={focus.toggle} aria-label="Fokusmodus beenden" title="Fokusmodus beenden" className="inline-flex min-h-11 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-semibold text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-500">
+        <Minimize2 size={16} aria-hidden="true" /><span className="hidden sm:inline">Fokusmodus beenden</span>
+      </button>
     </>
+  ) : null;
+  const actions = (
+    <ApplicationHeaderOverflow phone={phone} triggerRef={returnFocusRef} focusActions={focusActions} actions={{
+      links: <FmdToolQuickLinks menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} quickLinks={runtime.headerData.quickLinks} open={runtime.quickLinksOpen} onToggle={runtime.toggleQuickLinks} onRetry={runtime.retryQuickLinks} />,
+      calendar: <HeaderCalendarAction menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} planningState={lifecycle.enabled ? lifecycle.planningState : undefined} events={runtime.headerData.calendarEvents} onOpenTeam={runtime.openTeam} profiles={lifecycle.profiles} profilesSlot={lifecycle.calendarProfiles} />,
+      notifications: <NotificationInbox
+        key="notifications"
+        feedback={<PlanningNotificationFeedback inlineEvents={runtime.headerData.notifications.data.items} />}
+        operations={inbox.operations}
+        notifications={runtime.headerData.notifications}
+        count={runtime.notificationCount}
+        onRetryCount={runtime.retryNotificationCount}
+        onRetryPreview={runtime.retryNotificationPreview}
+        open={runtime.notificationsOpen}
+        onToggle={runtime.toggleNotifications}
+        onOpen={runtime.openNotification}
+        onOpenCenter={runtime.openNotificationCenter}
+        onDismiss={runtime.dismissNotification}
+      />,
+      help: <PlanningHelpMenu menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} />,
+      github: <GitHubSyncTrigger {...lifecycle.github} menuItem={phone} />,
+      account,
+    }} />
   );
   return (
     <>
@@ -72,15 +80,7 @@ export function ApplicationHeader({ area, lifecycle, navigation, context, focus,
               <Menu size={19} aria-hidden="true" />
             </button>
           )}
-          actions={focus?.active ? (
-            <>
-              {area.status}
-              <button type="button" onClick={focus.toggle} aria-label="Fokusmodus beenden" title="Fokusmodus beenden" className="inline-flex min-h-11 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-semibold text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-500">
-                <Minimize2 size={16} aria-hidden="true" /><span className="hidden sm:inline">Fokusmodus beenden</span>
-              </button>
-              {account}
-            </>
-          ) : standardActions}
+          actions={actions}
         />
       </header>
       {!focus?.active && (context || focus) ? (
