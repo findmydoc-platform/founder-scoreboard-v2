@@ -2,6 +2,7 @@
 
 import { useCallback } from "react";
 import { RefreshCw } from "lucide-react";
+import { UiSkeletonPulse } from "@/shared/atoms/skeleton-primitives";
 import { useRouter } from "next/navigation";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
 import { ApplicationHeader } from "@/features/application-shell/organisms/application-header";
@@ -47,9 +48,41 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
   const administratorModeIndicator = administratorModeActive ? <AdministratorModeIndicator busy={administratorAccessController.busy} remainingSeconds={administratorAccessController.remainingSeconds} onEnd={() => void administratorAccessController.end()} /> : null;
   const focusModeAvailable = workspace === "planning" || workspace === "backlog";
 
+  const waitingForNotificationFilters = workspace === "notifications" && !workspaceContextAvailable
+    && ["not-loaded", "loading", "current"].includes(controller.planningState.notifications().readStatus);
+  const sourceStatus = planningRemoteChangesAvailable ? (
+    <div role="status" className="flex shrink-0 items-center gap-1 text-xs text-blue-800">
+      <span className="sr-only">Neue Änderungen an Planungselementen sind verfügbar.</span>
+      <button
+        ref={retainSourceRetryFocus}
+        type="button"
+        aria-label={planningRemoteChangesRefreshing ? "Wird aktualisiert …" : "Aktualisieren"}
+        aria-disabled={planningRemoteChangesRefreshing}
+        title="Neue Änderungen verfügbar. Planung aktualisieren"
+        onClick={() => { if (!planningRemoteChangesRefreshing) void refreshPlanningRemoteChanges(); }}
+        className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-blue-50 px-2 font-semibold hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-blue-500 aria-disabled:cursor-wait"
+      >
+        <RefreshCw size={14} className={planningRemoteChangesRefreshing ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
+        Aktualisieren
+      </button>
+    </div>
+  ) : workspace === "planning" && planningRemoteChangesUnverified ? (
+    <button ref={retainSourceRetryFocus} type="button" aria-label="Aktualität der Planung erneut prüfen" title="Aktualität der Planung konnte nicht geprüft werden." onClick={() => void checkForPlanningRemoteChanges()} className="inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-slate-600 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-blue-500">
+      <RefreshCw size={14} aria-hidden="true" />
+      <span role="status" className="max-sm:sr-only">Aktualität ungeprüft</span>
+      <span aria-hidden="true" className="sm:hidden">Prüfen</span>
+    </button>
+  ) : null;
+
   return <>
     <ApplicationHeader
-      area={{ title: workspaceLabels[workspace], description: workspaceDescriptions[workspace], supportingContext: workspace === "planning" ? `${data.project.name} · ${data.project.range}` : undefined }}
+      area={{
+        title: workspaceLabels[workspace],
+        shortTitle: workspace === "notifications" ? "Hinweise" : undefined,
+        description: workspaceDescriptions[workspace],
+        supportingContext: workspace === "planning" ? `${data.project.name} · ${data.project.range}` : undefined,
+        status: sourceStatus,
+      }}
       navigation={{ mobileNavOpen, openMobileNav: () => setMobileNavOpen(true), navigate: href => router.push(href) }}
       lifecycle={{
         planningState: controller.planningState,
@@ -70,9 +103,9 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
         github: { count: githubSyncQueue.count, failedCount: githubSyncQueue.failedCount, installationAvailable: githubInstallationAvailable, localMode: isLocalLoginSimulationEnabled(), connectionState: githubConnectionState, open: githubSyncQueueOpen, onOpen: () => setGithubSyncQueueOpen(true) },
       }}
       focus={focusModeAvailable ? { active: focusModeActive, toggle: toggleFocusMode } : undefined}
-      context={controller.filtersAvailable || controller.headerActions.length > 0 || workspaceContextAvailable ? (
+      context={controller.filtersAvailable || controller.headerActions.length > 0 || workspaceContextAvailable || waitingForNotificationFilters ? (
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
-          <ApplicationWorkspaceContextOutlet />
+          {waitingForNotificationFilters ? <UiSkeletonPulse aria-hidden="true" className="h-11 w-64 max-w-full" /> : <ApplicationWorkspaceContextOutlet />}
           {controller.filtersAvailable || controller.headerActions.length > 0 ? <div className={controller.filtersAvailable ? "min-w-0 w-full" : "ml-auto min-w-0 max-w-full"}><PlanningContextControls {...controller} /></div> : null}
         </div>
       ) : undefined}
@@ -93,28 +126,6 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
               />
             </div>
           ) : null}
-          {workspace === "planning" && planningRemoteChangesUnverified && !planningRemoteChangesAvailable ? (
-            <div className="flex justify-end border-b border-slate-200 px-4 lg:px-6">
-              <button ref={retainSourceRetryFocus} type="button" aria-label="Aktualität der Planung erneut prüfen" title="Aktualität der Planung konnte nicht geprüft werden." onClick={() => void checkForPlanningRemoteChanges()} className="inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-xs text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-                <RefreshCw size={14} aria-hidden="true" />
-                <span role="status">Aktualität ungeprüft</span>
-              </button>
-            </div>
-          ) : null}
-          {planningRemoteChangesAvailable && (
-            <div role="status" className="flex items-center justify-between gap-3 border-b border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-800 lg:px-6">
-              <span>Neue Änderungen an Planungselementen sind verfügbar.</span>
-              <button
-                type="button"
-                disabled={planningRemoteChangesRefreshing}
-                onClick={() => void refreshPlanningRemoteChanges()}
-                className="inline-flex h-8 shrink-0 items-center gap-2 rounded-md border border-blue-200 bg-white px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <RefreshCw size={14} className={planningRemoteChangesRefreshing ? "animate-spin" : undefined} aria-hidden="true" />
-                {planningRemoteChangesRefreshing ? "Wird aktualisiert …" : "Aktualisieren"}
-              </button>
-            </div>
-          )}
           {saveError && (
             <div role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 lg:px-6">
               {saveError}

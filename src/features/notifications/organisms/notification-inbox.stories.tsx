@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { useState } from "react";
 import { NotificationInbox } from "./notification-inbox";
 
 const meta = {
@@ -16,7 +17,9 @@ export const Loading: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: "Benachrichtigungen werden geladen" })).toHaveAttribute("aria-busy", "true");
-    await expect(canvas.getByText("Benachrichtigungen werden geladen.")).toBeVisible();
+    const status = canvas.getByRole("status");
+    await expect(status).toHaveTextContent("Benachrichtigungen werden geladen.");
+    await expect(status.getBoundingClientRect().height).toBeGreaterThan(100);
     await expect(canvas.queryByText("Keine neuen Hinweise.")).not.toBeInTheDocument();
   },
 };
@@ -56,6 +59,8 @@ export const PreviewRemainsUsableWhileCountLoads: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("link", { name: /A usable notification/ })).toHaveAttribute("href", "/tasks/off-page-item");
     await expect(canvas.getByText("Ungelesene Anzahl wird geladen.")).toBeVisible();
+    const dialog = canvas.getByRole("dialog");
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     await expect(canvas.queryByText("0")).not.toBeInTheDocument();
   },
 };
@@ -72,6 +77,8 @@ export const PreviewRemainsUsableWhenCountFails: Story = {
     await expect(canvas.getByRole("button", { name: "Ungelesene Anzahl erneut laden" })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Ungelesene Anzahl erneut laden" }));
     await expect(args.onRetryCount).toHaveBeenCalledOnce();
+    const dialog = canvas.getByRole("dialog");
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     await expect(canvas.queryByText("0")).not.toBeInTheDocument();
   },
 };
@@ -83,5 +90,53 @@ export const PreviewRefreshFailureKeepsContent: Story = {
     await expect(canvas.getByRole("link", { name: /A usable notification/ })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Benachrichtigungen erneut laden" }));
     await expect(args.onRetryPreview).toHaveBeenCalledOnce();
+  },
+};
+
+
+export const PhoneRetainsPreviewDuringRefresh: Story = {
+  args: {
+    notifications: { state: "loading", data: { unreadCount: 1, items: [visibleNotification] } },
+    count: { state: "ready", data: 1 },
+    onDismiss: fn(),
+  },
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const dialog = canvas.getByRole("dialog");
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    await expect(dialog.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    await expect(canvas.getByRole("button", { name: "Vorschau schließen" })).toBeVisible();
+    await expect(canvas.getByRole("link", { name: /A usable notification/ })).toBeVisible();
+    await expect(canvas.queryByText("Keine neuen Hinweise.")).not.toBeInTheDocument();
+  },
+};
+
+function PreviewWithChangingCount() {
+  const [failed, setFailed] = useState(true);
+  const [items, setItems] = useState([visibleNotification, { ...visibleNotification, id: 42, title: "Next notification" }]);
+  return <NotificationInbox
+    open onToggle={() => {}}
+    notifications={{ state: "ready", data: { unreadCount: items.length, items } }}
+    count={failed ? { state: "error", data: null } : { state: "ready", data: items.length }}
+    onRetryCount={() => setFailed(false)}
+    onDismiss={id => setItems(current => current.filter(item => item.id !== id))}
+  />;
+}
+
+export const PhonePreservesPreviewPositionAndFocus: Story = {
+  ...PhoneRetainsPreviewDuringRefresh,
+  render: () => <PreviewWithChangingCount />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const item = canvas.getByRole("link", { name: /A usable notification/ });
+    const firstTop = item.getBoundingClientRect().top;
+    await userEvent.click(canvas.getByRole("button", { name: "Ungelesene Anzahl erneut laden" }));
+    await expect(item.getBoundingClientRect().top).toBe(firstTop);
+    await userEvent.click(canvas.getAllByRole("button", { name: "Notification schließen" })[0]);
+    await expect(canvas.getByRole("link", { name: /Next notification/ })).toHaveFocus();
+    await userEvent.click(canvas.getByRole("button", { name: "Notification schließen" }));
+    await expect(canvas.getByRole("button", { name: "Vorschau schließen" })).toHaveFocus();
   },
 };

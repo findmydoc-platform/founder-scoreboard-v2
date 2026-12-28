@@ -88,7 +88,7 @@ export function CustomActionMenu({
   const closeMenu = useCallback((restoreFocus = false) => {
     setOpen(false);
     onOpenChange?.(false);
-    if (restoreFocus) requestAnimationFrame(() => triggerRef.current?.focus());
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
   }, [onOpenChange, triggerRef]);
 
   const openMenu = useCallback((nextIndex = availableIndices[0] ?? -1) => {
@@ -108,14 +108,15 @@ export function CustomActionMenu({
     });
   }, [availableIndices]);
 
+  const menuReady = Boolean(position);
   useEffect(() => {
-    if (!open || !position) return;
+    if (!open || !menuReady) return;
     const frame = requestAnimationFrame(() => {
       actionRefs.current[activeIndex]?.focus();
       if (activeIndex < 0) popoverRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [activeIndex, open, popoverRef, position]);
+  }, [activeIndex, open, popoverRef, menuReady]);
 
   const selectAction = (action: CustomActionMenuItem) => {
     if (action.disabled) return;

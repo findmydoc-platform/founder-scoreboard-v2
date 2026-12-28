@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Flag, Hourglass, ListChecks, UserRound } from "lucide-react";
+import { CalendarDays, CircleDot, Columns3, Flag, Hourglass, ListChecks, UserRound } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { TaskStatusControl, TaskStatusBadge } from "@/features/tasks/atoms/task-status-control";
 import { TaskReferenceLink } from "@/features/tasks/atoms/task-reference-link";
@@ -54,27 +54,20 @@ export type TaskDetailDependencyBandProps = {
   waitsOn: TaskDetailRelationshipRow[];
 };
 
-function OperationalFact({
-  children,
-  emphasized = false,
-  hideLabel = false,
-  icon,
-  label,
-}: {
+const metadataControl = "h-11 w-full text-sm sm:h-10 pointer-coarse:h-11";
+
+function OperationalFact({ children, icon, label }: {
   children: ReactNode;
-  emphasized?: boolean;
-  hideLabel?: boolean;
   icon: ReactNode;
   label: string;
 }) {
   return (
-    <div className={classNames(
-      "flex min-h-10 min-w-0 items-center gap-2 sm:border-l sm:border-slate-200 sm:pl-4 sm:first:border-l-0 sm:first:pl-0",
-      emphasized && "text-blue-950",
-    )}>
-      <span className={classNames("shrink-0", emphasized ? "text-blue-600" : "text-slate-400")} aria-hidden="true">{icon}</span>
-      <span className={hideLabel ? "sr-only" : "shrink-0 text-xs font-medium text-slate-500"}>{label}</span>
-      <div className="min-w-0 text-sm font-semibold text-slate-900">{children}</div>
+    <div className="grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 sm:grid-cols-1 sm:gap-1">
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+        <span className="shrink-0 text-slate-500" aria-hidden="true">{icon}</span>
+        {label}
+      </span>
+      <div className="flex min-h-8 min-w-0 items-center text-sm font-semibold text-slate-900 [overflow-wrap:anywhere] sm:min-h-10">{children}</div>
     </div>
   );
 }
@@ -83,21 +76,22 @@ function DirectChildProgress({ completed, label, total }: { completed: number; l
   const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   return (
-    <OperationalFact label={`${label}-Fortschritt`} hideLabel icon={<ListChecks size={16} />}>
+    <div className="col-span-full flex min-w-0 items-center gap-2 text-sm text-slate-600">
+      <ListChecks size={16} aria-hidden="true" />
       <div
-        className="w-40"
+        className="min-w-0 flex-1"
         role="progressbar"
         aria-label={`${completed} von ${total} ${label} erledigt`}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={completed}
       >
-        <div>{completed} von {total} erledigt</div>
+        <div>{completed} von {total} {label} erledigt</div>
         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
           <div className="h-full rounded-full bg-blue-600" style={{ width: `${percentage}%` }} />
         </div>
       </div>
-    </OperationalFact>
+    </div>
   );
 }
 
@@ -281,7 +275,7 @@ export function TaskDetailOperationalHeader({
                   task={view.hierarchyTask}
                   onOpenTask={onOpenTask}
                   showIcon={false}
-                  className="min-w-0 max-w-full text-slate-600"
+                  className="min-w-0 max-w-full text-slate-600 max-sm:items-center!"
                 >
                   <span className="min-w-0 break-words">{view.hierarchyTask.title}</span>
                 </TaskReferenceLink>
@@ -291,7 +285,7 @@ export function TaskDetailOperationalHeader({
             </span>
           )}
           {view.accountableLabel && (
-            <span className="inline-flex items-center gap-2 whitespace-nowrap normal-case tracking-normal">
+            <span className="inline-flex min-w-0 items-center gap-2 break-words normal-case tracking-normal">
               <span className="hidden sm:inline" aria-hidden="true">·</span>
               <span className="text-slate-600">
                 Accountable: {view.accountableLabel}
@@ -299,7 +293,7 @@ export function TaskDetailOperationalHeader({
             </span>
           )}
         </div>
-        <h1 id={resolvedTitleId} className="mt-2 min-w-0 w-full break-words text-2xl font-semibold leading-tight tracking-tight text-slate-950 sm:col-span-2 sm:row-start-2">
+        <h1 id={resolvedTitleId} className="mt-2 min-w-0 w-full [overflow-wrap:anywhere] text-2xl font-semibold leading-tight tracking-tight text-slate-950 sm:col-span-2 sm:row-start-2">
           {task.title}
         </h1>
         {task.updatedAt ? (
@@ -310,8 +304,8 @@ export function TaskDetailOperationalHeader({
         {actions ? <div className="mt-4 min-w-0 sm:col-start-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">{actions}</div> : null}
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 border-y border-slate-200 py-3">
-        <div className="flex min-h-10 min-w-0 items-center">
+      <div className="mt-5 grid min-w-0 gap-2 border-y border-slate-200 py-3 sm:grid-cols-3 sm:gap-3 lg:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+        <OperationalFact label="Status" icon={<CircleDot size={15} />}>
           <TaskStatusControl
             onEditingStart={onEditingStart}
             status={status}
@@ -319,19 +313,20 @@ export function TaskDetailOperationalHeader({
             lockedReason={pending ? "Änderung wird gespeichert." : workflowEditing ? "Die Übersicht wird bearbeitet." : statusLockedReason}
             showLockedReason={false}
             options={statusOptions}
-            selectClassName="h-10 w-36 text-sm"
+            className="w-full min-w-0!"
+            selectClassName={metadataControl}
             compact
             onChange={onStatusChange || (status => onUpdate({ status }))}
           />
-        </div>
+        </OperationalFact>
 
         {isDeliverable && task.placement ? (
-          <OperationalFact label="Platzierung" icon={null}>
+          <OperationalFact label="Platzierung" icon={<Columns3 size={15} />}>
             {canChangePlacement && onPlacementChange ? (
               <UiButton
                 type="button"
                 size="sm"
-                className="min-h-10"
+                className="min-h-11 w-full sm:min-h-10"
                 disabled={pending || workflowEditing}
                 onClick={() => onPlacementChange(parked ? "board" : "backlog")}
               >
@@ -342,37 +337,37 @@ export function TaskDetailOperationalHeader({
         ) : null}
 
         {canManageTaskMeta ? (
-          <OperationalFact label="Zuständig" emphasized icon={<UserRound size={16} />}>
+          <OperationalFact label="Zuständig" icon={<UserRound size={16} />}>
             <CustomSelect
               onOpen={onEditingStart}
               value={task.assigneeId || task.assignee}
               options={assigneeOptions(task.taskType, profiles)}
               disabled={pending}
-              className="h-8 w-36 text-sm"
+              className={metadataControl}
               aria-label="Zuständige Person ändern"
               onChange={(value) => onUpdate({ assignee: value, assigneeId: value })}
             />
           </OperationalFact>
         ) : (
-          <OperationalFact label="Zuständig" emphasized icon={<UserRound size={16} />}>{taskAssigneeLabel(task)}</OperationalFact>
+          <OperationalFact label="Zuständig" icon={<UserRound size={16} />}>{taskAssigneeLabel(task)}</OperationalFact>
         )}
 
         {task.taskType !== "sub_issue" ? (
           <>
             {task.taskType !== "epic" && (canManageTaskMeta ? (
-              <OperationalFact label="Priorität" hideLabel icon={<Flag size={16} />}>
+              <OperationalFact label="Priorität" icon={<Flag size={16} />}>
                 <CustomSelect
                   onOpen={onEditingStart}
                   value={task.priority}
                   options={priorityOptions}
                   disabled={pending}
-                  className="h-8 w-20 text-sm"
+                  className={metadataControl}
                   aria-label="Priorität ändern"
                   onChange={(value) => onUpdate({ priority: value })}
                 />
               </OperationalFact>
             ) : (
-              <OperationalFact label="Priorität" hideLabel icon={<Flag size={16} />}>
+              <OperationalFact label="Priorität" icon={<Flag size={16} />}>
                 <UiBadge tone={priorityBadgeTone(task.priority)}>{task.priority}</UiBadge>
               </OperationalFact>
             ))}
@@ -383,7 +378,7 @@ export function TaskDetailOperationalHeader({
                   onOpen={onEditingStart}
                   value={view.targetDate || ""}
                   disabled={pending}
-                  className="h-8 w-36 text-sm"
+                  className={metadataControl}
                   aria-label={task.taskType === "deliverable" ? "Fixtermin ändern" : "Zieltermin ändern"}
                   onChange={(value) => onUpdate(task.taskType === "deliverable" ? { fixedDate: value } : { targetDate: value })}
                 />

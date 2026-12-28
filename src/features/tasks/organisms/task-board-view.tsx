@@ -1,5 +1,6 @@
 import { ArrowDownToLine } from "lucide-react";
 import { useCallback, type DragEvent } from "react";
+import { boardColumnWidth, TaskCardSkeleton } from "@/features/tasks/molecules/task-board-skeleton";
 import { TaskStatusBadge } from "@/features/tasks/atoms/task-status-control";
 import { TaskCard, type TaskCardChildList } from "@/features/tasks/molecules/task-card";
 import { groupDirectChildrenByParent } from "@/features/tasks/model/task-card-presentation";
@@ -9,6 +10,7 @@ import type { Profile, Task, TaskBlocker, TaskRelation, TaskStatus } from "@/lib
 type ColumnLoading = import("@/features/planning/model/planning-board-query").PlanningBoardColumn & { readStatus: import("@/features/planning/model/planning-state").PlanningReadStatus; onLoadMore(): void; onRefresh(): void };
 
 type TaskBoardViewProps = {
+  pendingSummaryIds?: ReadonlySet<string>;
   attentionById?: import("@/features/planning/model/planning-board-query").PlanningBoardResult["attentionById"];
   childListForTask?: (taskId: string) => TaskCardChildList;
   columns?: Partial<Record<TaskStatus, ColumnLoading>>;
@@ -39,6 +41,7 @@ export function TaskBoardView({
   columns,
   childProgressById,
   attentionById,
+  pendingSummaryIds,
   childListForTask,
   visibleTasks,
   relations,
@@ -75,7 +78,7 @@ export function TaskBoardView({
   return (
     <div className="w-full min-w-0 overflow-hidden [contain:layout_paint]">
       <div
-        className="flex w-full min-w-0 gap-3 overflow-x-auto overscroll-x-contain pb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset [scrollbar-gutter:stable]"
+        className="flex w-full min-w-0 gap-3 overflow-x-auto overscroll-x-contain pb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset"
         tabIndex={0}
         role="region"
         aria-label="Board nach Status"
@@ -123,7 +126,7 @@ export function TaskBoardView({
             className={`flex min-w-0 shrink-0 grow-0 flex-col overflow-hidden rounded-lg border bg-slate-50/80 transition-[width,border-color,background-color,box-shadow] duration-200 motion-reduce:transition-none ${
               isEmpty
                 ? "w-24"
-                : "w-[min(82vw,360px)] md:max-[1199px]:w-[520px] min-[1200px]:w-80 min-[1200px]:min-w-66 min-[1200px]:shrink"
+                : boardColumnWidth
             } ${
               isDropTarget
                 ? "border-blue-500 bg-blue-50 ring-2 ring-blue-200"
@@ -132,17 +135,9 @@ export function TaskBoardView({
                   : "border-slate-200"
             }`}
           >
-            <div data-tour-id={`board-header-${status}`} className={`flex min-w-0 border-b border-slate-200 bg-white ${
-              isEmpty ? "flex-col items-center justify-start gap-2 px-2 py-3" : "items-center px-3.5 py-2.5"
-            }`}>
-              <div className={isEmpty ? "flex min-w-0 flex-col items-center gap-1.5" : "flex items-center gap-2"}>
-                <TaskStatusBadge
-                  status={status}
-                  size="sm"
-                  className={isEmpty ? "max-w-full justify-center whitespace-normal px-1.5 text-center leading-4" : undefined}
-                />
-                <span className="text-xs tabular-nums text-slate-500">({total ?? "?"})</span>
-              </div>
+            <div data-tour-id={`board-header-${status}`} className={`flex min-h-12 shrink-0 items-center border-b border-slate-200 bg-white py-2 ${isEmpty ? "justify-center gap-1 px-1" : "gap-2 px-3.5"}`}>
+              <TaskStatusBadge status={status} size="sm" className={isEmpty ? "px-1! text-[11px]!" : undefined} />
+              <span className="text-xs tabular-nums text-slate-600">({total ?? "?"})</span>
             </div>
             <div className={isEmpty ? "flex min-h-72 flex-1 items-start justify-center px-2 py-5" : "grid min-w-0 gap-2 p-2"}>
               {tasks.length ? tasks.map((task) => {
@@ -159,6 +154,7 @@ export function TaskBoardView({
                     childItems={directChildrenByParent.get(task.id) || []}
                     childProgress={childProgressById?.[task.id]}
                     attentionSignals={attentionById?.[task.id]}
+                    summaryPending={pendingSummaryIds?.has(task.id)}
                     childList={childListForTask?.(task.id)}
                     onOpenTask={onOpenTask}
                     onStatusEditingStart={() => onBeginTaskEdit?.(task)}
@@ -174,7 +170,9 @@ export function TaskBoardView({
                     isDragging={draggedTaskId === task.id}
                   />
                 );
-              }) : (
+              }) : !isEmpty && !draggedTaskId && (loading || history?.readStatus === "not-loaded") ? (
+                <TaskCardSkeleton />
+              ) : (
                 <div className={`flex flex-col items-center gap-2 text-center text-[11px] font-semibold leading-4 ${
                   draggedTaskId ? "text-blue-700" : "text-slate-400"
                 }`}>
@@ -189,7 +187,7 @@ export function TaskBoardView({
                 </div>
               )}
               {history ? <div className={showReadStatus ? "grid gap-2" : "contents"}>
-                <p role="status" aria-live="polite" className={showReadStatus ? "text-center text-xs text-slate-500" : "sr-only"}>{history.total === null ? loading ? `${status} wird geladen …` : "Anzahl unbekannt" : `${history.loaded} von ${history.total} geladen`}</p>
+                <p role="status" aria-live="polite" className={showReadStatus && (!loading || tasks.length > 0) ? "text-center text-xs text-slate-500" : "sr-only"}>{history.total === null ? loading ? `${status} wird geladen …` : "Anzahl unbekannt" : `${history.loaded} von ${history.total} geladen`}</p>
                 {failed ? <p role="alert" className="text-xs text-slate-600">Weitere Karten konnten nicht geladen werden.</p> : null}
                 {stale ? <p role="status" className="text-xs text-slate-600">Die Ergebnisliste hat sich geändert. Der angezeigte Stand ist veraltet.</p> : null}
                 {canRequestPage ? <button ref={keepPageFocus} type="button" aria-disabled={loading} onClick={() => {

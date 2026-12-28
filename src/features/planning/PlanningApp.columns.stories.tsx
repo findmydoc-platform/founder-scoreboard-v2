@@ -2,6 +2,7 @@ import type { User } from "@supabase/supabase-js";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { useEffect, useState } from "react";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
+import { WorkspaceLoadingShell } from "./templates/workspace-loading-shell";
 import { PlanningApp } from "./PlanningApp";
 import { PlanningStateProvider } from "./organisms/planning-state-provider";
 import { emptyPlanningShellState } from "./model/planning-shell-state";
@@ -24,7 +25,9 @@ completed.forEach(task => { task.priority = task.order === 1 ? "P0" : "P2"; });
 completed.find(task => task.id === "Offen-24")!.workstream = "Unloaded workstream";
 function page(input: PlanningBoardQueryInput = {}, currentActive = active) {
   const query = normalizePlanningBoardQuery(input);
-  const matches = [currentActive, ...completed].filter(task => query.filters.workstream === "Alle" || task.workstream === query.filters.workstream);
+  const matches = [currentActive, ...completed].filter(task =>
+    (query.filters.workstream === "Alle" || task.workstream === query.filters.workstream) && task.title.includes(query.filters.query)
+  );
   const cards = [...DELIVERY_STATUSES, "Pausiert"].flatMap(status => !input.column || input.column === status ? matches.filter(task => task.status === status).slice(input.continuation ? 20 : 0, input.continuation ? 40 : 20) : []);
   const columns = Object.fromEntries([...DELIVERY_STATUSES, "Pausiert"].map(status => {
     const total = matches.filter(task => task.status === status).length;
@@ -100,6 +103,42 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const InitialActiveColumns: Story = {};
 
+function BoardStartup() {
+  const [loaded, setLoaded] = useState(false);
+  return loaded ? <ActiveColumnsFlow /> : <>
+    <button type="button" className="fixed bottom-0 right-0 z-50" onClick={() => setLoaded(true)}>Finish loading</button>
+    <WorkspaceLoadingShell workspace="planning" />
+  </>;
+}
+
+export const LoadingReservesBoardSpace: Story = {
+  render: () => <BoardStartup />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const loading = canvas.getByRole("status", { name: "Kanban wird geladen" });
+    const before = loading.getBoundingClientRect();
+    await expect(canvas.getByRole("heading", { name: "Kanban", level: 1 })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Finish loading" }));
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    const after = board.getBoundingClientRect();
+    await expect(after.left).toBe(before.left);
+    await expect(after.width).toBe(before.width);
+    await expect(after.top - canvas.getByRole("main").getBoundingClientRect().top).toBe(before.top);
+  },
+};
+
+export const PhoneLoadingReservesBoardSpace: Story = {
+  ...LoadingReservesBoardSpace,
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
+};
+
+export const WrappedToolbarReservesBoardSpace: Story = {
+  ...LoadingReservesBoardSpace,
+  globals: { viewport: { value: "landscape" } },
+  parameters: { viewport: { options: { landscape: { name: "Landscape", styles: { width: "510px", height: "640px" } } } } },
+};
+
 function expectSearchHintToFit(search: HTMLInputElement) {
   const style = getComputedStyle(search);
   const context = document.createElement("canvas").getContext("2d")!;
@@ -121,6 +160,10 @@ export const DesktopWithExpandedNavigation: Story = {
     const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" }) as HTMLInputElement;
     const initiative = canvas.getByRole("combobox", { name: "Nach Initiative filtern" });
     await expect(search.clientWidth).toBeGreaterThan(initiative.clientWidth);
+    const center = (control: HTMLElement) => control.getBoundingClientRect().top + control.getBoundingClientRect().height / 2;
+    await expect(center(search)).toBe(center(initiative));
+    await expect(center(search)).toBe(center(canvas.getByRole("button", { name: "Filter" })));
+    await expect(canvas.getByRole("button", { name: "Fokusmodus" }).getBoundingClientRect().right).toBe(board.getBoundingClientRect().right);
     await expectSearchHintToFit(search);
     await expect(board.scrollWidth).toBe(board.clientWidth);
     await expect(within(board).getAllByRole("region")).toHaveLength(4);
@@ -157,6 +200,20 @@ export const DesktopWithExpandedNavigation: Story = {
   },
 };
 
+export const PhoneScopeKeepsFilterButtonInPlace: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const filter = await canvas.findByRole("button", { name: "Filter" });
+    const before = filter.getBoundingClientRect();
+    await userEvent.click(canvas.getByRole("button", { name: "Alle" }));
+    await expect(await canvas.findByRole("button", { name: "Meine" })).toHaveAttribute("aria-pressed", "true");
+    await expect(filter.getBoundingClientRect().left).toBe(before.left);
+    await expect(filter.getBoundingClientRect().top).toBe(before.top);
+  },
+};
+
 export const PhoneKeepsScrollingInsideTheBoard: Story = {
   globals: { viewport: { value: "phone" } },
   parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "568px" } } } } },
@@ -188,6 +245,95 @@ export const PhoneKeepsScrollingInsideTheBoard: Story = {
     await expectSearchHintToFit(search);
     await userEvent.keyboard("[Escape]");
     await expect(canvas.queryByRole("dialog", { name: "Planung filtern" })).not.toBeInTheDocument();
+  },
+};
+
+export const PhoneFiltersKeepTheirPositionOnSelection: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Filter" }));
+    const sheet = within(await canvas.findByRole("dialog", { name: "Planung filtern" }));
+    const status = sheet.getByRole("combobox", { name: "Nach Status filtern" });
+    const results = sheet.getByRole("button", { name: /^\d+ anzeigen$/ });
+    const top = status.getBoundingClientRect().top;
+    const left = results.getBoundingClientRect().left;
+    await userEvent.click(status);
+    await userEvent.click(await within(document.body).findByRole("option", { name: "Offen" }));
+    await expect(status.getBoundingClientRect().top).toBe(top);
+    await expect(results.getBoundingClientRect().left).toBe(left);
+    await expect(status).toHaveFocus();
+    const search = sheet.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
+    await userEvent.type(search, "work");
+    await userEvent.click(sheet.getByRole("button", { name: "Suche löschen" }));
+    await expect(search).toHaveFocus();
+    await userEvent.click(sheet.getByRole("button", { name: "Zurücksetzen" }));
+    await expect(status.getBoundingClientRect().top).toBe(top);
+    await expect(results.getBoundingClientRect().left).toBe(left);
+  },
+};
+
+export const NoMatchesKeepTheBoardInPlace: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    const top = board.getBoundingClientRect().top + window.scrollY;
+    const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
+    await userEvent.type(search, "zz-empty{Enter}");
+    await expect(await canvas.findByText("Keine Aufgaben für diese Auswahl.")).toBeVisible();
+    const empty = canvas.getByRole("region", { name: "Board nach Status" });
+    await expect(within(empty).queryAllByRole("article")).toHaveLength(0);
+    await expect(empty.getBoundingClientRect().top + window.scrollY).toBe(top);
+    await userEvent.click(canvas.getByRole("button", { name: "Suche löschen" }));
+    await canvas.findByRole("link", { name: "Offen work 1" });
+    await expect(search).toHaveFocus();
+    await expect(canvas.queryByText("Keine Aufgaben für diese Auswahl.")).not.toBeInTheDocument();
+  },
+};
+
+export const DesktopFiltersPreserveResultsPosition: Story = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: { viewport: { options: { desktop: { name: "Desktop", styles: { width: "1234px", height: "900px" } } } } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const results = await canvas.findByRole("region", { name: "Planungsergebnisse" });
+    const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" }) as HTMLInputElement;
+    const toggle = canvas.getByRole("button", { name: "Filter" });
+    const boardTop = () => within(results).getByRole("region", { name: "Board nach Status" }).getBoundingClientRect().top + window.scrollY;
+    const top = boardTop();
+    const searchWidth = search.getBoundingClientRect().width;
+    toggle.focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.tab();
+    const assignee = canvas.getByRole("combobox", { name: "Nach Zuständigkeit filtern" });
+    await expect(assignee).toHaveFocus();
+    await expect(boardTop()).toBe(top);
+    await expect(toggle.getBoundingClientRect().height).toBe(search.getBoundingClientRect().height);
+    const filter = canvas.getByRole("combobox", { name: "Nach Bereich filtern" });
+    await expect(filter.getBoundingClientRect().top).toBe(assignee.getBoundingClientRect().top);
+    await expect(getComputedStyle(search).fontSize).toBe(getComputedStyle(filter).fontSize);
+    await userEvent.click(filter);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(filter).toHaveFocus());
+    await userEvent.click(filter);
+    await userEvent.click(await within(document.body).findByRole("option", { name: "Unloaded workstream" }));
+    await canvas.findByRole("link", { name: "Offen work 25" });
+    await expect(boardTop()).toBe(top);
+    await expect(search.getBoundingClientRect().width).toBe(searchWidth);
+    await expectSearchHintToFit(search);
+    await waitFor(() => expect(filter).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    await expect(toggle).toHaveFocus();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.getByRole("button", { name: "Bereich: Unloaded workstream entfernen" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Filter zurücksetzen" }));
+    await expect(await canvas.findByRole("link", { name: "Offen work 1" })).toBeVisible();
+    await expect(boardTop()).toBe(top);
+    await userEvent.click(toggle);
+    await userEvent.click(search);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(search).toHaveFocus();
   },
 };
 

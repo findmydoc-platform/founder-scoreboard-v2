@@ -34,15 +34,16 @@ export function TaskDetailPanelHeader({ task, previousTask = null, onBack, onClo
           <UiLinkButton
             href={`/tasks/${task.id}`}
             size="lg"
+            className="max-sm:w-11 max-sm:px-0"
             data-autofocus={!previousTask || undefined}
             onNavigate={onRequestFullPage ? (event) => {
               if (!onRequestFullPage(`/tasks/${task.id}`)) event.preventDefault();
             } : undefined}
           >
             <Maximize2 size={15} aria-hidden="true" />
-            <span className="hidden sm:inline">Große Ansicht</span>
+            <span className="max-sm:sr-only">Große Ansicht</span>
           </UiLinkButton>
-          <UiButton type="button" onClick={onClose} size="lg" className="h-11 w-11 px-0 text-slate-500" aria-label="Detailpanel schließen">
+          <UiButton type="button" onClick={onClose} size="iconLg" className="text-slate-600" aria-label="Detailpanel schließen">
             <X size={17} aria-hidden="true" />
           </UiButton>
         </div>

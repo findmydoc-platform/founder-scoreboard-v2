@@ -4,6 +4,7 @@ import { getRouter } from "@storybook/nextjs-vite/navigation.mock";
 import { useEffect, useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { PlanningApp } from "./PlanningApp";
+import { WorkspaceLoadingShell } from "./templates/workspace-loading-shell";
 import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
 import type { FmdTool, FounderEvent, NotificationEvent, Profile } from "@/lib/types";
@@ -264,6 +265,30 @@ export const TeamKeepsContentControlsWithoutEmptyContext: Story = {
     await expect(await canvas.findByRole("heading", { name: "Rollen & Vertretung" }, { timeout: 5_000 })).toBeVisible();
     await expect(canvas.queryByLabelText("Bereichskontext")).not.toBeInTheDocument();
     for (const name of ["Kuratierte Links", "Kalender öffnen", "Benachrichtigungen", "Hilfe öffnen", /GitHub öffnen/, "Account-Menü öffnen"]) await expect(canvas.getByRole("button", { name })).toBeVisible();
+  },
+};
+
+function NotificationEntry(props: ComponentProps<typeof PlanningApp>) {
+  const [ready, setReady] = useState(false);
+  return ready ? <PlanningApp {...props} /> : <>
+    <button className="fixed bottom-0 right-0 z-50" onClick={() => setReady(true)}>Finish loading</button>
+    <WorkspaceLoadingShell workspace="notifications" />
+  </>;
+}
+
+export const NotificationEntryKeepsAcknowledgedUpdatesClosed: Story = {
+  render: args => <NotificationEntry {...args} />,
+  args: { initialWorkspace: "notifications", initialData: { ...emptyPlanningShellState, notificationEvents: [pendingNotification] } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const loading = canvas.getByText("Benachrichtigungen werden geladen.").closest('[role="status"]')!;
+    const top = loading.getBoundingClientRect().top;
+    await userEvent.click(canvas.getByRole("button", { name: "Finish loading" }));
+    await expect(await canvas.findByText("Offener Hinweis")).toBeVisible();
+    await expect(canvas.getByRole("article").getBoundingClientRect().top).toBe(top);
+    await userEvent.click(canvas.getByRole("button", { name: /^Erledigt/ }));
+    await expect(canvas.queryByRole("button", { name: "Was ist neu schließen" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: /^Erledigt/ })).toHaveAttribute("aria-pressed", "true");
   },
 };
 

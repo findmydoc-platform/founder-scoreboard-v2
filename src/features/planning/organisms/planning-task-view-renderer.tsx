@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { RefreshCw } from "lucide-react";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
 import { taskAssigneeProfile } from "@/features/tasks/model/task-card-presentation";
 import { DELIVERY_STATUSES } from "@/lib/status";
 import type { Task, TaskStatus } from "@/lib/types";
 import { TaskSaveNotice } from "@/features/tasks/molecules/task-save-notice";
+import { TaskBoardSkeleton } from "@/features/tasks/molecules/task-board-skeleton";
 import { TaskBoardView } from "@/features/tasks/organisms/task-board-view";
 import { UiButton, UiNotice } from "@/shared/atoms/ui-primitives";
 
@@ -96,15 +96,7 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
   });
 
   const deniedChildListIds = board?.deniedChildListIds || [];
-  const summaryRequests = result?.summaryRequests;
-  const summariesStale = board?.freshness === "stale";
-  const summaryStatus = summaryRequests?.some(request => request.status === "unavailable") ? "unavailable"
-    : summaryRequests?.some(request => request.status === "loading") ? "loading" : "current";
-  const summaryLabel = summariesStale ? "Fortschritt und Signale veraltet."
-    : summaryStatus === "loading" ? "Fortschritt und Signale werden geladen …"
-    : summaryStatus === "unavailable" ? "Fortschritt und Signale unbekannt."
-      : result?.cardIds.every(id => result.attentionById?.[id] != null)
-        ? "Fortschritt und Signale aktuell." : "Kindfortschritt aktuell. Signale unbekannt.";
+  const pendingSummaryIds = new Set(result?.summaryRequests?.flatMap(request => request.status === "loading" ? request.cardIds : []));
 
   const canChangeTaskStatus = (task: Task) => mayChangeTaskStatus(task) && planningState.taskDetail(task.id).saveStatus !== "unconfirmed";
   const isTaskWritePending = (task: Task) => planningState.taskDetail(task.id).saveStatus === "saving";
@@ -118,13 +110,16 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
       void Promise.all(deniedChildListIds.map(id => controller.planningState.loadTaskDetail(id, { area: "children" }))).then(results => { if (results.every(result => result.ok)) void controller.retryPlanningQuery(); });
     }}>Kinder erneut laden</UiButton>
   </UiNotice>;
-  if (controller.planningQueryReady === false && !board?.query) return <UiNotice role="status" tone="info">
-    {board?.readStatus === "unavailable" ? "Diese Ansicht konnte nicht geladen werden." : "Planung wird geladen …"}
-    {board?.readStatus === "unavailable" ? <UiButton type="button" onClick={() => void controller.retryPlanningQuery()}>Ansicht erneut laden</UiButton> : null}
-  </UiNotice>;
+  if (controller.planningQueryReady === false && !board?.query) {
+    if (board?.readStatus !== "unavailable") return <TaskBoardSkeleton />;
+    return <UiNotice role="alert" tone="info">
+      Diese Ansicht konnte nicht geladen werden.
+      <UiButton type="button" onClick={() => void controller.retryPlanningQuery()}>Ansicht erneut laden</UiButton>
+    </UiNotice>;
+  }
 
   return (
-    <section ref={resultsRef} aria-label="Planungsergebnisse" tabIndex={-1}
+    <section id="planning-results" ref={resultsRef} aria-label="Planungsergebnisse" tabIndex={-1}
       onFocusCapture={event => {
         focusedResult.current = event.target as HTMLElement;
         if (!isCardInteraction(event.target)) return;
@@ -139,26 +134,9 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
       onPointerCancelCapture={() => { pointerInteraction.current?.(); pointerInteraction.current = undefined; }}
       onDragEndCapture={() => { pointerInteraction.current?.(); pointerInteraction.current = undefined; }}
     >
-      {summaryRequests?.length ? <div role="status" aria-label={summaryLabel} className="mx-4 mb-3 flex min-h-11 items-center gap-2 text-xs leading-5 text-slate-600 lg:mx-6">
-        <span className="min-w-0 flex-1">{summaryLabel}</span>
-        <UiButton type="button" aria-label="Fortschritt und Signale erneut laden" disabled={summariesStale || summaryStatus === "current"}
-          className={summariesStale || summaryStatus === "current" ? "invisible min-h-11" : "min-h-11"}
-          onClick={() => { void controller.planningState.refreshBoardSummaries(); }}>Erneut laden</UiButton>
-      </div> : null}
-      {(board?.freshness === "stale" || board?.readStatus === "loading") ? <span role="status" aria-label={board?.readStatus === "loading" ? "Planung wird aktualisiert" : "Planung veraltet"} title={board?.readStatus === "loading" ? "Planung wird aktualisiert" : "Planung veraltet"} className="mx-6 inline-flex text-slate-500">
-        <RefreshCw size={14} aria-hidden="true" className={board?.readStatus === "loading" ? "animate-spin motion-reduce:animate-none" : undefined} />
-      </span> : null}
-      {controller.planningQueryReady === false ? <UiNotice role="status" aria-label="Vorherige Suchergebnisse" tone="info">
-        {`Vorherige Suche: ${board?.query?.filters.query || "ohne Suchtext"}. ${board?.readStatus === "unavailable" ? "Neue Ergebnisse konnten nicht geladen werden." : "Neue Ergebnisse werden geladen …"}`}
-        {board?.readStatus === "unavailable" ? <UiButton type="button" onClick={() => void controller.retryPlanningQuery()}>Ansicht erneut laden</UiButton> : null}
-      </UiNotice> : null}
       {deniedChildListIds.length > 0 ? <UiNotice role="alert" tone="danger">
         Kinder dürfen nicht geladen werden.
         <UiButton type="button" onClick={() => { for (const taskId of deniedChildListIds) void controller.planningState.loadTaskDetail(taskId, { area: "children" }); }}>Kinder erneut laden</UiButton>
-      </UiNotice> : null}
-      {controller.workspace === "planning" && board?.readStatus === "unavailable" ? <UiNotice tone="info" role="alert">
-        Der aktuelle Stand konnte nicht geladen werden. Deine geladenen Karten bleiben sichtbar.
-        <UiButton type="button" onClick={() => void controller.planningState.refreshWorkspace("planning")}>Planung erneut laden</UiButton>
       </UiNotice> : null}
       {data.tasks.map(task => <TaskSaveNotice key={task.id} taskTitle={controller.planningState.taskDetail(task.id).task ? task.title : "Aufgabe"} saves={controller.planningState.taskSaves(task.id)} labels={{ profiles: data.profiles, tasks: data.tasks }} onCheck={() => controller.planningState.checkTaskSave(task.id)} />)}
       {boardTaskEditConflict ? <UiNotice tone="info" role="alert" className="mb-4">
@@ -171,6 +149,7 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
         key={acceptedQuery}
         childProgressById={result?.childProgressById}
         attentionById={result?.attentionById}
+        pendingSummaryIds={pendingSummaryIds}
         childListForTask={taskId => {
           const detail = planningState.taskDetail(taskId);
           return { items: detail.children, readStatus: detail.childrenReadStatus, load: () => { void planningState.loadTaskDetail(taskId, { area: "children" }); } };

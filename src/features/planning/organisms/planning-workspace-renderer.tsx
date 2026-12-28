@@ -9,6 +9,7 @@ import { isLocalLoginSimulationEnabled } from "@/lib/local-development-auth";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import type { AuthorityCapabilities } from "@/features/administrator-access/model/administrator-access";
 import type { AdministrationWorkspaceModel } from "@/features/administration/model/administration-read-model";
+import { NotificationCenterSkeleton } from "@/features/notifications/molecules/notification-list-skeleton";
 import { notificationCountSlot } from "@/features/notifications/model/notification-count-slot";
 
 const GenericWorkspacePanelLoading = () => <WorkspaceContentSkeleton variant="generic" />;
@@ -18,7 +19,7 @@ const EventsWorkspacePanelLoading = () => <WorkspaceContentSkeleton variant="eve
 const BacklogOverview = dynamic(() => import("@/features/backlog/organisms/backlog-overview").then((mod) => mod.BacklogOverview), { loading: BacklogWorkspacePanelLoading });
 const EventsOverview = dynamic(() => import("@/features/events/organisms/events-overview").then((mod) => mod.EventsOverview), { loading: EventsWorkspacePanelLoading });
 const ProfileSettingsOverview = dynamic(() => import("@/features/profile/organisms/profile-settings-overview").then((mod) => mod.ProfileSettingsOverview), { loading: GenericWorkspacePanelLoading });
-const NotificationsOverview = dynamic(() => import("@/features/notifications/organisms/notifications-overview").then((mod) => mod.NotificationsOverview), { loading: GenericWorkspacePanelLoading });
+const NotificationsOverview = dynamic(() => import("@/features/notifications/organisms/notifications-overview").then((mod) => mod.NotificationsOverview), { loading: () => <NotificationCenterSkeleton /> });
 const PlanningDecisionLog = dynamic(() => import("@/features/decision-log/organisms/planning-decision-log").then(mod => mod.PlanningDecisionLog), { loading: GenericWorkspacePanelLoading });
 const FmdQuickLinksOverview = dynamic(() => import("@/features/tools/organisms/fmd-quick-links-overview").then((mod) => mod.FmdQuickLinksOverview), { loading: GenericWorkspacePanelLoading });
 const TeamOverview = dynamic(() => import("@/features/team/organisms/team-overview").then((mod) => mod.TeamOverview), { loading: GenericWorkspacePanelLoading });
@@ -75,7 +76,7 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
   } = controller;
 
   return (
-    <section className="min-w-0 px-4 pb-8 pt-4 lg:px-6">
+    <section className={`min-w-0 px-4 pb-8 lg:px-6 ${workspace === "planning" ? "" : "pt-4"}`}>
       {workspace === "decision-log" && <PlanningDecisionLog planningState={planningState} />}
       {workspace === "backlog" && (
         initialBacklogModel ? <BacklogOverview

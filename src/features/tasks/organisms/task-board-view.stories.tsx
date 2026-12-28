@@ -92,6 +92,8 @@ export const FourOperationalColumnsAndCompleteHistory: Story = {
     await expect(board.queryAllByText("Ohne Initiative")).toHaveLength(0);
     const open = within(board.getByRole("region", { name: "Offen, 1 Deliverable" }));
     const empty = within(board.getByRole("region", { name: /In Arbeit, 0 Deliverables/ }));
+    const countTops = board.getAllByRole("region").map(column => within(column).getByText(/^\(\d+\)$/u).getBoundingClientRect().top);
+    await expect(new Set(countTops).size).toBe(1);
     const openProgress = open.getByRole("status");
     const emptyProgress = empty.getByRole("status");
     await expect(openProgress).toHaveTextContent("1 von 1 geladen");

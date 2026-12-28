@@ -1,3 +1,4 @@
+import { WorkspaceLoadingShell } from "./workspace-loading-shell";
 import type { User } from "@supabase/supabase-js";
 import Link from "next/link";
 import { AppSidebar, type AppWorkspace } from "@/features/planning/organisms/app-sidebar";
@@ -34,6 +35,10 @@ export function PlanningBootShell({
   onSignOut,
   retryHref,
 }: PlanningBootShellProps) {
+  if (!error && (workspace === "planning" || workspace === "notifications")) {
+    return <WorkspaceLoadingShell workspace={workspace} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#f4f7fb] text-slate-900">
       <AppSidebar

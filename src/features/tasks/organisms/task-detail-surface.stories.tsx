@@ -253,6 +253,7 @@ export const SummaryLoading: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("status")).toHaveTextContent("Aufgabendetails werden geladen");
+    await expect(canvas.getByRole("status").getBoundingClientRect().height).toBeGreaterThan(180);
     await expect(canvas.queryByRole("button", { name: /bearbeiten/i })).not.toBeInTheDocument();
     await expect(canvas.queryByText(task.problemStatement!)).not.toBeInTheDocument();
   },

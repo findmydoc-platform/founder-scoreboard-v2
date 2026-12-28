@@ -11,8 +11,10 @@ import {
   Ellipsis,
   ExternalLink,
   ListTodo,
+  LoaderCircle,
 } from "lucide-react";
 import { memo, useId, useRef, useState, type DragEvent, type MouseEvent } from "react";
+import { UiSkeletonPulse } from "@/shared/atoms/skeleton-primitives";
 import { TaskChildProgress } from "@/features/tasks/atoms/task-child-progress";
 import { TaskAssigneeAvatar } from "@/features/tasks/atoms/task-assignee-avatar";
 import { TaskCardSubIssueNotice } from "@/features/tasks/atoms/task-card-sub-issue-notice";
@@ -72,7 +74,7 @@ function TaskCardGitHubLink({ task }: { task: Task }) {
       target="_blank"
       rel="noreferrer"
       draggable={false}
-      className="coarse-touch-target mt-2 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-sm text-[11px] font-medium text-slate-500 underline-offset-2 transition hover:text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 sm:min-h-0"
+      className="coarse-touch-target mt-2 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-sm text-[11px] font-medium text-slate-500 underline-offset-2 transition hover:text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 sm:min-h-6"
       aria-label={`GitHub Issue ${issue.label} in einem neuen Tab öffnen`}
     >
       <SiGithub size={13} className="shrink-0" aria-hidden="true" />
@@ -118,6 +120,9 @@ function childStatusPresentation(status: TaskStatus) {
   };
 }
 
+const childRowHeight = "h-11 sm:h-8 pointer-coarse:min-h-11";
+const completedDivider = "mt-1 border-t border-slate-200 pt-1";
+
 const TaskCardChildItem = memo(function TaskCardChildItem({
   id,
   title,
@@ -138,7 +143,7 @@ const TaskCardChildItem = memo(function TaskCardChildItem({
   const { Icon, iconClassName, labelClassName } = childStatusPresentation(status);
 
   return (
-    <li className={showDoneDivider ? "mt-1 border-t border-slate-200 pt-1" : undefined}>
+    <li className={showDoneDivider ? completedDivider : undefined}>
       <TaskReferenceLink
         task={{ id, title }}
         onOpenTask={onOpenTask}
@@ -150,7 +155,7 @@ const TaskCardChildItem = memo(function TaskCardChildItem({
           event.stopPropagation();
         }}
         aria-label={`${title}, Status ${status}`}
-        className={`group/direct-child min-w-0 items-center gap-2 rounded-sm px-1 py-1.5 hover:no-underline ${
+        className={`group/direct-child ${childRowHeight} min-w-0 items-center! gap-2 rounded-sm px-1 py-1.5 hover:no-underline ${
           isViewerChild
             ? "bg-yellow-50 text-slate-800 hover:bg-yellow-100 hover:text-slate-900"
             : isDone
@@ -258,7 +263,18 @@ function TaskCardChildRollup({
       </button>
       {isExpanded && (
         <div id={listId} className="mt-1" aria-busy={childList?.readStatus === "loading"}>
-          {childList?.readStatus === "loading" ? <p role="status" className="px-1 py-2 text-xs text-slate-500">Kinder werden geladen …</p> : null}
+          {childList?.readStatus === "loading" && (
+            <div role="status">
+              <span className="sr-only">Kinder werden geladen …</span>
+              {!sortedChildren.length && Array.from({ length: Math.min(total || 1, collapsedOtherChildLimit) }, (_, index) => (
+                <div key={index} aria-hidden="true" className={index === unfinished && completed ? completedDivider : undefined}>
+                  <div className={`flex items-center px-1 ${childRowHeight}`}>
+                    <UiSkeletonPulse className="h-3 w-4/5" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {childList?.readStatus === "unavailable" || childList?.readStatus === "forbidden" || childList?.readStatus === "stale" ? <div role="alert" className="px-1 py-2 text-xs text-slate-600">
             <p>{childList.readStatus === "forbidden" ? "Kinder dürfen nicht geladen werden." : childList.readStatus === "stale" ? "Kinderliste ist nicht mehr aktuell." : "Kinder konnten nicht geladen werden."}</p>
           </div> : null}
@@ -467,6 +483,7 @@ export function TaskCard({
   childItems,
   childProgress,
   attentionSignals,
+  summaryPending = false,
   childList,
   onOpenTask,
   onStatusChange,
@@ -489,6 +506,7 @@ export function TaskCard({
   subIssues?: Task[];
   childItems?: Task[];
   childProgress?: ReturnType<typeof taskChildProgress> | null;
+  summaryPending?: boolean;
   attentionSignals?: TaskAttentionSignal[] | null;
   childList?: TaskCardChildList;
   onOpenTask: (taskId: string) => void;
@@ -507,6 +525,7 @@ export function TaskCard({
   const canMoveToBacklog = task.taskType === "deliverable" && task.placement === "board"
     && normalizeStatus(task.status) !== "Erledigt" && Boolean(onMoveToBacklog);
   const directChildren = childList?.items || childItems || subIssues || [];
+  const pendingChildren = summaryPending && childProgress === null && !directChildren.length && !viewerOpenSubIssueIds.length;
   const directParentType = task.taskType === "deliverable" ? "Initiative" : null;
   const directParent = directParentType && task.parentTaskId ? allTasks.find((candidate) => candidate.id === task.parentTaskId) : null;
   const draggedRef = useRef(false);
@@ -541,7 +560,7 @@ export function TaskCard({
         task={task}
         onOpenTask={onOpenTask}
         showIcon={false}
-        className="min-w-0 max-w-full text-left text-sm font-semibold leading-snug text-slate-900 hover:text-blue-700"
+        className="min-w-0 max-w-full text-left text-sm font-semibold leading-snug max-sm:-my-1.5 text-slate-900 hover:text-blue-700"
       >
         <TaskTypeIcon taskType={task.taskType} size={15} className="mt-0.5" />
         <span className="min-w-0 break-words [overflow-wrap:anywhere]">{task.title}</span>
@@ -560,16 +579,25 @@ export function TaskCard({
           </UiBadge>
         )}
         {task.workstream ? <UiBadge tone="slate" size="xs" className="text-[11px]">{task.workstream}</UiBadge> : null}
-        <TaskCardRiskBadges task={task} relations={relations} allTasks={allTasks} blockers={blockers} attentionSignals={attentionSignals} maxVisible={2} />
+        {summaryPending && attentionSignals === null ? (
+          <span className="inline-flex h-5 items-center text-slate-500" title="Fortschritt und Signale werden geladen">
+            <LoaderCircle size={14} aria-hidden="true" className="motion-safe:animate-spin" />
+            <span className="sr-only">Signale unbekannt</span>
+          </span>
+        ) : (
+          <TaskCardRiskBadges task={task} relations={relations} allTasks={allTasks} blockers={blockers} attentionSignals={attentionSignals} maxVisible={2} />
+        )}
       </div>
-      <TaskCardChildRollup
-        task={task}
-        childItems={directChildren}
-        childProgress={childProgress}
-        childList={childList}
-        onOpenTask={onOpenTask}
-        viewerOpenSubIssueIds={viewerOpenSubIssueIds}
-      />
+      {pendingChildren ? <span className="sr-only">Kindfortschritt unbekannt</span> : (
+        <TaskCardChildRollup
+          task={task}
+          childItems={directChildren}
+          childProgress={childProgress}
+          childList={childList}
+          onOpenTask={onOpenTask}
+          viewerOpenSubIssueIds={viewerOpenSubIssueIds}
+        />
+      )}
       <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-slate-500">
         <span className="inline-flex min-w-32 flex-1 items-center gap-2">
           <TaskAssigneeAvatar profile={assigneeProfile} color={ownerColor} />

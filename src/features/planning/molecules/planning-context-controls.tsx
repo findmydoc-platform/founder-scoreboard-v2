@@ -20,7 +20,7 @@ export function PlanningContextControls({ filters: requestedFilters, filtersAvai
       aria-disabled={action.disabled || undefined}
       title={action.disabledReason}
       aria-label={action.disabledReason ? `${action.label}. ${action.disabledReason}` : action.label}
-      className={`coarse-touch-target inline-flex min-h-11 min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-[1200px]:min-h-9 ${
+      className={`coarse-touch-target inline-flex min-h-11 min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-2 text-sm! font-medium! transition min-[1200px]:px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-[1200px]:min-h-9 ${
         action.disabled
           ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
           : action.variant === "primary"
@@ -96,7 +96,7 @@ export function PlanningContextControls({ filters: requestedFilters, filtersAvai
                   ? filters.quick.filter((item) => item !== "mine")
                   : Array.from(new Set(["mine", ...filters.quick])),
               })}
-              className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`inline-flex h-11 w-24 shrink-0 items-center justify-center gap-2 rounded-md border px-3 text-sm! font-medium! transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 mineActive ? "border-blue-300 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
@@ -109,15 +109,15 @@ export function PlanningContextControls({ filters: requestedFilters, filtersAvai
               onClick={() => setShowFilters(true)}
               aria-expanded={showFilters}
               aria-controls="planning-mobile-filter-sheet"
-              className={`relative inline-flex h-11 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`relative inline-flex h-11 w-22 shrink-0 items-center justify-center gap-2 rounded-md border px-3 text-sm! font-medium! transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 planningFiltersDirty ? "border-blue-300 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
               <SlidersHorizontal size={16} aria-hidden="true" />
               Filter
-              {planningFiltersDirty ? <span className="h-2 w-2 rounded-full bg-blue-600" aria-label="Filter aktiv" /> : null}
+              {planningFiltersDirty ? <span className="absolute right-1 top-1 size-2 rounded-full bg-blue-600" aria-label="Filter aktiv" /> : null}
             </button>
-            {actionButtons.length > 0 ? <div className="flex shrink-0 items-center gap-2">{actionButtons}</div> : null}
+            {actionButtons.length > 0 ? <div className="grid w-56 max-w-full shrink-0 items-center gap-2">{actionButtons}</div> : null}
           </div>
         </div>
       ) : null}

@@ -4,8 +4,8 @@ export function PlanningNotificationFeedback() {
   const state = usePlanningBusinessState();
   const operations = state?.notifications().operations.filter(operation => operation.phase !== "saved") || [];
   if (!operations.length) return null;
-  return <div className="max-w-sm space-y-2 text-sm text-slate-700" aria-live="polite">
-    {operations.map(operation => <div key={operation.releaseVersion || operation.eventId} role="status" className="rounded-md border border-slate-200 bg-white p-2">
+  return <div className="min-w-0 text-sm text-slate-700 [overflow-wrap:anywhere]" aria-live="polite">
+    {operations.map(operation => <div key={operation.releaseVersion || operation.eventId} role="status" className={operation.phase === "saving" ? "sr-only" : "my-2 rounded-md border border-amber-200 bg-amber-50 p-3"}>
       <span className="block font-medium">{operation.action === "dismiss" ? "Schließen" : "Als gesehen markieren"}: {operation.releaseVersion || state?.notifications().events.find(event => event.id === operation.eventId)?.title || "Benachrichtigung"}</span>
       {operation.phase === "saving"
         ? operation.action === "dismiss" ? "Benachrichtigung wird geschlossen." : "Wird als gesehen markiert."

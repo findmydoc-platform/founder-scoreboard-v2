@@ -33,6 +33,7 @@ import { taskDetailAvailableTabs } from "@/features/tasks/model/task-detail-tabs
 import { taskRelationshipAccess } from "@/features/tasks/model/task-relationship-permissions";
 import { taskMentionFieldTargetIds } from "@/features/tasks/model/task-comment-target";
 import { TaskCommentThread } from "@/features/tasks/organisms/task-comment-thread";
+import { TaskDetailSkeleton } from "@/features/tasks/molecules/task-detail-skeleton";
 import { TaskSaveNotice } from "@/features/tasks/molecules/task-save-notice";
 import { TaskOverviewPanel } from "@/features/tasks/organisms/task-overview-panel";
 import { TaskRelationshipsSection } from "@/features/tasks/organisms/task-relationships-section";
@@ -142,12 +143,11 @@ function TaskDetailSurfaceEntry(props: TaskDetailSurfaceEntryProps) {
     return () => controller.abort();
   }, [props.childrenDemandOwned, detailOwner, scopedDetail, props.task.id, activeTab, directChildType]);
   if (props.task.detailAvailability === "summary") {
+    if (!props.detailDataError) return <TaskDetailSkeleton />;
     return (
       <div className="p-6" role="status" aria-live="polite">
-        <UiNotice tone={props.detailDataError ? "danger" : "info"}>
-          {props.detailDataError || "Aufgabendetails werden geladen …"}
-        </UiNotice>
-        {props.detailDataError && props.onRetryDetailData ? (
+        <UiNotice tone="danger">{props.detailDataError}</UiNotice>
+        {props.onRetryDetailData ? (
           <UiButton className="mt-3" onClick={props.onRetryDetailData}>Erneut laden</UiButton>
         ) : null}
       </div>

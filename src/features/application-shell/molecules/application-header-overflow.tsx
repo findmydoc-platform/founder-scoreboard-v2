@@ -53,7 +53,13 @@ export function ApplicationHeaderOverflow({ phone, triggerRef, actions }: { phon
     };
   }, [triggerRef, visible]);
 
-  if (!phone) return <>{actions.links}{actions.calendar}{actions.notifications}{actions.help}{actions.github}{actions.account}</>;
+  if (!phone) return <>
+    <div className="hidden sm:contents">{actions.links}{actions.calendar}</div>
+    {actions.notifications}
+    <div className="hidden sm:contents">{actions.help}{actions.github}</div>
+    {actions.account}
+    <span aria-hidden="true" className="size-11 sm:hidden" />
+  </>;
 
   return <>
     {actions.notifications}
@@ -98,7 +104,7 @@ export function ApplicationHeaderOverflow({ phone, triggerRef, actions }: { phon
           setOpen(true);
         }
       }}
-      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-xs! font-semibold! text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
     >Mehr</button>
   </>;
 }

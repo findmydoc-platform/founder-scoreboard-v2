@@ -100,11 +100,13 @@ export const NativeWaitingSignalsNeedNoEndpointPayload: Story = { play: async ({
   const canvas = within(canvasElement);
   const articles = await Promise.all(cards.map(async card => (await canvas.findByRole("link", { name: card.title })).closest("article")!));
   for (const article of articles) await expect(within(article).getByText("Signale unbekannt")).toBeVisible();
+  const secondTop = articles[1].getBoundingClientRect().top;
   await userEvent.click(canvas.getByRole("button", { name: "Signale liefern" }));
   for (const article of articles) {
     await expect(await within(article).findByText("Wartet", { exact: true })).toBeVisible();
     await expect(within(article).queryByText("Signale unbekannt")).not.toBeInTheDocument();
   }
+  await expect(articles[1].getBoundingClientRect().top).toBe(secondTop);
   await expect(canvas.getByRole("region", { name: "Board nach Status" }).querySelectorAll("article")).toHaveLength(2);
   await expect(canvas.getByLabelText("Summary Board reads")).toHaveTextContent("0");
   await expect(canvas.queryByText("Synthetic supporting endpoint")).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 export type AnchoredPopoverPlacement = "top" | "bottom";
 export type AnchoredPopoverPreference = "auto" | AnchoredPopoverPlacement;
@@ -47,7 +47,7 @@ export function useAnchoredPopover({
 
     const popoverRect = popoverRef.current?.getBoundingClientRect();
     const padding = Math.max(0, viewportPadding);
-    const viewportWidth = window.innerWidth;
+    const viewportWidth = Math.min(window.innerWidth, document.documentElement.getBoundingClientRect().width);
     const viewportHeight = window.innerHeight;
     const popoverWidth = popoverRect?.width || rect.width;
     const popoverHeight = popoverRect?.height || 0;
@@ -75,7 +75,7 @@ export function useAnchoredPopover({
     ));
   }, [gap, placement, viewportPadding]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
 
     updatePosition();
@@ -91,19 +91,17 @@ export function useAnchoredPopover({
     };
   }, [open, updatePosition]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || !position) return;
 
-    const frame = requestAnimationFrame(updatePosition);
+    // Measure the mounted portal before its first paint, including when it must open above the trigger.
+    updatePosition();
     const popover = popoverRef.current;
-    if (!popover || typeof ResizeObserver === "undefined") return () => cancelAnimationFrame(frame);
+    if (!popover || typeof ResizeObserver === "undefined") return;
 
     const observer = new ResizeObserver(updatePosition);
     observer.observe(popover);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [open, position, updatePosition]);
 
   useEffect(() => {
