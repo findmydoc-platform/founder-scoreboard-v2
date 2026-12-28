@@ -17,7 +17,8 @@ import { createEpicParentBrowserFixture, storedParentEpic, searchedParentEpic, s
 const profile = { id: "ceo", name: "CEO", platformRole: "ceo" as const, orgRole: "CEO", githubLogin: "" };
 const parent = taskDetailStoryTask({ id: "initiative", title: "Freigegebene Initiative", taskType: "initiative", approvalStatus: "approved", updatedAt: "opaque/parent" });
 const initial = { ...emptyPlanningShellState, profiles: [profile], tasks: [parent] };
-function CreateStory({ saved = false }: { saved?: boolean }) {
+let rejectCreation: (() => void) | undefined;
+function CreateStory({ saved = false, delayed = false }: { saved?: boolean; delayed?: boolean }) {
   const [writes, setWrites] = useState<{ path: string; evidenceLinks?: string[] }[]>([]);
   const [reads, setReads] = useState(0);
   const [open, setOpen] = useState(true);
@@ -30,6 +31,10 @@ function CreateStory({ saved = false }: { saved?: boolean }) {
         if (options?.method === "POST") {
           const draft = options.json as PlanningTaskCreationInput;
           setWrites(previous => [...previous, { path: String(input), evidenceLinks: draft.evidenceLinks }]);
+          if (delayed) {
+            await new Promise<void>(resolve => { rejectCreation = resolve; });
+            return { response: new Response(null, { status: 422 }), body: { error: "Eingaben prüfen." } as T };
+          }
           if (!saved) throw new Error("Antwort verloren");
           const task = taskDetailStoryTask({
             id: "created",
@@ -250,6 +255,25 @@ export const InitiativeProposalRetainsItsStoredAndSearchedEpic: Story = {
     await expect(canvas.getByLabelText("Epic proposal parent")).toHaveTextContent(searchedParentEpic.id);
   },
 };
+export const SavingLocksTheSubmittedDraftUntilRejection: Story = {
+  args: { delayed: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: /Titel/ });
+    const evidence = canvas.getByRole("textbox", { name: "Nachweis-Link 1" });
+    await userEvent.click(canvas.getByRole("button", { name: "Deliverable erstellen" }));
+    await waitFor(() => expect(canvas.getByLabelText("Create requests")).toHaveTextContent("1"));
+    await expect(title).toBeDisabled();
+    await expect(evidence).toBeDisabled();
+    rejectCreation!();
+    await waitFor(() => expect(title).toBeEnabled());
+    await userEvent.type(title, " aktualisiert");
+    await expect(title).toHaveValue("Mein neuer Vorschlag aktualisiert");
+    await expect(evidence).toBeEnabled();
+    await expect(canvas.getByLabelText("Create requests")).toHaveTextContent(/^1$/);
+  },
+};
+
 export const LostCreationResponseRetainsDraftWithoutReplay: Story = {
   play: async () => {
     const canvas = within(document.body);

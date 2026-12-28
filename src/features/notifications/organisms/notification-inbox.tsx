@@ -16,6 +16,7 @@ import { UiBadge, UiEmptyState } from "@/shared/atoms/ui-primitives";
 export function NotificationInbox({
   notifications,
   feedback,
+  operations = [],
   count,
   open,
   onToggle,
@@ -26,6 +27,7 @@ export function NotificationInbox({
   onRetryPreview,
 }: {
   feedback?: ReactNode;
+  operations?: readonly import("@/features/planning/model/planning-notifications-state").NotificationOperationView[];
   notifications: HeaderDataSlot<HeaderNotificationsData>;
   count?: HeaderDataSlot<number | null>;
   open: boolean;
@@ -45,7 +47,7 @@ export function NotificationInbox({
   const countStale = countSlot.freshness === "stale";
   const items = notifications.data.items.filter(event => isVisibleNotification(event.type, event.entityType));
   const previewError = notifications.error || (notifications.state === "error" ? "Benachrichtigungen konnten nicht geladen werden." : null);
-  const loading = (open && notifications.state === "idle") || notifications.state === "loading";
+  const loading = open && (notifications.state === "idle" || notifications.state === "loading");
 
   useEffect(() => {
     if (!open) return;
@@ -129,10 +131,11 @@ export function NotificationInbox({
                 {onRetryPreview && <button type="button" onClick={onRetryPreview} className="min-h-11 text-left font-semibold text-blue-700">Benachrichtigungen erneut laden</button>}
               </div>
             )}
-            {!items.length && !previewError && (loading
+            {!items.length && !previewError && !operations.some(operation => operation.eventId && operation.phase === "unconfirmed") && (loading || notifications.freshness === "stale"
               ? <NotificationListSkeleton preview />
               : <UiEmptyState className="px-4 py-8">Keine neuen Hinweise.</UiEmptyState>)}
             {items.map((event) => {
+              const rejection = operations.find(operation => operation.eventId === event.id && operation.phase === "rejected");
               const content = (
                 <>
                   <UiBadge tone={notificationBadgeTone(event.type)} size="xs" className="text-[11px]">
@@ -160,6 +163,7 @@ export function NotificationInbox({
                     </Link>
                     {onDismiss && <NotificationDismissButton preview focusFallback={closeRef} onDismiss={() => onDismiss(event.id)} />}
                   </div>
+                  {rejection && <p role="status" className="mt-1 text-sm text-amber-900">{rejection.error}</p>}
                 </article>
               );
             })}

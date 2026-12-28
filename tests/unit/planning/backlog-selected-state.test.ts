@@ -120,10 +120,13 @@ test("selected Backlog appends only the next page of the same receipt while reta
   const first=response();first.backlogSelection={...first.backlogSelection,total:2,coverage:"partial",continuation:"selected-next"};
   const nextQuery={...query,continuation:"selected-next"},other={...selected,id:"selected-next-child",title:"Next selected child"};
   const second:SelectedRead={...first,data:{...first.data,tasks:[other,parent]},backlogSelection:{...first.backlogSelection,query:nextQuery,itemIds:[other.id],rankById:{[other.id]:1009},coverage:"complete",continuation:null}};
-  const owner=selectedOwner(async scope=>scope.continuation?second:first);
+  let reads = 0;
+  const owner=selectedOwner(async scope=>{ reads++; return scope.continuation?second:first; });
   try {
     expect(await owner.planning.loadBacklogSelection(query)).toBe(true);
     expect(await (owner.planning as typeof owner.planning & PagedPort).loadBacklogSelection(nextQuery,{append:true})).toBe(true);
+    expect(await owner.planning.loadBacklogSelection(query)).toBe(true);
+    expect(reads).toBe(2);
     expect(owner.planning.backlog().model.selection).toMatchObject({itemIds:[selected.id,other.id],contextIds:[parent.id],parentProgressById:first.backlogSelection.parentProgressById,rankById:{[selected.id]:1008,[other.id]:1009},total:2,coverage:"complete",continuation:null,validUntil:first.backlogSelection.validUntil});
   } finally { owner.internal.dispose(); }
 });

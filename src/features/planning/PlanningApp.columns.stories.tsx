@@ -50,7 +50,7 @@ function controlQuietRefreshClock() {
   Date.now = () => now;
   // Control the agreed quiet window without slowing browser interactions or request completion.
   window.setTimeout = ((callback: (...args: unknown[]) => void, delay: number, ...args: unknown[]) => {
-    if (delay !== 500) return originalSet(callback, delay, ...args);
+    if (delay !== 500 && delay !== 180) return originalSet(callback, delay, ...args);
     const id = ++sequence;
     timers.set(id, { callback: () => callback(...args), due: now + delay });
     return id;
@@ -62,7 +62,7 @@ function controlQuietRefreshClock() {
   } };
   return () => { Date.now = originalNow; window.setTimeout = originalSet; window.clearTimeout = originalClear; };
 }
-function ActiveColumnsFlow({ holdColumnPage = false, failRefresh = false }: { holdColumnPage?: boolean; failRefresh?: boolean }) {
+function ActiveColumnsFlow({ holdColumnPage = false, failRefresh = false, holdRefresh = false }: { holdColumnPage?: boolean; failRefresh?: boolean; holdRefresh?: boolean }) {
   const [releasePage, setReleasePage] = useState<(() => void) | null>(null);
   const [ready, setReady] = useState(false);
   const [reads, setReads] = useState<PlanningBoardQueryInput[]>([]);
@@ -82,7 +82,12 @@ function ActiveColumnsFlow({ holdColumnPage = false, failRefresh = false }: { ho
         if (failRefresh && query.column && !query.continuation && ++refreshAttempts === 1) return Response.json({ error: "Refresh unavailable" }, { status: 503 });
         if (query.column === "Offen" && query.continuation && ++attempts === 1) return Response.json({ error: "History unavailable" }, { status: 503 });
         if (holdColumnPage && query.column === "In Arbeit" && query.continuation) return new Promise<Response>(resolve => setReleasePage(() => () => { resolve(Response.json({ readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile })); setReleasePage(null); }));
-        return planningBoardStoryResponse(input, init, { readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile });
+        const response = planningBoardStoryResponse(input, init, { readAuthority: { userId: session.userId, deadline: session.expiresAt * 1000 }, model: page(query, currentActive), currentProfile: profile });
+        if (!holdRefresh || query.column || !response.body) return response;
+        const resume = new Promise<void>(resolve => setReleasePage(() => () => { resolve(); setReleasePage(null); }));
+        return new Response(response.body.pipeThrough(new TransformStream({
+          async transform(frame, controller) { controller.enqueue(frame); await resume; },
+        })), { headers: response.headers });
       }
       if (url.pathname === `/api/tasks/${active.id}` && init?.method === "PATCH") {
         currentActive = { ...currentActive, ...JSON.parse(String(init.body)), updatedAt: "saved-status-r2" };
@@ -95,7 +100,7 @@ function ActiveColumnsFlow({ holdColumnPage = false, failRefresh = false }: { ho
     });
     queueMicrotask(() => setReady(true));
     return () => { restore(); if (previous === null) localStorage.removeItem(seenKey); else localStorage.setItem(seenKey, previous); };
-  }, [holdColumnPage, failRefresh]);
+  }, [holdColumnPage, failRefresh, holdRefresh]);
   return <>{releasePage ? <button type="button" onClick={releasePage}>Seitenantwort fortsetzen</button> : null}<output aria-label="Column reads">{reads.filter(query => query.column).length}</output><output aria-label="Board reads">{reads.filter(query => !query.column && query.view === "board").length}</output><output aria-label="Board views">{reads.filter(query => !query.column).map(query => query.view).join(",")}</output><output aria-label="Complete reads">{reads.filter(query => (query.view as string | undefined) === "complete").length}</output><output aria-label="Column continuations">{reads.filter(query => query.column).map(query => query.continuation || "start").join(",")}</output>{ready ? <PlanningStateProvider><PlanningApp initialWorkspace="planning" initialWorkspaceRead={planningWorkspaceHydration("planning", initial, session, { userId: session.userId, deadline: session.expiresAt * 1000 })} initialData={{ ...emptyPlanningShellState, tasks: initial.items, profiles: [profile] }} initialHeaderData={emptyPlanningHeaderData} initialAuthUser={user} initialCurrentProfile={profile} initialProtectedDataLoaded authRequired source="supabase" /></PlanningStateProvider> : null}</>;
 }
 const meta = { title: "Planning/Active columns flow", component: ActiveColumnsFlow, parameters: { layout: "fullscreen", nextjs: { appDirectory: true, navigation: { pathname: "/planning" } } } } satisfies Meta<typeof ActiveColumnsFlow>;
@@ -274,13 +279,42 @@ export const PhoneFiltersKeepTheirPositionOnSelection: Story = {
   },
 };
 
+export const HistoryNavigationCancelsAPendingSearchReplacement: Story = {
+  beforeEach: controlQuietRefreshClock,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("region", { name: "Board nach Status" });
+    const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
+    const initialUrl = window.location.href;
+    const initialState = window.history.state;
+    try {
+      fireEvent.change(search, { target: { value: "temporary" } });
+      await expect(search).toHaveValue("temporary");
+      const restored = new URL(initialUrl);
+      restored.searchParams.set("tasks.query", "work");
+      restored.searchParams.set("other.keep", "yes");
+      window.history.replaceState(null, "", restored);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      quietRefreshClock.advance(180);
+      await expect(new URL(window.location.href).searchParams.get("tasks.query")).toBe("work");
+      await expect(search).toHaveValue("work");
+      await expect(new URL(window.location.href).searchParams.get("other.keep")).toBe("yes");
+    } finally { window.history.replaceState(initialState, "", initialUrl); }
+  },
+};
+
 export const NoMatchesKeepTheBoardInPlace: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const board = await canvas.findByRole("region", { name: "Board nach Status" });
     const top = board.getBoundingClientRect().top + window.scrollY;
     const search = canvas.getByRole("searchbox", { name: "Aufgaben durchsuchen" });
-    await userEvent.type(search, "zz-empty{Enter}");
+    const more = within(board).getByRole("button", { name: "Weitere Karten in Offen laden" });
+    fireEvent.change(search, { target: { value: "zz" } });
+    await expect(more).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(more);
+    await expect(canvas.getByLabelText("Column reads")).toHaveTextContent("0");
+    await userEvent.type(search, "-empty{Enter}");
     await expect(await canvas.findByText("Keine Aufgaben für diese Auswahl.")).toBeVisible();
     const empty = canvas.getByRole("region", { name: "Board nach Status" });
     await expect(within(empty).queryAllByRole("article")).toHaveLength(0);
@@ -352,6 +386,8 @@ export const UnloadedWorkstreamCanBeSelectedBeforeLoadingMore: Story = {
   },
 };
 export const PriorityOrderSurvivesConfirmedStatusMove: Story = {
+  args: { holdRefresh: true },
+  beforeEach: controlQuietRefreshClock,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const board = await canvas.findByRole("region", { name: "Board nach Status" });
@@ -365,6 +401,19 @@ export const PriorityOrderSurvivesConfirmedStatusMove: Story = {
     fireEvent.drop(open, { dataTransfer: transfer });
     fireEvent.dragEnd(card, { dataTransfer: transfer });
     await waitFor(() => expect(titles().slice(0, 3)).toEqual(["Offen work 2", active.title, "Offen work 1"]));
+    const inProgress = within(within(board).getByRole("region", { name: /In Arbeit,/ }));
+    const retained = inProgress.getByRole("link", { name: "In Arbeit work 1" });
+    await expect(inProgress.getByRole("button", { name: "In Arbeit aktualisieren" })).toBeVisible();
+    quietRefreshClock.advance(500);
+    const resume = await canvas.findByRole("button", { name: "Seitenantwort fortsetzen" });
+    await waitFor(() => expect(inProgress.queryByRole("button", { name: "In Arbeit aktualisieren" })).not.toBeInTheDocument());
+    await expect(retained).toBeVisible();
+    await expect(inProgress.queryByText("0 von 25 geladen")).not.toBeInTheDocument();
+    await expect(within(open).getByRole("link", { name: active.title })).toBeVisible();
+    await userEvent.click(resume);
+    await expect(await inProgress.findByText("20 von 25 geladen")).toBeVisible();
+    await expect(retained).toBeVisible();
+    await expect(canvas.getByLabelText("Board reads")).toHaveTextContent(/^1$/);
   },
 };
 

@@ -9,9 +9,9 @@ import { unloadedPlatformReleaseReferences, type PlatformReleaseContent, type Pl
 export type HeaderNotificationsAdapter = {
   readHeader?: (slots: readonly PlanningHeaderSlotKey[]) => Promise<PlanningHeaderData & { readAuthority?: PlanningReadAuthority }>;
   observeNotificationSource?: (signal?: AbortSignal) => Promise<NotificationSourceObservation>;
-  readNotificationCount?: () => Promise<NotificationCountReceipt>;
-  readNotificationPreview?: () => Promise<NotificationPreviewReceipt>;
-  readNotificationInbox?: (continuation?: string) => Promise<NotificationInboxReceipt>;
+  readNotificationCount?: (signal?: AbortSignal) => Promise<NotificationCountReceipt>;
+  readNotificationPreview?: (signal?: AbortSignal) => Promise<NotificationPreviewReceipt>;
+  readNotificationInbox?: (continuation?: string, signal?: AbortSignal) => Promise<NotificationInboxReceipt>;
   updateNotification?: (eventId: number, action: NotificationAction) => Promise<{ action: NotificationAction; status: NotificationEvent["status"] }>;
   readPlatformReleases?: () => Promise<PlatformReleaseContent[]>;
   observeReleasePlanningSource?: (signal: AbortSignal) => Promise<PlatformReleaseReferenceObservation>;
@@ -40,14 +40,16 @@ export function createHeaderNotificationsState(options: {
   let notificationsDenied = false;
   let audienceRestricted = false;
   let notificationAuthorityGeneration = 0;
+  let latestNavigation = 0;
   let releasesDenied = false;
   let notificationCompleteness: "complete" | "partial" = "partial";
   let notificationStatus: PlanningReadStatus = options.notificationsLoaded ? "current" : "not-loaded";
   let countView: NotificationCountView = { readStatus: "not-loaded", value: null };
   let countReceipt: NotificationCountReceipt | undefined;
-  let countRead: { started: number; promise: Promise<boolean> } | undefined;
+  let countRead: { started: number; controller: AbortController; promise: Promise<boolean> } | undefined;
   const countStarted = () => countRead?.started;
   let previewReceipt: NotificationPreviewReceipt | undefined;
+  let headerActive = true;
   let previewActive = false;
   const shouldRefreshPreview = () => previewActive || !options.adapter.readNotificationPreview;
   let inboxActive = false;
@@ -55,13 +57,14 @@ export function createHeaderNotificationsState(options: {
   let inboxReceipt: NotificationInboxReceipt | undefined;
   let inboxInteraction = false;
   let deferredInbox: { receipt: NotificationInboxReceipt; generation: number; started: number } | undefined;
-  let inboxRead: { started: number; cursor?: string; promise: Promise<boolean> } | undefined;
+  let inboxRead: { started: number; controller: AbortController; cursor?: string; promise: Promise<boolean> } | undefined;
   const inboxStarted = () => inboxRead?.started;
   let inboxContinuation: string | null = null;
   let inboxFirstPageSize = 0;
   let furtherReadStatus: PlanningReadStatus = "not-loaded";
   let references: NotificationInboxReference[] = [];
   let referenceCoverage: "complete" | "partial" | "unavailable" = "unavailable";
+  let laterReferenceCoverage: NotificationInboxReceipt["referenceCoverage"] = "complete";
   let countExpiry: ReturnType<typeof setTimeout> | undefined;
   let previewExpiry: ReturnType<typeof setTimeout> | undefined;
   let inboxExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -73,11 +76,12 @@ export function createHeaderNotificationsState(options: {
   let releaseStatus: PlanningReadStatus = "not-loaded";
   let clock = 0;
   let affectedAt = 0;
+  let releaseAffectedAt = 0;
   let releaseRead: Promise<boolean> | undefined;
   const slots = Object.fromEntries(planningHeaderSlotKeys.map(key => [key, { readStatus: (header[key].state === "ready" ? header[key].freshness === "stale" ? "stale" : "current" : header[key].state === "error" ? "unavailable" : "not-loaded") as PlanningReadStatus, error: header[key].error || "" }])) as ReturnType<PlanningNotificationsState["header"]>["slots"];
   const headerAuthorities = new Map<PlanningHeaderSlotKey, PlanningReadAuthority>();
   const acceptedHeaderAt = new Map<PlanningHeaderSlotKey, number>();
-  const headerReads = new Map<PlanningHeaderSlotKey, { started: number; promise: Promise<boolean> }>();
+  const headerReads = new Map<PlanningHeaderSlotKey, { started: number; controller?: AbortController; promise: Promise<boolean> }>();
   const originalServerRead = options.serverRead ? { ...options.serverRead } : undefined;
   let serverTimeout: ReturnType<typeof setTimeout> | undefined;
   const serverReads = new Map<PlanningServerHeaderSlot, { read: PlanningServerHeaderRead; generation: number; started: number; finish: (accepted: boolean) => void }>();
@@ -91,6 +95,16 @@ export function createHeaderNotificationsState(options: {
   }
   const operations = new Map<string, NotificationOperationView>();
   const requests = new Map<string, Promise<NotificationActionResult>>();
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshQueued = false;
+  const saving = () => [...operations.values()].some(operation => operation.phase === "saving");
+  function knownSeenStatus(operation: NotificationOperationView) {
+    if (operation.action !== "seen" || !operation.eventId || notificationStatus !== "current"
+      || !inboxReceipt || !options.acceptsNotificationReceipt?.(inboxReceipt)
+      || header.notifications.data.items.some(event => event.id === operation.eventId)) return;
+    const event = events.find(event => event.id === operation.eventId);
+    if (event && (event.status !== "pending" || event.seenAt)) return event.status;
+  }
   const denied = (error: unknown) => typeof error === "object" && error !== null && "status" in error && (error.status === 401 || error.status === 403);
   const current = (generation: number) => options.isActive() && generation === options.generation();
   function projectedEvents() {
@@ -106,33 +120,55 @@ export function createHeaderNotificationsState(options: {
       Object.assign(data, { [key]: { ...header[key], state, freshness: status === "current" ? "current" : "stale", error: slots[key].error || undefined } });
     }
     const hidden = new Set([...operations.values()].filter(operation => ["saving", "unconfirmed"].includes(operation.phase)).map(operation => operation.eventId).filter(Boolean));
-    if (optimistic && hidden.size) data.notifications = { ...data.notifications, data: { ...data.notifications.data, items: data.notifications.data.items.filter(event => !hidden.has(event.id)) } };
+    if (optimistic && hidden.size) data.notifications = { ...data.notifications, freshness: "stale", data: { ...data.notifications.data, items: data.notifications.data.items.filter(event => !hidden.has(event.id)) } };
     return { data, slots: { ...slots } };
   }
+  function expirePreview() {
+    clearPreviewReceipt();
+    header = { ...header, notifications: { ...header.notifications, state: "idle", data: { ...header.notifications.data, items: [] } } };
+    slots.notifications = { readStatus: headerReads.has("notifications") ? "loading" : "stale", error: "" };
+    if (previewActive && !headerReads.has("notifications") && !refreshQueued) scheduleRefresh();
+  }
+  function expireCount() {
+    clearCountReceipt();
+    countView = { readStatus: countRead ? "loading" : "stale", value: null };
+    if (!countRead && !refreshQueued) scheduleRefresh();
+  }
   function expireHeaderAuthorities() {
-    if (previewReceipt && !options.acceptsNotificationReceipt?.(previewReceipt)) {
-      clearPreviewReceipt();
-      header = { ...header, notifications: { ...header.notifications, state: "idle", data: { ...header.notifications.data, items: [] } } };
-      slots.notifications = { readStatus: "stale", error: "" };
-    }
+    if (previewReceipt && !options.acceptsNotificationReceipt?.(previewReceipt)) expirePreview();
     for (const [key, read] of headerAuthorities) if (!options.acceptsReadAuthority?.(read)) {
       headerAuthorities.delete(key);
       header = { ...header, [key]: emptyPlanningHeaderData[key] };
       slots[key] = { readStatus: "not-loaded", error: "" };
     }
   }
+  function cancelNotificationReads() {
+    sourceRead?.controller.abort();
+    sourceRead = undefined;
+    headerReads.get("notifications")?.controller?.abort();
+    headerReads.delete("notifications");
+    countRead?.controller.abort();
+    countRead = undefined;
+    inboxRead?.controller.abort();
+    inboxRead = undefined;
+    deferredInbox = undefined;
+    clearEntry();
+  }
+  function invalidateReleases() {
+    releaseAffectedAt = ++clock;
+    releaseRead = undefined;
+    if (releaseStatus !== "not-loaded") releaseStatus = "stale";
+  }
   function invalidateNotifications() {
     affectedAt = ++clock;
-    clearEntry();
-    slots.notifications = { readStatus: "stale", error: "" };
-    headerReads.delete("notifications");
-    clearPreviewReceipt();
-    clearCountReceipt();
-    clearInboxReceipt(); deferredInbox = undefined; inboxRead = undefined; inboxContinuation = null; notificationCompleteness = "partial";
-    countRead = undefined;
+    cancelNotificationReads();
+    if (slots.notifications.readStatus !== "not-loaded") slots.notifications = { readStatus: "stale", error: "" };
+    // Keep the original expiry timers while still-authorized rows remain visible.
+    inboxContinuation = null;
+    if (!inboxReceipt) notificationCompleteness = "partial";
+    furtherReadStatus = "not-loaded";
     if (countView.readStatus !== "not-loaded") countView = { readStatus: "stale", value: null };
     if (notificationStatus !== "not-loaded") notificationStatus = "stale";
-    if (releaseStatus !== "not-loaded") { releaseStatus = "stale"; releaseRead = undefined; }
   }
   const notificationEntry = options.notificationEntry;
   const entryWaiters = new Map<NotificationEntryOutcome["area"], {
@@ -163,8 +199,7 @@ export function createHeaderNotificationsState(options: {
     countView = { readStatus: "current", value: incoming.unreadCount };
     countExpiry = setTimeout(() => {
       if (countReceipt !== incoming) return;
-      clearCountReceipt();
-      countView = { readStatus: "stale", value: null };
+      expireCount();
       options.changed();
     }, expiration(incoming));
     options.changed();
@@ -178,13 +213,9 @@ export function createHeaderNotificationsState(options: {
         && reference.title && ["epic", "initiative", "deliverable", "sub_issue"].includes(reference.taskType));
   }
   function applyEntryFailure(area: NotificationEntryOutcome["area"], status: "forbidden" | "unavailable") {
-    if (area === "count") countView = { readStatus: status, value: null };
-    else {
-      if (status === "forbidden") {
-        events = []; deliveries = []; references = []; inboxContinuation = null; clearInboxReceipt(); notificationsDenied = true;
-      }
-      notificationStatus = status;
-    }
+    if (status === "forbidden") revokeNotifications();
+    else if (area === "count") countView = { readStatus: status, value: null };
+    else notificationStatus = status;
     options.changed();
   }
   function acceptNotificationEntry(id: string, outcome: NotificationEntryOutcome) {
@@ -212,86 +243,141 @@ export function createHeaderNotificationsState(options: {
     if (seeded && seeded.started >= affectedAt) return seeded.promise;
     if (countRead) return countRead.promise;
     const generation = options.generation(), started = ++clock;
+    const controller = new AbortController();
     countView = { readStatus: "loading", value: null };
-    options.changed();
     const promise = (async () => {
       try {
-        const incoming = await options.adapter.readNotificationCount!();
+        const incoming = await options.adapter.readNotificationCount!(controller.signal);
         if (!current(generation) || countStarted() !== started || started < affectedAt) return false;
         if (!options.acceptsNotificationCount?.(incoming)) throw new Error("Ungelesene Anzahl konnte nicht geprüft werden.");
         applyCount(incoming);
         return true;
       } catch (error) {
         if (!current(generation) || countStarted() !== started || started < affectedAt) return false;
-        clearCountReceipt();
-        countView = { readStatus: denied(error) ? "forbidden" : "unavailable", value: null };
+        if (denied(error)) revokeNotifications();
+        else { clearCountReceipt(); countView = { readStatus: "unavailable", value: null }; }
         options.changed(); return false;
       } finally { if (countStarted() === started) countRead = undefined; }
     })();
-    countRead = { started, promise };
+    countRead = { started, controller, promise };
+    options.changed();
     return promise;
   }
+  function applyDeferredInbox() {
+    const pending = deferredInbox;
+    deferredInbox = undefined;
+    if (!pending || !current(pending.generation) || pending.started < affectedAt || !options.acceptsNotificationReceipt?.(pending.receipt)) return false;
+    applyInbox(pending.receipt);
+    return true;
+  }
+  function combinedCoverage(first: NotificationInboxReceipt["referenceCoverage"], next: NotificationInboxReceipt["referenceCoverage"]) {
+    if (first === "unavailable" || next === "unavailable") return "unavailable";
+    return first === "complete" && next === "complete" ? "complete" : "partial";
+  }
   function applyInbox(incoming: NotificationInboxReceipt, cursor?: string) {
+    if (!cursor && inboxReceipt && options.acceptsNotificationReceipt?.(inboxReceipt) && inboxReceipt.sourceRevision === incoming.sourceRevision) {
+      // Same-page retries can fill in missing titles without renewing earlier pages.
+      if (incoming.referenceCoverage === "complete" && expiration(incoming) >= expiration(inboxReceipt)) {
+        references = [...references.filter(previous => !incoming.references.some(next => next.itemId === previous.itemId)), ...incoming.references];
+        referenceCoverage = laterReferenceCoverage;
+      }
+      inboxContinuation = inboxReceipt.continuation;
+      notificationCompleteness = inboxReceipt.coverage;
+      notificationStatus = "current"; notificationsDenied = false; options.changed(); return;
+    }
     if (!cursor) inboxFirstPageSize = incoming.events.length;
     events = cursor ? [...events, ...incoming.events] : incoming.events;
     references = cursor ? [...references.filter(previous => !incoming.references.some(next => next.itemId === previous.itemId)), ...incoming.references] : incoming.references;
-    referenceCoverage = !cursor ? incoming.referenceCoverage : referenceCoverage === "unavailable" || incoming.referenceCoverage === "unavailable" ? "unavailable" : referenceCoverage === "complete" && incoming.referenceCoverage === "complete" ? "complete" : "partial";
+    laterReferenceCoverage = cursor ? combinedCoverage(laterReferenceCoverage, incoming.referenceCoverage) : "complete";
+    referenceCoverage = cursor ? combinedCoverage(referenceCoverage, incoming.referenceCoverage) : incoming.referenceCoverage;
     notificationCompleteness = incoming.coverage; inboxContinuation = incoming.continuation;
     clearInboxReceipt(); inboxReceipt = incoming;
-    inboxExpiry = setTimeout(() => { if (inboxReceipt === incoming) { clearInboxReceipt(); events = []; references = []; inboxContinuation = null; notificationCompleteness = "partial"; notificationStatus = "stale"; options.changed(); } }, expiration(incoming));
+    inboxExpiry = setTimeout(() => {
+      if (inboxReceipt !== incoming || applyDeferredInbox()) return;
+      clearInboxReceipt();
+      events = []; references = []; referenceCoverage = "unavailable";
+      inboxContinuation = null; notificationCompleteness = "partial";
+      if (inboxRead?.cursor) {
+        inboxRead.controller.abort();
+        inboxRead = undefined;
+      }
+      furtherReadStatus = "not-loaded";
+      notificationStatus = inboxRead ? "loading" : "stale";
+      if (inboxActive && !inboxRead && !refreshQueued) scheduleRefresh();
+      options.changed();
+    }, expiration(incoming));
     notificationsDenied = false; notificationStatus = "current"; furtherReadStatus = cursor ? "current" : "not-loaded";
     options.changed();
+  }
+  function changesInboxPresentation(incoming: NotificationInboxReceipt) {
+    if (events.length !== incoming.events.length || JSON.stringify(incoming.references) !== JSON.stringify(references)) return true;
+    // The local acknowledgement and its server timestamp have the same visible lifecycle.
+    const presentation = (event: NotificationEvent) => ({ ...event, seenAt: Boolean(event.seenAt), dismissedAt: Boolean(event.dismissedAt) });
+    return incoming.events.some((event, index) => JSON.stringify(presentation(event)) !== JSON.stringify(presentation(events[index])));
   }
   async function loadNotificationPage(cursor?: string): Promise<boolean> {
     if (!options.isActive() || !options.adapter.readNotificationInbox) return false;
     const previous = !cursor ? inboxReceipt : undefined;
     const base = cursor ? inboxReceipt : undefined;
-    if (cursor && (!base || base.continuation !== cursor || !options.acceptsNotificationReceipt?.(base))) return false;
+    if (cursor && (inboxRead && !inboxRead.cursor || !base || inboxContinuation !== cursor || base.continuation !== cursor || !options.acceptsNotificationReceipt?.(base))) return false;
     const seeded = !cursor ? entryWaiters.get("inbox") : undefined;
     if (seeded && seeded.started >= affectedAt) return seeded.promise;
     if (inboxRead && inboxRead.cursor === cursor) return inboxRead.promise;
     const generation = options.generation(), started = ++clock;
+    inboxRead?.controller.abort();
+    const controller = new AbortController();
     deferredInbox = undefined;
     if (cursor) furtherReadStatus = "loading"; else { notificationStatus = "loading"; furtherReadStatus = "not-loaded"; }
-    options.changed();
     const promise = (async () => {
       try {
-        const incoming = await options.adapter.readNotificationInbox!(cursor);
+        const incoming = await options.adapter.readNotificationInbox!(cursor, controller.signal);
         if (!current(generation) || inboxStarted() !== started || started < affectedAt) return false;
         if (!validInbox(incoming)) throw new Error("Benachrichtigungen konnten nicht geprüft werden.");
         if (base && (inboxReceipt !== base || incoming.sourceRevision !== base.sourceRevision || incoming.observedAt !== base.observedAt || incoming.validUntil !== base.validUntil || incoming.readAuthority.deadline > base.readAuthority.deadline || incoming.events.some(event => events.some(existing => existing.id === event.id)))) throw Object.assign(new Error("Die Liste hat sich geändert."), { status: 409 });
-        if (!cursor && previous && inboxReceipt === previous && options.acceptsNotificationReceipt?.(previous) && incoming.sourceRevision === previous.sourceRevision) {
+        const samePage = previous && inboxReceipt === previous && options.acceptsNotificationReceipt?.(previous) && incoming.sourceRevision === previous.sourceRevision;
+        if (samePage) {
           if (incoming.events.length !== inboxFirstPageSize || JSON.stringify(incoming.events) !== JSON.stringify(events.slice(0, incoming.events.length))) throw new Error("Die Benachrichtigungen konnten nicht konsistent bestätigt werden.");
-          notificationStatus = "current"; notificationsDenied = false; options.changed(); return true;
         }
-        if (!cursor && inboxInteraction && previous && options.acceptsNotificationReceipt?.(previous) && events.length) {
-          deferredInbox = { receipt: incoming, generation, started }; notificationStatus = "stale"; options.changed(); return true;
+        if (!cursor && inboxInteraction && previous && options.acceptsNotificationReceipt?.(previous) && events.length && (samePage
+          ? incoming.references.some(next => !references.some(previous => previous.itemId === next.itemId && previous.title === next.title && previous.taskType === next.taskType))
+          : changesInboxPresentation(incoming))) {
+          deferredInbox = { receipt: incoming, generation, started };
+          inboxContinuation = null;
+          notificationStatus = "stale"; options.changed(); return true;
         }
         applyInbox(incoming, cursor); return true;
       } catch (error) {
         if (!current(generation) || inboxStarted() !== started || started < affectedAt) return false;
-        if (denied(error)) { events = []; deliveries = []; references = []; inboxContinuation = null; clearInboxReceipt(); notificationsDenied = true; notificationStatus = "forbidden"; }
+        if (denied(error)) revokeNotifications();
         else if (cursor) { furtherReadStatus = "unavailable"; if (typeof error === "object" && error !== null && "status" in error && error.status === 409) { inboxContinuation = null; notificationStatus = "stale"; notificationCompleteness = "partial"; } }
         else notificationStatus = "unavailable";
         options.changed(); return false;
       } finally { if (inboxStarted() === started) inboxRead = undefined; }
     })();
-    inboxRead = { started, cursor, promise };
+    inboxRead = { started, controller, cursor, promise };
+    options.changed();
     return promise;
   }
   let sourceRead: { controller: AbortController; signal: AbortSignal; result: Promise<NotificationSourceObservation> } | undefined;
   async function checkNotificationSource(demand: NotificationDemand, signal?: AbortSignal) {
-    if (!options.isActive() || signal?.aborted) return;
+    if (!options.isActive() || signal?.aborted || refreshQueued) return;
+    if (saving()) {
+      // A write may have settled while hidden. Keep its demand until the last reply.
+      scheduleRefresh();
+      return;
+    }
     const generation = options.generation(), invalidated = affectedAt;
+    const preview = { needed: demand.preview && previewActive, receipt: previewReceipt, currentReceipt: () => previewReceipt, status: slots.notifications.readStatus, refresh: () => refreshHeader(["notifications"]) };
     const scopes = [
       { needed: true, receipt: countReceipt, currentReceipt: () => countReceipt, status: countView.readStatus, refresh: refreshNotificationCount },
-      { needed: demand.inbox, receipt: inboxReceipt, currentReceipt: () => inboxReceipt, status: notificationStatus, refresh: options.refreshNotifications },
-      { needed: demand.preview && previewActive, receipt: previewReceipt, currentReceipt: () => previewReceipt, status: slots.notifications.readStatus, refresh: () => refreshHeader(["notifications"]) },
+      { needed: demand.inbox && !deferredInbox, receipt: inboxReceipt, currentReceipt: () => inboxReceipt, status: notificationStatus, refresh: options.refreshNotifications },
+      preview,
     ];
     const checking = scopes.filter(scope => scope.needed && scope.status === "current" && scope.receipt && options.acceptsNotificationReceipt?.(scope.receipt));
     const direct = scopes.filter(scope => scope.needed && scope.status !== "loading" && scope.status !== "forbidden" && !checking.includes(scope));
     const observer = options.adapter.observeNotificationSource;
     const jobs = direct.map(scope => scope.refresh());
+    if (releaseStatus === "stale") jobs.push(loadPlatformReleases());
     if (!checking.length) { await Promise.all(jobs); return; }
     if (!observer) { await Promise.all([...jobs, ...checking.map(scope => scope.refresh())]); return; }
     let reading = sourceRead;
@@ -304,8 +390,9 @@ export function createHeaderNotificationsState(options: {
     const stillNeeded = () => current(generation) && invalidated === affectedAt && !signal?.aborted;
     try {
       const incoming = await reading.result;
-      if (!stillNeeded() || !options.acceptsNotificationSource?.(incoming)) return;
+      if (!stillNeeded() || reading.signal.aborted || !options.acceptsNotificationSource?.(incoming)) return;
       for (const scope of checking) {
+        if (scope === preview) continue;
         if (scope.currentReceipt() === scope.receipt && scope.receipt?.sourceRevision !== incoming.sourceRevision) jobs.push(scope.refresh());
       }
       // A known revision change makes retained hidden results stale without reading them.
@@ -313,19 +400,14 @@ export function createHeaderNotificationsState(options: {
         notificationStatus = "stale"; notificationCompleteness = "partial"; inboxContinuation = null;
         options.changed();
       }
-      if (!demand.preview && previewReceipt && previewReceipt === scopes[2].receipt && previewReceipt.sourceRevision !== incoming.sourceRevision && slots.notifications.readStatus === "current") {
-        slots.notifications = { readStatus: "stale", error: "" };
-        options.changed();
+      // The popover can open or close while the shared source check is in flight.
+      if (previewReceipt && previewReceipt === preview.receipt && previewReceipt.sourceRevision !== incoming.sourceRevision && slots.notifications.readStatus === "current") {
+        if (previewActive) jobs.push(preview.refresh());
+        else { slots.notifications = { readStatus: "stale", error: "" }; options.changed(); }
       }
     } catch (error) {
-      if (stillNeeded() && denied(error)) {
-        invalidateNotifications();
-        clearEntry();
-        events = []; deliveries = []; references = []; referenceCoverage = "unavailable";
-        notificationsDenied = true; notificationStatus = "forbidden";
-        countView = { readStatus: "forbidden", value: null };
-        header = { ...header, notifications: emptyPlanningHeaderData.notifications };
-        slots.notifications = { readStatus: "forbidden", error: "Benachrichtigungen dürfen nicht geladen werden." };
+      if (stillNeeded() && !reading.signal.aborted && denied(error)) {
+        revokeNotifications();
         options.changed();
       }
     } finally {
@@ -351,28 +433,29 @@ export function createHeaderNotificationsState(options: {
     const pending = headerReads.get("notifications");
     if (pending) return pending.promise;
     const generation = options.generation(), started = ++clock;
+    const controller = new AbortController();
     slots.notifications = { ...slots.notifications, readStatus: "loading" };
-    options.changed();
     const promise = (async () => {
       try {
-        const incoming = await options.adapter.readNotificationPreview!();
+        const incoming = await options.adapter.readNotificationPreview!(controller.signal);
         if (!current(generation) || headerReads.get("notifications")?.started !== started || started < affectedAt) return false;
         if (!options.acceptsNotificationReceipt?.(incoming) || !Array.isArray(incoming.items)) throw new Error("Benachrichtigungen konnten nicht geprüft werden.");
         clearPreviewReceipt(); previewReceipt = incoming;
-        previewExpiry = setTimeout(() => { if (previewReceipt === incoming) { clearPreviewReceipt(); header = { ...header, notifications: { ...header.notifications, state: "idle", data: { ...header.notifications.data, items: [] } } }; slots.notifications = { readStatus: "stale", error: "" }; options.changed(); } }, expiration(incoming));
+        previewExpiry = setTimeout(() => { if (previewReceipt === incoming) { expirePreview(); options.changed(); } }, expiration(incoming));
         acceptedHeaderAt.set("notifications", started);
         header = { ...header, notifications: { state: "ready", data: { ...header.notifications.data, items: incoming.items } } };
+        notificationsDenied = false;
         slots.notifications = { readStatus: "current", error: "" };
         options.changed(); return true;
       } catch (error) {
         if (!current(generation) || headerReads.get("notifications")?.started !== started || started < affectedAt) return false;
-        const forbidden = denied(error);
-        slots.notifications = { readStatus: forbidden ? "forbidden" : "unavailable", error: error instanceof Error ? error.message : "Benachrichtigungen konnten nicht geladen werden." };
-        if (forbidden) { clearPreviewReceipt(); header = { ...header, notifications: emptyPlanningHeaderData.notifications }; }
+        if (denied(error)) revokeNotifications();
+        else slots.notifications = { readStatus: "unavailable", error: error instanceof Error ? error.message : "Benachrichtigungen konnten nicht geladen werden." };
         options.changed(); return false;
       } finally { if (headerReads.get("notifications")?.started === started) headerReads.delete("notifications"); }
     })();
-    headerReads.set("notifications", { started, promise });
+    headerReads.set("notifications", { started, controller, promise });
+    options.changed();
     return promise;
   }
   async function refreshHeader(requested: readonly PlanningHeaderSlotKey[] = planningHeaderSlotKeys): Promise<boolean> {
@@ -415,36 +498,124 @@ export function createHeaderNotificationsState(options: {
     return (await Promise.all([...existing, promise])).every(Boolean);
   }
   async function refreshAffected(verification = false) {
-    await Promise.all([shouldRefreshPreview() ? refreshHeader(["notifications"]) : Promise.resolve(true), countView.readStatus !== "not-loaded" ? refreshNotificationCount() : Promise.resolve(true), notificationStatus !== "not-loaded" && (verification || shouldRefreshInbox()) ? options.refreshNotifications() : Promise.resolve(true), releaseStatus !== "not-loaded" ? loadPlatformReleases() : Promise.resolve(true)]);
+    const needed = (status: PlanningReadStatus) => verification ? status !== "not-loaded" : status === "stale";
+    const jobs: Promise<boolean>[] = [];
+    if (shouldRefreshPreview() && (verification || needed(slots.notifications.readStatus))) jobs.push(refreshHeader(["notifications"]));
+    if (needed(countView.readStatus)) jobs.push(refreshNotificationCount());
+    if (needed(notificationStatus) && shouldRefreshInbox() && !deferredInbox) jobs.push(options.refreshNotifications());
+    if (releaseStatus === "stale") jobs.push(loadPlatformReleases());
+    await Promise.all(jobs);
   }
-  function action(key: string, operation: NotificationOperationView, execute: () => Promise<{ status?: NotificationEvent["status"] }>): Promise<NotificationActionResult> {
+  function cancelRefresh() {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    refreshQueued = false;
+  }
+  function scheduleRefresh() {
+    cancelRefresh();
+    if (!headerActive) return;
+    refreshQueued = true;
+    if (saving()) return;
+    const generation = options.generation();
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      refreshQueued = false;
+      if (headerActive && current(generation)) void refreshAffected();
+    }, 500);
+  }
+  function revokeNotifications(message = "Benachrichtigungen dürfen nicht geladen werden.") {
+    cancelRefresh();
+    invalidateNotifications();
+    notificationAuthorityGeneration++;
+    clearCountReceipt();
+    clearPreviewReceipt();
+    clearInboxReceipt();
+    headerAuthorities.delete("notifications");
+    acceptedHeaderAt.set("notifications", affectedAt);
+    for (const operation of operations.values()) {
+      if (!operation.eventId || operation.phase !== "saving") continue;
+      operation.phase = "unconfirmed";
+      operation.error = "Der Zugriff hat sich geändert. Ob die Änderung übernommen wurde, ist noch unklar.";
+    }
+    audienceRestricted = true;
+    notificationsDenied = true;
+    events = []; deliveries = []; references = []; referenceCoverage = "unavailable";
+    notificationStatus = "forbidden";
+    countView = { readStatus: "forbidden", value: null };
+    header = { ...header, notifications: emptyPlanningHeaderData.notifications };
+    slots.notifications = { readStatus: "forbidden", error: message };
+  }
+  function visibleEvent(id: number | undefined) {
+    return !audienceRestricted || events.some(event => event.id === id) || header.notifications.data.items.some(event => event.id === id);
+  }
+  function acknowledgeEvent(id: number, action: NotificationAction, status?: NotificationEvent["status"]) {
+    const now = new Date(options.now());
+    events = events.map(event => {
+      if (event.id !== id) return event;
+      if (!status) return applyLocalNotificationAction(event, "seen", now);
+      const updated = status === "dismissed" || status === "pending" && action === "seen"
+        ? applyLocalNotificationAction(event, status === "dismissed" ? "dismiss" : "seen", now)
+        : event;
+      return { ...updated, status };
+    });
+    const preview = header.notifications;
+    header = { ...header, notifications: { ...preview, data: { ...preview.data, items: preview.data.items.filter(event => event.id !== id) } } };
+    if ((!status || status === "pending" && action === "seen" || status === "dismissed") && releases.some(release => release.notificationId === id && !release.seenAt)) {
+      releases = releases.map(release => release.notificationId === id && !release.seenAt ? { ...release, seenAt: now.toISOString() } : release);
+    }
+  }
+  function action(key: string, operation: NotificationOperationView, execute: () => Promise<{ status?: NotificationEvent["status"]; releaseNotificationId?: number }>): Promise<NotificationActionResult> {
     if (!options.isActive()) return Promise.resolve({ ok: false, phase: "session-ended" });
-    if (operation.eventId && notificationsDenied || operation.releaseVersion && releasesDenied) return Promise.resolve({ ok: false, phase: "rejected", error: "Kein Zugriff auf diesen Bereich." });
+    if (operation.eventId && (notificationsDenied || !visibleEvent(operation.eventId)) || operation.releaseVersion && releasesDenied) return Promise.resolve({ ok: false, phase: "rejected", error: "Kein Zugriff auf diesen Bereich." });
     if (operations.get(key)?.phase === "unconfirmed") return Promise.resolve({ ok: false, phase: "unconfirmed", error: "Das Ergebnis ist noch unklar." });
-    const pending = requests.get(key); if (pending) return pending;
+    const pending = requests.get(key);
+    if (pending) return operations.get(key)?.action === operation.action
+      ? pending
+      : Promise.resolve({ ok: false, phase: "rejected", error: "Für diesen Hinweis wird bereits eine andere Änderung gespeichert." });
     const generation = options.generation();
     const authority = notificationAuthorityGeneration;
     const acceptsOperation = () => current(generation) && (!operation.eventId || authority === notificationAuthorityGeneration);
-    operations.set(key, operation); invalidateNotifications(); options.changed();
+    const affectsRelease = !!operation.releaseVersion || releases.some(release => release.notificationId === operation.eventId)
+      || [...events, ...header.notifications.data.items].some(event => event.id === operation.eventId && event.entityType === "platform_release");
+    operations.set(key, operation);
+    if (refreshQueued) scheduleRefresh();
+    options.changed();
     const result = (async (): Promise<NotificationActionResult> => {
       try {
         const saved = await execute();
         if (!acceptsOperation()) return { ok: false, phase: "session-ended" };
         operation.phase = "saved";
-        if (operation.eventId && saved.status) events = events.map(event => event.id === operation.eventId ? { ...event, status: saved.status! } : event);
-        invalidateNotifications(); options.changed();
-        void refreshAffected();
+        const status = saved.status;
+        // The server still checks access on every open, including an unchanged read receipt.
+        if (status && status === knownSeenStatus(operation)) {
+          if (refreshQueued) scheduleRefresh();
+          options.changed();
+          return { ok: true, phase: "saved", status };
+        }
+        if (authority === notificationAuthorityGeneration && !notificationsDenied) {
+          const id = operation.eventId ?? saved.releaseNotificationId;
+          if (id) acknowledgeEvent(id, operation.action, status);
+          invalidateNotifications();
+        }
+        if (affectsRelease) invalidateReleases();
+        scheduleRefresh();
+        options.changed();
         return { ok: true, phase: "saved", status: saved.status };
       } catch (error) {
         if (!acceptsOperation()) return { ok: false, phase: "session-ended" };
         const status = typeof error === "object" && error !== null && "status" in error ? Number(error.status) : 0;
         operation.phase = [400,401,403,404,422].includes(status) ? "rejected" : "unconfirmed";
         operation.error = error instanceof Error ? error.message : "Benachrichtigung konnte nicht aktualisiert werden.";
+        if (operation.phase === "unconfirmed") {
+          invalidateNotifications();
+          if (affectsRelease) invalidateReleases();
+        }
         if (denied(error)) {
-          if (operation.releaseVersion) { releases = []; releasesDenied = true; releaseStatus = "forbidden"; }
-          else { events = []; deliveries = []; notificationsDenied = true; notificationStatus = "forbidden"; header.notifications = emptyPlanningHeaderData.notifications; slots.notifications = { readStatus: "forbidden", error: operation.error }; }
+          if (operation.releaseVersion) { invalidateReleases(); releases = []; releasesDenied = true; releaseStatus = "forbidden"; }
+          else revokeNotifications(operation.error);
           operations.delete(key);
         }
+        if (refreshQueued || operation.phase === "unconfirmed" && options.adapter.readNotificationCount) scheduleRefresh();
         options.changed();
         return { ok: false, phase: operation.phase, error: operation.error };
       }
@@ -590,8 +761,8 @@ export function createHeaderNotificationsState(options: {
     const generation = options.generation(), started = ++clock;
     releaseStatus = "loading"; options.changed();
     const read = (async () => {
-      try { const next = await options.adapter.readPlatformReleases!(); if (!current(generation) || started < affectedAt) return false; releases = next; releasesDenied = false; releaseStatus = "current"; options.changed(); return true; }
-      catch (error) { if (!current(generation) || started < affectedAt) return false; releaseStatus = denied(error) ? "forbidden" : "unavailable"; if (denied(error)) { releases = []; releasesDenied = true; } options.changed(); return false; }
+      try { const next = await options.adapter.readPlatformReleases!(); if (!current(generation) || started < releaseAffectedAt) return false; releases = next; releasesDenied = false; releaseStatus = "current"; options.changed(); return true; }
+      catch (error) { if (!current(generation) || started < releaseAffectedAt) return false; releaseStatus = denied(error) ? "forbidden" : "unavailable"; if (denied(error)) { releases = []; releasesDenied = true; } options.changed(); return false; }
     })();
     releaseRead = read;
     void read.finally(() => { if (releaseRead === read) releaseRead = undefined; });
@@ -606,6 +777,7 @@ export function createHeaderNotificationsState(options: {
   }
   const publicState: PlanningNotificationsState = {
     header: () => { options.isActive(); expireHeaderAuthorities(); return headerView(); }, refreshHeader,
+    setNotificationHeaderActive(active) { headerActive = active; },
     setNotificationPreviewActive(active) { previewActive = active; },
     setNotificationInboxActive(active) { inboxActive = active; },
     acceptServerHeaderSlot(read, key, incoming) {
@@ -626,22 +798,29 @@ export function createHeaderNotificationsState(options: {
       options.changed();
       return accepted;
     },
-    notifications: () => { options.isActive(); return { completeness: notificationCompleteness, events: projectedEvents(), deliveries, readStatus: notificationStatus, continuation: inboxContinuation, furtherReadStatus, references, referenceCoverage, operations: [...operations.values()].filter(value => value.releaseVersion ? !releasesDenied : !notificationsDenied && (!audienceRestricted || events.some(event => event.id === value.eventId) || header.notifications.data.items.some(event => event.id === value.eventId))).map(value => ({ ...value })) }; },
+    notifications: () => { options.isActive(); return { completeness: notificationCompleteness, events: projectedEvents(), deliveries, readStatus: notificationStatus, continuation: inboxContinuation, furtherReadStatus, references, referenceCoverage, operations: [...operations.values()].filter(value => value.releaseVersion ? !releasesDenied : !notificationsDenied && visibleEvent(value.eventId)).map(value => ({ ...value })) }; },
     acceptNotificationEntry,
     checkNotificationSource,
     refreshNotifications: () => options.isActive() ? options.refreshNotifications() : Promise.resolve(false),
     loadNotificationPage,
     setNotificationInteraction(active) {
       inboxInteraction = active;
-      if (active || !deferredInbox) return;
-      const pending = deferredInbox; deferredInbox = undefined;
-      if (current(pending.generation) && pending.started >= affectedAt && options.acceptsNotificationReceipt?.(pending.receipt)) applyInbox(pending.receipt);
+      if (!active && deferredInbox && !applyDeferredInbox() && inboxActive) scheduleRefresh();
     },
     notificationCount: () => {
       if (!options.isActive()) return { readStatus: "not-loaded", value: null };
-      if (countReceipt && !options.acceptsNotificationCount?.(countReceipt)) { clearCountReceipt(); countView = { readStatus: "stale", value: null }; }
+      if (countReceipt && !options.acceptsNotificationCount?.(countReceipt)) expireCount();
+      if (countView.readStatus === "current" && [...operations.values()].some(operation => operation.phase === "saving" && !knownSeenStatus(operation))) {
+        return { readStatus: "loading", value: null };
+      }
       return { ...countView };
     },
+    beginNotificationNavigation() {
+      const intent = ++latestNavigation;
+      const generation = options.generation(), authority = notificationAuthorityGeneration;
+      return () => intent === latestNavigation && current(generation) && authority === notificationAuthorityGeneration;
+    },
+    cancelNotificationNavigation() { latestNavigation++; },
     refreshNotificationCount,
     updateNotificationStatus: (eventId, actionValue) => action(`notification:${eventId}`, { eventId, action: actionValue, phase: "saving", error: "", checking: false }, async () => {
       if (!options.adapter.updateNotification) throw Object.assign(new Error("Benachrichtigung kann gerade nicht geändert werden."), { status: 400 });
@@ -665,16 +844,32 @@ export function createHeaderNotificationsState(options: {
       else releaseReferenceSourceRead?.controller.abort();
     },
     platformReleases: () => { options.isActive(); return { releases, readStatus: releaseStatus }; }, loadPlatformReleases,
-    markPlatformReleaseSeen: version => {
+    markPlatformReleaseSeen: (version, notificationId) => {
       const previous = operations.get(`release:${version}`);
       if (previous?.phase === "saved") return Promise.resolve({ ok: true, phase: "saved" });
-      return action(`release:${version}`, { releaseVersion: version, action: "seen", phase: "saving", error: "", checking: false }, async () => { if (!options.adapter.markPlatformReleaseSeen) throw Object.assign(new Error("Produktaktualisierung kann gerade nicht als gesehen markiert werden."), { status: 400 }); await options.adapter.markPlatformReleaseSeen(version); return {}; });
+      const id = notificationId ?? releases.find(release => release.version === version)?.notificationId;
+      if (id) {
+        // Opening the release from a notification already verifies this personal event.
+        const key = `notification:${id}`;
+        const existing = operations.get(key);
+        if (existing?.action === "seen") {
+          const pending = requests.get(key);
+          if (pending) return pending;
+          if (existing.phase === "saved") return Promise.resolve({ ok: true, phase: "saved" });
+          if (existing.phase === "unconfirmed") return Promise.resolve({ ok: false, phase: "unconfirmed" });
+        }
+      }
+      return action(`release:${version}`, { releaseVersion: version, action: "seen", phase: "saving", error: "", checking: false }, async () => {
+        if (!options.adapter.markPlatformReleaseSeen) throw Object.assign(new Error("Produktaktualisierung kann gerade nicht als gesehen markiert werden."), { status: 400 });
+        await options.adapter.markPlatformReleaseSeen(version);
+        return { releaseNotificationId: id ?? undefined };
+      });
     },
     checkPlatformReleaseSeen: version => check(`release:${version}`),
   };
   return { publicState,
     clearReleasePlanningReferences,
-    dispose() { clearReleasePlanningReferences(); sourceRead?.controller.abort(); sourceRead = undefined; clearEntry(); clearCountReceipt(); clearPreviewReceipt(); clearInboxReceipt(); inboxRead = undefined; deferredInbox = undefined; },
+    dispose() { cancelRefresh(); cancelNotificationReads(); clearReleasePlanningReferences(); clearCountReceipt(); clearPreviewReceipt(); clearInboxReceipt(); inboxRead = undefined; deferredInbox = undefined; },
     watchServerRead() {
       if (releaseEntry && !releaseEntryTimeout) {
         const { read } = releaseEntry;
@@ -705,13 +900,9 @@ export function createHeaderNotificationsState(options: {
       }, Math.max(0, originalServerRead.timeoutAt - Date.now()));
     },
     deliveryStarted() {
-      affectedAt=++clock;
-      clearEntry();
-      if(slots.notifications.readStatus!=="not-loaded"){slots.notifications={readStatus:"stale",error:""};acceptedHeaderAt.set("notifications",affectedAt);headerReads.delete("notifications");}
-      clearPreviewReceipt(); clearCountReceipt(); clearInboxReceipt(); countRead = undefined; inboxRead = undefined; deferredInbox = undefined; inboxContinuation = null; notificationCompleteness = "partial";
-      if (countView.readStatus !== "not-loaded") countView = { readStatus: "stale", value: null };
-      if(notificationStatus!=="not-loaded")notificationStatus="stale";
-      if(releaseStatus!=="not-loaded"){releaseStatus="stale";releaseRead=undefined;}
+      cancelRefresh();
+      invalidateNotifications();
+      invalidateReleases();
       options.changed();
     },
     async refreshDeliveryEffects() {
@@ -735,20 +926,11 @@ export function createHeaderNotificationsState(options: {
       if (!options.isActive()) return;
       const inboxLoaded = notificationStatus !== "not-loaded";
       const loaded = slots.notifications.readStatus !== "not-loaded" || inboxLoaded || countView.readStatus !== "not-loaded" || [...operations.values()].some(operation => operation.eventId);
-      affectedAt = ++clock;
-      clearEntry();
-      notificationAuthorityGeneration++;
-      countRead = undefined; inboxRead = undefined; deferredInbox = undefined; clearCountReceipt(); clearPreviewReceipt(); clearInboxReceipt(); inboxContinuation = null; references = []; referenceCoverage = "unavailable"; notificationCompleteness = "partial";
-      if (countView.readStatus !== "not-loaded") countView = { readStatus: "forbidden", value: null };
-      for (const operation of operations.values()) if (operation.eventId && operation.phase === "saving") { operation.phase = "unconfirmed"; operation.error = "Der Zugriff hat sich geändert. Ob die Änderung übernommen wurde, ist noch unklar."; }
-      acceptedHeaderAt.set("notifications", affectedAt);
-      headerReads.delete("notifications");
-      audienceRestricted = true;
-      notificationsDenied = true;
-      events = []; deliveries = [];
-      header = { ...header, notifications: emptyPlanningHeaderData.notifications };
+      const countLoaded = countView.readStatus !== "not-loaded";
+      revokeNotifications("");
+      if (!countLoaded) countView = { readStatus: "not-loaded", value: null };
       slots.notifications = { readStatus: loaded ? "stale" : "not-loaded", error: "" };
-      notificationStatus = inboxLoaded ? "forbidden" : "not-loaded";
+      notificationStatus = inboxLoaded ? "stale" : "not-loaded";
       options.changed();
       if (loaded) { if (shouldRefreshPreview()) void refreshHeader(["notifications"]); if (inboxLoaded && shouldRefreshInbox() || !options.adapter.readNotificationPreview) void options.refreshNotifications(); if (countView.readStatus !== "not-loaded") void refreshNotificationCount(); }
     },
@@ -759,21 +941,17 @@ export function createHeaderNotificationsState(options: {
       const countLoaded = countView.readStatus !== "not-loaded";
       const notificationsAffected = keys.includes("notifications") && (loaded.includes("notifications") || inboxLoaded || countLoaded);
       if (!loaded.length && !notificationsAffected) return;
+      if (notificationsAffected) invalidateNotifications();
       const invalidated = ++clock;
-      if (notificationsAffected) {
-        affectedAt = invalidated; clearEntry(); clearPreviewReceipt(); clearCountReceipt(); clearInboxReceipt();
-        countRead = undefined; inboxRead = undefined; deferredInbox = undefined; inboxContinuation = null; notificationCompleteness = "partial";
-        if (countLoaded) countView = { readStatus: "stale", value: null };
-        if (inboxLoaded) notificationStatus = "stale";
-      }
       for (const key of loaded) { acceptedHeaderAt.set(key, invalidated); headerReads.delete(key); slots[key] = { readStatus: "stale", error: "" }; }
       options.changed();
-      const requested = loaded.filter(key => key !== "notifications" || shouldRefreshPreview());
+      const scoped = options.adapter.readNotificationCount || options.adapter.readNotificationPreview || options.adapter.readNotificationInbox;
+      const requested = loaded.filter(key => key !== "notifications" || !scoped && shouldRefreshPreview());
       if (requested.length) void refreshHeader(requested);
-      if (notificationsAffected && countLoaded) void refreshNotificationCount();
-      if (notificationsAffected && inboxLoaded && inboxActive) void options.refreshNotifications();
+      if (notificationsAffected && scoped) scheduleRefresh();
+      else if (notificationsAffected && inboxLoaded && inboxActive) void options.refreshNotifications();
     },
     hydrateHeader(incoming: PlanningHeaderData) { if (!options.isActive()) return; const requested = planningHeaderSlotKeys.filter(key => incoming[key].state !== "idle" && (key !== "notifications" || shouldRefreshPreview())); if (requested.length) void refreshHeader(requested); },
-    clear() { clearReleasePlanningReferences(); sourceRead?.controller.abort(); sourceRead = undefined; clearEntry(); if (serverTimeout) clearTimeout(serverTimeout); serverTimeout = undefined; serverReads.forEach(read => read.finish(false)); serverReads.clear(); headerAuthorities.clear(); header = { ...emptyPlanningHeaderData }; events = []; deliveries = []; releases = []; references = []; referenceCoverage = "unavailable"; inboxContinuation = null; inboxInteraction = false; deferredInbox = undefined; furtherReadStatus = "not-loaded"; operations.clear(); requests.clear(); headerReads.clear(); countRead = undefined; inboxRead = undefined; clearCountReceipt(); clearPreviewReceipt(); clearInboxReceipt(); countView = { readStatus: "not-loaded", value: null }; releaseRead = undefined; notificationsDenied = false; releasesDenied = false; audienceRestricted = false; notificationStatus = "not-loaded"; releaseStatus = "not-loaded"; planningHeaderSlotKeys.forEach(key => { slots[key] = { readStatus: "not-loaded", error: "" }; }); },
+    clear() { cancelRefresh(); cancelNotificationReads(); clearReleasePlanningReferences(); if (serverTimeout) clearTimeout(serverTimeout); serverTimeout = undefined; serverReads.forEach(read => read.finish(false)); serverReads.clear(); headerAuthorities.clear(); header = { ...emptyPlanningHeaderData }; events = []; deliveries = []; releases = []; references = []; referenceCoverage = "unavailable"; inboxContinuation = null; inboxInteraction = false; deferredInbox = undefined; furtherReadStatus = "not-loaded"; operations.clear(); requests.clear(); headerReads.clear(); countRead = undefined; inboxRead = undefined; clearCountReceipt(); clearPreviewReceipt(); clearInboxReceipt(); countView = { readStatus: "not-loaded", value: null }; releaseRead = undefined; notificationsDenied = false; releasesDenied = false; audienceRestricted = false; notificationStatus = "not-loaded"; releaseStatus = "not-loaded"; planningHeaderSlotKeys.forEach(key => { slots[key] = { readStatus: "not-loaded", error: "" }; }); },
   };
 }

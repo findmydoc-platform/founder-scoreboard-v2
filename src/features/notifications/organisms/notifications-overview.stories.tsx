@@ -86,6 +86,35 @@ export const FailedInboxCanBeRetried: Story = {
   },
 };
 
+export const PendingRefreshIsNotARetry: Story = {
+  args: { readStatus: "stale", data: { ...emptyPlanningShellState, notificationEvents: [event] }, onRetryInbox: fn() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Inbox item")).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Benachrichtigungen erneut laden" })).not.toBeInTheDocument();
+    await expect(canvas.getByText("Aktualisierung ausstehend.")).toBeInTheDocument();
+  },
+};
+
+export const OutdatedPageCanRestartTheInbox: Story = {
+  args: { readStatus: "stale", pageError: true, data: { ...emptyPlanningShellState, notificationEvents: [event] }, onRetryInbox: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Benachrichtigungen erneut laden" }));
+    await expect(args.onRetryInbox).toHaveBeenCalledOnce();
+  },
+};
+
+export const RefreshProtectsAnOlderContinuation: Story = {
+  args: { readStatus: "loading", data: { ...emptyPlanningShellState, notificationEvents: [event] }, continuation: "cursor", onLoadMore: fn() },
+  play: async ({ canvasElement, args }) => {
+    const more = within(canvasElement).getByRole("button", { name: "Weitere Hinweise laden" });
+    await expect(more).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(more);
+    await expect(args.onLoadMore).not.toHaveBeenCalled();
+  },
+};
+
 export const ExactCountSurvivesInboxFailure: Story = {
   args: { readStatus: "unavailable", count: { state: "ready", data: 42 }, onRetryInbox: fn() },
   play: async ({ canvasElement }) => {
@@ -137,7 +166,7 @@ export const FocusedFilterKeepsItsInboxUntilBlur: Story = {
     const itemTop = canvas.getByText("Before update").getBoundingClientRect().top;
     filter.focus();
     canvas.getByRole("button", { name: "Remote update" }).click();
-    await expect(await canvas.findByText("Der Stand der Benachrichtigungen wird geprüft.")).toBeVisible();
+    await expect(await canvas.findByText("Aktualisierung ausstehend.")).toBeInTheDocument();
     await expect(filter).toHaveFocus();
     await expect(canvas.getByText("Before update").getBoundingClientRect().top).toBe(itemTop);
     await expect(canvas.getByText("Before update")).toBeVisible();

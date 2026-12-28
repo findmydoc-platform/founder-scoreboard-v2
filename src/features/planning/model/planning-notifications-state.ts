@@ -34,6 +34,7 @@ export interface PlanningNotificationsState {
   acceptServerHeaderSlot(read: import("./planning-server-header-read").PlanningServerHeaderRead, slot: import("./planning-server-header-read").PlanningServerHeaderSlot, incoming: PlanningHeaderData): boolean;
   header(): PlanningHeaderView;
   refreshHeader(slots?: readonly PlanningHeaderSlotKey[]): Promise<boolean>;
+  setNotificationHeaderActive(active: boolean): void;
   setNotificationPreviewActive(active: boolean): void;
   setNotificationInboxActive(active: boolean): void;
   notifications(): PlanningNotificationsView;
@@ -43,6 +44,8 @@ export interface PlanningNotificationsState {
   checkNotificationSource(demand: NotificationDemand, signal?: AbortSignal): Promise<void>;
   notificationCount(): NotificationCountView;
   refreshNotificationCount(): Promise<boolean>;
+  beginNotificationNavigation(): () => boolean;
+  cancelNotificationNavigation(): void;
   updateNotificationStatus(eventId: number, action: NotificationAction): Promise<NotificationActionResult>;
   checkNotificationStatus(eventId: number): Promise<boolean>;
   platformReleases(): PlanningReleasesView;
@@ -53,6 +56,6 @@ export interface PlanningNotificationsState {
   checkReleasePlanningReferences(key: PlatformReleaseReferenceKey, signal?: AbortSignal): Promise<void>;
   cancelReleasePlanningReferences(key: PlatformReleaseReferenceKey): void;
   loadPlatformReleases(): Promise<boolean>;
-  markPlatformReleaseSeen(version: string): Promise<NotificationActionResult>;
+  markPlatformReleaseSeen(version: string, notificationId?: number): Promise<NotificationActionResult>;
   checkPlatformReleaseSeen(version: string): Promise<boolean>;
 }

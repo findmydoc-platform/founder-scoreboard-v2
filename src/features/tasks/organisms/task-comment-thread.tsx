@@ -200,8 +200,8 @@ export function TaskCommentThread({
       {!readOnly && (
         <TaskCommentComposer
           draft={commentDraft}
-          attachmentConfirmationPending={attachmentUploads.some(view => view.phase === "uploading" || view.phase === "unconfirmed" || view.phase === "uploaded" && view.taskReadStatus !== "current")}
-          pending={pending}
+          attachmentConfirmationPending={attachmentUploads.some(view => view.phase === "unconfirmed" || view.phase === "uploaded" && view.taskReadStatus !== "current")}
+          pending={pending || attachmentUploads.some(view => view.phase === "uploading")}
           profiles={profiles}
           onAddComment={onAddComment}
           onUploadAttachment={onUploadAttachment}

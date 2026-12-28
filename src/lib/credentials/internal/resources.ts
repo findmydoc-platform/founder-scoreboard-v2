@@ -390,11 +390,18 @@ export async function authorizeResource(input: ResourceCredentialInput) {
     async saveNotificationStatus(operation: NotificationUserAction) {
       const event = observedNotification && structuredClone(observedNotification);
       if (action !== "notification.status.write" || !event || event.id !== Number(target) || !["seen", "dismiss"].includes(operation) || !canManageNotificationEvent(profile, event.recipient_profile_id)) return { error: { code: "42501", message: "Keine Berechtigung für diese Notification." } };
-      if (event.status !== "pending") return { error: null, status: event.status };
+      if (event.status !== "pending" || operation === "seen" && event.seen_at) return { error: null, status: event.status };
       const now = new Date().toISOString();
-      const update = operation === "seen" ? { seen_at: event.seen_at || now } : { status: "dismissed", seen_at: event.seen_at || now, dismissed_at: event.dismissed_at || now };
-      const result = await service.from("notification_events").update(update).eq("id", Number(target)).eq("status", "pending");
-      return { error: result.error, status: operation === "dismiss" ? "dismissed" : "pending" };
+      const update = {
+        ...(!event.seen_at ? { seen_at: now } : {}),
+        ...(operation === "dismiss" ? { status: "dismissed", dismissed_at: event.dismissed_at || now } : {}),
+      };
+      const pending = service.from("notification_events").update(update).eq("id", Number(target)).eq("status", "pending");
+      const owned = event.recipient_profile_id === null
+        ? pending.is("recipient_profile_id", null)
+        : pending.eq("recipient_profile_id", event.recipient_profile_id);
+      const result = await (event.seen_at ? owned : owned.is("seen_at", null)).select("status").maybeSingle();
+      return { error: result.error, status: result.data?.status };
     },
     async loadMetadata(url: string) {
       if (action !== "tools.metadata") throw new Error("Keine Berechtigung für diese Aktion.");

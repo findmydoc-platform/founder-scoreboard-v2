@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { berlinDateKey } from "../model/team-workweek-calendar";
 import type { WorkweekCalendarScope } from "../model/published-workweek-calendar-state";
 import type { PlanningState } from "@/features/planning/model/planning-state";
@@ -22,11 +22,16 @@ export function useWorkweekCalendarLoading({ planningState, from, to, enabled, p
   const canPresent = policy === "header-month" || presentation.cached || (view?.acceptedRead || 0) > presentation.read;
   const today = berlinDateKey(now);
   const load = useCallback(async () => { if (planningState) await planningState.loadWorkweekCalendar({ from, to, policy }); }, [planningState, from, to, policy]);
+  const lastRange = useRef(rangeKey);
   useEffect(() => {
     if (!enabled) return;
-    const timeout = window.setTimeout(() => { void load(); }, 0);
+    const timeout = window.setTimeout(() => {
+      const navigated = lastRange.current !== rangeKey;
+      lastRange.current = rangeKey;
+      if (navigated || snapshot()?.readStatus !== "current") void load();
+    }, 0);
     return () => window.clearTimeout(timeout);
-  }, [enabled, load, today, view?.invalidation]);
+  }, [enabled, load, rangeKey, snapshot, today, view?.invalidation]);
   const nextActivationAt = view?.snapshot?.nextActivationAt;
   useEffect(() => {
     if (!enabled || !nextActivationAt) return;

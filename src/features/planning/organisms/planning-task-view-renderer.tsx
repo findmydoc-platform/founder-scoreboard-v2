@@ -40,6 +40,7 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
   const resultsRef = useRef<HTMLElement>(null);
   const focusInteraction = useRef<(() => void) | undefined>(undefined);
   const pointerInteraction = useRef<(() => void) | undefined>(undefined);
+  const dragInteraction = useRef<(() => void) | undefined>(undefined);
   const focusedResult = useRef<HTMLElement | null>(null);
   const board = controller.planningBoard;
   const result = board?.result;
@@ -70,16 +71,19 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
   }, [controller.planningState]);
   useEffect(() => {
     const finishPointer = () => { pointerInteraction.current?.(); pointerInteraction.current = undefined; };
+    const finishDrag = () => { finishPointer(); dragInteraction.current?.(); dragInteraction.current = undefined; };
     window.addEventListener("pointerup", finishPointer);
     window.addEventListener("pointercancel", finishPointer);
-    window.addEventListener("dragend", finishPointer);
+    window.addEventListener("dragend", finishDrag);
+    window.addEventListener("drop", finishDrag);
     return () => {
-      focusInteraction.current?.(); finishPointer();
+      focusInteraction.current?.(); focusInteraction.current = undefined; finishDrag();
       window.removeEventListener("pointerup", finishPointer);
       window.removeEventListener("pointercancel", finishPointer);
-      window.removeEventListener("dragend", finishPointer);
+      window.removeEventListener("dragend", finishDrag);
+      window.removeEventListener("drop", finishDrag);
     };
-  }, []);
+  }, [planningState]);
   useLayoutEffect(() => {
     if (previousQuery.current && acceptedQuery && previousQuery.current !== acceptedQuery) {
       resultsRef.current?.querySelector('[aria-label="Board nach Status"]')?.scrollTo({ left: 0 });
@@ -156,6 +160,7 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
         }}
         columns={result ? Object.fromEntries(DELIVERY_STATUSES.map(status => [status, {
           ...result.columns[status],
+          disabled: controller.planningQueryReady === false,
           readStatus: board.columnReadStatus?.[status] || "current",
           onLoadMore: () => { void planningState.loadBoardColumn(status); },
           onRefresh: () => { void planningState.refreshBoardColumn(status); },
@@ -176,7 +181,11 @@ export function PlanningTaskViewRenderer({ controller }: { controller: PlanningA
         onMoveToBacklog={task => { void updateBoardTask(task, { placement: "backlog" }); }}
         onDragOverStatus={setDragOverStatus}
         onDropTask={dropTaskOnStatus}
-        onDragStart={startTaskDrag}
+        onDragStart={(task, event) => {
+          startTaskDrag(task, event);
+          // A native drag cancels the pointer stream before the user drops the card.
+          if (!event.defaultPrevented) dragInteraction.current ||= planningState.beginBoardInteraction();
+        }}
         onDragEnd={endTaskDrag}
         viewerOpenSubIssueIdsByDeliverableId={viewerOpenSubIssueIdsByDeliverableId}
         showParentContext={filters.initiativeId === "Alle"}

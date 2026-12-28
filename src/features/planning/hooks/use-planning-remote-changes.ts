@@ -22,7 +22,6 @@ export function usePlanningRemoteChanges({
 }: UsePlanningRemoteChangesOptions) {
   const [planningRemoteChangesRefreshing, setPlanningRemoteChangesRefreshing] = useState(false);
   const contextRef = useRef(0);
-  const checkingRef = useRef(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -37,8 +36,7 @@ export function usePlanningRemoteChanges({
   }, []);
 
   const checkForPlanningRemoteChanges = useCallback(async () => {
-    if (!enabled || document.visibilityState === "hidden" || !mountedRef.current || checkingRef.current) return;
-    checkingRef.current = true;
+    if (!enabled || document.visibilityState === "hidden" || !mountedRef.current) return;
     const context = contextRef.current;
     try {
       const result = await planningState.checkPlanningSource(workspace);
@@ -46,8 +44,6 @@ export function usePlanningRemoteChanges({
       return result;
     } catch {
       // Connectivity failures leave the current view unchanged and retry on the next check.
-    } finally {
-      checkingRef.current = false;
     }
   }, [planningState, enabled, workspace]);
 

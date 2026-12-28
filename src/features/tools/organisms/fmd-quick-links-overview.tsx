@@ -22,7 +22,6 @@ import {
   categoryTabs,
   filterFmdQuickLinks,
   type FmdQuickLinkCategoryFilter,
-  type FmdQuickLinkDialogMode,
 } from "@/features/tools/model/fmd-quick-links-view";
 import {
   classNames,
@@ -33,6 +32,14 @@ import {
 } from "@/shared/atoms/ui-primitives";
 import { FilterToolbar, FilterSegmentedControl, type ActiveFilter } from "@/shared/molecules/filter-toolbar";
 import { ApplicationWorkspaceControls } from "@/features/application-shell/molecules/application-workspace-context";
+
+type LinkEditor = {
+  submissionId: string;
+  uploadId: string;
+  tool?: FmdTool;
+  conflictBasis?: FmdTool;
+  conflictAdopted?: boolean;
+};
 
 type FmdQuickLinksOverviewProps = {
   planningState: PlanningState;
@@ -59,12 +66,8 @@ export function FmdQuickLinksOverview({
   onUpdateTool,
   onUploadPreviewImage,
 }: FmdQuickLinksOverviewProps) {
-  const [dialogMode, setDialogMode] = useState<FmdQuickLinkDialogMode | null>(null);
-  const [editingTool, setEditingTool] = useState<FmdTool | null>(null);
-  const [submissionId, setSubmissionId] = useState("");
-  const [uploadId, setUploadId] = useState("");
-  const [conflictBasis, setConflictBasis] = useState<FmdTool | null>(null);
-  const [conflictAdopted, setConflictAdopted] = useState(false);
+  const [editor, setEditor] = useState<LinkEditor | null>(null);
+  const { tool: editingTool, conflictBasis, conflictAdopted } = editor ?? {};
   const [draft, setDraft] = useState<FmdToolDraft>(() => defaultFmdToolDraft(currentProfile?.name || ""));
   const [categoryFilter, setCategoryFilter] = useState<FmdQuickLinkCategoryFilter>("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -79,8 +82,8 @@ export function FmdQuickLinksOverview({
   const canEditLinks = canEditFmdQuickLinks(source, currentProfile);
   const createAllowed = canEditLinks;
   const view = planningState.tools();
-  const operation = view.operations.find(item => item.id === submissionId) || view.operations.find(item => item.toolId === editingTool?.id && ["saving", "unconfirmed"].includes(item.phase));
-  const uploadBlocked = view.previews.some(item => item.id === uploadId && item.phase === "unconfirmed");
+  const operation = view.operations.find(item => item.id === editor?.submissionId) || view.operations.find(item => item.toolId === editingTool?.id && ["saving", "unconfirmed"].includes(item.phase));
+  const uploadBlocked = view.previews.some(item => item.id === editor?.uploadId && item.phase === "unconfirmed");
   const saveBlocked = operation?.phase === "saving" || operation?.phase === "unconfirmed" || (operation?.phase === "conflict" && !conflictAdopted);
   const normalizedSearch = searchTerm.trim().toLocaleLowerCase("de");
   const curatedLinkCount = view.curatedCount;
@@ -100,24 +103,15 @@ export function FmdQuickLinksOverview({
     ...(!showMissingLinks ? [{ id: "missing", label: "Nur verlinkte Einträge", onRemove: () => setShowMissingLinks(true) }] : []),
   ];
 
-  const openCreateDialog = () => {
-    setEditingTool(null);
-    setDraft(defaultFmdToolDraft(currentProfile?.name || ""));
-    setSubmissionId(crypto.randomUUID()); setUploadId(crypto.randomUUID()); setConflictBasis(null); setConflictAdopted(false);
-    setDialogMode("create");
+  const openDialog = (tool?: FmdTool) => {
+    setEditor({ submissionId: crypto.randomUUID(), uploadId: crypto.randomUUID(), tool: tool && structuredClone(tool) });
+    setDraft(tool ? draftFromFmdTool(tool) : defaultFmdToolDraft(currentProfile?.name || ""));
   };
 
-  const openEditDialog = (tool: FmdTool) => {
-    setEditingTool(structuredClone(tool));
-    setDraft(draftFromFmdTool(tool));
-    setSubmissionId(crypto.randomUUID()); setUploadId(crypto.randomUUID()); setConflictBasis(null); setConflictAdopted(false);
-    setDialogMode("edit");
-  };
-
-  const closeDialog = () => {
-    setDialogMode(null);
-    setEditingTool(null);
-    setDraft(defaultFmdToolDraft(currentProfile?.name || ""));
+  const loadConflict = async () => {
+    if (!editor?.tool || !(await planningState.refreshTools())) return;
+    const basis = planningState.tools().tools.find(item => item.id === editor.tool?.id);
+    setEditor(current => current?.submissionId === editor.submissionId && current.tool === editor.tool ? { ...current, conflictBasis: basis } : current);
   };
 
   const resetFilters = () => {
@@ -128,18 +122,21 @@ export function FmdQuickLinksOverview({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saveBlocked) return;
-    setConflictAdopted(false);
-    const accepted = await (dialogMode === "edit" && editingTool
+    if (!editor || pending || saveBlocked) return;
+    const { submissionId } = editor;
+    setEditor({ ...editor, conflictAdopted: false });
+    const accepted = await (editingTool
       ? onUpdateTool(editingTool, draft, submissionId)
       : onCreateTool(draft, submissionId));
-    if (accepted === false) return;
-    closeDialog();
+    if (accepted) setEditor(current => current?.submissionId === submissionId ? null : current);
   };
 
   const saveNotice = operation?.phase === "unconfirmed" ? <UiNotice tone="warning">Ob der Link gespeichert wurde, ist noch unklar. Deine Eingaben bleiben erhalten. Prüfe zuerst die Speicherung. <UiButton className="min-h-11" disabled={operation.checking} onClick={() => void planningState.checkToolOutcome(operation.id)}>Aktuellen Stand prüfen</UiButton></UiNotice> : operation?.phase === "conflict" && !conflictAdopted ? <UiNotice tone="warning">
     <p>Der Link wurde inzwischen geändert. Vergleiche die Änderungen, bevor du erneut speicherst. Deine Eingaben bleiben erhalten.</p>
-    {conflictBasis ? <><p className="mt-2">Aktuell gespeichert: {conflictBasis.name} · {conflictBasis.url || "Link fehlt"}</p><UiButton className="mt-2 min-h-11" onClick={() => { setEditingTool(conflictBasis); setConflictAdopted(true); }}>Aktuellen Stand übernehmen</UiButton></> : <UiButton className="mt-2 min-h-11" onClick={async () => { if (await planningState.refreshTools()) setConflictBasis(planningState.tools().tools.find(item => item.id === editingTool?.id) || null); }}>Aktuellen Stand laden</UiButton>}
+    {editor && conflictBasis ? <>
+      <p className="mt-2">Aktuell gespeichert: {conflictBasis.name} · {conflictBasis.url || "Link fehlt"}</p>
+      <UiButton className="mt-2 min-h-11" onClick={() => setEditor({ ...editor, tool: conflictBasis, conflictBasis: undefined, conflictAdopted: true })}>Aktuellen Stand übernehmen</UiButton>
+    </> : <UiButton className="mt-2 min-h-11" onClick={loadConflict}>Aktuellen Stand laden</UiButton>}
   </UiNotice> : null;
   if (view.readStatus === "not-loaded" || view.readStatus === "forbidden") return <UiNotice>Links sind in dieser Sitzung nicht verfügbar.</UiNotice>;
 
@@ -147,14 +144,14 @@ export function FmdQuickLinksOverview({
     <div className="grid gap-4">
       <div className="space-y-2" aria-live="polite">
         {view.readStatus === "stale" ? <UiNotice>Die Linkdaten müssen erneut geprüft werden. <UiButton className="min-h-11" onClick={() => void planningState.refreshTools()}>Links aktualisieren</UiButton></UiNotice> : null}
-        {!dialogMode ? view.operations.filter(item => item.phase === "unconfirmed").map(item => <UiNotice key={item.id} tone="warning">{item.draft.name}: Ob der Link gespeichert wurde, ist noch unklar. Deine Eingaben bleiben erhalten. <UiButton className="min-h-11" disabled={item.checking} onClick={() => void planningState.checkToolOutcome(item.id)}>Aktuellen Stand prüfen</UiButton></UiNotice>) : null}
+        {!editor ? view.operations.filter(item => item.phase === "unconfirmed").map(item => <UiNotice key={item.id} tone="warning">{item.draft.name}: Ob der Link gespeichert wurde, ist noch unklar. Deine Eingaben bleiben erhalten. <UiButton className="min-h-11" disabled={item.checking} onClick={() => void planningState.checkToolOutcome(item.id)}>Aktuellen Stand prüfen</UiButton></UiNotice>) : null}
         {view.operations.filter(item => item.phase === "saved" && item.warning).map(item => <UiNotice key={item.id} tone="warning">{item.warning}</UiNotice>)}
         {view.previews.filter(item => item.phase === "unconfirmed").map(item => <UiNotice key={item.id} tone="warning">{item.fileName}: Ob das Bild hochgeladen wurde, ist noch unklar. Nicht erneut hochladen. <UiButton className="min-h-11" onClick={() => void planningState.checkToolPreview(item.id)}>Upload-Ergebnis prüfen</UiButton>{item.verification === "no-reference" ? <p>Die Prüfung hat nichts erneut hochgeladen. Der Upload bleibt unklar.</p> : null}</UiNotice>)}
-        {view.previews.filter(item => item.phase === "uploaded" && item.image && !tools.some(tool => tool.previewImageUrl === item.image!.imageUrl)).map(item => <UiNotice key={item.id}>Vorschaubild hochgeladen: {item.fileName}. Der Link ist damit noch nicht gespeichert.{dialogMode ? <UiButton className="min-h-11" onClick={() => setDraft(current => ({ ...current, previewImageUrl: item.image!.imageUrl, previewImageSource: "manual" }))}>Bild für diesen Entwurf übernehmen</UiButton> : null}</UiNotice>)}
+        {view.previews.filter(item => item.phase === "uploaded" && item.image && !tools.some(tool => tool.previewImageUrl === item.image!.imageUrl)).map(item => <UiNotice key={item.id}>Vorschaubild hochgeladen: {item.fileName}. Der Link ist damit noch nicht gespeichert.{editor ? <UiButton className="min-h-11" onClick={() => setDraft(current => ({ ...current, previewImageUrl: item.image!.imageUrl, previewImageSource: "manual" }))}>Bild für diesen Entwurf übernehmen</UiButton> : null}</UiNotice>)}
       </div>
       <ApplicationWorkspaceControls>
             <UiButton
-              onClick={openCreateDialog}
+              onClick={() => openDialog()}
               disabled={!createAllowed || pending}
               variant="primary"
               size="md"
@@ -228,7 +225,7 @@ export function FmdQuickLinksOverview({
                 tool={tool}
                 saveStatus={view.operations.some(item => item.toolId === tool.id && item.phase === "unconfirmed") ? "unconfirmed" : view.operations.some(item => item.toolId === tool.id && item.phase === "saving") ? "saving" : undefined}
                 canEditLinks={canEditLinks}
-                onEdit={openEditDialog}
+                onEdit={openDialog}
               />
             ))}
           </div>
@@ -243,9 +240,9 @@ export function FmdQuickLinksOverview({
         </div>
       </UiPanel>
 
-      {dialogMode && (
+      {editor && (
         <FmdQuickLinkDialog
-          mode={dialogMode}
+          mode={editingTool ? "edit" : "create"}
           draft={draft}
           pending={pending}
           saveBlocked={Boolean(saveBlocked)}
@@ -254,11 +251,18 @@ export function FmdQuickLinksOverview({
           currentProfile={currentProfile}
           curatedLinkCount={curatedLinkCount}
           curatedLimitReached={curatedLimitReached}
-          onClose={closeDialog}
+          onClose={() => setEditor(null)}
           onDraftChange={setDraft}
           onLoadMetadata={onLoadMetadata}
           onSubmit={submit}
-          onUploadPreviewImage={async file => { const uploaded = await onUploadPreviewImage(file, uploadId); if (uploaded) setUploadId(crypto.randomUUID()); return uploaded; }}
+          onUploadPreviewImage={async file => {
+            const uploaded = await onUploadPreviewImage(file, editor.uploadId);
+            if (uploaded) {
+              const uploadId = crypto.randomUUID();
+              setEditor(current => current?.uploadId === editor.uploadId ? { ...current, uploadId } : current);
+            }
+            return uploaded;
+          }}
         />
       )}
     </div>

@@ -69,6 +69,37 @@ test.each(["unavailable", "forbidden"] as const)("an automatic URL echo cannot r
   expect(reads).toBe(2);
 });
 
+test.each([20, 500])("hiding the tab for %i ms preserves the pending search and its original deadline", async hidden => {
+  vi.useFakeTimers();
+  const queries: string[] = [];
+  const versions = vi.fn(async () => "source");
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async () => ({ task }), readPlanningSourceVersion: versions,
+    readWorkspace: async (_workspace, query) => { queries.push(query?.filters?.query || ""); return { data, query, scopeRevision: "source" }; },
+  } });
+  const hide = planning.activatePlanningView();
+  await planning.ensureBoardQuery({});
+  const search = planning.scheduleBoardQuery({ filters: { query: "needle" } });
+  await vi.advanceTimersByTimeAsync(200);
+  hide();
+  await vi.advanceTimersByTimeAsync(hidden);
+  expect(queries).toEqual([""]);
+  const leave = planning.activatePlanningView();
+  const checking = planning.checkPlanningSource();
+  if (hidden === 20) {
+    await vi.advanceTimersByTimeAsync(29);
+    expect(queries).toEqual([""]);
+  }
+  await vi.advanceTimersByTimeAsync(1);
+  expect(queries).toEqual(["", "needle"]);
+  expect(planning.board().query?.filters.query).toBe("needle");
+  expect(versions).not.toHaveBeenCalled();
+  await expect(checking).resolves.toBe("content-read");
+  await search;
+  leave();
+  internal.dispose();
+});
+
 test("search bursts suppress obsolete queued queries and Enter starts the final normalized query immediately", async () => {
   vi.useFakeTimers();
   const queries: unknown[] = [];
@@ -133,6 +164,28 @@ test("changes during a read accumulate one remaining refresh and obsolete fields
   await vi.advanceTimersByTimeAsync(0);
   expect(reads).toBe(2);
   expect(planning.workspace("planning")).toMatchObject({ readStatus: "current", completeness: "partial", tasks: [{ title: "Final current card" }] });
+});
+
+test("a superseded transport ignoring abort cannot block refresh after a subsequent save", async () => {
+  vi.useFakeTimers();
+  const old = deferred<PlanningWorkspaceRead>();
+  const queries: string[] = [];
+  const { planning } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async (_task, patch) => ({ task: { ...task, ...patch, updatedAt: "saved" } }),
+    readWorkspace: async (_workspace, query) => {
+      queries.push(query?.filters?.query || "initial");
+      if (queries.length === 1) return old.promise;
+      return { data, query };
+    },
+  } });
+  const leave = planning.activatePlanningView();
+  const aborted = planning.refreshWorkspace("planning");
+  try {
+    await planning.ensureBoardQuery({ filters: { query: "replacement" } });
+    await planning.saveTask(task, { title: "Confirmed" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(queries).toEqual(["initial", "replacement", "replacement"]);
+  } finally { old.resolve({ data }); await aborted; leave(); }
 });
 
 test("a denial for the current scope clears protected content even after a query supersedes its request", async () => {
@@ -204,6 +257,31 @@ test("explicit refresh and current query demand share only compatible in-flight 
   expect(reads).toBe(1);
   response.resolve({ data });
   await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+});
+
+test("a source check for newer board content cannot reuse an obsolete observation", async () => {
+  const first = deferred<string>();
+  const signals: AbortSignal[] = [];
+  let version = "one";
+  const { planning } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async () => ({ task }),
+    readWorkspace: async (_workspace, query) => ({ data, query, scopeRevision: version }),
+    readPlanningSourceVersion: async options => {
+      signals.push(options!.signal!);
+      return signals.length === 1 ? first.promise : "three";
+    },
+  } });
+  await planning.ensureBoardQuery({});
+  const obsolete = planning.checkPlanningSource();
+  version = "two";
+  await planning.ensureBoardQuery({ filters: { query: "newer" } });
+  const next = planning.checkPlanningSource();
+  first.resolve("one");
+  await obsolete;
+  expect(await next).toBe("changed");
+  expect(signals).toHaveLength(2);
+  expect(signals[0].aborted).toBe(true);
+  expect(planning.board().sourceStatus).toBe("changed");
 });
 
 test("leaving the final observer cancels version transport without accepting a late unchanged result", async () => {
@@ -347,6 +425,27 @@ test("expired read authority rejects every field and leaves an explicit retryabl
   await expect(planning.refreshWorkspace("planning")).resolves.toBe(false);
   expect(planning.workspace("planning")).toMatchObject({ readStatus: "unavailable", tasks: [task] });
   expect(planning.taskDetail(task.id).task?.note).not.toBe("Rejected detail");
+});
+
+test.each([0, 400])("a search %i ms into the quiet window keeps its own deadline and satisfies the board refresh", async delay => {
+  vi.useFakeTimers();
+  const queries: string[] = [];
+  const { planning } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async (_task, patch) => ({ task: { ...task, ...patch, updatedAt: "saved" } }),
+    readWorkspace: async (_workspace, query) => { queries.push(query?.filters?.query || ""); return { data, query }; },
+  } });
+  const leave = planning.activatePlanningView();
+  await planning.saveTask(task, { title: "Confirmed change" });
+  await vi.advanceTimersByTimeAsync(delay);
+  const search = planning.scheduleBoardQuery({ filters: { query: "new" } });
+  await vi.advanceTimersByTimeAsync(249);
+  expect(queries).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await search).toBe(true);
+  expect(queries).toEqual(["new"]);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(queries).toEqual(["new"]);
+  leave();
 });
 
 test("explicit refresh prioritizes the latest queued query and consumes the automatic quiet refresh", async () => {

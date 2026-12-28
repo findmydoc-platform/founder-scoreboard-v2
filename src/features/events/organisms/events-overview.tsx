@@ -16,6 +16,14 @@ import type { PlanningState } from "@/features/planning/model/planning-state";
 type EventFilter = "upcoming" | "past" | "cancelled" | "all";
 type EventCategoryFilter = FounderEvent["category"] | "all";
 
+type EventEditor = {
+  submissionId: string;
+  event?: FounderEvent;
+  conflictBasis?: FounderEvent;
+  conflictAdopted?: boolean;
+  pending?: boolean;
+};
+
 type Props = {
   planningState: PlanningState;
   events: FounderEvent[];
@@ -79,13 +87,9 @@ export function EventsOverview({
   const [categoryFilter, setCategoryFilter] = useState<EventCategoryFilter>("all");
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingEvent, setEditingEvent] = useState<FounderEvent | null>(null);
-  const [submissionId, setSubmissionId] = useState("");
-  const [conflictBasis, setConflictBasis] = useState<FounderEvent | null>(null);
-  const [conflictAdopted, setConflictAdopted] = useState(false);
+  const [editor, setEditor] = useState<EventEditor | null>(null);
+  const { event: editingEvent, conflictBasis, conflictAdopted, pending: formPending } = editor ?? {};
   const [draft, setDraft] = useState<FounderEventDraft>(() => draftFromEvent());
-  const [formPending, setFormPending] = useState(false);
   const [now] = useState(() => Date.now());
   const visibleEvents = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase("de");
@@ -96,7 +100,8 @@ export function EventsOverview({
     )));
   }, [categoryFilter, events, filter, now, query]);
   const eventView = planningState.events();
-  const operation = eventView.operations.find(item => item.id === submissionId);
+  const operation = eventView.operations.find(item => item.id === editor?.submissionId)
+    || eventView.operations.find(item => item.eventId === editingEvent?.id && (item.phase === "saving" || item.phase === "unconfirmed"));
   const unresolved = eventView.operations.filter(item => item.phase === "unconfirmed");
   const saveBlocked = operation?.phase === "unconfirmed" || operation?.phase === "saving" || (operation?.phase === "conflict" && !conflictAdopted);
   const feedback = <div className="space-y-2" aria-live="polite">{eventView.readStatus === "stale" ? <UiNotice>Die Eventdaten müssen erneut geprüft werden. <UiButton className="min-h-11" onClick={() => void planningState.refreshEvents()}>Events aktualisieren</UiButton></UiNotice> : null}{unresolved.map(item => <UiNotice key={item.id}>
@@ -114,26 +119,17 @@ export function EventsOverview({
     onRemove: () => setCategoryFilter("all"),
   }] : [];
 
-  const openCreate = () => {
-    setEditingEvent(null);
-    setDraft(draftFromEvent());
-    setSubmissionId(crypto.randomUUID());
-    setConflictBasis(null); setConflictAdopted(false);
-    setFormOpen(true);
-  };
-
-  const openEdit = (event: FounderEvent) => {
-    setEditingEvent(structuredClone(event));
+  const openEditor = (event?: FounderEvent) => {
+    setEditor({ submissionId: crypto.randomUUID(), event: event && structuredClone(event) });
     setDraft(draftFromEvent(event));
-    setSubmissionId(crypto.randomUUID());
-    setConflictBasis(null); setConflictAdopted(false);
-    setFormOpen(true);
   };
 
-  const closeForm = () => {
-    setFormOpen(false);
-    setEditingEvent(null);
-    setDraft(draftFromEvent());
+  const closeForm = () => setEditor(null);
+
+  const loadConflict = async () => {
+    if (!editor?.event || !(await planningState.refreshEvents())) return;
+    const basis = planningState.events().events.find(item => item.id === editor.event?.id);
+    setEditor(current => current === editor ? { ...current, conflictBasis: basis } : current);
   };
 
   const toggleParticipant = (profileId: string) => {
@@ -146,24 +142,23 @@ export function EventsOverview({
   };
 
   const submit = async () => {
-    if (saveBlocked) return;
-    setFormPending(true);
-    setConflictAdopted(false);
+    if (!editor || editor.pending || saveBlocked) return;
+    const { submissionId } = editor;
+    setEditor({ ...editor, pending: true, conflictAdopted: false });
     try {
       if (editingEvent) {
         await onUpdateEvent(editingEvent, draft, submissionId);
       } else {
         await onCreateEvent(draft, submissionId);
       }
-      closeForm();
+      setEditor(current => current?.submissionId === submissionId ? null : current);
     } catch {
-      // The command hook surfaces the error; keep the form and draft open for correction.
-    } finally {
-      setFormPending(false);
+      // The command hook surfaces the error. Keep this editor's draft for correction.
+      setEditor(current => current?.submissionId === submissionId ? { ...current, pending: false } : current);
     }
   };
 
-  const eventForm = formOpen && canManageEvents ? (
+  const eventForm = editor && canManageEvents ? (
     <UiPanel>
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -178,6 +173,7 @@ export function EventsOverview({
         <label className="grid gap-1 text-xs font-semibold text-slate-500">
           Titel
           <UiTextInput
+            readOnly={formPending}
             value={draft.title}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             className="h-10 px-3"
@@ -186,19 +182,20 @@ export function EventsOverview({
         </label>
         <label className="grid gap-1 text-xs font-semibold text-slate-500">
           Kategorie
-          <CustomSelect value={draft.category} onChange={(value) => setDraft({ ...draft, category: value as FounderEvent["category"] })} className="h-10 text-sm" options={founderEventCategories} />
+          <CustomSelect disabled={formPending} value={draft.category} onChange={(value) => setDraft({ ...draft, category: value as FounderEvent["category"] })} className="h-10 text-sm" options={founderEventCategories} />
         </label>
         <label className="grid gap-1 text-xs font-semibold text-slate-500">
           Start
-          <CustomDatePicker value={draft.startsAt} onChange={(value) => setDraft({ ...draft, startsAt: value })} mode="datetime" className="h-10 text-sm" />
+          <CustomDatePicker disabled={formPending} value={draft.startsAt} onChange={(value) => setDraft({ ...draft, startsAt: value })} mode="datetime" className="h-10 text-sm" />
         </label>
         <label className="grid gap-1 text-xs font-semibold text-slate-500">
           Ende
-          <CustomDatePicker value={draft.endsAt} onChange={(value) => setDraft({ ...draft, endsAt: value })} mode="datetime" className="h-10 text-sm" />
+          <CustomDatePicker disabled={formPending} value={draft.endsAt} onChange={(value) => setDraft({ ...draft, endsAt: value })} mode="datetime" className="h-10 text-sm" />
         </label>
         <label className="grid gap-1 text-xs font-semibold text-slate-500">
           Ort
           <UiTextInput
+            readOnly={formPending}
             value={draft.location}
             onChange={(event) => setDraft({ ...draft, location: event.target.value })}
             className="h-10 px-3"
@@ -208,6 +205,7 @@ export function EventsOverview({
         <label className="grid gap-1 text-xs font-semibold text-slate-500">
           Erinnerung
           <UiTextInput
+            readOnly={formPending}
             value={String(draft.reminderDaysBefore)}
             onChange={(event) => setDraft({ ...draft, reminderDaysBefore: Number(event.target.value) || 0 })}
             className="h-10 px-3"
@@ -218,6 +216,7 @@ export function EventsOverview({
         <label className="grid gap-1 text-xs font-semibold text-slate-500 lg:col-span-2">
           Beschreibung
           <UiTextArea
+            readOnly={formPending}
             value={draft.description}
             onChange={(event) => setDraft({ ...draft, description: event.target.value })}
             className="min-h-24 px-3"
@@ -229,6 +228,7 @@ export function EventsOverview({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={formPending}
               onClick={() => setDraft({ ...draft, audienceMode: "all", participantProfileIds: [] })}
               className={`h-8 rounded-md border px-3 text-xs font-semibold ${draft.audienceMode === "all" ? "border-blue-300 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-600"}`}
             >
@@ -236,6 +236,7 @@ export function EventsOverview({
             </button>
             <button
               type="button"
+              disabled={formPending}
               onClick={() => setDraft({ ...draft, audienceMode: "selected" })}
               className={`h-8 rounded-md border px-3 text-xs font-semibold ${draft.audienceMode === "selected" ? "border-blue-300 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-600"}`}
             >
@@ -250,6 +251,7 @@ export function EventsOverview({
                   <button
                     key={profile.id}
                     type="button"
+                    disabled={formPending}
                     onClick={() => toggleParticipant(profile.id)}
                     className={`inline-flex h-8 items-center gap-2 rounded-md border px-3 text-xs font-semibold ${selected ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-slate-200 text-slate-600"}`}
                   >
@@ -264,13 +266,16 @@ export function EventsOverview({
         {editingEvent && (
           <label className="grid gap-1 text-xs font-semibold text-slate-500">
             Status
-            <CustomSelect value={draft.status} onChange={(value) => setDraft({ ...draft, status: value as FounderEvent["status"] })} className="h-10 text-sm" options={founderEventStatuses} />
+            <CustomSelect disabled={formPending} value={draft.status} onChange={(value) => setDraft({ ...draft, status: value as FounderEvent["status"] })} className="h-10 text-sm" options={founderEventStatuses} />
           </label>
         )}
       </div>
       {operation?.phase === "conflict" && !conflictAdopted ? <UiNotice className="mt-4">
         <p>Das Event wurde inzwischen geändert. Vergleiche die Änderungen und übernimm den aktuellen Stand, bevor du erneut speicherst. Deine Eingaben bleiben erhalten.</p>
-        {conflictBasis ? <><p className="mt-2">Aktuell gespeichert: {conflictBasis.title} · {eventDateRangeLabel(conflictBasis)} · {founderEventStatusLabel(conflictBasis.status)}</p><UiButton className="mt-2 min-h-11" onClick={() => { setEditingEvent(conflictBasis); setConflictAdopted(true); }}>Aktuellen Stand übernehmen</UiButton></> : <UiButton className="mt-2 min-h-11" onClick={async () => { if (await planningState.refreshEvents()) setConflictBasis(planningState.events().events.find(item => item.id === editingEvent?.id) || null); }}>Aktuellen Stand laden</UiButton>}
+        {conflictBasis ? <>
+          <p className="mt-2">Aktuell gespeichert: {conflictBasis.title} · {eventDateRangeLabel(conflictBasis)} · {founderEventStatusLabel(conflictBasis.status)}</p>
+          <UiButton className="mt-2 min-h-11" onClick={() => setEditor({ submissionId: editor.submissionId, event: conflictBasis, conflictAdopted: true })}>Aktuellen Stand übernehmen</UiButton>
+        </> : <UiButton className="mt-2 min-h-11" onClick={loadConflict}>Aktuellen Stand laden</UiButton>}
       </UiNotice> : null}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <UiButton onClick={closeForm} disabled={formPending} className="text-slate-600">
@@ -288,7 +293,7 @@ export function EventsOverview({
   if (!events.length) {
     return (
       <div className="grid gap-4">
-        {canManageEvents ? <ApplicationWorkspaceControls><UiButton onClick={openCreate} variant="primary" className="min-h-11"><Plus size={16} />Event eintragen</UiButton></ApplicationWorkspaceControls> : null}
+        {canManageEvents ? <ApplicationWorkspaceControls><UiButton onClick={() => openEditor()} variant="primary" className="min-h-11"><Plus size={16} />Event eintragen</UiButton></ApplicationWorkspaceControls> : null}
         <UiPanel>
           <div className="grid gap-3 py-6 text-center">
             <div>
@@ -306,7 +311,7 @@ export function EventsOverview({
 
   return (
     <div className="grid gap-4">
-      {canManageEvents ? <ApplicationWorkspaceControls><UiButton onClick={openCreate} variant="primary" className="min-h-11"><Plus size={16} />Event eintragen</UiButton></ApplicationWorkspaceControls> : null}
+      {canManageEvents ? <ApplicationWorkspaceControls><UiButton onClick={() => openEditor()} variant="primary" className="min-h-11"><Plus size={16} />Event eintragen</UiButton></ApplicationWorkspaceControls> : null}
       <UiPanel>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -385,7 +390,7 @@ export function EventsOverview({
                 {event.description && <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-700">{event.description}</p>}
               </div>
               {canManageEvents && (
-                <UiButton onClick={() => openEdit(event)} size="sm" className="text-slate-600">
+                <UiButton onClick={() => openEditor(event)} size="sm" className="text-slate-600">
                   <Pencil size={14} />
                   Bearbeiten
                 </UiButton>

@@ -10,15 +10,28 @@ import { emptyPlanningHeaderData, projectHeaderCalendarEvents, readyHeaderSlot }
 import type { EventConfirmation, FounderEventDraft } from "../model/event-state";
 import type { FounderEvent } from "@/lib/types";
 const initial: FounderEvent = { id: 1, title: "Founder-Termin", category: "other", startsAt: "2099-01-10T10:00:00.000Z", endsAt: "", location: "Berlin", description: "", audienceMode: "all", participantProfileIds: [], reminderDaysBefore: 7, reminderGeneratedAt: "", status: "planned", createdBy: "profile", createdAt: "r1", updatedAt: "r1" };
-function CoordinatedEvents() {
+function CoordinatedEvents({ race }: { race?: "save" | "conflict" }) {
   const [server] = useState(() => {
     let resolve!: (value: EventConfirmation) => void, reject!: (error: Error) => void, submitted!: FounderEventDraft;
-    const fixture = { events: [initial], writes: 0, reads: 0, write: (draft: FounderEventDraft) => { submitted = draft; fixture.writes++; return new Promise<EventConfirmation>((yes, no) => { resolve = yes; reject = no; }); }, confirm: () => { const event = { ...initial, ...submitted, id: 1, updatedAt: "r2" }; fixture.events = [event]; resolve({ event }); }, lose: () => reject(new Error("Verbindung unterbrochen")), fail: () => reject(Object.assign(new Error("Titel abgelehnt"), { status: 422 })), newer: () => { fixture.events = [{ ...initial, title: "Fremder Serverstand", updatedAt: "foreign" }]; } };
+    let releaseRead!: () => void;
+    const heldRead = new Promise<void>(resolve => { releaseRead = resolve; });
+    const events = race ? [initial, { ...initial, id: 2, title: "Zweiter Termin", startsAt: "2099-01-11T10:00:00.000Z" }] : [initial];
+    const fixture = { events, heldRead, releaseRead, writes: 0, reads: 0, write: (draft: FounderEventDraft) => { submitted = draft; fixture.writes++; return new Promise<EventConfirmation>((yes, no) => { resolve = yes; reject = no; }); }, confirm: () => { const event = { ...initial, ...submitted, id: 1, updatedAt: "r2" }; fixture.events = [event, ...fixture.events.filter(item => item.id !== event.id)]; resolve({ event }); }, lose: () => reject(new Error("Verbindung unterbrochen")), fail: () => reject(Object.assign(new Error("Titel abgelehnt"), { status: 422 })), newer: () => { fixture.events = [{ ...initial, title: "Fremder Serverstand", updatedAt: "foreign" }]; } };
     return fixture;
   });
-  const [owner] = useState(() => createPlanningState({ userId: "event-story", initialWorkspace: "events", initialData: { ...emptyPlanningShellState, events: [initial] }, initialHeaderData: { ...emptyPlanningHeaderData, calendarEvents: readyHeaderSlot(projectHeaderCalendarEvents([initial])) }, adapter: {
-    saveTask: async () => ({ task: {} }), readWorkspace: async () => null, updateEvent: (_basis, draft) => server.write(draft), createEvent: server.write,
-    readEvents: async range => { server.reads++; return { events: server.events, coverage: { range, completeness: "complete" } }; },
+  const [owner] = useState(() => createPlanningState({ userId: "event-story", initialWorkspace: "events", initialData: { ...emptyPlanningShellState, events: server.events }, initialHeaderData: { ...emptyPlanningHeaderData, calendarEvents: readyHeaderSlot(projectHeaderCalendarEvents(server.events)) }, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null, createEvent: server.write,
+    updateEvent: async (basis, draft) => {
+      if (race !== "conflict") return server.write(draft);
+      if (basis.updatedAt === "r1") throw Object.assign(new Error("Version changed"), { status: 409, code: "event_version_conflict" });
+      return { event: { ...basis, ...draft, id: basis.id, updatedAt: "r3" } };
+    },
+    readEvents: async range => {
+      server.reads++;
+      if (race === "conflict") await server.heldRead;
+      const events = race === "conflict" ? server.events.map(event => ({ ...event, title: event.title + " aktuell", updatedAt: "r2" })) : server.events;
+      return { events, coverage: { range, completeness: "complete" } };
+    },
     readHeader: async () => ({ ...emptyPlanningHeaderData, calendarEvents: readyHeaderSlot(projectHeaderCalendarEvents(server.events)) }),
   } }));
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
@@ -28,6 +41,7 @@ function CoordinatedEvents() {
   return <main className="p-4"><h1>Events im gemeinsamen Planning-Zustand</h1>
     <p>Writes: {server.writes}</p><p>Checks: {server.reads}</p><output aria-label="Header-Kalender">{owner.planning.header().data.calendarEvents.data.map(event => event.title).join(", ")}</output>
     <div className="flex flex-wrap gap-3"><button onClick={() => setCalendarOpen(true)}>Header-Kalender öffnen</button><button onClick={server.confirm}>Confirm write</button><button onClick={server.lose}>Lose response</button><button onClick={server.fail}>Reject write</button><button onClick={async () => { server.newer(); await owner.planning.refreshEvents(); }}>Background refresh</button><button onClick={() => setShowEvents(value => !value)}>Bereich wechseln</button><button onClick={() => owner.internal.sessionChanged("replacement")}>Konto wechseln</button></div>
+    {race === "conflict" && <button onClick={server.releaseRead}>Finish previous read</button>}
     {calendarOpen ? <HeaderCalendarDialog activeTab="events" anchor={{ right: 12, top: 12 }} calendarWorkweeks={[]} desktopPopover={false} eventSlot={owner.planning.header().data.calendarEvents} message="" now={new Date("2099-01-10T10:00:00Z")} onActiveTabChange={() => {}} onClose={() => setCalendarOpen(false)} onOpenTeam={() => {}} onSelectedDateChange={setSelectedDate} onViewMonthChange={setViewMonth} pending={false} profiles={[]} restoreFocusRef={{ current: null }} selectedDate={selectedDate} showWorkweek={false} viewMonth={viewMonth} workweekDateKey={selectedDate} workweeks={[]} /> : null}
     {error ? <p role="alert">{error}</p> : null}
     {showEvents ? <EventsOverview planningState={owner.planning} events={data.events} profiles={[]} canManageEvents pending={false} message={commands.eventMessage} onCreateEvent={commands.createFounderEvent} onUpdateEvent={commands.updateFounderEvent} /> : <p>Anderer Planning-Bereich</p>}
@@ -57,6 +71,8 @@ export const UnknownOutcomeRetainsSubmissionAndChecksWithoutReplay: Story = { pl
   await expect(canvas.getByText(/Ob das Event gespeichert wurde, ist noch unklar/)).toBeVisible(); await expect(canvas.getByRole("button", { name: "Event speichern" })).toBeDisabled();
   await userEvent.click(canvas.getByRole("button", { name: "Aktuellen Stand prüfen" })); await waitFor(() => expect(canvas.getByText("Checks: 1")).toBeVisible()); await expect(canvas.getByText("Writes: 1")).toBeVisible();
   await userEvent.click(canvas.getByRole("button", { name: "Bereich wechseln" })); await userEvent.click(canvas.getByRole("button", { name: "Bereich wechseln" })); await expect(canvas.getByText(/Ob das Event gespeichert wurde, ist noch unklar/)).toBeVisible();
+  await userEvent.click(canvas.getByRole("button", { name: "Bearbeiten" }));
+  await expect(canvas.getByRole("button", { name: "Event speichern" })).toBeDisabled();
 } };
 export const OriginalEditBasisSurvivesBackgroundRefresh: Story = { play: async ({ canvasElement }) => {
   const canvas = within(canvasElement); await userEvent.click(canvas.getByRole("button", { name: "Bearbeiten" }));
@@ -69,3 +85,54 @@ export const AccountChangeWithholdsLateConfirmation: Story = { play: async ({ ca
   const canvas = within(canvasElement); await edit(canvas); await userEvent.click(canvas.getByRole("button", { name: "Konto wechseln" })); await userEvent.click(canvas.getByRole("button", { name: "Confirm write" }));
   await waitFor(() => expect(canvas.getByLabelText("Header-Kalender")).toBeEmptyDOMElement()); await expect(canvas.queryByRole("heading", { name: "Mein Evententwurf" })).not.toBeInTheDocument(); await expect(canvas.queryByRole("textbox", { name: "Titel" })).not.toBeInTheDocument();
 } };
+
+async function editSecondEvent(canvas: ReturnType<typeof within>) {
+  await userEvent.click(canvas.getAllByRole("button", { name: "Bearbeiten" })[1]);
+  const title = canvas.getByRole("textbox", { name: "Titel" });
+  await expect(title).toHaveValue("Zweiter Termin");
+  await userEvent.clear(title);
+  await userEvent.type(title, "Mein zweiter Entwurf");
+}
+
+export const SavingAnEventKeepsTheNextEditorOpen: Story = {
+  args: { race: "save" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getAllByRole("button", { name: "Bearbeiten" })[0]);
+    const title = canvas.getByRole("textbox", { name: "Titel" });
+    await userEvent.clear(title);
+    await userEvent.type(title, "Erster Entwurf");
+    await userEvent.click(canvas.getByRole("button", { name: "Event speichern" }));
+    await userEvent.click(title);
+    await userEvent.keyboard("x");
+    await expect(title).toHaveFocus();
+    await expect(title).toHaveValue("Erster Entwurf");
+    await editSecondEvent(canvas);
+    await userEvent.click(canvas.getByRole("button", { name: "Confirm write" }));
+    await expect(await canvas.findByRole("heading", { name: "Erster Entwurf" })).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "Titel" })).toHaveValue("Mein zweiter Entwurf");
+    await expect(canvas.getByRole("button", { name: "Event speichern" })).toBeEnabled();
+  },
+};
+
+export const LateConflictReadCannotRetargetAnotherEvent: Story = {
+  args: { race: "conflict" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getAllByRole("button", { name: "Bearbeiten" })[0]);
+    await userEvent.click(canvas.getByRole("button", { name: "Event speichern" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Aktuellen Stand laden" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Abbrechen" }));
+    await editSecondEvent(canvas);
+    await userEvent.click(canvas.getByRole("button", { name: "Event speichern" }));
+    await canvas.findByRole("button", { name: "Aktuellen Stand laden" });
+    await userEvent.click(canvas.getByRole("button", { name: "Finish previous read" }));
+    await canvas.findByRole("heading", { name: "Founder-Termin aktuell" });
+    await expect(canvas.queryByRole("button", { name: "Aktuellen Stand übernehmen" })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Aktuellen Stand laden" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Aktuellen Stand übernehmen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Event speichern" }));
+    await expect(await canvas.findByRole("heading", { name: "Mein zweiter Entwurf" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Founder-Termin aktuell" })).toBeVisible();
+  },
+};

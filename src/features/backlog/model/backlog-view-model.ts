@@ -123,12 +123,12 @@ function buildBacklogFilterView(
   };
 }
 
-export function buildSelectedBacklogOverviewViewModel(model: BacklogModel, filters: BacklogTableFilters, canManageBacklog: boolean) {
+export function buildSelectedBacklogOverviewViewModel(model: BacklogModel, filters: BacklogTableFilters, canManageBacklog: boolean, retainedItemIds: readonly string[] = []) {
   const selection = model.selection;
   const selectionCurrent = Boolean(selection && (Object.keys(DEFAULT_BACKLOG_FILTERS) as Array<keyof BacklogTableFilters>).every(key =>
     selection.query.filters[key] === (key === "query" ? filters.query.trim().toLowerCase() : filters[key])));
   const byId = new Map(model.items.map(task => [task.id, task]));
-  const ids = selection?.itemIds || model.items.filter(task => task.taskType === filters.level).map(task => task.id);
+  const ids = selection?.itemIds || retainedItemIds;
   const parents = new Map(model.items.filter(task => task.taskType === "initiative").map(task => [task.id, task]));
   const records = ids.flatMap(id => {
     const task = byId.get(id);

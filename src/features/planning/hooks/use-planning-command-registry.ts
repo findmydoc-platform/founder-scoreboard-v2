@@ -25,6 +25,7 @@ type UsePlanningCommandRegistryOptions = {
   openTaskPanel: (taskId: string) => void;
   refreshCurrentWorkspaceModel: () => Promise<void>;
   selectedTask: Task | null;
+  selectedTaskId: string | null;
   setFilters: PlanningViewState["setFilters"];
   setTaskDialogDefaults: PlanningViewState["setTaskDialogDefaults"];
   setWorkspace: (workspace: AppWorkspace) => void;
@@ -40,6 +41,7 @@ export function usePlanningCommandRegistry({
   openTaskPanel,
   refreshCurrentWorkspaceModel,
   selectedTask,
+  selectedTaskId,
   setFilters,
   setTaskDialogDefaults,
   setWorkspace,
@@ -48,6 +50,7 @@ export function usePlanningCommandRegistry({
   const taskMutationCommands = useTaskMutationCommands({
     ...commandContext,
     closeTaskPanel,
+    selectedTaskId,
     refreshCurrentWorkspaceModel,
     setTaskDialogDefaults,
   });

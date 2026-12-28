@@ -38,6 +38,33 @@ test("an unloaded column has its own first-page demand and failure leaves the re
   expect(state.board().result?.childProgressById.blocked).toBeNull();
 });
 
+test("returning resumes a cancelled refresh of a fully loaded column and ignores the earlier result", async () => {
+  let finish!: (value: PlanningWorkspaceRead) => void;
+  const interrupted = new Promise<PlanningWorkspaceRead>(resolve => { finish = resolve; });
+  const reads: string[] = [];
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async task => ({ task }),
+    readWorkspace: async (_workspace, input) => {
+      reads.push(input?.column || "board");
+      if (reads.length === 2) return interrupted;
+      return input?.column ? { ...response("Offen"), data: { ...data, tasks: [{ ...open, title: "Current" }] } } : response("Offen");
+    },
+  } });
+  let leave = planning.activatePlanningView();
+  await planning.ensureBoardQuery(query);
+  const old = planning.refreshBoardColumn("Offen");
+  try {
+    leave();
+    leave = planning.activatePlanningView();
+    await planning.checkPlanningSource();
+    finish(response("Offen"));
+    expect(await old).toBe(false);
+    expect(reads).toEqual(["board", "Offen", "Offen"]);
+    expect(planning.board().columnReadStatus?.Offen).toBe("current");
+    expect(planning.board().tasks[0].title).toBe("Current");
+  } finally { finish(response("Offen")); leave(); internal.dispose(); }
+});
+
 test("a newly proven empty earlier column waits until the active card interaction ends", async () => {
   let finish!: (result: PlanningWorkspaceRead) => void;
   const pending = new Promise<PlanningWorkspaceRead>(resolve => { finish = resolve; });
@@ -97,4 +124,102 @@ test.each(["before", "after"] as const)("a later column receipt delivered %s the
   expect(state.currentProfile()?.id).toBe("reader");
   expect(providerExpiresAt * 1000).toBeGreaterThan(now + 3_000_000);
   expect({ contentReads, versionReads }).toEqual({ contentReads: 2, versionReads: 1 });
+});
+
+test.each(["first page", "continuation"])("a card moved from an older column counts on the new column's %s", async page => {
+  let failed = false;
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async task => ({ task }),
+    readWorkspace: async (_workspace, input) => {
+      if (!input?.column) return response("Offen");
+      if (!failed) { failed = true; throw new Error("Column unavailable"); }
+      const result = response("Blockiert");
+      const moved = { ...open, status: "Blockiert" as const };
+      const cards = page === "first page" ? [blocked, moved] : input.continuation ? [moved] : [blocked];
+      result.data = { ...data, tasks: cards };
+      const board = result.board!;
+      const continued = page === "continuation" && !input.continuation;
+      board.columns.Blockiert = { ...board.columns.Blockiert, loaded: cards.length, total: 2,
+        completeness: continued ? "partial" : "complete", continuation: continued ? "next" : null };
+      return { ...result, board: { ...board, revision: "source-2", cardIds: cards.map(task => task.id) } };
+    },
+  } });
+  try {
+    await planning.ensureBoardQuery(query);
+    expect(await planning.loadBoardColumn("Blockiert")).toBe(false);
+    expect(await planning.refreshBoardColumn("Blockiert")).toBe(true);
+    if (page === "continuation") expect(await planning.loadBoardColumn("Blockiert")).toBe(true);
+    expect(planning.board().tasks.filter(task => task.status === "Blockiert").map(task => task.id).sort()).toEqual(["blocked", "open"]);
+    expect(planning.board().result?.columns.Blockiert).toMatchObject({ loaded: 2, total: 2, completeness: "complete" });
+  } finally { internal.dispose(); }
+});
+
+test("an earlier column cannot issue page or retry requests for a pending or failed search", async () => {
+  const calls: string[] = [];
+  let fail!: (reason: Error) => void;
+  const replacement = new Promise<PlanningWorkspaceRead>((_, reject) => { fail = reject; });
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async task => ({ task }),
+    readWorkspace: async (_workspace, input) => {
+      calls.push(input?.column || "board");
+      if (input?.column) return null;
+      if (input?.filters?.query) return replacement;
+      const first = response("Offen");
+      first.board!.columns.Offen = { ...first.board!.columns.Offen, total: 2, completeness: "partial", continuation: "original" };
+      return first;
+    },
+  } });
+  try {
+    await planning.ensureBoardQuery(query);
+    const second = planning.ensureBoardQuery(normalizePlanningBoardQuery({ filters: { query: "second" } }));
+    expect(await planning.loadBoardColumn("Offen")).toBe(false);
+    fail(new Error("Search unavailable"));
+    expect(await second).toBe(false);
+    expect(await planning.refreshBoardColumn("Offen")).toBe(false);
+    expect(calls).toEqual(["board", "board"]);
+    expect(planning.board().tasks.map(task => task.id)).toEqual(["open"]);
+  } finally { internal.dispose(); }
+});
+
+test("a replacement page that still has other cards waits until the current drag ends", async () => {
+  const initial = response("Offen");
+  initial.data = { ...data, tasks: [open, { ...open, id: "dragged" }] };
+  initial.board = { ...initial.board!, cardIds: ["open", "dragged"] };
+  initial.board!.columns.Offen = { ...initial.board!.columns.Offen, total: 2, loaded: 2 };
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async task => ({ task }),
+    readWorkspace: async (_workspace, input) => input?.column ? response("Offen") : initial,
+  } });
+  try {
+    await planning.ensureBoardQuery(query);
+    const refresh = planning.refreshBoardColumn("Offen");
+    const release = planning.beginBoardInteraction();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(planning.board().tasks.map(task => task.id)).toEqual(["open", "dragged"]);
+    release();
+    expect(await refresh).toBe(true);
+    expect(planning.board().tasks.map(task => task.id)).toEqual(["open"]);
+  } finally { internal.dispose(); }
+});
+
+test("a card cannot move to a previously empty column during a drag", async () => {
+  const initial = response("Offen");
+  initial.board!.columns.Blockiert = { availability: "ready", total: 0, loaded: 0, completeness: "complete", continuation: null };
+  const changed = response("Blockiert");
+  changed.data = { ...data, tasks: [{ ...open, status: "Blockiert" }] };
+  changed.board = { ...changed.board!, revision: "source-2", cardIds: [open.id] };
+  const { planning, internal } = createPlanningState({ userId: "reader", initialData: data, adapter: {
+    saveTask: async task => ({ task }),
+    readWorkspace: async (_workspace, input) => input?.column ? changed : initial,
+  } });
+  try {
+    await planning.ensureBoardQuery(query);
+    const refresh = planning.refreshBoardColumn("Blockiert");
+    const release = planning.beginBoardInteraction();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(planning.board().tasks[0].status).toBe("Offen");
+    release();
+    expect(await refresh).toBe(true);
+    expect(planning.board().tasks[0].status).toBe("Blockiert");
+  } finally { internal.dispose(); }
 });

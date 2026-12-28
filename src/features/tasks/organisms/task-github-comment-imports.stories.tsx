@@ -14,9 +14,9 @@ const profile: Profile = { id: "author", name: "Author", platformRole: "ceo", or
 const external: TaskExternalComment = { id: 8, taskId: task.id, source: "github", externalId: "8", authorLogin: "author", authorAvatarUrl: "", body: "Existing GitHub comment", htmlUrl: `${task.issueUrl}#issuecomment-8`, createdAt: "2026-10-28T00:00:00Z", importedAt: "2026-10-28T01:00:00Z" };
 const local = { id: 1, taskId: task.id, profileId: profile.id, comment: "Preserved local comment", createdAt: external.createdAt, githubDeliveryStatus: "pending" as const, githubCommentUrl: "" };
 const controls = new Map<string, { finish(): void; reads(): number; writes(): number; end(): void }>();
-function Discussion({ browser, automatic }: { browser: BrowserPlanningState; automatic: boolean }) {
+function Discussion({ browser, automatic, setSaveError }: { browser: BrowserPlanningState; automatic: boolean; setSaveError: React.Dispatch<React.SetStateAction<string>> }) {
  const owner = browser.owner, data = owner.internal.getSnapshot(), detail = owner.planning.taskDetail(task.id);
- const commands = useTaskCollaborationCommands({ planningState: owner.planning, apiClient: browser.runtime.apiClient, currentProfile: profile, githubInstallationAvailable: automatic, githubUserConnected: false, selectedTask: detail.task, data, source: "supabase", setSaveError: () => {}, startTransition: callback => callback(), canChangeTaskStatus: () => true, canCorrectOperationally: false, canManageFinalTaskStatus: true, canManageTaskMeta: true });
+ const commands = useTaskCollaborationCommands({ planningState: owner.planning, apiClient: browser.runtime.apiClient, currentProfile: profile, githubInstallationAvailable: automatic, githubUserConnected: false, selectedTask: detail.task, data, source: "supabase", setSaveError, startTransition: callback => callback(), canChangeTaskStatus: () => true, canCorrectOperationally: false, canManageFinalTaskStatus: true, canManageTaskMeta: true });
  return detail.task ? <TaskCommentThread comments={[...detail.comments]} externalComments={[...detail.externalComments]} commentCreations={owner.planning.taskCommentCreations(task.id)} githubImport={owner.planning.taskGitHubImport(task.id)} externalCommentCompleteness={owner.planning.taskGitHubComments(task.id).completeness} onCheckGitHubImport={() => { void owner.planning.checkTaskGitHubImport(task.id); }} profiles={[profile]} tasks={[detail.task]} notice={commands.commentImportNotice} importPending={commands.commentImportPendingTaskIds.has(task.id)} onAddComment={value => commands.addTaskComment(detail.task!, value)} onImportGitHubComments={() => commands.importGitHubComments(detail.task!)} /> : <p>Keine Aufgabe</p>;
 }
 function Fixture({ scenario = "empty" }: { scenario?: string }) {
@@ -25,6 +25,9 @@ function Fixture({ scenario = "empty" }: { scenario?: string }) {
   const client: BrowserApiClient = { async requestJson<T>(url: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
    if (options?.method === "POST") {
     writes++;
+    if (scenario === "late-error") return new Promise<BrowserApiJsonResult<T>>(resolve => {
+      finish = () => resolve({ response: new Response(null, { status: 422 }), body: { error: "Rejected old import" } as T });
+    });
     const result = { response: new Response(null, { status: scenario === "unknown" ? 503 : scenario === "rejected" ? 409 : 200 }), body: (scenario === "unknown" ? { error: "Confirmation lost after possible Evidence persistence" } : scenario === "rejected" ? { error: "Evidence changed", code: "github_import_evidence_stale" } : { ok: true, comments: scenario === "pending" ? [{ ...external, body: "New GitHub comment" }] : [], commentsCoverage: scenario === "partial" ? "partial" : "complete", imported: scenario === "pending" ? 1 : 0, evidenceLink: scenario === "evidence" ? "https://evidence.example.test" : "" }) as T };
     if (["pending", "session"].includes(scenario)) return new Promise<BrowserApiJsonResult<T>>(resolve => { finish = () => resolve(result); });
     return result;
@@ -37,8 +40,9 @@ function Fixture({ scenario = "empty" }: { scenario?: string }) {
  const [browser] = useState(() => { const value = createBrowserPlanningState({ initialData: { ...emptyPlanningShellState, tasks: [task], profiles: [profile], taskComments: [local], taskExternalComments: [external] }, initialWorkspace: "planning", initialUserId: "user", initialCurrentProfile: profile, initialHeaderData: emptyPlanningHeaderData }); value.runtime.session = {userId:value.runtime.userId,revision:"story-session",expiresAt:4102444800,user:{id:value.runtime.userId}}; value.runtime.apiClient = network.client; return value; });
  useSyncExternalStore(browser.owner.planning.subscribe, browser.owner.internal.getSnapshot, browser.owner.internal.getSnapshot);
  const [shown, setShown] = useState(true);
+ const [error, setSaveError] = useState("");
  controls.set(scenario, { ...network, end: () => browser.owner.internal.sessionChanged(null) });
- return <main className="mx-auto grid max-w-3xl gap-3 p-4"><h1>Coordinated GitHub imports</h1><h2>Task discussion</h2><button onClick={() => setShown(value => !value)}>Ansicht wechseln</button><p>Task-Version: {browser.owner.planning.protectedCache()?.tasks[0]?.updatedAt || "Unbestätigt"}</p>{shown ? <Discussion browser={browser} automatic={scenario === "unknown" || scenario === "pending"} /> : <p>Andere Planning-Ansicht</p>}</main>;
+ return <main className="mx-auto grid max-w-3xl gap-3 p-4"><h1>Coordinated GitHub imports</h1><h2>Task discussion</h2><button onClick={() => setShown(value => !value)}>Ansicht wechseln</button><p>Task-Version: {browser.owner.planning.protectedCache()?.tasks[0]?.updatedAt || "Unbestätigt"}</p>{error ? <div role="alert">{error}</div> : null}<output aria-label="Import state">{browser.owner.planning.taskGitHubImport(task.id)?.phase}</output>{shown ? <Discussion browser={browser} setSaveError={setSaveError} automatic={scenario === "unknown" || scenario === "pending"} /> : <p>Andere Planning-Ansicht</p>}</main>;
 }
 const meta = { title: "Features/Tasks/Organisms/CoordinatedGitHubImports", component: Fixture, parameters: { layout: "fullscreen" } } satisfies Meta<typeof Fixture>;
 export default meta;
@@ -50,3 +54,20 @@ export const UnknownAutomaticImportChecksWithoutReplay: Story = { args: { scenar
 export const ConfirmedEvidenceLoadsAuthoritativeTaskRevision: Story = { args: { scenario: "evidence" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(canvas.getByRole("button", { name: "GitHub aktualisieren" })); await waitFor(() => expect(canvas.getByText("Task-Version: r2")).toBeVisible()); expect(controls.get("evidence")!.reads()).toBe(1); expect(controls.get("evidence")!.writes()).toBe(1); } };
 export const StaleEvidenceRejectionKeepsDiscussion: Story = { args: { scenario: "rejected" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(canvas.getByRole("button", { name: "GitHub aktualisieren" })); await expect(canvas.getByText("GitHub-Import wurde nicht angewendet.")).toBeVisible(); await expect(canvas.getByText("Existing GitHub comment")).toBeVisible(); await expect(canvas.getByText("Task-Version: r1")).toBeVisible(); expect(controls.get("rejected")!.reads()).toBe(0); } };
 export const SessionEndRejectsLateImport: Story = { args: { scenario: "session" }, play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(canvas.getByRole("button", { name: "GitHub aktualisieren" })); controls.get("session")!.end(); controls.get("session")!.finish(); await waitFor(() => expect(canvas.getByText("Keine Aufgabe")).toBeVisible()); await expect(canvas.queryByText("Existing GitHub comment")).not.toBeInTheDocument(); } };
+
+export const LateImportFailureBelongsToTheOriginalTask: Story = {
+  args: { scenario: "late-error" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "GitHub aktualisieren" }));
+    await waitFor(() => expect(controls.get("late-error")!.writes()).toBe(1));
+    await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" }));
+    controls.get("late-error")!.finish();
+    await waitFor(() => expect(canvas.getByLabelText("Import state")).toHaveTextContent("rejected"));
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" }));
+    await expect(canvas.getByText("GitHub-Import wurde nicht angewendet.")).toBeVisible();
+    await expect(canvas.getByText("Rejected old import")).toBeVisible();
+    await expect(controls.get("late-error")!.writes()).toBe(1);
+  },
+};

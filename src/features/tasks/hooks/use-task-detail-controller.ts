@@ -94,7 +94,7 @@ export function useTaskDetailController({
     setOverviewSaving(true);
     setOverviewError("");
     try {
-      const result = await (overviewEditor ? onUpdate(patch, { editor: overviewEditor, resave }) : onUpdate(patch));
+      const result = await (overviewEditor ? onUpdate(patch, { editor: overviewEditor, resave, errorTarget: "editor" }) : onUpdate(patch));
       if (result && !result.ok) {
         setOverviewConflict(result.kind === "versionConflict");
         setOverviewError(result.error || "Änderungen konnten nicht gespeichert werden.");

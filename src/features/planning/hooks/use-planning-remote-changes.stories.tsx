@@ -34,6 +34,7 @@ function RemoteChangesStory() {
     <button onClick={() => clock.advance(60_000)}>Advance one minute</button>
     <button onClick={() => visibility("hidden")}>Hide tab</button><button onClick={() => visibility("visible")}>Show tab</button>
     <button onClick={() => window.dispatchEvent(new Event("online"))}>Reconnect</button>
+    <button onClick={() => { visibility("hidden"); visibility("visible"); }}>Switch tabs quickly</button>
     <button onClick={() => setEnabled(false)}>Leave Planning</button><button onClick={() => setEnabled(true)}>Return to Planning</button>
   </main>;
 }
@@ -64,6 +65,18 @@ const meta = {
 } satisfies Meta<typeof RemoteChangesStory>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+export const ReturnWhileThePreviousCheckIsSettling: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvas.getByLabelText("Version checks")).toHaveTextContent("1"));
+    fireEvent.click(canvas.getByRole("button", { name: "Reconnect" }));
+    fireEvent.click(canvas.getByRole("button", { name: "Switch tabs quickly" }));
+    await waitFor(() => expect(canvas.getByLabelText("Version checks")).toHaveTextContent("3"));
+    await expect(canvas.getByLabelText("Content reads")).toHaveTextContent("0");
+    await expect(clock.polling()).toBe(1);
+  },
+};
+
 export const VisibleMinuteReturnAndConnectivity: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

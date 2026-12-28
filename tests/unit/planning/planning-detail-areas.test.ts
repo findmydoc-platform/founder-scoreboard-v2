@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
+import { createPlanningState, type PlanningStateAdapter } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
-import type { TaskDetailModel } from "@/features/tasks/model/task-detail-read-model";
+import type { HydratedTaskDetailModel, TaskDetailModel, TaskDetailUnavailableArea } from "@/features/tasks/model/task-detail-read-model";
 import type { Task } from "@/lib/types";
 
 const task = { id: "canonical-detail", title: "Complete canonical target", updatedAt: "target-version", status: "Offen", taskType: "deliverable" } as Task;
-const target: TaskDetailModel = {
+const target: HydratedTaskDetailModel = {
   revision: "target-version", sourceRevision: "target-source", readArea: "target", observedAt: "2026-11-15T12:00:00Z", validUntil: null, authorityDeadline: Date.now() + 60_000,
   project: emptyPlanningShellState.project, item: task, ancestors: [], children: [], relatedItems: [], people: [],
   coverage: {}, discussion: { comments: [], externalComments: [] }, blockers: [], relationships: [], activity: [],
@@ -271,4 +271,370 @@ test.each(["different-source", "different-version", "missing-version", "expired-
   expect(await first).toMatchObject({ ok: true });
   expect(planning.taskDetail(task.id).task?.description).toBeUndefined();
   expect(planning.taskDetail(task.id).readStatus).not.toBe("current");
+});
+
+type DetailArea = TaskDetailModel["readArea"];
+type DetailReply = { model: TaskDetailModel; readAuthority: { userId: string; deadline: number }; unavailable?: TaskDetailUnavailableArea[] };
+const comment = { id: 20, taskId: task.id, profileId: actor.id, comment: "Retained note", githubDeliveryStatus: "not_applicable" as const, githubCommentUrl: "", createdAt: target.observedAt! };
+const external = { id: 21, taskId: task.id, source: "github" as const, externalId: "external", authorLogin: "author", authorAvatarUrl: "", body: "Imported note", htmlUrl: "", createdAt: target.observedAt!, importedAt: target.observedAt! };
+const attachment = { id: 22, taskId: task.id, action: "task.attachment_uploaded", actorProfileId: actor.id, message: "Attachment", createdAt: target.observedAt! };
+const savedActivity = { ...attachment, id: 23, action: "task.edited", message: "Task saved" };
+function delayedDetail(readWorkspace: PlanningStateAdapter["readWorkspace"] = async () => null) {
+  let now = Date.now(), requests = 0;
+  const replies = new Map<DetailArea, ReturnType<typeof Promise.withResolvers<DetailReply>>>();
+  const { planning, internal } = createPlanningState({ userId: session.userId, initialCurrentProfile: actor, initialSession: session,
+    initialData: { ...emptyPlanningShellState, tasks: [task] }, adapter: {
+      now: () => now, readWorkspace,
+      saveTask: async () => ({ task: { ...task, title: "Saved", updatedAt: "saved-version" }, activities: [savedActivity] }),
+      createTaskComment: async () => ({ comment: { ...comment, id: 24 } }),
+      readTaskDetail: (_id, options) => {
+        requests++;
+        const response = Promise.withResolvers<DetailReply>();
+        replies.set(options?.area, response);
+        return response.promise;
+      },
+    },
+  });
+  const load = (area?: DetailArea, signal?: AbortSignal) => planning.loadTaskDetail(task.id, { area, signal });
+  const answer = (area: DetailArea, fields: Partial<HydratedTaskDetailModel> = {}, duration = 60_000, unavailable?: TaskDetailUnavailableArea[]) => {
+    const deadline = now + duration;
+    replies.get(area)!.resolve({ unavailable, model: { ...target, readArea: area, readActor: { profileId: actor.id, platformRole: actor.platformRole },
+      observedAt: new Date(now).toISOString(), authorityDeadline: deadline, ...fields }, readAuthority: { userId: session.userId, deadline } });
+  };
+  return { planning, internal, load, answer, requestCount: () => requests, advance: (ms: number) => { now += ms; },
+    fail: (area: DetailArea, status = 503) => replies.get(area)!.reject(Object.assign(new Error("Unavailable"), { status })) };
+}
+
+test("expired discussion and attachment rows stay hidden through a late workspace read, retry, failure and fresh partial response", async () => {
+  const workspace = Promise.withResolvers<Awaited<ReturnType<PlanningStateAdapter["readWorkspace"]>>>();
+  const { planning, internal, load, answer, advance, fail } = delayedDetail(() => workspace.promise);
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const older = planning.refreshWorkspace("planning");
+    const discussion = load("discussion");
+    answer("discussion", { discussion: { comments: [comment], externalComments: [external] }, coverage: { discussion: "partial" } }, 1_000);
+    await discussion;
+    const activity = load("timeline");
+    answer("timeline", { activity: [attachment], coverage: { timeline: "partial" } }, 1_000);
+    await activity;
+    expect(planning.taskDetail(task.id)).toMatchObject({ comments: [comment], externalComments: [external], activities: [attachment] });
+    advance(1_001);
+    const empty = { comments: [], externalComments: [], activities: [] };
+    expect(planning.taskDetail(task.id)).toMatchObject(empty);
+    workspace.resolve({ data: { ...emptyPlanningShellState, taskComments: [comment], taskExternalComments: [external], taskActivity: [attachment] },
+      coverage: { taskComments: "partial", taskExternalComments: "partial", taskActivity: "partial" } });
+    await older;
+    expect(planning.taskDetail(task.id)).toMatchObject(empty);
+    const retry = [load("discussion"), load("timeline")];
+    expect(planning.taskDetail(task.id)).toMatchObject(empty);
+    fail("discussion");
+    fail("timeline");
+    await Promise.all(retry);
+    expect(planning.taskDetail(task.id)).toMatchObject({ ...empty, areaReadStatus: { discussion: "unavailable", timeline: "unavailable" } });
+    const refreshed = [load("discussion"), load("timeline")];
+    answer("discussion", { coverage: { discussion: "partial" } });
+    answer("timeline", { coverage: { timeline: "partial" } });
+    await Promise.all(refreshed);
+    expect(planning.taskDetail(task.id)).toMatchObject({ ...empty, areaReadStatus: { discussion: "current", timeline: "current" } });
+  } finally { internal.dispose(); }
+});
+
+test("releasing an active discussion leaves no pending status and keeps authorized rows", async () => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const first = load("discussion");
+    answer("discussion", { discussion: { comments: [comment], externalComments: [] }, coverage: { discussion: "complete" } });
+    await first;
+    const controller = new AbortController();
+    const refreshing = load("discussion", controller.signal);
+    expect(planning.taskComments(task.id).readStatus).toBe("loading");
+    controller.abort();
+    expect(planning.taskComments(task.id)).toMatchObject({ readStatus: "stale", comments: [comment] });
+    answer("discussion", { coverage: { discussion: "complete" } });
+    expect(await refreshing).toMatchObject({ ok: false });
+    expect(planning.taskDetail(task.id)).toMatchObject({ areaReadStatus: { discussion: "stale" }, comments: [comment] });
+  } finally { internal.dispose(); }
+});
+
+test("a confirmed edit releases the previous timeline and lets a new activity read settle independently", async () => {
+  const { planning, internal, load, answer, fail } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const before = load("timeline");
+    const saved = await planning.saveTask(task, { title: "Saved" });
+    expect(saved.ok).toBe(true);
+    expect(planning.taskDetail(task.id).areaReadStatus?.timeline).toBe("stale");
+    answer("timeline", { activity: [attachment] });
+    expect(await before).toMatchObject({ ok: false });
+    expect(planning.taskDetail(task.id)).toMatchObject({ task: { title: "Saved" }, activities: [savedActivity], areaReadStatus: { timeline: "stale" } });
+    const retry = load("timeline");
+    fail("timeline");
+    await retry;
+    expect(planning.taskDetail(task.id).areaReadStatus?.timeline).toBe("unavailable");
+  } finally { internal.dispose(); }
+});
+
+test.each(["target", "discussion", "timeline", "children"] as const)("a late %s read cannot replace a newer complete detail", async area => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const earlier = load(area);
+    const complete = load();
+    const child = { ...task, id: "kept-child", parentTaskId: task.id };
+    answer(undefined, { children: [child], discussion: { comments: [comment], externalComments: [external] }, activity: [attachment],
+      coverage: { children: "complete", discussion: "complete", timeline: "complete" } });
+    await complete;
+    answer(area, { coverage: { [area]: "complete" } });
+    const result = await earlier;
+    if (area === "target") expect(result.ok).toBe(true);
+    expect(planning.taskDetail(task.id)).toMatchObject({ readStatus: "current", childrenReadStatus: "current", children: [child],
+      comments: [comment], externalComments: [external], activities: [attachment], areaReadStatus: { discussion: "current", timeline: "current" } });
+  } finally { internal.dispose(); }
+});
+
+test("a late complete response cannot replace newer discussion, timeline or child coverage", async () => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const complete = load();
+    const child = { ...task, id: "kept-child", parentTaskId: task.id };
+    const reads = [load("discussion"), load("timeline"), load("children"), load("target")];
+    answer("discussion", { discussion: { comments: [comment], externalComments: [external] }, coverage: { discussion: "complete" } });
+    answer("timeline", { activity: [attachment], coverage: { timeline: "complete" } });
+    answer("children", { children: [child], coverage: { children: "complete" } });
+    answer("target");
+    await Promise.all(reads);
+    answer(undefined, { children: [{ ...child, id: "obsolete-child" }],
+      discussion: { comments: [{ ...comment, id: 11 }], externalComments: [] }, activity: [{ ...attachment, id: 12, action: "task.edited" }],
+      coverage: { children: "complete", discussion: "complete", timeline: "complete", relationships: "complete" } }, 60_000, ["discussion"]);
+    expect(await complete).toMatchObject({ ok: true, unavailable: [] });
+    expect(planning.taskDetail(task.id)).toMatchObject({ readStatus: "current", childrenReadStatus: "current", children: [child],
+      comments: [comment], externalComments: [external], activities: [attachment],
+      areaReadStatus: { discussion: "current", timeline: "current", relationships: "current" } });
+    expect(planning.taskDetail("obsolete-child").task).toBeNull();
+  } finally { internal.dispose(); }
+});
+
+test.each([
+  ["discussion", "timeline"], ["timeline", "discussion"], ["target", "discussion"],
+  ["children", "discussion"], ["discussion", "children"], ["timeline", "target"],
+] as const)("equivalent %s and %s reads can finish in reverse order without making the target stale", async (earlier, later) => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const first = load(earlier), second = load(later);
+    const respond = (area: DetailArea) => answer(area, {
+      people: [{ ...actor, orgRole: "Development" }],
+      ...(area === "discussion" ? { discussion: { comments: [comment], externalComments: [] } } : {}),
+      ...(area === "timeline" ? { activity: [attachment] } : {}),
+      ...(area === "children" ? { coverage: { children: "complete" as const } } : {}),
+    });
+    respond(later);
+    await second;
+    respond(earlier);
+    await first;
+    const view = planning.taskDetail(task.id);
+    expect(view.readStatus).toBe("current");
+    if (earlier === "discussion" || later === "discussion") expect(view.comments).toEqual([comment]);
+    if (earlier === "timeline" || later === "timeline") expect(view.activities).toEqual([attachment]);
+    if (earlier === "children" || later === "children") expect(view.childrenCoverage).toBe("complete-empty");
+  } finally { internal.dispose(); }
+});
+
+test("a failed collection inside a valid response cannot extend older discussion or timeline authority", async () => {
+  const { planning, internal, load, answer, advance } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const initial = [load("discussion"), load("timeline")];
+    answer("discussion", { discussion: { comments: [comment], externalComments: [external] } }, 1_000);
+    answer("timeline", { activity: [attachment] }, 1_000);
+    await Promise.all(initial);
+    const degraded = [load("discussion"), load("timeline")];
+    answer("discussion", {}, 60_000, ["discussion"]);
+    answer("timeline", {}, 60_000, ["timeline"]);
+    await Promise.all(degraded);
+    expect(planning.taskDetail(task.id)).toMatchObject({ comments: [comment], externalComments: [external], activities: [attachment],
+      areaReadStatus: { discussion: "unavailable", timeline: "unavailable" } });
+    advance(1_001);
+    expect(planning.taskDetail(task.id)).toMatchObject({ task, comments: [], externalComments: [], activities: [] });
+  } finally { internal.dispose(); }
+});
+
+test("expiring an old activity read preserves newer confirmed edits and comments", async () => {
+  const { planning, internal, load, answer, advance } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const initial = [load("discussion"), load("timeline")];
+    answer("discussion", { discussion: { comments: [comment], externalComments: [] } }, 1_000);
+    answer("timeline", { activity: [attachment, { ...savedActivity, id: 19 }] }, 1_000);
+    await Promise.all(initial);
+    expect((await planning.createTaskComment(task, "New comment").completion).ok).toBe(true);
+    expect((await planning.saveTask(task, { title: "Saved" })).ok).toBe(true);
+    advance(1_001);
+    expect(planning.taskDetail(task.id)).toMatchObject({ task: { title: "Saved" }, comments: [{ id: 24 }], activities: [savedActivity] });
+  } finally { internal.dispose(); }
+});
+
+test.each(["discussion", "timeline", "children"] as const)("a late complete read leaves the current target and newer %s alone", async area => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const complete = load(), scoped = load(area);
+    answer(area, { coverage: { [area]: "complete" } });
+    await scoped;
+    answer(undefined, { sourceRevision: undefined, readActor: undefined, authorityDeadline: undefined,
+      coverage: { children: "complete", discussion: "complete", timeline: "complete" } });
+    await complete;
+    expect(planning.taskDetail(task.id)).toMatchObject({ readStatus: "current", childrenCoverage: "complete-empty",
+      areaReadStatus: { discussion: "current", timeline: "current", relationships: "current" } });
+  } finally { internal.dispose(); }
+});
+
+test.each([true, false])("independent activity sources retain only identical current target context (identical = %s)", async identical => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const earlier = load("discussion"), later = load("timeline");
+    answer("timeline", { activity: [attachment], sourceRevision: "timeline-source" });
+    await later;
+    answer("discussion", { discussion: { comments: [comment], externalComments: [] }, sourceRevision: "discussion-source",
+      item: identical ? task : { ...task, description: "Different private notes at the same task revision" } });
+    await earlier;
+    expect(planning.taskDetail(task.id)).toMatchObject({ task, comments: [comment], activities: [attachment],
+      readStatus: identical ? "current" : "stale" });
+    expect(planning.taskDetail(task.id).task?.description).toBeUndefined();
+  } finally { internal.dispose(); }
+});
+
+test.each(["target", "children", "discussion", "timeline"] as const)("aborting %s after a complete response keeps that accepted state", async area => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const complete = load(), controller = new AbortController();
+    const scoped = load(area, controller.signal);
+    answer(undefined, { coverage: { children: "complete", discussion: "complete", timeline: "complete" } });
+    await complete;
+    controller.abort();
+    answer(area);
+    expect(await scoped).toMatchObject({ ok: false });
+    expect(planning.taskDetail(task.id)).toMatchObject({ readStatus: "current", childrenCoverage: "complete-empty",
+      areaReadStatus: { discussion: "current", timeline: "current" } });
+    expect(planning.taskComments(task.id).readStatus).toBe("current");
+  } finally { internal.dispose(); }
+});
+
+test("a current denial closes pending siblings and a later target cannot republish the old discussion", async () => {
+  const { planning, internal, load, answer, fail } = delayedDetail();
+  try {
+    const discussion = load("discussion");
+    answer("discussion", { discussion: { comments: [comment], externalComments: [external] } });
+    await discussion;
+    const pending = load("timeline"), denied = load("children");
+    fail("children", 403);
+    await denied;
+    answer("timeline", { activity: [attachment] });
+    expect(await pending).toMatchObject({ ok: false });
+    expect(planning.taskDetail(task.id)).toMatchObject({ task: null, readStatus: "forbidden", areaReadStatus: { timeline: "forbidden" } });
+    const reopened = load("target");
+    answer("target");
+    await reopened;
+    expect(planning.taskDetail(task.id)).toMatchObject({ task, comments: [], externalComments: [], activities: [] });
+  } finally { internal.dispose(); }
+});
+
+test.each([false, true])("an older complete response cannot revive an expired target (children pending = %s)", async pendingChildren => {
+  const { planning, internal, load, answer, advance } = delayedDetail();
+  try {
+    const complete = load(), controller = new AbortController();
+    const children = pendingChildren ? load("children", controller.signal) : undefined;
+    const scoped = load("target");
+    answer("target", {}, 1_000);
+    await scoped;
+    advance(1_001);
+    expect(planning.taskDetail(task.id).task).toBeNull();
+    answer(undefined);
+    expect((await complete).ok).toBe(false);
+    if (children) {
+      controller.abort();
+      answer("children");
+      await children;
+    }
+    expect(planning.taskDetail(task.id)).toMatchObject({ task: null, readStatus: "stale", childrenReadStatus: "stale",
+      areaReadStatus: { relationships: "stale" } });
+  } finally { internal.dispose(); }
+});
+
+test.each(["partial", "complete"] as const)("a newer %s collection preserves exactly the rows it renewed when older authority expires", async coverage => {
+  const { planning, internal, load, answer, advance } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const initial = [load("discussion"), load("timeline")];
+    const older = { ...savedActivity, id: 32 };
+    answer("discussion", { discussion: { comments: [comment], externalComments: [external] } }, 1_000);
+    answer("timeline", { activity: [attachment, savedActivity, older] }, 1_000);
+    await Promise.all(initial);
+    const fresh = { ...comment, id: 31 };
+    const fields = { discussion: { comments: [fresh], externalComments: [] }, activity: [savedActivity], coverage: { timeline: coverage, discussion: coverage } };
+    if (coverage === "complete") {
+      const refreshed = load();
+      answer(undefined, fields);
+      await refreshed;
+    } else {
+      const refreshed = [load("discussion"), load("timeline")];
+      answer("discussion", { discussion: fields.discussion, coverage: { discussion: coverage } });
+      answer("timeline", { activity: fields.activity, coverage: { timeline: coverage } });
+      await Promise.all(refreshed);
+      expect(planning.taskDetail(task.id).comments).toContainEqual(comment);
+    }
+    advance(1_001);
+    expect(planning.taskDetail(task.id)).toMatchObject({ task, comments: [fresh], externalComments: [], activities: [savedActivity],
+      areaReadStatus: { discussion: "current", timeline: "current" } });
+  } finally { internal.dispose(); }
+});
+
+test.each(["target", "children"] as const)("a concurrent %s and activity read can retain an identical authorized target across independent sources", async area => {
+  const { planning, internal, load, answer } = delayedDetail();
+  try {
+    const opened = load("target");
+    answer("target");
+    await opened;
+    const first = load(area), second = load("timeline");
+    answer("timeline", { activity: [attachment], sourceRevision: "timeline-source" });
+    await second;
+    answer(area, area === "children" ? { item: { ...task, detailAvailability: "summary" },
+      taskOmittedFields: ["description", "assignee", "owner", "createdBy"], coverage: { children: "complete" } } : {});
+    await first;
+    expect(planning.taskDetail(task.id)).toMatchObject({ task, readStatus: "current", activities: [attachment],
+      childrenCoverage: area === "children" ? "complete-empty" : "not-loaded" });
+  } finally { internal.dispose(); }
+});
+
+test("a second consumer subscribing during the loading publication joins the active request", async () => {
+  const { planning, internal, load, answer, requestCount } = delayedDetail();
+  try {
+    let second: ReturnType<typeof load> | undefined;
+    const unsubscribe = planning.subscribe(() => {
+      if (planning.taskDetail(task.id).areaReadStatus?.discussion !== "loading") return;
+      unsubscribe();
+      second = load("discussion");
+    });
+    const first = load("discussion");
+    expect(requestCount()).toBe(1);
+    answer("discussion", { discussion: { comments: [comment], externalComments: [] } });
+    expect(await Promise.all([first, second])).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(planning.taskComments(task.id).comments).toEqual([comment]);
+  } finally { internal.dispose(); }
 });

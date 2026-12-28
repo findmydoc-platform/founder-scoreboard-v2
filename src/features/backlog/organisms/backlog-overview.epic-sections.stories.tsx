@@ -15,7 +15,8 @@ let rejectHeldInitiatives=()=>{};
 let rejectHeldChildren=()=>{};
 let completeObsoleteChildren=()=>{};
 let pendingChildrenAborted=()=>false;
-function EpicSectionsFixture(){
+let finishEpicPage: (() => void) | undefined;
+function EpicSectionsFixture({ failPrimary = false, holdFirstPage = false }: { failPrimary?: boolean; holdFirstPage?: boolean }){
  const [counts,setCounts]=useState({level:0,orphanInitiatives:0,orphanDeliverables:0,legacy:0,children:0});
  const [bundle]=useState(()=>{
   const userId="epic-section-reader",deadline=Date.now()+300_000,profile={id:"epic-section-founder",name:"Synthetic founder",platformRole:"founder" as const,orgRole:"Founder",githubLogin:""};
@@ -26,7 +27,8 @@ function EpicSectionsFixture(){
   const empty:BacklogModel={revision:"epic-section-source",items:[],people:[],coverage:{items:"partial",people:"partial",strategies:"partial",raci:"partial",links:"partial"}};
   const receipt=(scopeRevision:string)=>({scopeRevision,sourceRevision:"epic-section-source",observedAt:"2026-11-01T12:00:00Z",validUntil:new Date(deadline).toISOString()});
   const response=(model:BacklogModel)=>({response:new Response(null),body:{model,readAuthority:{userId,deadline},readActor:{profileId:profile.id,platformRole:profile.platformRole}}});
-  let initiativeAttempts=0,childAttempts=0;
+  let initiativeAttempts=0,childAttempts=0,primaryAttempts=0;
+  let pageHeld = false;
   const client:BrowserApiClient={async requestJson<T>(input:Parameters<BrowserApiClient["requestJson"]>[0],options?:Parameters<BrowserApiClient["requestJson"]>[1]){
    const url=new URL(String(input),"http://localhost:3000"),raw=url.searchParams.get("scope");
    if(url.pathname==="/api/tasks/level-1/detail-data"||url.pathname==="/api/tasks/level-2/detail-data"){
@@ -49,7 +51,12 @@ function EpicSectionsFixture(){
    }
    if(query.view!=="backlog"||query.filters.level!=="epic")throw new Error("Unexpected Epic section scope");
    const selectionQuery=query as BacklogSelectionQuery,section=selectionQuery.section||"level";setCounts(value=>({...value,[section]:value[section]+1}));
-   if(section==="orphanInitiatives"&&++initiativeAttempts===1)return new Promise<BrowserApiJsonResult<T>>(resolve=>{rejectHeldInitiatives=()=>resolve({response:new Response(null,{status:503}),body:{error:"Synthetic independent section failure"} as T});});
+   if(failPrimary&&section==="level"&&++primaryAttempts===1)return {response:new Response(null,{status:503}),body:{error:"Epic selection unavailable"} as T};
+   if (holdFirstPage && section === "level" && selectionQuery.continuation && !pageHeld) {
+     pageHeld = true;
+     await new Promise<void>(resolve => { finishEpicPage = resolve; });
+   }
+   if(!failPrimary&&section==="orphanInitiatives"&&++initiativeAttempts===1)return new Promise<BrowserApiJsonResult<T>>(resolve=>{rejectHeldInitiatives=()=>resolve({response:new Response(null,{status:503}),body:{error:"Synthetic independent section failure"} as T});});
    const all=section==="level"&&selectionQuery.filters.query==="keine epics"?[]:rows[section],offset=selectionQuery.continuation?20:0,chosen=all.slice(offset,offset+selectionQuery.limit);
    return response({...empty,items:chosen.map(compact),taskOmittedFields:omitted,selection:{...receipt(`section-${section}-${selectionQuery.filters.query}`),query:selectionQuery,itemIds:chosen.map(row=>row.id),contextIds:[],rankById:Object.fromEntries(chosen.map(row=>[row.id,row.order])),total:all.length,coverage:offset+chosen.length===all.length?"complete":"partial",continuation:offset+chosen.length===all.length?null:`next-${section}`}}) as BrowserApiJsonResult<T>;
   },requestForm:async()=>{throw new Error("Unexpected form");},requestBlob:async()=>{throw new Error("Unexpected blob");}};
@@ -62,6 +69,45 @@ function EpicSectionsFixture(){
 }
 const meta={title:"Planning/Backlog/IndependentEpicSections",component:EpicSectionsFixture,parameters:{nextjs:{appDirectory:true,navigation:{pathname:"/backlog",query:{"backlog.level":"epic","backlog.query":"Epic search"}}}}} satisfies Meta<typeof EpicSectionsFixture>;
 export default meta;type Story=StoryObj<typeof meta>;
+export const InterruptedPageDoesNotBlockReturningToTheSameSearch: Story = {
+  args: { holdFirstPage: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const more = () => canvas.findByRole("button", { name: "Weitere Epics laden" });
+    const search = await canvas.findByRole("searchbox", { name: "Backlog durchsuchen" });
+    await userEvent.click(await more());
+    await waitFor(() => expect(finishEpicPage).toBeDefined());
+    await expect(await more()).toBeDisabled();
+    fireEvent.change(search, { target: { value: "Keine Epics" } });
+    await waitFor(() => expect(canvas.queryByRole("link", { name: "Epic 1" })).not.toBeInTheDocument());
+    fireEvent.change(search, { target: { value: "Epic search" } });
+    await canvas.findByRole("link", { name: "Epic 1" });
+    finishEpicPage!();
+    finishEpicPage = undefined;
+    await expect(await more()).toBeEnabled();
+    await userEvent.click(await more());
+    await expect(await canvas.findByRole("link", { name: "Epic 21" })).toBeVisible();
+  },
+};
+
+export const RetryOnlyTheFailedEpicSelection: Story = {
+  args: { failPrimary: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const retry = await canvas.findByRole("button", { name: "Backlog erneut laden" });
+    const initiative = await canvas.findByRole("link", { name: "Initiative ohne Epic 1" });
+    await userEvent.click(canvas.getByRole("button", { name: "Weitere Deliverables laden" }));
+    const last = await canvas.findByRole("link", { name: "Deliverable ohne Initiative 21" });
+    await userEvent.click(retry);
+    await expect(await canvas.findByRole("link", { name: "Epic 1" })).toBeVisible();
+    await expect(canvas.getByLabelText("Abfragen level")).toHaveTextContent("2");
+    await expect(canvas.getByLabelText("Abfragen orphanInitiatives")).toHaveTextContent("1");
+    await expect(canvas.getByLabelText("Abfragen orphanDeliverables")).toHaveTextContent("2");
+    await expect(initiative).toBeVisible();
+    await expect(last).toBeVisible();
+  },
+};
+
 export const IndependentEpicSectionsKeepRollupsAndRetryWhileFilteringOnlyThePrimary:Story={
  play:async({canvasElement})=>{
   const canvas=within(canvasElement);

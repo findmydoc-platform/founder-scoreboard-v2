@@ -742,6 +742,7 @@ export function NewTaskDialog({
               {submitError}
             </div>
           ) : null}
+          <fieldset disabled={creation?.phase === "saving"} className="min-w-0">
           {creation?.submitted === null ? null : draft.taskType === "sub_issue"
             ? (
                 <SubIssueForm
@@ -775,6 +776,7 @@ export function NewTaskDialog({
                   titleValidationId={titleValidationId}
                 />
               )}
+          </fieldset>
         </div>
 
         <footer className="flex flex-col gap-3 border-t border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">

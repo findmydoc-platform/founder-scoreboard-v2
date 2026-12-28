@@ -169,7 +169,7 @@ export function FmdQuickLinkDialog({
   }, [draft.url, loadMetadata]);
 
   async function handlePreviewFile(file: File | null | undefined) {
-    if (!file || imagePending || uploadBlocked) return;
+    if (!file || pending || imagePending || uploadBlocked) return;
     setImagePending(true);
     setDialogNotice(null);
     try {
@@ -225,6 +225,7 @@ export function FmdQuickLinkDialog({
           <UiField>
             Name
             <UiTextInput
+              readOnly={pending}
               value={draft.name}
               onChange={(event) => patchDraft({ name: event.target.value })}
               inputSize="lg"
@@ -237,6 +238,7 @@ export function FmdQuickLinkDialog({
           <UiField as="div">
             Kategorie
             <CustomSelect
+              disabled={pending}
               aria-label="Kategorie"
               value={draft.category}
               onChange={(value) => patchDraft({ category: value as FmdTool["category"] })}
@@ -247,6 +249,7 @@ export function FmdQuickLinkDialog({
           <UiField>
             Owner
             <UiTextInput
+              readOnly={pending}
               value={draft.owner}
               onChange={(event) => patchDraft({ owner: event.target.value })}
               inputSize="lg"
@@ -258,6 +261,7 @@ export function FmdQuickLinkDialog({
             Link
             <div className="relative">
               <UiTextInput
+                readOnly={pending}
                 value={draft.url}
                 onChange={(event) => {
                   const url = event.target.value;
@@ -413,6 +417,7 @@ export function FmdQuickLinkDialog({
           <UiField className="lg:col-span-2">
             Beschreibung
             <UiTextArea
+              readOnly={pending}
               value={draft.description}
               onChange={(event) => patchDraft({ description: event.target.value })}
               minHeight="md"

@@ -32,7 +32,7 @@ import type { AuthenticatedProfile, PlanningHeaderData, PlanningShellState, Task
 import type { PlanningState, PlanningTaskSaveStatus, PlanningReadStatus, PlanningWorkspaceView, PlanningTaskSaveView } from "../planning-state";
 import type { AppWorkspace } from "../workspace-routes";
 import type { TaskUpdateResult } from "@/features/tasks/hooks/task-mutation-command-types";
-import type { TaskDetailModel, TaskDetailUnavailableArea } from "@/features/tasks/model/task-detail-read-model";
+import type { TaskDetailCertificateArea, TaskDetailModel, TaskDetailUnavailableArea } from "@/features/tasks/model/task-detail-read-model";
 import { applyTaskDetailModel } from "@/features/tasks/model/task-detail-planning-shell-projection";
 import { emptyPlanningShellState } from "../planning-shell-state";
 import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
@@ -236,7 +236,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     const delay = Math.max(0, invalidatedAt + 500 - (adapter.now?.() ?? Date.now()));
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      if (!planningConsumers.size || !isActive() || workspaceStatuses.get("planning") === "forbidden") return;
+      if (!planningConsumers.size || !isActive() || workspaceStatuses.get("planning") === "forbidden" || queuedQuery) return;
       const pending = workspaceReads.get("planning")?.result || boardRead?.result || (columnReads.size ? Promise.all([...columnReads.values()].map(read => read.result)) : undefined);
       if (pending) {
         void pending.finally(() => {
@@ -248,6 +248,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     }, delay);
   }
   function invalidatePlanningSource(invalidateChildren = true) {
+    releaseSourceObservation();
     candidateReads.invalidate();
     selectedBacklog = undefined; selectedBacklogRead?.controller.abort(); clearOrphanBacklog(); clearBacklogSupport();
     if (backlogSelectionQuery) {
@@ -284,6 +285,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   }
   function confirmTaskRevision(id: string, accepted: number, newParentId?: string | null) {
     taskConfirmedAt.set(id, accepted);
+    const timeline = id + ":timeline";
+    if (detailAreaStatuses.has(timeline)) detailAreaStatuses.set(timeline, "stale");
+    releaseDetailDemand(timeline, accepted);
     const previousParentId = confirmed.tasks.find(task => task.id === id)?.parentTaskId;
     for (const [parentId, list] of childLists) {
       if (list.readStatus === "current" && (parentId === id || parentId === previousParentId || parentId === newParentId || list.ids.has(id))) childLists.set(parentId, { ...list, readStatus: "stale" });
@@ -293,10 +297,12 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     invalidatePlanningSource(false);
   }
   function detachPlanningMetadata() {
+    releaseSourceObservation();
     releaseHeldReads();
     planningSourceEpoch++;
     freshness = "stale";
     boardResult = undefined;
+    clearReplacingColumns();
 
 
     boardQueryKey = undefined;
@@ -313,6 +319,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     for (const column of Object.keys(columnReadStatus) as TaskStatus[]) delete columnReadStatus[column];
   }
   function denyPlanningScope() {
+    discardQueuedQuery();
     candidateReads.deny();
     detachPlanningMetadata();
     for (const id of new Set([...confirmed.tasks.map(task => task.id), ...detailReads.keys()])) {
@@ -331,8 +338,14 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   const workspaceReads = new Map<AppWorkspace, { result: Promise<boolean>; generation: number; started: number; sourceEpoch: number; sessionRevision?: string }>();
   const readTransports = new Map<number, { workspace: AppWorkspace; controller: AbortController }>();
   function cancelPlanningReads() {
-    for (const read of readTransports.values()) if (read.workspace === "planning") read.controller.abort();
+    for (const [id, read] of readTransports) if (read.workspace === "planning") {
+      read.controller.abort();
+      readTransports.delete(id);
+    }
     for (const read of summaryReads.values()) read.controller.abort();
+    workspaceReads.delete("planning"); boardRead = undefined;
+    columnReads.clear(); columnRequests.clear();
+    summaryReads.clear(); summarySequences.clear();
   }
   const hydrationRequests = new Map<AppWorkspace, ReturnType<typeof beginWorkspaceRead>>();
   type SupportEntry = { value: BacklogControls; generation: number; session: string | undefined; epoch: number; actorId: string; actorRole: string; deadline: number };
@@ -375,6 +388,53 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   let backlogCoverage: import("@/features/backlog/model/backlog-read-model").BacklogReadCoverage = {};
   let freshness: "current" | "stale" = "current";
   let boardResult = initialWorkspaceRead?.board;
+  // Keep the previous display separate from accepted membership and continuation coverage.
+  const replacingColumns = new Map<TaskStatus, { cardIds: string[]; deadline: number; result: PlanningBoardResult; timer?: ReturnType<typeof setTimeout> }>();
+  function clearReplacingColumns(column?: TaskStatus) {
+    for (const [status, previous] of replacingColumns) if (!column || column === status) {
+      clearTimeout(previous.timer);
+      replacingColumns.delete(status);
+    }
+  }
+  function retainPendingColumns(next: PlanningBoardResult | undefined) {
+    if (!boardResult || !next?.delivery || next.queryKey !== boardResult.queryKey) { clearReplacingColumns(); return; }
+    const deadline = Math.min(planningAuthority?.deadline ?? Infinity, boardResult.validUntil ? Date.parse(boardResult.validUntil) : Infinity);
+    const remaining = deadline - (adapter.now?.() ?? Date.now());
+    const statuses = new Map(confirmed.tasks.map(task => [task.id, normalizeStatus(task.status)]));
+    for (const column of allowedPlanningItemStatuses(next.query.level)) {
+      if (!next.delivery.columns.includes(column)) { clearReplacingColumns(column); continue; }
+      const cardIds = boardResult.cardIds.filter(id => statuses.get(id) === column);
+      if (!cardIds.length) continue;
+      clearReplacingColumns(column);
+      if (!(remaining > 0)) continue;
+      const timer = remaining <= 2_147_483_647 ? setTimeout(() => {
+        replacingColumns.delete(column);
+        publish();
+      }, remaining) : undefined;
+      replacingColumns.set(column, { cardIds, deadline, result: boardResult, timer });
+    }
+  }
+  function visibleBoard(tasks: readonly Task[]) {
+    if (!active || !boardResult) return { tasks, result: undefined, freshness };
+    const byId = new Map(tasks.map(task => [task.id, task]));
+    const cards = boardResult.cardIds.flatMap(id => byId.get(id) ? [byId.get(id)!] : []);
+    const selected = replacingColumns.size ? new Set(boardResult.cardIds) : undefined;
+    let result = boardResult;
+    for (const [column, previous] of replacingColumns) {
+      if (!(previous.deadline > (adapter.now?.() ?? Date.now()))) continue;
+      for (const id of previous.cardIds) {
+        const card = byId.get(id);
+        if (!card || normalizeStatus(card.status) !== column || selected?.has(id)) continue;
+        if (result === boardResult) result = { ...boardResult, childProgressById: { ...boardResult.childProgressById },
+          attentionById: { ...boardResult.attentionById }, viewerOpenSubIssueIdsByDeliverableId: { ...boardResult.viewerOpenSubIssueIdsByDeliverableId } };
+        cards.push(card);
+        result.childProgressById[id] ??= previous.result.childProgressById[id] ?? null;
+        result.attentionById![id] ??= previous.result.attentionById?.[id] ?? null;
+        result.viewerOpenSubIssueIdsByDeliverableId[id] ??= previous.result.viewerOpenSubIssueIdsByDeliverableId[id] || [];
+      }
+    }
+    return { tasks: [...cards, ...tasks.filter(task => lifecycle.isTemporary(task.id))], result, freshness: result === boardResult ? freshness : "stale" as const };
+  }
   let boardQuery = initialWorkspaceRead?.query || boardResult?.query;
   let displayedQuery = boardQuery;
   let boardQueryKey = boardQuery ? planningBoardQueryKey(boardQuery) : undefined;
@@ -393,6 +453,12 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   let sourceStatus: import("../planning-state").PlanningSourceStatus = "current";
   let sourceObservation: Promise<import("../planning-state").PlanningSourceObservation> | undefined;
   let sourceTransport: AbortController | undefined;
+  function releaseSourceObservation() {
+    sourceTransport?.abort();
+    sourceTransport = undefined;
+    sourceObservation = undefined;
+    if (sourceStatus === "checking") sourceStatus = "unverified";
+  }
   const planningQueries = new Map<string, {
     query: NonNullable<typeof boardQuery>;
     revision: string;
@@ -404,8 +470,16 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     sourceEpoch: number;
     readAuthority?: import("../planning-server-header-read").PlanningReadAuthority;
   }>();
-  let queuedQuery: { query: PlanningBoardQuery; result: Promise<boolean>; resolve: (accepted: boolean) => void; timer: ReturnType<typeof setTimeout> } | undefined;
+  let queuedQuery: { query: PlanningBoardQuery; result: Promise<boolean>; resolve: (accepted: boolean) => void; due: number; timer?: ReturnType<typeof setTimeout> } | undefined;
   let failedQueryDemand: { query: string; generation: number; sourceEpoch: number } | undefined;
+  function resumeQueuedQuery() {
+    const queued = queuedQuery;
+    if (!queued || queued.timer !== undefined) return;
+    queued.timer = setTimeout(() => {
+      queuedQuery = undefined;
+      void planning.ensureBoardQuery(queued.query).then(queued.resolve);
+    }, Math.max(0, queued.due - (adapter.now?.() ?? Date.now())));
+  }
   function discardQueuedQuery() {
     if (!queuedQuery) return;
     clearTimeout(queuedQuery.timer);
@@ -457,7 +531,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
 
   const detailStatuses = new Map<string, PlanningReadStatus>(initialData.tasks.filter(task=>task.detailAvailability === "stale").map(task=>[task.id,"stale"]));
   const childLists = new Map<string, { ids: Set<string>; started: number; readStatus: PlanningReadStatus; coverage?: "complete" | "partial"; progress?: ReturnType<typeof taskChildProgress> }>();
-  const scopedDetailIds = new Set<string>();
+  // Keep the ordering barrier even after the corresponding read authority expires.
+  const scopedDetailReads = new Map<string, Partial<Record<TaskDetailCertificateArea, number>>>();
   type DetailReadBinding = {
     generation: number; sourceEpoch: number; sessionRevision: string | undefined; userId: string;
     actor: TaskDetailModel["readActor"];
@@ -467,8 +542,24 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     ids: string[]; contextIds: string[]; omittedFields: readonly (keyof Task)[]; started: number;
     deadline: number; validUntil: string | null; sourceRevision: string;
     childEvidence?: TaskDetailModel["childEvidence"];
+    activityIds?: Set<number>;
   };
   const detailReceipts = new Map<string, DetailReceipt>();
+  const retainedDetailRows = new Set<DetailReceipt>();
+  function replaceDetailRows(taskId: string, area: "timeline" | "discussion", model: TaskDetailModel) {
+    const key = taskId + ":" + area;
+    const previous = detailReceipts.get(key);
+    if (previous) {
+      detailReceipts.delete(key);
+      retainedDetailRows.add(previous);
+    }
+    // A partial page only renews returned rows. Older rows keep their own deadline.
+    for (const read of retainedDetailRows) {
+      if (read.taskId !== taskId || read.area !== area) continue;
+      if (model.coverage?.[area] === "complete") retainedDetailRows.delete(read);
+      else if (area === "timeline") for (const row of model.activity) read.activityIds?.delete(row.id);
+    }
+  }
   function rememberDetailReceipt(taskId: string, area: import("@/features/tasks/model/task-detail-read-model").TaskDetailReadArea, model: TaskDetailModel, authority: import("../planning-server-header-read").PlanningReadAuthority, started = 0,
     binding: DetailReadBinding = { generation: sessionGeneration, sourceEpoch: planningSourceEpoch, sessionRevision, userId: authority.userId, actor: model.readActor }) {
     const children = new Set(model.children.map(row => row.id));
@@ -479,6 +570,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       taskId, area, started, contextIds, omittedFields: [...model.taskOmittedFields || []],
       ids: isEvidence ? [] : [model.item.id, ...model.ancestors.map(row => row.id), ...(area === "children" ? model.children.map(row => row.id) : [])],
       childEvidence: isEvidence ? model.childEvidence : undefined,
+      activityIds: area === "timeline" ? new Set([...confirmed.taskActivity, ...model.activity].filter(row => row.taskId === taskId).map(row => row.id)) : undefined,
       deadline: Math.min(authority.deadline, model.authorityDeadline!), validUntil: model.validUntil!, sourceRevision: model.sourceRevision! });
   }
   const detailAreaStatuses = new Map<string, PlanningReadStatus>();
@@ -493,7 +585,14 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       : { status: "stale" };
   }
   const detailReads = new Map<string, ReturnType<PlanningState["loadTaskDetail"]>>();
-  const detailDemands = new Map<string, { controller: AbortController; consumers: Set<symbol>; settled: boolean; previous: PlanningReadStatus }>();
+  const detailDemands = new Map<string, { controller: AbortController; consumers: Set<symbol>; settled: boolean; previous: PlanningReadStatus; started: number }>();
+  function releaseDetailDemand(key: string, before: number) {
+    const demand = detailDemands.get(key);
+    if (!demand || demand.started >= before) return;
+    detailDemands.delete(key);
+    detailReads.delete(key);
+    demand.controller.abort();
+  }
   function retainDetailRead(key: string, taskId: string, area: import("@/features/tasks/model/task-detail-read-model").TaskDetailReadArea, promise: ReturnType<PlanningState["loadTaskDetail"]>, signal?: AbortSignal) {
     const demand = detailDemands.get(key);
     if (!demand) return promise;
@@ -510,12 +609,17 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         detailDemands.delete(key);
         detailReads.delete(key);
         if (isActive()) {
-          const next = demand.previous === "current" ? "stale" : demand.previous;
-          if (area === "target") detailStatuses.set(taskId, next);
-          else if (area === "children") {
+          const abandonedLoad = demand.previous === "loading" && !detailReads.has(taskId);
+          const next = demand.previous === "current" || abandonedLoad ? "stale" : demand.previous;
+          if (area === "target") {
+            if (detailStatuses.get(taskId) === "loading") detailStatuses.set(taskId, next);
+          } else if (area === "children") {
             const list = childLists.get(taskId);
-            if (list) childLists.set(taskId, { ...list, readStatus: next });
-          } else detailAreaStatuses.set(key, next);
+            if (list?.readStatus === "loading") childLists.set(taskId, { ...list, readStatus: next });
+          } else if (detailAreaStatuses.get(key) === "loading") {
+            detailAreaStatuses.set(key, next);
+            if (area === "discussion") commentCreations.cancelRead(taskId, next);
+          }
           publish();
         }
       }
@@ -533,27 +637,37 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   const listeners = new Set<() => void>();
   let deferNotifications = false;
   const commentDrafts = new Map<string, { text: string }>();
+  function expireDetailRows(read: DetailReceipt) {
+    if (read.area === "discussion") {
+      commentCreations.expireRead(read.taskId, read.started);
+      githubImports.expireRead(read.taskId, read.started);
+      confirmed = githubImports.projectConfirmed(commentCreations.projectConfirmed({ ...confirmed, taskComments: confirmed.taskComments.filter(row => row.taskId !== read.taskId) }));
+      visible = { ...visible, taskComments: confirmed.taskComments, taskExternalComments: confirmed.taskExternalComments };
+    }
+    if (read.area === "timeline") {
+      attachmentUploads.expireRead(read.taskId, read.started);
+      confirmed = attachmentUploads.projectConfirmed({ ...confirmed, taskActivity: confirmed.taskActivity.filter(row => row.taskId !== read.taskId || !read.activityIds?.has(row.id)) });
+      visible = { ...visible, taskActivity: confirmed.taskActivity };
+    }
+  }
   function isActive() {
     if (active && sessionExpiresAt !== undefined && sessionExpiresAt * 1000 <= (adapter.now?.() ?? Date.now())) suspendProtected();
     if (active) {
       const now = adapter.now?.() ?? Date.now();
-      const expired = [...detailReceipts].filter(([,read]) => read.deadline <= now || read.validUntil && Date.parse(read.validUntil) <= now);
+      const expiredRead = (read: DetailReceipt) => read.deadline <= now || (read.validUntil !== null && Date.parse(read.validUntil) <= now);
+      for (const read of retainedDetailRows) if (expiredRead(read)) {
+        retainedDetailRows.delete(read);
+        expireDetailRows(read);
+      }
+      const expired = [...detailReceipts].filter(([,read]) => expiredRead(read));
       for (const [key] of expired) detailReceipts.delete(key);
       for (const [,read] of expired) {
         if (read.area === "children") {
           const list = childLists.get(read.taskId);
           if (list) childLists.set(read.taskId, { ...list, readStatus: "stale" });
         }
-        if (read.area === "discussion") {
-          confirmed = { ...confirmed, taskComments: confirmed.taskComments.filter(row => row.taskId !== read.taskId), taskExternalComments: confirmed.taskExternalComments.filter(row => row.taskId !== read.taskId) };
-          visible = { ...visible, taskComments: visible.taskComments.filter(row => row.taskId !== read.taskId), taskExternalComments: visible.taskExternalComments.filter(row => row.taskId !== read.taskId) };
-          detailAreaStatuses.set(read.taskId+":discussion", "stale");
-        }
-        if (read.area === "timeline") {
-          confirmed = { ...confirmed, taskActivity: confirmed.taskActivity.filter(row => row.taskId !== read.taskId) };
-          visible = { ...visible, taskActivity: visible.taskActivity.filter(row => row.taskId !== read.taskId) };
-          detailAreaStatuses.set(read.taskId+":timeline", "stale");
-        }
+        expireDetailRows(read);
+        if (read.area === "discussion" || read.area === "timeline") detailAreaStatuses.set(read.taskId + ":" + read.area, "stale");
         for (const id of read.ids) if (![...detailReceipts.values()].some(other => other.ids.includes(id))) deniedTaskReads.add(id);
         if (deniedTaskReads.has(read.taskId)) detailStatuses.set(read.taskId, "stale");
       }
@@ -704,15 +818,14 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   function taskEffectsPending(id: string) { return githubSync.blocksTask(id) || initiativeApprovals.blocksTask(id) || blockerReports.blocksTask(id) || githubImports.blocksTask(id) || attachmentUploads.blocksTask(id) || relationshipChanges.blocksTask(id); }
   function protectedPublication(data: PlanningShellState): PlanningShellState {
     const permitted = (id: string) => !deniedTaskReads.has(id);
-    const permittedArea = (id: string, area: "discussion" | "timeline") => permitted(id) && !(scopedDetailIds.has(id) && detailAreaStatuses.get(id+":"+area) === "stale" && !detailReceipts.has(id+":"+area));
     return { ...data,
       profiles: data.profiles.filter(profile => canPresentProfile(profile.id)),
       tasks: data.tasks.filter(task => permitted(task.id)),
-      taskComments: data.taskComments.filter(row => permittedArea(row.taskId, "discussion")),
-      taskExternalComments: data.taskExternalComments.filter(row => permittedArea(row.taskId, "discussion")),
+      taskComments: data.taskComments.filter(row => permitted(row.taskId)),
+      taskExternalComments: data.taskExternalComments.filter(row => permitted(row.taskId)),
       taskBlockers: data.taskBlockers.filter(row => permitted(row.taskId)),
       taskRelations: data.taskRelations.filter(row => permitted(row.taskId) && permitted(row.relatedTaskId)),
-      taskActivity: data.taskActivity.filter(row => permittedArea(row.taskId, "timeline")),
+      taskActivity: data.taskActivity.filter(row => permitted(row.taskId)),
     };
   }
   function matchesWorkspacePlacement(workspace: AppWorkspace, task: Task) {
@@ -731,13 +844,14 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         for (const members of displayedBacklogMembers.values()) members.delete(task.id);
       }
     }
-    if (boardResult && boardQuery && workspaceStatuses.get("planning") === "stale") {
+    if (boardResult && workspaceStatuses.get("planning") === "stale") {
+      const { query } = boardResult;
       const byId = new Map(confirmed.tasks.map(task => [task.id, task]));
       const cards = boardResult.cardIds.flatMap(id => {
         const task = byId.get(id);
-        if (!task || deniedTaskReads.has(id) || task.taskType !== boardQuery!.level || !matchesWorkspacePlacement("planning", task)) return [];
-        if (boardQuery!.parentId !== "all" && task.parentTaskId !== boardQuery!.parentId) return [];
-        if (boardQuery!.filters.status !== "Alle" && normalizeStatus(task.status) !== boardQuery!.filters.status) return [];
+        if (!task || deniedTaskReads.has(id) || task.taskType !== query.level || !matchesWorkspacePlacement("planning", task)) return [];
+        if (query.parentId !== "all" && task.parentTaskId !== query.parentId) return [];
+        if (query.filters.status !== "Alle" && normalizeStatus(task.status) !== query.filters.status) return [];
         return [task];
       });
       boardResult = { ...boardResult, cardIds: cards.map(task => task.id), columns: Object.fromEntries(Object.entries(boardResult.columns).map(([status, column]) => [status, { ...column, loaded: cards.filter(task => normalizeStatus(task.status) === status).length }])) as PlanningBoardResult["columns"] };
@@ -762,6 +876,10 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     }
     if (deferNotifications) queueMicrotask(() => listeners.forEach(listener => listener()));
     else listeners.forEach(listener => listener());
+  }
+  function finishTaskSave(operation: symbol, taskId: string, outcome: "saved" | "rejected") {
+    pending.delete(operation);
+    status.set(taskId, [...pending.values()].some(item => item.taskId === taskId) ? "saving" : outcome);
   }
   function saveTaskWithContext(task: Task, patch: Partial<Task>, context: symbol): Promise<TaskUpdateResult> {
     const deliveryWorkflow = (task.taskType === "deliverable" || task.taskType === "sub_issue")
@@ -797,7 +915,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
             publish();
             return { ok: false, kind: "unconfirmed", code: "predecessor_unconfirmed", error: "Eine vorherige Speicherung ist noch nicht bestätigt. Diese Änderung wurde noch nicht gesendet." };
           }
-          if (isActive()) { pending.delete(operation); publish(); }
+          if (isActive() && generation === sessionGeneration) { finishTaskSave(operation, task.id, "rejected"); publish(); }
           return predecessor;
         }
         if (predecessor.ok && previous.context === context) task = { ...task, updatedAt: predecessor.task.updatedAt || task.updatedAt };
@@ -808,12 +926,14 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         if (lifecycle.isRemoved(task)) throw Object.assign(new Error("Diese Aufgabe wurde entfernt."), { status: 409, code: "task_removed" });
         const current = confirmed.tasks.find(item => item.id === task.id);
         if (current?.updatedAt && current.updatedAt !== task.updatedAt) throw Object.assign(new Error("Aufgabe wurde zwischenzeitlich geändert. Bitte den aktuellen Stand prüfen."), { status: 409, kind: "versionConflict" });
-        pending.get(operation)!.phase = "saving";
+        if (previous) {
+          pending.get(operation)!.phase = "saving";
+          publish();
+        }
         const result = await adapter.saveTask(task, patch);
         if (!isActive() || generation !== sessionGeneration) return { ok: false, kind: "sessionSuperseded", error: "Die Sitzung wurde ersetzt.", status: 409 };
         if (lifecycle.isRemoved(task)) {
-          pending.delete(operation);
-          status.set(task.id, "rejected");
+          finishTaskSave(operation, task.id, "rejected");
           publish();
           return { ok: false, kind: "rejected", code: "task_removed", error: "Diese Aufgabe wurde entfernt." };
         }
@@ -834,15 +954,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         }
 
         if (result.activities?.length) confirmed = { ...confirmed, taskActivity: [...result.activities, ...confirmed.taskActivity] };
-        if (task.taskType === "deliverable" && (current?.status ?? task.status) !== "Erledigt" && patch.status === "Erledigt" && result.task.status === "Erledigt") {
-          const timeline = task.id + ":timeline";
-          if (detailAreaStatuses.has(timeline)) detailAreaStatuses.set(timeline, "stale");
-          detailDemands.get(timeline)?.controller.abort();
-          detailDemands.delete(timeline);
-          detailReads.delete(timeline);
-        }
-        pending.delete(operation);
-        status.set(task.id, [...pending.values()].some(item => item.taskId === task.id) ? "saving" : "saved");
+        finishTaskSave(operation, task.id, "saved");
         publish();
         return { ok: true, task: result.task };
       } catch (error) {
@@ -854,8 +966,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           : failure.code === "administrator_access_expired" || failure.code === "administrator_access_required" ? "authorityEnded"
           : statusCode && statusCode < 500 ? "rejected" : "unconfirmed";
         if (kind !== "unconfirmed" && kind !== "sessionSuperseded") {
-          pending.delete(operation);
-          status.set(task.id, "rejected");
+          finishTaskSave(operation, task.id, "rejected");
         } else {
           pending.get(operation)!.phase = "unconfirmed";
           status.set(task.id, "unconfirmed");
@@ -958,15 +1069,15 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       }
       const consumer = Symbol("planning-view");
       planningConsumers.add(consumer);
+      resumeQueuedQuery();
       return () => {
         planningConsumers.delete(consumer);
         if (!planningConsumers.size) {
-          clearAutomaticRefresh(); discardQueuedQuery();
-          sourceTransport?.abort();
+          clearAutomaticRefresh();
+          if (queuedQuery) { clearTimeout(queuedQuery.timer); queuedQuery.timer = undefined; }
+          releaseSourceObservation();
           scopedSourceObservation?.controller.abort(); scopedSourceObservation = undefined;
-          sourceObservation = undefined;
-          if (sourceStatus === "checking") sourceStatus = "unverified";
-          if (heldReads.size || [...readTransports.values()].some(read => read.workspace === "planning")) {
+          if (heldReads.size || summaryReads.size || [...readTransports.values()].some(read => read.workspace === "planning")) {
             acceptedRead.set("planning", ++sequence);
             releaseHeldReads();
             cancelPlanningReads();
@@ -981,6 +1092,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (workspace === "backlog") return checkBacklogSource();
       if (!isActive()) return Promise.resolve("session-ended");
       const status = workspaceStatuses.get("planning");
+      if (queuedQuery?.timer !== undefined && planningBoardQueryKey(queuedQuery.query) !== boardQueryKey) {
+        return queuedQuery.result.then(accepted => accepted ? "content-read" as const : "unverified" as const);
+      }
       const workspaceRead = workspaceReads.get("planning");
       const pendingContent = workspaceRead?.generation === sessionGeneration && workspaceRead.sessionRevision === sessionRevision
         && workspaceRead.sourceEpoch === planningSourceEpoch && workspaceRead.started === acceptedRead.get("planning") ? workspaceRead.result
@@ -990,6 +1104,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (!memberships.has("planning") || completeness.get("planning") === "none" || status === "stale" || status === "not-loaded" || status === "unavailable") {
         return planning.refreshWorkspace("planning").then(accepted => accepted ? "content-read" as const : "unverified" as const);
       }
+      const resumed = resumeInterruptedBoardReads();
+      if (resumed) return resumed.then(() => "content-read" as const);
       if (sourceObservation) return sourceObservation;
       const generation = sessionGeneration, revision = sessionRevision, epoch = planningSourceEpoch, source = scopeRevision;
       const controller = new AbortController();
@@ -1013,7 +1129,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         } finally { publish(); }
       })();
       sourceObservation = observed;
-      void observed.finally(() => { if (sourceObservation === observed) sourceObservation = undefined; });
+      void observed.finally(() => {
+        if (sourceObservation === observed) { sourceObservation = undefined; sourceTransport = undefined; }
+      });
       return observed;
     },
     currentProfile() { if (!isActive()) return null; const row = confirmed.profiles.find(profile => profile.id === actorIdentity?.id && canPresentProfile(profile.id)); return row ? { id: row.id, name: row.name, platformRole: row.platformRole, githubLogin: row.githubLogin } : actorIdentity; },
@@ -1066,7 +1184,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     checkTaskAttachmentUpload: attachmentUploads.check,
     importTaskGitHubComments: githubImports.importComments,
     taskGitHubImport: githubImports.view,
-    taskGitHubComments: taskId => githubImports.comments(taskId, visible),
+    taskGitHubComments: taskId => { isActive(); return githubImports.comments(taskId, visible); },
     checkTaskGitHubImport: githubImports.check,
     taskCommentDraft(taskId) {
       const generation = sessionGeneration;
@@ -1089,7 +1207,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     },
     createTaskComment: commentCreations.create,
     retryTaskCommentCreation: commentCreations.retry,
-    taskComments: taskId => commentCreations.view(taskId, visible),
+    taskComments: taskId => { isActive(); return commentCreations.view(taskId, visible); },
     taskCommentCreations: commentCreations.views,
     checkTaskCommentCreation: commentCreations.check,
     reportTaskBlocker: blockerReports.report,
@@ -1101,7 +1219,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     moveBacklogRelative,
     loadBacklogSupport,
     loadBacklogSelection,
-    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selectedBacklog?.selection.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles }, readStatus: view.readStatus }; },
+    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { retainedItemIds: !selection ? currentBacklogSelection(undefined, true)?.itemIds : undefined, invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selectedBacklog?.selection.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles }, readStatus: view.readStatus }; },
 
     ...workweekCalendars.publicState,
     ...privateWorkweek.publicState,
@@ -1163,10 +1281,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     board: () => {
       isActive();
       const tasks = planning.workspace("planning").tasks;
-      const byId = new Map(tasks.map(task => [task.id, task]));
-      const selectedIds = boardResult?.cardIds;
-      const boardTasks = selectedIds ? [...selectedIds.flatMap(id => byId.get(id) ? [byId.get(id)!] : []), ...tasks.filter(task => lifecycle.isTemporary(task.id))] : tasks;
-      return { query: active ? displayedQuery : undefined, sourceStatus, requiresQueryRead: Boolean(boardQuery && !boardQueryKey), deniedChildListIds: [...childLists].filter(([id, list]) => list.readStatus === "forbidden" || (deniedTaskReads.has(id) && list.readStatus === "loading")).map(([id]) => id), tasks: boardTasks, freshness, scopeRevision: active ? scopeRevision : undefined, result: active ? boardResult : undefined, queryKey: active ? boardQueryKey : undefined, pageStatus: columnReadStatus.Erledigt || pageStatus, columnReadStatus: { ...columnReadStatus }, readStatus: workspaceStatuses.get("planning") || "not-loaded" };
+      return { ...visibleBoard(tasks), query: active ? displayedQuery : undefined, sourceStatus, requiresQueryRead: Boolean(boardQuery && !boardQueryKey), deniedChildListIds: [...childLists].filter(([id, list]) => list.readStatus === "forbidden" || (deniedTaskReads.has(id) && list.readStatus === "loading")).map(([id]) => id), scopeRevision: active ? scopeRevision : undefined, queryKey: active ? boardQueryKey : undefined, pageStatus: columnReadStatus.Erledigt || pageStatus, columnReadStatus: { ...columnReadStatus }, readStatus: workspaceStatuses.get("planning") || "not-loaded" };
     },
     scheduleBoardQuery(query, options) {
       if (!isActive()) return Promise.resolve(false);
@@ -1193,11 +1308,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       const delay = normalized.filters.query !== (boardQuery?.filters.query || "") ? 250 : 0;
       let resolve!: (accepted: boolean) => void;
       const result = new Promise<boolean>(done => { resolve = done; });
-      const timer = setTimeout(() => {
-        queuedQuery = undefined;
-        void planning.ensureBoardQuery(normalized).then(resolve);
-      }, delay);
-      queuedQuery = { query: normalized, result, resolve, timer };
+      queuedQuery = { query: normalized, result, resolve, due: (adapter.now?.() ?? Date.now()) + delay };
+      resumeQueuedQuery();
       return rememberFailure(result);
     },
     ensureBoardQuery(query) {
@@ -1210,6 +1322,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (boardQueryKey === key && workspaceStatuses.get("planning") === "current") {
         const normalized = normalizePlanningBoardQuery(query);
         if (JSON.stringify(displayedQuery) !== JSON.stringify(normalized)) { displayedQuery = normalized; boardQuery = normalized; publish(); }
+        resumeInterruptedBoardReads();
         return Promise.resolve(true);
       }
       if (boardQuery && boardQueryKey === planningBoardQueryKey(boardQuery)) rememberPlanningQuery();
@@ -1220,21 +1333,22 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         boardQuery = retained.query;
         boardQueryKey = key;
         displayedQuery = normalizePlanningBoardQuery(query);
+        clearReplacingColumns();
         boardResult = retained.result;
         planningAuthority = retained.readAuthority;
-        pageStatus = retained.pageStatus === "loading" ? "stale" : retained.pageStatus;
+        pageStatus = retained.pageStatus;
         cancelPlanningReads();
-        summaryReads.clear(); summarySequences.clear();
-        columnReads.clear(); columnRequests.clear();
         for (const column of Object.keys(columnReadStatus) as TaskStatus[]) delete columnReadStatus[column];
-        for (const [column, status] of Object.entries(retained.columnReadStatus)) columnReadStatus[column as TaskStatus] = status === "loading" ? "stale" : status;
+        Object.assign(columnReadStatus, retained.columnReadStatus);
         memberships.set("planning", new Set(retained.taskIds));
         completeness.set("planning", retained.completeness);
         workspaceStatuses.set("planning", "current");
+        resumeInterruptedBoardReads();
         publish();
         return Promise.resolve(true);
       }
       boardQuery = normalizePlanningBoardQuery(query);
+      clearAutomaticRefresh();
       const result = readWorkspace("planning", boardQuery);
       boardRead = { key, result, sequence: acceptedRead.get("planning")!, sourceEpoch: planningSourceEpoch };
       void result.finally(() => { if (boardRead?.result === result) boardRead = undefined; }).catch(() => undefined);
@@ -1265,7 +1379,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       childrenCoverage: !childList ? "not-loaded" : childList.readStatus === "unavailable" ? "failed" : childList.readStatus === "current" ? childList.coverage === "complete" ? childList.ids.size ? "complete" : "complete-empty" : "partial" : childList.readStatus,
       childEvidence: childEvidenceView(taskId),
       childProgress: !deniedTaskReads.has(taskId) && childList?.readStatus === "current" ? childList.progress || null : null,
-      scopedRead: scopedDetailIds.has(taskId),
+      scopedRead: scopedDetailReads.has(taskId),
       areaReadStatus: { discussion: detailAreaStatuses.get(taskId+":discussion") || "not-loaded", timeline: detailAreaStatuses.get(taskId+":timeline") || "not-loaded", relationships: detailAreaStatuses.get(taskId+":relationships") || "not-loaded" },
       task: deniedTaskReads.has(taskId) ? null : visible.tasks.find(task => task.id === taskId) || null,
       saveStatus: githubSync.blocksTask(taskId) ? githubSync.view(taskId)?.phase === "syncing" ? "saving" : "unconfirmed" : initiativeApprovals.blocksTask(taskId) ? initiativeApprovals.blockingOperation(taskId)?.phase === "saving" ? "saving" : "unconfirmed" : relationshipChanges.blocksTask(taskId) ? relationshipChanges.pendingViews(taskId).some(view => view.phase === "saving") ? "saving" : "unconfirmed" : attachmentUploads.blocksTask(taskId) ? attachmentUploads.views(taskId).some(view => view.phase === "uploading") ? "saving" : "unconfirmed" : githubImports.blocksTask(taskId) ? githubImports.view(taskId)?.phase === "saving" ? "saving" : "unconfirmed" : blockerReports.saveStatus(taskId) || backlogOrdering.saveStatus(taskId) || status.get(taskId) || "saved", unavailable: detailUnavailable.get(taskId) || [], readStatus: detailStatuses.get(taskId) || "not-loaded",
@@ -1338,48 +1452,70 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       const includesChildren = !area || area === "children";
       const existing = detailReads.get(key);
       if (existing) return area ? retainDetailRead(key, taskId, area, existing, options?.signal) : existing;
-      const demand = area ? { controller: new AbortController(), consumers: new Set<symbol>(), settled: false, previous: (area === "target" ? detailStatuses.get(taskId) : area === "children" ? childLists.get(taskId)?.readStatus : detailAreaStatuses.get(key)) || "not-loaded" as PlanningReadStatus } : undefined;
+      const started = ++sequence;
+      const superseded = (scope: TaskDetailCertificateArea) => !area && (scopedDetailReads.get(taskId)?.[scope] || 0) > started;
+      const demand = area ? { started, controller: new AbortController(), consumers: new Set<symbol>(), settled: false, previous: (area === "target" ? detailStatuses.get(taskId) : area === "children" ? childLists.get(taskId)?.readStatus : detailAreaStatuses.get(key)) || "not-loaded" as PlanningReadStatus } : undefined;
       if (demand) detailDemands.set(key, demand);
       const readTaskDetail = adapter.readTaskDetail;
+      const generation = sessionGeneration;
+      const sourceEpoch = planningSourceEpoch;
+      // Publishing "loading" can synchronously mount a second consumer.
+      const { promise: loaded, resolve } = Promise.withResolvers<Awaited<ReturnType<PlanningState["loadTaskDetail"]>>>();
+      detailReads.set(key, loaded);
+      const consumer = area ? retainDetailRead(key, taskId, area, loaded, options?.signal) : loaded;
       if (!area || area === "target") detailStatuses.set(taskId, "loading");
       if (area && area !== "target") detailAreaStatuses.set(key, "loading");
       if (includesChildren) childLists.set(taskId, { ...childLists.get(taskId), ids: childLists.get(taskId)?.ids || new Set(visible.tasks.filter(task => task.parentTaskId === taskId).map(task => task.id)), started: childLists.get(taskId)?.started || 0, readStatus: "loading" });
       if (includesRelationships) detailAreaStatuses.set(taskId+":relationships", "loading");
       if (includesDiscussion) commentCreations.beginRead(taskId);
       publish();
-      const loaded = (async () => {
-        const generation = sessionGeneration;
-        const sourceEpoch = planningSourceEpoch;
+      resolve((async () => {
+        if (!isActive() || generation !== sessionGeneration || demand?.controller.signal.aborted) return { ok: false };
+        const replacedTarget = () => area === "target" && isActive() && generation === sessionGeneration && !deniedTaskReads.has(taskId)
+          && (taskReadAt.get(taskId) || 0) > started && detailStatuses.get(taskId) === "current";
         const binding: DetailReadBinding = { generation, sourceEpoch, sessionRevision, userId,
           actor: actorIdentity ? { profileId: actorIdentity.id, platformRole: actorIdentity.platformRole } : undefined };
-        const started = ++sequence;
         let result: Awaited<ReturnType<typeof readTaskDetail>>;
         try {
           result = await readTaskDetail(taskId, area ? { area, signal: demand!.controller.signal } : options);
-          if (demand?.controller.signal.aborted) return { ok: false };
+          if (demand?.controller.signal.aborted) return { ok: replacedTarget() };
           if (area && (result.model.readArea !== area || !validDetailReceipt(result.model, result.readAuthority, actorIdentity))) {
             throw Object.assign(new Error("Die ursprüngliche Detailberechtigung ist nicht mehr gültig."), { status: 403 });
           }
           if (result.model.item.id !== taskId) throw new Error("Die Detailantwort gehört zu einer anderen Aufgabe.");
           if (area === "child-evidence" && !result.model.childEvidence) throw new Error("Die Nachweise konnten nicht vollständig geladen werden.");
         } catch (error) {
-          if (demand?.controller.signal.aborted || !isActive() || generation !== sessionGeneration) return { ok: false };
+          if (demand?.controller.signal.aborted) return { ok: replacedTarget() };
+          if (!isActive() || generation !== sessionGeneration) return { ok: false };
           const failedStatus = readErrorStatus(error);
-          if (includesDiscussion) { commentCreations.failed(taskId, failedStatus); githubImports.failed(taskId, failedStatus); }
           if (failedStatus === "forbidden") {
             candidateReads.deny();
             deniedTaskReads.add(taskId);
             const deniedAt = ++sequence;
             taskDeniedAt.set(taskId, deniedAt);
             for (const id of childLists.get(taskId)?.ids || []) { deniedTaskReads.add(id); taskDeniedAt.set(id, deniedAt); }
+            for (const scope of ["target", "children", "discussion", "timeline", "relationships", "child-evidence"]) {
+              const scopeKey = taskId + ":" + scope;
+              if (scopeKey !== key) releaseDetailDemand(scopeKey, deniedAt);
+              detailReceipts.delete(scopeKey);
+              if (detailAreaStatuses.has(scopeKey)) detailAreaStatuses.set(scopeKey, "forbidden");
+            }
+            const list = childLists.get(taskId);
+            if (list) childLists.set(taskId, { ...list, readStatus: "forbidden" });
+            for (const read of retainedDetailRows) if (read.taskId === taskId) retainedDetailRows.delete(read);
+            commentCreations.expireRead(taskId, deniedAt);
+            githubImports.expireRead(taskId, deniedAt);
+            attachmentUploads.expireRead(taskId, deniedAt);
+            confirmed = { ...confirmed, taskActivity: confirmed.taskActivity.filter(row => row.taskId !== taskId) };
             detachPlanningMetadata();
             if (workspaceStatuses.get("planning") !== "forbidden") workspaceStatuses.set("planning", "stale");
             initiativeApprovals.deny(taskId); githubSync.deny(taskId); blockerReports.denied(taskId); attachmentUploads.failed(taskId); relationshipChanges.denied(taskId);
           }
-          if (!area || area === "target" || failedStatus === "forbidden") detailStatuses.set(taskId, failedStatus);
+          if ((includesDiscussion && !superseded("discussion")) || failedStatus === "forbidden") { commentCreations.failed(taskId, failedStatus); githubImports.failed(taskId, failedStatus); }
+          if (((!area || area === "target") && !superseded("target")) || failedStatus === "forbidden") detailStatuses.set(taskId, failedStatus);
           if (area && area !== "target") detailAreaStatuses.set(key, failedStatus);
           if (includesRelationships) detailAreaStatuses.set(taskId+":relationships", failedStatus);
-          if (includesChildren) childLists.set(taskId, { ...childLists.get(taskId)!, readStatus: failedStatus });
+          if (includesChildren && !superseded("children")) childLists.set(taskId, { ...childLists.get(taskId)!, readStatus: failedStatus });
           publish();
           return { ok: false, error: error instanceof Error ? error.message : "Aufgabendetails konnten nicht geladen werden." };
         }
@@ -1390,7 +1526,16 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           publish();
           return { ok: false };
         }
-        if ((taskDeniedAt.get(taskId) || 0) > started) return { ok: false };
+        if ((taskDeniedAt.get(taskId) || 0) > started || (!area && deniedTaskReads.has(taskId) && (taskReadAt.get(taskId) || 0) > started)) {
+          if (!area) {
+            const list = childLists.get(taskId);
+            if (list?.readStatus === "loading" && !detailDemands.has(taskId + ":children")) childLists.set(taskId, { ...list, readStatus: "stale" });
+            if (detailAreaStatuses.get(taskId + ":relationships") === "loading") detailAreaStatuses.set(taskId + ":relationships", "stale");
+            if (!detailDemands.has(taskId + ":discussion")) commentCreations.cancelRead(taskId, "stale");
+            publish();
+          }
+          return { ok: false };
+        }
         if (area === "child-evidence") {
           if (demand) demand.settled = true;
           if (sourceEpoch !== planningSourceEpoch) {
@@ -1403,57 +1548,82 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           publish();
           return { ok: true };
         }
-        if (area) { scopedDetailIds.add(taskId); rememberDetailReceipt(taskId, area, result.model, result.readAuthority!, started, binding); }
+        const acceptChildren = includesChildren && !superseded("children");
+        const acceptDiscussion = includesDiscussion && !superseded("discussion");
+        const acceptTimeline = includesTimeline && !superseded("timeline") && (taskConfirmedAt.get(taskId) || 0) <= started;
+        if (acceptDiscussion && !result.unavailable?.includes("discussion")) replaceDetailRows(taskId, "discussion", result.model);
+        if (acceptTimeline && !result.unavailable?.includes("timeline")) replaceDetailRows(taskId, "timeline", result.model);
+        if (area) {
+          scopedDetailReads.set(taskId, { ...scopedDetailReads.get(taskId), [area]: started });
+          if ((area !== "discussion" && area !== "timeline") || !result.unavailable?.includes(area)) {
+            rememberDetailReceipt(taskId, area, result.model, result.readAuthority!, started, binding);
+          }
+        } else {
+          for (const scope of ["target", "children", "discussion", "timeline"] as const) {
+            if ((scope === "discussion" || scope === "timeline") && result.unavailable?.includes(scope)) continue;
+            releaseDetailDemand(taskId + ":" + scope, started);
+          }
+          if (superseded("children")) result = { ...result, model: { ...result.model, children: [] } };
+        }
+        const accepts = (scope: TaskDetailUnavailableArea) => scope === "discussion" ? acceptDiscussion : scope === "timeline" ? acceptTimeline : includesRelationships;
+        const unavailable = (result.unavailable || []).filter(accepts);
         const returnedTasks = [result.model.item, ...result.model.ancestors, ...result.model.children, ...result.model.relatedItems];
         // A changed known record disproves retained aggregate freshness. New detail coverage alone does not.
         if (returnedTasks.some(task => {
           const previous = confirmed.tasks.find(row => row.id === task.id);
           return previous && previous.updatedAt !== task.updatedAt && (taskConfirmedAt.get(task.id) || 0) <= started && (taskReadAt.get(task.id) || 0) <= started;
         })) invalidatePlanningSource();
-        const detailProjection = applyTaskDetailModel(confirmed, result.model, result.unavailable, result.model.coverage || {});
+        const excluded = (["discussion", "timeline", "relationships"] as const).filter(scope => !accepts(scope) || unavailable.includes(scope));
+        const detailProjection = applyTaskDetailModel(confirmed, result.model, excluded, result.model.coverage || {});
         const profileRead = result.model.supportingData === "omitted" ? { data: detailProjection, stale: false } : profileSettings.acceptRead(detailProjection, { profiles: "partial" }, started, "planning", { ...detailProjection, profiles: [...result.model.people] }, ["notificationsEnabled", "googleChatUserId", "googleChatDmSpace"]);
         const next = profileRead.data;
         if (includesRelationships && !result.unavailable?.includes("relationships")) lifecycle.acceptRelationshipRead(next, started, result.model.coverage?.relationships === "complete", taskId);
         deniedTaskReads.delete(taskId);
         if (result.model.supportingData !== "omitted") acceptProfileScope(`task:${taskId}`, result.model.people);
-        const supersededTimeline = includesTimeline && (taskConfirmedAt.get(taskId) || 0) > started;
-        detailUnavailable.set(taskId, area ? [...(detailUnavailable.get(taskId) || []).filter(value => value !== area), ...(result.unavailable || [])] : result.unavailable || []);
-        if (!area || area === "target") detailStatuses.set(taskId, result.unavailable?.length ? "unavailable" : "current");
+        detailUnavailable.set(taskId, [...(detailUnavailable.get(taskId) || []).filter(scope => !accepts(scope)), ...unavailable]);
+        if ((!area || area === "target") && !superseded("target")) detailStatuses.set(taskId, unavailable.length ? "unavailable" : "current");
         for (const scope of ["discussion", "timeline", "relationships"] as const) {
-          if ((!area || area === scope) && !(scope === "timeline" && supersededTimeline)) {
-            detailAreaStatuses.set(taskId+":"+scope, result.unavailable?.includes(scope) ? "unavailable" : "current");
-          }
+          if (accepts(scope)) detailAreaStatuses.set(taskId+":"+scope, unavailable.includes(scope) ? "unavailable" : "current");
         }
         const previousTasksById = new Map<string, Task>();
         // Preserve the previous first-match selection even for duplicate IDs.
         for (const task of confirmed.tasks) if (!previousTasksById.has(task.id)) previousTasksById.set(task.id, task);
         const protectedIds = new Set(confirmed.tasks.filter(task => (taskConfirmedAt.get(task.id) || 0) > started || (taskReadAt.get(task.id) || 0) > started || (taskDeniedAt.get(task.id) || 0) > started).map(task => task.id));
         const compatibleContext = new Map<string, readonly (keyof Task)[]>();
-        const receipt = area ? detailReceipts.get(key) : undefined;
-        const peer = area === "target" ? detailReceipts.get(taskId+":children") : area === "children" ? detailReceipts.get(taskId+":target") : undefined;
+        const targetReceipt = detailReceipts.get(taskId + ":target");
+        const receipt = area ? detailReceipts.get(key) : targetReceipt;
         const now = adapter.now?.() ?? Date.now();
         const currentBinding = (read: DetailReceipt) => Boolean(actorIdentity && sessionRevision
           && read.generation === sessionGeneration && read.sourceEpoch === planningSourceEpoch
           && read.sessionRevision === sessionRevision && read.userId === userId
           && read.actor?.profileId === actorIdentity.id && read.actor.platformRole === actorIdentity.platformRole
           && read.deadline > now && (read.validUntil === null || Date.parse(read.validUntil) > now));
-        // Only shared context from the same two area scopes may cooperate.
-        // Actual child rows, commands, denials and unrelated reads stay protected.
-        if (receipt && peer && peer.taskId === taskId && peer.started > started
-          && currentBinding(receipt) && currentBinding(peer)
-          && receipt.sourceRevision.length > 0 && receipt.sourceRevision === peer.sourceRevision) {
+        // A peer may confirm unchanged shared context, never a child row, a command or a denial.
+        if (receipt && (!area || receipt.started === started) && currentBinding(receipt)) {
+          const peers = ["target", "children", "discussion", "timeline"].map(scope => detailReceipts.get(taskId + ":" + scope))
+            .filter((peer): peer is DetailReceipt => Boolean(peer && peer.started > started && currentBinding(peer)));
           for (const task of [result.model.item, ...result.model.ancestors]) {
+            const peer = peers.find(read => read.started === taskReadAt.get(task.id));
             const previous = previousTasksById.get(task.id);
-            if (!protectedIds.has(task.id) || !previous || !receipt.contextIds.includes(task.id) || !peer.contextIds.includes(task.id)
-              || taskReadAt.get(task.id) !== peer.started || (taskConfirmedAt.get(task.id) || 0) > started || (taskDeniedAt.get(task.id) || 0) > started
+            if (!peer || !protectedIds.has(task.id) || !previous || !receipt.contextIds.includes(task.id) || !peer.contextIds.includes(task.id)
+              || (taskConfirmedAt.get(task.id) || 0) > started || (taskDeniedAt.get(task.id) || 0) > started
               || typeof task.updatedAt !== "string" || !task.updatedAt.length || task.updatedAt !== previous.updatedAt) continue;
-            if (area === "children") compatibleContext.set(task.id, []);
-            else if (previous.detailAvailability === "summary") {
+            // Activity sources include independent counters. A different source can leave an
+            // already authorized, identical target alone, but cannot supply missing fields.
+            if (!area || peer.sourceRevision !== receipt.sourceRevision) {
+              const activityRead = area === "discussion" || area === "timeline" || peer.area === "discussion" || peer.area === "timeline";
+              if ((area && !activityRead) || !targetReceipt || !currentBinding(targetReceipt) || !targetReceipt.contextIds.includes(task.id) || previous.detailAvailability) continue;
+              const unchanged = area === "children" && task.detailAvailability === "summary"
+                ? receipt.sourceRevision === targetReceipt.sourceRevision && (Object.keys(task) as (keyof Task)[]).every(field =>
+                  field === "detailAvailability" || receipt.omittedFields.includes(field) || JSON.stringify(previous[field]) === JSON.stringify(task[field]))
+                : JSON.stringify(previous) === JSON.stringify(task);
+              if (unchanged) compatibleContext.set(task.id, []);
+            } else if (area === "target" && peer.area === "children" && previous.detailAvailability === "summary") {
               const unknown = retainedTaskFields.get(task.id);
               const fields = peer.omittedFields.filter(field => !receipt.omittedFields.includes(field)
                 && (unknown?.has(field) || previous[field] === undefined));
               if (fields.length) compatibleContext.set(task.id, fields);
-            }
+            } else if (area !== "target" || !previous.detailAvailability) compatibleContext.set(task.id, []);
           }
         }
         const unresolvedIds = new Set(next.tasks.filter(task => !confirmed.tasks.some(current => current.id === task.id) && Math.max(taskConfirmedAt.get(task.id) || 0, taskDeniedAt.get(task.id) || 0) > started).map(task => task.id));
@@ -1497,23 +1667,22 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         confirmed = {
           ...next,
           tasks: next.tasks.filter(task => !unresolvedIds.has(task.id)).map(acceptedDetailTask),
-          ...(supersededTimeline ? { taskActivity: confirmed.taskActivity } : {}),
         };
-        if (includesDiscussion) {
+        if (acceptDiscussion) {
           if (result.unavailable?.includes("discussion")) commentCreations.failed(taskId, "unavailable");
           else commentCreations.acceptRead(result.model.discussion.comments, started, result.model.coverage?.discussion === "complete", taskId);
           commentCreations.restore();
           if (result.unavailable?.includes("discussion")) githubImports.failed(taskId, "unavailable");
           else githubImports.acceptRead(result.model.discussion.externalComments, started, result.model.coverage?.discussion === "complete", taskId);
         }
-        if (includesTimeline && !supersededTimeline && !result.unavailable?.includes("timeline")) attachmentUploads.acceptRead(result.model.activity, started, result.model.coverage?.timeline === "complete", taskId);
+        if (acceptTimeline && !unavailable.includes("timeline")) attachmentUploads.acceptRead(result.model.activity, started, result.model.coverage?.timeline === "complete", taskId);
         if (includesRelationships && !result.unavailable?.includes("relationships")) relationshipChanges.acceptRead(result.model.relationships, started, result.model.coverage?.relationships === "complete", taskId);
         relationshipChanges.acceptTaskRead(taskId, started, !protectedIds.has(taskId) && !unresolvedIds.has(taskId), result.model.item.updatedAt);
         attachmentUploads.acceptTaskRead(taskId, started, !protectedIds.has(taskId) && !unresolvedIds.has(taskId), result.model.item.updatedAt);
         githubSync.acceptTaskRead(taskId,started,!protectedIds.has(taskId)&&!unresolvedIds.has(taskId),result.model.item.updatedAt);
         githubImports.acceptTaskRead(taskId, started, !protectedIds.has(taskId) && !unresolvedIds.has(taskId), result.model.item.updatedAt);
         if (includesRelationships) blockerReports.acceptDetailRead(result.model, started, !protectedIds.has(taskId) && !unresolvedIds.has(taskId), !result.unavailable?.includes("relationships"));
-        if (includesChildren) {
+        if (acceptChildren) {
           const validStatuses = result.model.children.every(child => typeof child.status === "string" && Boolean(child.status.trim()));
           childLists.set(taskId, { ids: new Set(result.model.children.map(child => child.id)), started, readStatus: "current",
             coverage: validStatuses ? result.model.coverage?.children || (!area ? "complete" : "partial") : "partial",
@@ -1523,22 +1692,25 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         for (const task of returnedTasks) {
           if (!protectedIds.has(task.id) && !unresolvedIds.has(task.id)) taskReadAt.set(task.id, started);
         }
-        if (profileRead.stale || unresolvedIds.size || returnedTasks.some(task => protectedIds.has(task.id) && !compatibleContext.has(task.id))) {
+        const profileConflict = profileRead.stale && (!compatibleContext.has(taskId) || result.model.people?.some(profile => {
+          const accepted = next.profiles.find(row => row.id === profile.id);
+          return !accepted || (Object.keys(profile) as (keyof typeof profile)[]).some(field => field !== "persistenceBasis" && profile[field] !== accepted[field]);
+        }));
+        if (profileConflict || unresolvedIds.size || returnedTasks.some(task => protectedIds.has(task.id) && !compatibleContext.has(task.id))) {
           freshness = "stale";
-          if (!result.unavailable?.length) detailStatuses.set(taskId, "stale");
-          if (includesChildren) childLists.set(taskId, { ...childLists.get(taskId)!, readStatus: "stale" });
+          if (!unavailable.length && !superseded("target")) detailStatuses.set(taskId, "stale");
+          if (acceptChildren) childLists.set(taskId, { ...childLists.get(taskId)!, readStatus: "stale" });
         }
         if (demand) demand.settled = true;
         publish();
-        return { ok: true, unavailable: result.unavailable };
-      })();
-      detailReads.set(key, loaded);
+        return { ok: true, unavailable: result.unavailable ? unavailable : undefined };
+      })());
       void loaded.finally(() => {
         if (demand) demand.settled = true;
         if (detailReads.get(key) === loaded) detailReads.delete(key);
         if (detailDemands.get(key) === demand) detailDemands.delete(key);
       }).catch(() => undefined);
-      return area ? retainDetailRead(key, taskId, area, loaded, options?.signal) : loaded;
+      return consumer;
     },
     prepareWorkspaceHydration(workspace) {
       if (isActive() && sessionRevision && (workspace === "planning" || workspace === "projects")) hydrationRequests.set(workspace, beginWorkspaceRead(workspace));
@@ -1562,8 +1734,25 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       return result;
     },
   };
+  function resumeInterruptedBoardReads() {
+    if (!boardResult || !boardQuery || workspaceStatuses.get("planning") !== "current") return;
+    const reads: Promise<boolean>[] = [];
+    for (const column of allowedPlanningItemStatuses(boardQuery.level)) {
+      if (columnReadStatus[column] === "loading" && !columnRequests.has(column)) {
+        reads.push(readBoardColumn(column, !boardResult.columns[column].continuation));
+      }
+    }
+    for (const request of boardResult.summaryRequests || []) {
+      if (request.status !== "loading" || summarySequences.has(request.token)) continue;
+      if (adapter.readBoardSummaries) reads.push(readBoardSummary(request));
+      else setSummaryStatus(request.token, "unavailable");
+    }
+    return reads.length ? Promise.all(reads) : undefined;
+  }
   function readBoardColumn(column: TaskStatus, refresh: boolean) {
     if (!isActive() || !boardResult || !boardQuery) return Promise.resolve(false);
+    if (boardResult.queryKey !== planningBoardQueryKey(boardQuery)
+      || (queuedQuery && boardResult.queryKey !== planningBoardQueryKey(queuedQuery.query))) return Promise.resolve(false);
     refresh ||= boardResult.columns[column]?.availability === "not-loaded" || (columnReadStatus[column] === "stale" || columnReadStatus[column] === "unavailable") && !boardResult.columns[column]?.continuation;
     const continuation = refresh ? undefined : boardResult.columns[column]?.continuation || undefined;
     if (!refresh && !continuation) return Promise.resolve(true);
@@ -1785,13 +1974,13 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     options.signal?.addEventListener("abort", release, { once: true });
     return lease.result.then(ok => !aborted && ok).finally(() => { options.signal?.removeEventListener("abort", release); lease.consumers.delete(consumer); });
   }
-  function currentBacklogSelection(section?: BacklogOrphanSection) {
+  function currentBacklogSelection(section?: BacklogOrphanSection, retainWhileLoading = false) {
     const entry = section ? orphanBacklogSelections.get(section) : selectedBacklog;
     if (!entry) return undefined;
     const status = section ? backlogSupportStatuses.get(section) : workspaceStatuses.get("backlog");
     if (!isActive() || entry.generation !== sessionGeneration
       || entry.session !== sessionRevision || entry.epoch !== planningSourceEpoch
-      || entry.deadline <= (adapter.now?.() ?? Date.now()) || status !== "current") {
+      || entry.deadline <= (adapter.now?.() ?? Date.now()) || status !== "current" && !(retainWhileLoading && status === "loading")) {
       if (status === "current") {
         if (section) backlogSupportStatuses.set(section, "stale"); else workspaceStatuses.set("backlog", "stale");
       }
@@ -1820,7 +2009,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       backlogSelectionQuery = query;
       if (query.filters.level !== "epic") clearOrphanBacklog(true);
     }
-    if (!options.refresh && current && receipt()?.intent === intent && JSON.stringify(current.query) === key) return Promise.resolve(true);
+    if (!options.refresh && current && (!query.continuation || receipt()?.intent === intent) && JSON.stringify(current.query) === key) return Promise.resolve(true);
     let pending = pendingRead();
     if (!pending || pending.key !== requestKey || pending.controller.signal.aborted) {
       pending?.controller.abort();
@@ -1881,7 +2070,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
               : itemIds.length >= selection.total || typeof selection.continuation !== "string" || !selection.continuation)) {
             setStatus("stale"); publish(); return false;
           }
-          acceptedSelection = { ...selection, itemIds, contextIds: [...new Set([...previous.contextIds, ...selection.contextIds])].filter(id => !itemIds.includes(id)),
+          acceptedSelection = { ...selection, query: previous.query, itemIds, contextIds: [...new Set([...previous.contextIds, ...selection.contextIds])].filter(id => !itemIds.includes(id)),
             rankById: { ...previous.rankById, ...selection.rankById },
             ...(previous.parentProgressById || selection.parentProgressById ? { parentProgressById: { ...previous.parentProgressById, ...selection.parentProgressById } } : {}) };
         }
@@ -1937,7 +2126,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   }
   async function readWorkspace(workspace: AppWorkspace, query?: PlanningBoardQueryInput, append = false) {
     if (!isActive()) return false;
-    if (workspace === "planning" && !append) { releaseHeldReads(); cancelPlanningReads(); columnReads.clear(); columnRequests.clear(); summaryReads.clear(); summarySequences.clear(); }
+    if (workspace === "planning" && !append) { releaseHeldReads(); cancelPlanningReads(); }
     const token = beginWorkspaceRead(workspace, append ? query : undefined);
     const { eventRead, toolRead } = token;
     const setPageStatus = (status: PlanningReadStatus) => { if (!token.page || token.page.column === "Erledigt") pageStatus = status; if (token.page) columnReadStatus[token.page.column] = status; };
@@ -2045,9 +2234,12 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     }
     if (append && (!result.board || result.board.column !== token.page?.column)) { setPageStatus("unavailable"); publish(); return false; }
     const collapsesColumn = append && token.page && result.board?.columns[token.page.column].total === 0 && boardResult?.columns[token.page.column].total !== 0;
-    if (workspace === "planning" && boardInteractions.size && (!append || collapsesColumn) && (!boardQueryKey || !query || boardQueryKey === planningBoardQueryKey(query))) {
-      if (append) setPageStatus("stale");
-      else { workspaceStatuses.set("planning", "stale"); freshness = "stale"; }
+    const replacesColumn = append && token.page && (replacingColumns.has(token.page.column)
+      || !token.page.continuation && (boardResult?.columns[token.page.column]?.availability !== "not-loaded"
+        || result.board?.cardIds.some(id => boardResult?.cardIds.includes(id))));
+    if (workspace === "planning" && boardInteractions.size && (!append || collapsesColumn || replacesColumn) && (!boardQueryKey || !query || boardQueryKey === planningBoardQueryKey(query))) {
+      if (!append) { workspaceStatuses.set("planning", "stale"); freshness = "stale"; }
+      else if (!replacesColumn) setPageStatus("stale");
       publish();
       await new Promise<void>(resolve => heldReads.add(resolve));
     }
@@ -2254,13 +2446,20 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         pageStatus = "stale"; publish(); return false;
       }
       const previous = result.append ? boardResult : undefined;
+      if (!result.append) retainPendingColumns(result.board);
       const retainedIds = previous && token.page && !token.page.continuation ? previous.cardIds.filter(id => normalizeStatus(confirmed.tasks.find(task => task.id === id)?.status || "") !== token.page!.column) : previous?.cardIds || [];
       const cardIds = [...new Set([...retainedIds, ...result.board.cardIds])];
       const columns = previous ? { ...previous.columns } : { ...result.board.columns };
       if (previous && token.page) {
         const column = token.page.column;
-        const added = result.board.cardIds.filter(id => !retainedIds.includes(id)).length;
-        columns[column] = { ...result.board.columns[column], loaded: (token.page.continuation ? previous.columns[column].loaded : 0) + added };
+        clearReplacingColumns(column);
+        columns[column] = result.board.columns[column];
+        if (token.page.continuation) {
+          const previousIds = new Set(previous.cardIds);
+          const inColumn = new Set(confirmed.tasks.filter(task => previousIds.has(task.id) && normalizeStatus(task.status) === column).map(task => task.id));
+          const added = result.board.cardIds.filter(id => !inColumn.has(id)).length;
+          columns[column] = { ...columns[column], loaded: previous.columns[column].loaded + added };
+        }
         if (previous.revision !== result.board.revision) {
           for (const other of Object.keys(columns) as TaskStatus[]) if (other !== column) {
             columnReadStatus[other] = "stale";
@@ -2292,6 +2491,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       boardQueryKey = result.board.queryKey;
       pageStatus = "current";
     } else if (workspace === "planning" && result.query) {
+      clearReplacingColumns();
       boardResult = undefined;
 
 
@@ -2302,7 +2502,10 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       for (const column of Object.keys(columnReadStatus) as TaskStatus[]) delete columnReadStatus[column];
     }
     if (workspace === "planning") {
-      if (started >= scopeRevisionReadAt) { scopeRevision = result.scopeRevision; scopeRevisionReadAt = started; sourceStatus = "current"; }
+      if (started >= scopeRevisionReadAt) {
+        if (scopeRevision !== result.scopeRevision) releaseSourceObservation();
+        scopeRevision = result.scopeRevision; scopeRevisionReadAt = started; sourceStatus = "current";
+      }
       const revision = result.queryRevision || result.board?.revision;
       if (!revision || revision !== queryRevision) planningQueries.clear();
       queryRevision = revision;
@@ -2403,7 +2606,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     planningInteraction = { selectedTaskId: null };
     boardInteractions.clear();
     releaseHeldReads();
-    sourceTransport?.abort();
+    releaseSourceObservation();
     scopedSourceObservation?.controller.abort(); scopedSourceObservation = undefined;
     for (const read of readTransports.values()) read.controller.abort();
     for (const read of summaryReads.values()) read.controller.abort();
@@ -2444,6 +2647,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     completeness.clear();
     acceptedRead.clear();
     hydrationReads.clear();
+    clearReplacingColumns();
     boardResult = undefined; boardQuery = undefined; displayedQuery = undefined; boardQueryKey = undefined; boardRead = undefined; pageStatus = "not-loaded";
     planningQueries.clear(); queryRevision = undefined; scopeRevision = undefined; sourceObservation = undefined; sourceStatus = "unverified";
     columnReads.clear(); columnRequests.clear(); boardDeliveries.clear();
@@ -2455,7 +2659,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     detailStatuses.clear();
     detailAreaStatuses.clear();
     detailReceipts.clear();
-    scopedDetailIds.clear();
+    retainedDetailRows.clear();
+    scopedDetailReads.clear();
     childLists.clear();
     deniedTaskReads.clear();
     taskDeniedAt.clear();
@@ -2581,7 +2786,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     })) return false;
     confirmed = applyTaskDetailModel(confirmed, read.model, [], {});
     for (const task of tasks) { deniedTaskReads.delete(task.id); acceptTaskFieldCoverage(task); }
-    scopedDetailIds.add(read.model.item.id);
+    if (!scopedDetailReads.has(read.itemId)) scopedDetailReads.set(read.itemId, { target: 0 });
     rememberDetailReceipt(read.model.item.id, "target", read.model, read.readAuthority);
     detailStatuses.set(read.model.item.id, "current");
     if (read.model.supportingData !== "omitted") acceptProfileScope("task:"+read.model.item.id, read.model.people);
@@ -2625,6 +2830,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       deferNotifications = true;
       try { endSession(); } finally { deferNotifications = false; }
     },
-    dispose: () => { for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort(); clearBacklogSupport(); clearOrphanBacklog(true); selectedBacklogRead?.controller.abort(); candidateReads.clear(); administration.clear(); notifications.dispose(); unsubscribeSession?.(); },
+    dispose: () => { clearReplacingColumns(); discardQueuedQuery(); for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort(); clearBacklogSupport(); clearOrphanBacklog(true); selectedBacklogRead?.controller.abort(); candidateReads.clear(); administration.clear(); notifications.dispose(); unsubscribeSession?.(); },
   } };
 }

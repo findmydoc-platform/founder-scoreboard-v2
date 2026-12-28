@@ -22,20 +22,31 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     return apiError("Ungültige Notification.", 400);
   }
 
-  const { data: event, error: readError } = await permission.resource.readNotification();
-
-  if (readError || !event) return apiError("Notification wurde nicht gefunden.", 404);
-
-  if (!canManageNotificationEvent(permission.profile, event.recipient_profile_id)) {
-    return apiError("Keine Berechtigung für diese Notification.", 403);
+  const { resource, profile } = permission;
+  async function readEvent() {
+    const { data: event, error } = await resource.readNotification();
+    if (error || !event) return apiError("Notification wurde nicht gefunden.", 404);
+    if (!canManageNotificationEvent(profile, event.recipient_profile_id)) {
+      return apiError("Keine Berechtigung für diese Notification.", 403);
+    }
+    return event;
   }
 
-  if (event.status !== "pending") {
-    return NextResponse.json({ ok: true, action, status: event.status });
+  let event = await readEvent();
+  if (event instanceof Response) return event;
+
+  while (event.status === "pending" && (action === "dismiss" || !event.seen_at)) {
+    const { error, status } = await resource.saveNotificationStatus(action);
+    if (error) return apiError("Die Benachrichtigung konnte nicht aktualisiert werden.", 500);
+    if (status) return NextResponse.json({ ok: true, action, status });
+
+    // Only a concurrent first view can leave a pending event needing one more dismiss attempt.
+    const latest = await readEvent();
+    if (latest instanceof Response) return latest;
+    if (latest.status === "pending" && (event.seen_at || !latest.seen_at || latest.recipient_profile_id !== event.recipient_profile_id)) {
+      return apiError("Der Stand der Benachrichtigung konnte nicht bestätigt werden.", 409);
+    }
+    event = latest;
   }
-
-  const { error: updateError } = await permission.resource.saveNotificationStatus(action);
-  if (updateError) return apiError(updateError.message, 500);
-
-  return NextResponse.json({ ok: true, action, status: action === "dismiss" ? "dismissed" : "pending" });
+  return NextResponse.json({ ok: true, action, status: event.status });
 }

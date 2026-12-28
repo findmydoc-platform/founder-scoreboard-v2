@@ -20,6 +20,7 @@ export function ApplicationHeader({ area, lifecycle, navigation, context, focus,
   const phone = usePhoneHeader();
   const returnFocusRef = useRef<HTMLButtonElement>(null);
   const runtime = useApplicationHeaderRuntime(lifecycle, navigation);
+  const inbox = lifecycle.planningState.notifications();
   useApplicationHelpNavigation(runtime.navigate);
   const account = lifecycle.account ? (
     <AuthControl
@@ -33,7 +34,19 @@ export function ApplicationHeader({ area, lifecycle, navigation, context, focus,
       <ApplicationHeaderOverflow phone={phone} triggerRef={returnFocusRef} actions={{
         links: <FmdToolQuickLinks menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} quickLinks={runtime.headerData.quickLinks} open={runtime.quickLinksOpen} onToggle={runtime.toggleQuickLinks} onRetry={runtime.retryQuickLinks} />,
         calendar: <HeaderCalendarAction menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} planningState={lifecycle.enabled ? lifecycle.planningState : undefined} events={runtime.headerData.calendarEvents} onOpenTeam={runtime.openTeam} profiles={lifecycle.profiles} profilesSlot={lifecycle.calendarProfiles} />,
-        notifications: <NotificationInbox feedback={<PlanningNotificationFeedback />} notifications={runtime.headerData.notifications} count={runtime.notificationCount} onRetryCount={runtime.retryNotificationCount} onRetryPreview={runtime.retryNotificationPreview} open={runtime.notificationsOpen} onToggle={runtime.toggleNotifications} onOpen={runtime.openNotification} onOpenCenter={runtime.openNotificationCenter} onDismiss={runtime.dismissNotification} />,
+        notifications: <NotificationInbox
+          feedback={<PlanningNotificationFeedback inlineEvents={runtime.headerData.notifications.data.items} />}
+          operations={inbox.operations}
+          notifications={runtime.headerData.notifications}
+          count={runtime.notificationCount}
+          onRetryCount={runtime.retryNotificationCount}
+          onRetryPreview={runtime.retryNotificationPreview}
+          open={runtime.notificationsOpen}
+          onToggle={runtime.toggleNotifications}
+          onOpen={runtime.openNotification}
+          onOpenCenter={runtime.openNotificationCenter}
+          onDismiss={runtime.dismissNotification}
+        />,
         help: <PlanningHelpMenu menuItem={phone} restoreFocusRef={phone ? returnFocusRef : undefined} />,
         github: <GitHubSyncTrigger {...lifecycle.github} menuItem={phone} />,
         account,
@@ -83,7 +96,7 @@ export function ApplicationHeader({ area, lifecycle, navigation, context, focus,
         </ApplicationContextBar>
       ) : null}
     </div>
-    {!runtime.notificationsOpen && <PlanningNotificationFeedback />}
+    {!runtime.notificationsOpen && <PlanningNotificationFeedback inlineEvents={lifecycle.notificationsWorkspace ? inbox.events : undefined} />}
     </>
   );
 }

@@ -60,7 +60,7 @@ export function NotificationsOverview({
   onOpenNotification,
   onDismissNotification,
   completeness = "partial",
-  pendingEventIds = [],
+  operations = [],
   readStatus = "current",
   count,
   onRetryCount,
@@ -74,7 +74,7 @@ export function NotificationsOverview({
   onInteractionChange,
 }: {
   completeness?: "complete" | "partial";
-  pendingEventIds?: readonly number[];
+  operations?: readonly import("@/features/planning/model/planning-notifications-state").NotificationOperationView[];
   readStatus?: import("@/features/planning/model/planning-state").PlanningReadStatus;
   count?: HeaderDataSlot<number | null>;
   onRetryCount?: () => void;
@@ -113,8 +113,9 @@ export function NotificationsOverview({
   });
   const personalNewCount = personalNotifications.filter((event) => event.status === "pending" && !event.seenAt).length;
   const personalTodayCount = personalNotifications.filter((event) => isToday(event.createdAt)).length;
-  const refreshing = readStatus === "stale" || readStatus === "loading";
-  const retryAvailable = readStatus === "unavailable" || readStatus === "stale" && !continuation;
+  const refreshing = readStatus === "loading";
+  const retryAvailable = readStatus === "unavailable" || readStatus === "stale" && pageError && !continuation;
+  const canLoadMore = !loadingMore && !refreshing && readStatus !== "stale";
   const partial = completeness === "partial";
   const missingDetails = referenceCoverage && referenceCoverage !== "complete";
   const exactCount = <>
@@ -139,6 +140,12 @@ export function NotificationsOverview({
               <div className="flex min-h-7 items-center gap-2 max-sm:min-h-11 pointer-coarse:min-h-11">
                 <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-slate-950">Für mich{currentProfile && isOperationalLeadRole(currentProfile.platformRole) ? " & Team" : ""}</h2>
                 {partial && readStatus === "current" && <UiBadge tone="slate" size="xs">Teilweise geladen</UiBadge>}
+                {readStatus === "stale" && !retryAvailable && (
+                  <span role="status" className="text-slate-500" title="Aktualisierung ausstehend">
+                    <RefreshCw size={14} aria-hidden="true" />
+                    <span className="sr-only">Aktualisierung ausstehend.</span>
+                  </span>
+                )}
                 {refreshing ? <span role="status" className="text-slate-600">
                   <RefreshCw size={14} aria-hidden="true" className="motion-safe:animate-spin" />
                   <span className="sr-only">Der Stand der Benachrichtigungen wird geprüft.</span>
@@ -180,6 +187,7 @@ export function NotificationsOverview({
           <div className="max-h-[max(16rem,calc(100dvh-20rem))] overflow-auto overscroll-contain" onScroll={() => { interaction.current.scrolling = true; onInteraction.current?.(true); if (interaction.current.timer) clearTimeout(interaction.current.timer); interaction.current.timer = setTimeout(() => { interaction.current.scrolling = false; if (!interaction.current.focused) onInteraction.current?.(false); }, 500); }}>
             <div className="min-w-0">
               {filteredPersonalNotifications.map((event) => {
+                const operation = operations.find(entry => entry.eventId === event.id);
                 const actorName = profileName(data.profiles, event.actorProfileId) || event.actorLabel;
                 const reference = references.find(item => item.itemId === event.entityId);
                 const showTypeBadge = shouldShowTypeBadge(event.type);
@@ -223,10 +231,11 @@ export function NotificationsOverview({
                     {event.status === "pending" && (
                       <NotificationDismissButton
                         focusFallback={personalFilter === "pending" ? headingRef : undefined}
-                        pending={pendingEventIds.includes(event.id)}
+                        pending={operation?.phase === "saving" || operation?.phase === "unconfirmed"}
                         onDismiss={() => onDismissNotification(event.id)}
                       />
                     )}
+                    {operation?.phase === "rejected" && <p role="status" className="px-4 pb-3 text-sm text-amber-900 [overflow-wrap:anywhere]">{operation.error}</p>}
                   </article>
                 );
               })}
@@ -234,7 +243,7 @@ export function NotificationsOverview({
           </div>
           {!filteredPersonalNotifications.length && (
             <div className="p-4">
-              <UiEmptyState minHeight="sm">{continuation ? "Keine geladenen Hinweise für diesen Filter." : "Keine Hinweise für diesen Filter."}</UiEmptyState>
+              <UiEmptyState minHeight="sm">{continuation || partial ? "Keine geladenen Hinweise für diesen Filter." : "Keine Hinweise für diesen Filter."}</UiEmptyState>
             </div>
           )}
           {count && !partial && <span className="sr-only">{personalNewCount} neu in geladenen Hinweisen</span>}
@@ -245,7 +254,7 @@ export function NotificationsOverview({
               {missingDetails && <p>Planungsdetails sind nicht vollständig verfügbar.</p>}
               {pageError && <p role="status">Weitere Hinweise konnten nicht geladen werden.</p>}
               {continuation && onLoadMore && (
-                <button type="button" onClick={() => { if (!loadingMore) onLoadMore(); }} aria-disabled={loadingMore}
+                <button type="button" onClick={() => { if (canLoadMore) onLoadMore(); }} aria-disabled={!canLoadMore}
                   className="inline-flex min-h-11 items-center gap-2 justify-self-start rounded-md text-sm! font-semibold! text-blue-700 hover:bg-blue-50 aria-disabled:cursor-wait">
                   {loadingMore && <RefreshCw size={14} aria-hidden="true" className="motion-safe:animate-spin" />}
                   Weitere Hinweise laden

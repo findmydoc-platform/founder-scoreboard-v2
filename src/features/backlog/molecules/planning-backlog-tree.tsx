@@ -368,7 +368,7 @@ export function PlanningBacklogTree({
     const state = orphanGroups?.[section];
     if (!state) return tasks.length ? group(`epic:${section}`, itemType, title, tasks) : null;
     const selectedIds = state.selection ? new Set(state.selection.itemIds) : undefined;
-    const displayed = state.readStatus === "forbidden" ? [] : selectedIds ? tasks.filter(task => selectedIds.has(task.id)) : tasks;
+    const displayed = selectedIds && state.readStatus !== "forbidden" ? tasks.filter(task => selectedIds.has(task.id)) : [];
     const label = itemType === "initiative" ? "Initiativen ohne Epic" : "Deliverables ohne Initiative";
     const progress = state.progress ? { ...state.progress, percentage: state.progress.total ? Math.round(state.progress.completed / state.progress.total * 100) : 0 } : null;
     const notice = <div className="grid justify-items-start gap-2">

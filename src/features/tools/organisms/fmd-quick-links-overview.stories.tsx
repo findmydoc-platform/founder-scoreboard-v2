@@ -13,16 +13,21 @@ import type { FmdToolDraft, FmdToolMetadataDraft, FmdToolPreviewImageUpload } fr
 const profile: Profile = { id: "member", name: "Teammitglied", platformRole: "founder", orgRole: "Founder", githubLogin: "member", color: "#2563eb" };
 const initial: FmdTool = { id: "tool-1", name: "Founder-Werkzeug", category: "tool", kind: "Werkzeuge", description: "Ein bestätigtes Werkzeug", url: "https://tools.example.test/", owner: "Team", status: "active", isCurated: true, previewImageUrl: "", previewImageSource: "none", sortOrder: 10, updatedAt: "r1" };
 const image: FmdToolPreviewImageUpload = { imageUrl: "/api/tools/preview-image?path=quicklinks%2F2099-01-01%2F123-preview.png", source: "manual" };
-type Scenario = "saved" | "rejected" | "unknown" | "metadata" | "metadata-failure" | "conflict" | "lost-upload" | "held-upload" | "held-metadata";
+type Scenario = "saved" | "rejected" | "unknown" | "metadata" | "metadata-failure" | "conflict" | "lost-upload" | "held-upload" | "held-metadata" | "overlapping-conflicts" | "held-save";
 function transport(scenario: Scenario) {
   let finishUpload!: (value: FmdToolPreviewImageUpload) => void, finishMetadata!: (value: FmdToolMetadataDraft) => void;
-  const state = { tools: [initial], writes: 0, uploads: 0, reads: 0, metadataReads: 0,
+  let releaseResponse!: () => void;
+  const heldResponse = new Promise<void>(resolve => { releaseResponse = resolve; });
+  const tools = scenario === "overlapping-conflicts" ? [initial, { ...initial, id: "tool-2", name: "Zweites Werkzeug", sortOrder: 20 }] : [initial];
+  const state = { tools, heldResponse, releaseResponse, writes: 0, uploads: 0, reads: 0, metadataReads: 0,
     metadata: async () => { state.metadataReads++; if (scenario === "metadata-failure") return null; if (scenario === "held-metadata") return new Promise<FmdToolMetadataDraft>(resolve => { finishMetadata = resolve; }); return scenario === "metadata" ? { title: "Metadaten-Titel", description: "Beschreibung aus Metadaten", imageUrl: "", siteName: "Tool" } : { title: "", description: "", imageUrl: "", siteName: "" }; },
     upload: async () => { state.uploads++; if (scenario === "lost-upload") throw new Error("Upload-Antwort verloren"); if (scenario === "held-upload") return new Promise<FmdToolPreviewImageUpload>(resolve => { finishUpload = resolve; }); return image; },
     write: async (draft: FmdToolDraft, basis?: FmdTool) => {
       state.writes++;
+      if (scenario === "held-save") await heldResponse;
       if (scenario === "rejected") throw Object.assign(new Error("Link abgelehnt"), { status: 422 });
       if (scenario === "unknown") throw new Error("Speicherantwort verloren");
+      if (scenario === "overlapping-conflicts" && basis?.updatedAt === "r1") throw Object.assign(new Error("Version changed"), { status: 409, code: "tool_version_conflict" });
       if (scenario === "conflict" && basis?.updatedAt === "r1") { state.tools = [{ ...initial, name: "Fremder Serverstand", updatedAt: "foreign" }]; throw Object.assign(new Error("Version changed"), { status: 409, code: "tool_version_conflict" }); }
       const tool = { ...initial, ...draft, id: basis?.id || "created", updatedAt: "r2" }; state.tools = [...state.tools.filter(item => item.id !== tool.id), tool]; return { tool };
     },
@@ -32,9 +37,14 @@ function transport(scenario: Scenario) {
 const transports = new Map<Scenario, ReturnType<typeof transport>>();
 function CoordinatedTools({ scenario = "saved" }: { scenario?: Scenario }) {
   const [server] = useState(() => { const value = transport(scenario); transports.set(scenario, value); return value; });
-  const [owner] = useState(() => createPlanningState({ userId: "tools-story", initialWorkspace: "tools", initialData: { ...emptyPlanningShellState, fmdTools: [initial] }, initialHeaderData: { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot(projectHeaderQuickLinks([initial])) }, adapter: {
+  const [owner] = useState(() => createPlanningState({ userId: "tools-story", initialWorkspace: "tools", initialData: { ...emptyPlanningShellState, fmdTools: server.tools }, initialHeaderData: { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot(projectHeaderQuickLinks(server.tools)) }, adapter: {
     saveTask: async () => ({ task: {} }), readWorkspace: async () => null, createTool: draft => server.write(draft), updateTool: (basis, draft) => server.write(draft, basis), uploadToolPreview: server.upload,
-    readTools: async () => { server.reads++; return { tools: server.tools, completeness: "complete" }; }, readHeader: async () => ({ ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot(projectHeaderQuickLinks(server.tools)) }),
+    readTools: async () => {
+      server.reads++;
+      if (scenario === "overlapping-conflicts") await server.heldResponse;
+      const tools = scenario === "overlapping-conflicts" ? server.tools.map(tool => ({ ...tool, name: tool.name + " aktuell", updatedAt: "r2" })) : server.tools;
+      return { tools, completeness: "complete" };
+    }, readHeader: async () => ({ ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot(projectHeaderQuickLinks(server.tools)) }),
   } }));
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
   const [error, setSaveError] = useState(""), [open, setOpen] = useState(false), [show, setShow] = useState(true);
@@ -89,3 +99,52 @@ export const ConfirmedUploadPreservesTypingMadeDuringTheUpload: Story = { args: 
 export const LateMetadataCannotChangeAReplacementDialog: Story = { args: { scenario: "held-metadata" }, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement), dialog = await create(canvas); await userEvent.tab(); await waitFor(() => expect(transports.get("held-metadata")!.metadataReads).toBe(1)); await userEvent.click(dialog.getByRole("button", { name: "Abbrechen" })); await userEvent.click(canvas.getByRole("button", { name: "Link eintragen" })); const replacement = within(canvas.getByRole("dialog", { name: "Link eintragen" })); await waitFor(() => expect(replacement.getByRole("button", { name: "Dialog schließen" })).toHaveFocus()); await userEvent.type(replacement.getByRole("textbox", { name: "Name" }), "Neuer Entwurf"); transports.get("held-metadata")!.completeMetadata(); await expect(replacement.getByRole("textbox", { name: "Name" })).toHaveValue("Neuer Entwurf");
 } };
+
+export const LateConflictReadCannotRetargetAnotherLink: Story = {
+  args: { scenario: "overlapping-conflicts" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const openEditor = async (label: string) => {
+      await userEvent.click(canvas.getByRole("button", { name: label }));
+      const dialog = within(canvas.getByRole("dialog", { name: "Link bearbeiten" }));
+      await waitFor(() => expect(dialog.getByRole("button", { name: "Dialog schließen" })).toHaveFocus());
+      return dialog;
+    };
+    const first = await openEditor("Founder-Werkzeug bearbeiten");
+    await userEvent.click(first.getByRole("button", { name: "Speichern" }));
+    await userEvent.click(await first.findByRole("button", { name: "Aktuellen Stand laden" }));
+    await userEvent.click(first.getByRole("button", { name: "Abbrechen" }));
+    const second = await openEditor("Zweites Werkzeug bearbeiten");
+    const name = second.getByRole("textbox", { name: "Name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Mein zweiter Entwurf");
+    await userEvent.click(second.getByRole("button", { name: "Speichern" }));
+    await second.findByRole("button", { name: "Aktuellen Stand laden" });
+    transports.get("overlapping-conflicts")!.releaseResponse();
+    await canvas.findByText("Founder-Werkzeug aktuell");
+    await expect(second.queryByRole("button", { name: "Aktuellen Stand übernehmen" })).not.toBeInTheDocument();
+    await userEvent.click(second.getByRole("button", { name: "Aktuellen Stand laden" }));
+    await userEvent.click(await second.findByRole("button", { name: "Aktuellen Stand übernehmen" }));
+    await userEvent.click(second.getByRole("button", { name: "Speichern" }));
+    await expect(await canvas.findByRole("heading", { name: "Mein zweiter Entwurf" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Founder-Werkzeug aktuell" })).toBeVisible();
+  },
+};
+
+export const SavingKeepsKeyboardFocusAndProtectsTheSubmittedDraft: Story = {
+  args: { scenario: "held-save" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const dialog = await create(canvas);
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    await userEvent.click(name);
+    await userEvent.keyboard("{Enter}");
+    await dialog.findByRole("button", { name: "Speichert..." });
+    await userEvent.keyboard("x{Escape}");
+    await expect(name).toHaveFocus();
+    await expect(name).toHaveValue("Mein Werkzeug");
+    transports.get("held-save")!.releaseResponse();
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Link eintragen" })).toHaveFocus());
+    await expect(canvas.getByRole("heading", { name: "Mein Werkzeug" })).toBeVisible();
+  },
+};

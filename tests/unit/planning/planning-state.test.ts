@@ -59,6 +59,28 @@ test("a rejected edit removes only its optimistic effects and preserves an indep
   expect(planning.protectedCache()?.tasks.find(task => task.id === other.id)).toMatchObject({ title: "Confirmed other", updatedAt: "b2" });
 });
 
+test("a rejected edit cannot unlock another pending edit of the same task", async () => {
+  const first = deferred<{ task: Partial<Task> }>();
+  const next = deferred<{ task: Partial<Task> }>();
+  const { planning } = createPlanningState({
+    userId: "user-a", initialData: initial,
+    adapter: { saveTask: (_, patch) => patch.title === "Invalid" ? first.promise : next.promise, readWorkspace: async () => null },
+  });
+  const statuses: string[] = [];
+  const unsubscribe = planning.subscribe(() => statuses.push(planning.taskDetail(original.id).saveStatus));
+  const rejected = planning.saveTask(original, { title: "Invalid" });
+  const saving = planning.saveTask(original, { title: "Corrected" });
+  first.reject(Object.assign(new Error("Invalid title"), { status: 422 }));
+  await expect(rejected).resolves.toMatchObject({ ok: false });
+  expect(planning.taskSaves(original.id)).toMatchObject([{ phase: "saving", submitted: { title: "Corrected" } }]);
+  expect(planning.taskDetail(original.id)).toMatchObject({ task: { title: "Corrected" }, saveStatus: "saving" });
+  expect(statuses).not.toContain("rejected");
+  next.resolve({ task: { title: "Corrected", updatedAt: "r2" } });
+  await expect(saving).resolves.toMatchObject({ ok: true });
+  expect(planning.taskDetail(original.id)).toMatchObject({ task: { title: "Corrected", updatedAt: "r2" }, saveStatus: "saved" });
+  unsubscribe();
+});
+
 test.each([null, "user-b"])("ended or replaced sessions cannot publish late saves, reads or protected cache (%s)", async replacement => {
   const write = deferred<{ task: Partial<Task> }>();
   const read = deferred<typeof initial>();

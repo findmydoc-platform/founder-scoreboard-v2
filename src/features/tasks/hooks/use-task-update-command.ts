@@ -49,7 +49,7 @@ export function useTaskUpdateCommand({
     const editor = options?.editor || planningState.beginTaskEdit(task);
     const saving = (options?.resave ? editor.resave(normalizedPatch) : editor.save(normalizedPatch)).then((result) => {
       if (!result.ok) {
-        if (result.kind !== "sessionSuperseded") setSaveError(result.error);
+        if (result.kind !== "sessionSuperseded" && options?.errorTarget !== "editor") setSaveError(result.error);
       } else if (hasWorkflowIntent && hasGitHubIssue(task) && githubInstallationAvailable) {
         syncTaskToGitHub({ ...task, ...result.task }, { silent: true });
       }

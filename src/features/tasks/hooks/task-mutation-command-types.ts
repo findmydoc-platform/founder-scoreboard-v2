@@ -15,12 +15,17 @@ export type TaskActionResult =
   | { ok: true }
   | { ok: false; error: string; status?: number };
 
-export type TaskUpdateOptions = { editor: import("@/features/planning/model/planning-state").PlanningTaskEditor; resave?: boolean };
+export type TaskUpdateOptions = {
+  editor: import("@/features/planning/model/planning-state").PlanningTaskEditor;
+  resave?: boolean;
+  errorTarget?: "editor" | "global";
+};
 
 export type TaskUpdateCommand = (task: Task, patch: Partial<Task>, options?: TaskUpdateOptions) => Promise<TaskUpdateResult>;
 
 export type TaskMutationCommandContext = PlanningCommandContext & {
   closeTaskPanel: () => void;
+  selectedTaskId: string | null;
   refreshCurrentWorkspaceModel: () => Promise<void>;
   setTaskDialogDefaults: Dispatch<SetStateAction<Partial<NewTaskDraft> | null>>;
 };
