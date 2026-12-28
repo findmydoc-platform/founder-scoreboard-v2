@@ -440,6 +440,8 @@ export const RejectedDismissalReturnsAtTheSamePosition: Story = {
     const canvas = within(canvasElement);
     const bell = await canvas.findByRole("button", { name: "Benachrichtigungen" });
     await waitFor(() => expect(bell).toHaveTextContent("1"));
+    const board = await canvas.findByRole("region", { name: "Board nach Status" });
+    const boardTop = board.getBoundingClientRect().top;
     await userEvent.click(bell);
     const title = () => canvas.getByRole("link", { name: /Open planning assignment/ });
     const top = title().getBoundingClientRect().top;
@@ -449,6 +451,9 @@ export const RejectedDismissalReturnsAtTheSamePosition: Story = {
     await expect(title().getBoundingClientRect().top).toBe(top);
     await expect(bell).toHaveTextContent("1");
     await expect(statusActions).toEqual(["dismiss"]);
+    await userEvent.click(bell);
+    await expect(canvas.queryByText("Die Benachrichtigung kann nicht geschlossen werden.")).not.toBeInTheDocument();
+    await expect(board.getBoundingClientRect().top).toBe(boardTop);
   },
 };
 

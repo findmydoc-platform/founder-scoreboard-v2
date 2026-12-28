@@ -14,7 +14,7 @@ Header notifications always resolve through `notificationTarget` to a full page.
 
 The root `PlanningStateProvider` retains accepted data and in-flight operations across host changes. The header reuses that owner and its existing read and command ports. It does not add credential clients, pollers or an authorization policy. Independent slots retain loading, confirmed-empty, failed and denied states. Account replacement and session end clear protected data and reject delayed results. Server-rendered Release content is withheld when that authority ends.
 
-The notification preview applies dismissals immediately. A failure restores only the affected row and displays the reason there. Concurrent changes share one refresh per visible area after the final response. The bell uses an exact server count. Details are in the [Planning read contracts](planning-item-read-contracts.md).
+The notification preview applies dismissals immediately. A rejected dismissal restores only its row and shows the reason there until the preview closes. If the response is lost, the change remains unconfirmed and the user can check it without repeating the write. Concurrent changes share one refresh per visible area after the final response. The bell uses an exact server count. Details are in the [Planning read contracts](planning-item-read-contracts.md).
 
 `ApplicationHeaderLifecycle.calendarProfiles` is an optional independent protected calendar identity slot. Release calendar identities must never hydrate the full business profiles used by Team and Profile. The calendar mounts and requests data only when opened. Reopening it reuses current weeks. A denial stops automatic retries. Publication, date, week, timezone and error semantics belong to the existing workweek module.
 

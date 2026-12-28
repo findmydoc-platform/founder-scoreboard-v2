@@ -789,3 +789,284 @@ test("a same-source retry repairs missing first-page references without discardi
     expect(planning.notifications().events).toEqual([]);
   } finally { internal.dispose(); vi.useRealTimers(); }
 });
+
+function revisionReader() {
+  const snapshot = (id: number) => ({ ...receipt(), sourceRevision: String(id), unreadCount: id });
+  let revision = 1;
+  const count = vi.fn(async () => snapshot(revision));
+  const preview = vi.fn(async () => ({ ...snapshot(revision), items: [{ ...item, id: revision }] }));
+  const inbox = vi.fn(async () => ({ ...inboxPage(revision, null), ...snapshot(revision) }));
+  const observe = vi.fn(async () => snapshot(revision));
+  const write = deferred<{ action: "dismiss"; status: "dismissed" }>();
+  const release = deferred<void>();
+  const owner = createPlanningState({ userId: "user", initialData: emptyPlanningShellState, initialCurrentProfile: actor, adapter: {
+    now: () => Date.now(), saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readNotificationCount: count, readNotificationPreview: preview, readNotificationInbox: inbox, observeNotificationSource: observe,
+    updateNotification: () => write.promise, markPlatformReleaseSeen: () => release.promise,
+  } });
+  const { planning } = owner;
+  planning.setNotificationPreviewActive(true);
+  planning.setNotificationInboxActive(true);
+  const load = () => Promise.all([planning.refreshNotificationCount(), planning.refreshHeader(["notifications"]), planning.refreshNotifications()]);
+  const check = () => planning.checkNotificationSource({ preview: true, inbox: true });
+  function expectRevision(id: number, reads: number) {
+    expect(planning.notificationCount()).toEqual({ value: id, readStatus: "current" });
+    expect(planning.header().data.notifications.data.items.map(event => event.id)).toEqual([id]);
+    expect(planning.notifications().events.map(event => event.id)).toEqual([id]);
+    for (const read of [preview, count, inbox]) expect(read).toHaveBeenCalledTimes(reads);
+  }
+  return { ...owner, count, preview, inbox, observe, write, release, load, check, expectRevision, snapshot, change: (id: number) => { revision = id; } };
+}
+
+test.each(["source first", "content first", "unchanged"] as const)("a return checks in-flight notification reads, %s", async order => {
+  vi.useFakeTimers({ now: 1_000 });
+  const reader = revisionReader();
+  const content = deferred<void>();
+  const source = deferred<void>();
+  try {
+    const { count, preview, inbox, observe, snapshot, change, load, check, expectRevision } = reader;
+    count.mockImplementationOnce(async () => { await content.promise; return snapshot(1); });
+    preview.mockImplementationOnce(async () => { await content.promise; return { ...snapshot(1), items: [item] }; });
+    inbox.mockImplementationOnce(async () => { await content.promise; return { ...inboxPage(1, null), ...snapshot(1) }; });
+    const first = load();
+    const id = order === "unchanged" ? 1 : 2;
+    change(id);
+    observe.mockImplementationOnce(async () => { await source.promise; return snapshot(id); });
+    const checking = check();
+    if (order === "content first") { content.resolve(); await first; }
+    source.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    content.resolve();
+    await Promise.all([first, checking]);
+    expectRevision(id, id);
+    expect(observe).toHaveBeenCalledTimes(1);
+  } finally { content.resolve(); source.resolve(); reader.internal.dispose(); vi.useRealTimers(); }
+});
+
+test("a deferred inbox follows the newest verified revision without moving focused rows", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, load, change, check, expectRevision } = revisionReader();
+  try {
+    await load();
+    planning.setNotificationInteraction(true);
+    change(2);
+    await check();
+    await check();
+    change(3);
+    await check();
+    expect(planning.notifications().events[0].id).toBe(1);
+    planning.setNotificationInteraction(false);
+    expectRevision(3, 3);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test("a visibility check during a rejected save still picks up external changes", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, load, change, check, expectRevision, write, observe } = revisionReader();
+  try {
+    await load();
+    const saving = planning.updateNotificationStatus(1, "dismiss");
+    planning.setNotificationHeaderActive(false);
+    change(2);
+    planning.setNotificationHeaderActive(true);
+    await check();
+    await check();
+    write.reject(Object.assign(new Error("Rejected"), { status: 422 }));
+    await saving;
+    await vi.advanceTimersByTimeAsync(499);
+    expect(observe).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(observe).toHaveBeenCalledTimes(1);
+    expectRevision(2, 2);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test("a late release failure cannot automatically reopen forbidden notification scopes", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, load, count, preview, inbox, release } = revisionReader();
+  try {
+    await load();
+    const saving = planning.markPlatformReleaseSeen("v1.2.3");
+    count.mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { status: 403 }));
+    await planning.refreshNotificationCount();
+    release.reject(Object.assign(new Error("Unavailable"), { status: 503 }));
+    await saving;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(planning.notificationCount().readStatus).toBe("forbidden");
+    expect(planning.notifications()).toMatchObject({ readStatus: "forbidden", events: [] });
+    expect(count).toHaveBeenCalledTimes(2);
+    for (const read of [preview, inbox]) expect(read).toHaveBeenCalledTimes(1);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test("only an explicit authority change resumes automatic count refresh after denial", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, count, preview, inbox, change } = revisionReader();
+  try {
+    planning.setNotificationPreviewActive(false);
+    planning.setNotificationInboxActive(false);
+    count.mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { status: 403 }));
+    await planning.refreshNotificationCount();
+    internal.invalidateHeader(["notifications"]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(planning.notificationCount().readStatus).toBe("forbidden");
+    internal.invalidateNotificationAuthority();
+    await planning.refreshNotificationCount();
+    expect(planning.notificationCount().value).toBe(1);
+    change(2);
+    internal.invalidateHeader(["notifications"]);
+    expect(planning.notificationCount().value).toBeNull();
+    expect(preview).not.toHaveBeenCalled();
+    expect(inbox).not.toHaveBeenCalled();
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test("an older streamed entry cannot supersede a revision confirmed on return", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const session = { user: { id: "user" }, userId: "user", revision: "session-1", expiresAt: 2 };
+  const newer = { ...receipt(), sourceRevision: "newer", unreadCount: 2 };
+  const count = vi.fn(async () => newer);
+  const inbox = vi.fn(async () => ({ ...inboxPage(2, null), ...newer }));
+  const { planning, internal } = createPlanningState({ userId: "user", initialData: emptyPlanningShellState,
+    initialCurrentProfile: actor, initialSession: session, initialWorkspace: "notifications",
+    initialNotificationEntry: { id: "entry", session, readAuthority: receipt().readAuthority, timeoutAt: 1_900 },
+    adapter: { now: () => Date.now(), saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+      readNotificationCount: count, readNotificationInbox: inbox, observeNotificationSource: async () => newer },
+  });
+  try {
+    planning.setNotificationInboxActive(true);
+    await planning.checkNotificationSource({ inbox: true, preview: false });
+    expect(planning.acceptNotificationEntry("entry", { area: "inbox", result: { status: "ready", receipt: inboxPage(1, null) } })).toBe(false);
+    expect(planning.acceptNotificationEntry("entry", { area: "count", result: { status: "ready", receipt: newer } })).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(planning.notifications().events.map(event => event.id)).toEqual([2]);
+    expect(planning.notificationCount().value).toBe(2);
+    expect(inbox).toHaveBeenCalledTimes(1);
+    expect(count).not.toHaveBeenCalled();
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test("hiding the tab retires a delayed source check started by the refresh timer", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, load, change, check, expectRevision, write, observe, snapshot } = revisionReader();
+  const old = deferred<ReturnType<typeof receipt>>();
+  try {
+    await load();
+    const saving = planning.updateNotificationStatus(1, "dismiss");
+    await check();
+    write.reject(Object.assign(new Error("Rejected"), { status: 422 }));
+    await saving;
+    observe.mockImplementationOnce(() => old.promise);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(observe).toHaveBeenCalledTimes(1);
+    planning.setNotificationHeaderActive(false);
+    change(2);
+    planning.setNotificationHeaderActive(true);
+    const latest = check();
+    old.resolve(snapshot(1));
+    await latest;
+    expectRevision(2, 2);
+    expect(observe).toHaveBeenCalledTimes(2);
+  } finally { old.resolve(snapshot(1)); internal.dispose(); vi.useRealTimers(); }
+});
+
+test("opening a newer preview retires the old count without estimating it from the preview", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, count, preview, inbox, change } = revisionReader();
+  try {
+    planning.setNotificationInboxActive(false);
+    await planning.refreshNotificationCount();
+    await planning.refreshNotifications();
+    change(10);
+    await planning.refreshHeader(["notifications"]);
+    expect(planning.notificationCount()).toEqual({ value: null, readStatus: "stale" });
+    expect(planning.notifications().readStatus).toBe("stale");
+    await vi.advanceTimersByTimeAsync(499);
+    expect(count).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(planning.notificationCount().value).toBe(10);
+    expect(count).toHaveBeenCalledTimes(2);
+    for (const read of [preview, inbox]) expect(read).toHaveBeenCalledTimes(1);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test.each(["source", "preview"] as const)("server revision wins over request start order when %s finishes first", async first => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, count, preview, change, observe, snapshot } = revisionReader();
+  const observation = deferred<ReturnType<typeof receipt>>();
+  const content = deferred<{ items: typeof item[] } & ReturnType<typeof receipt>>();
+  try {
+    planning.setNotificationInboxActive(false);
+    await planning.refreshNotificationCount();
+    observe.mockImplementationOnce(() => observation.promise);
+    preview.mockImplementationOnce(() => content.promise);
+    const checking = planning.checkNotificationSource({ preview: false, inbox: false });
+    const opening = planning.refreshHeader(["notifications"]);
+    change(2);
+    if (first === "source") { observation.resolve(snapshot(2)); await checking; }
+    content.resolve({ ...snapshot(1), items: [item] });
+    await opening;
+    observation.resolve(snapshot(2));
+    await checking;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(planning.header().data.notifications.data.items.map(event => event.id)).toEqual([2]);
+    expect(planning.notificationCount().value).toBe(2);
+    expect(count).toHaveBeenCalledTimes(2);
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenCalledTimes(1);
+  } finally { observation.resolve(snapshot(2)); content.resolve({ ...snapshot(1), items: [item] }); internal.dispose(); vi.useRealTimers(); }
+});
+
+test("a late preview with a newer bigint revision is accepted once and refreshes the old count", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, count, preview, observe, snapshot } = revisionReader();
+  const content = deferred<{ items: typeof item[] } & ReturnType<typeof receipt>>();
+  try {
+    const before = { ...snapshot(1), sourceRevision: "9007199254740992" };
+    const after = { ...snapshot(2), sourceRevision: "9007199254740993" };
+    count.mockResolvedValueOnce(before).mockResolvedValue(after);
+    observe.mockResolvedValue(before);
+    preview.mockImplementationOnce(() => content.promise);
+    await planning.refreshNotificationCount();
+    const opening = planning.refreshHeader(["notifications"]);
+    await planning.checkNotificationSource({ preview: true, inbox: false });
+    content.resolve({ ...after, items: [] });
+    await opening;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(planning.header().data.notifications.data.items).toEqual([]);
+    expect(planning.notificationCount().value).toBe(2);
+  } finally { content.resolve({ ...snapshot(1), items: [item] }); internal.dispose(); vi.useRealTimers(); }
+});
+
+test("a consistently outdated count neither replaces the newest revision nor causes a retry loop", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, count, preview, change, snapshot } = revisionReader();
+  try {
+    await planning.refreshNotificationCount();
+    change(2);
+    count.mockResolvedValue(snapshot(1));
+    await planning.refreshHeader(["notifications"]);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(planning.notificationCount()).toEqual({ value: null, readStatus: "unavailable" });
+    expect(count).toHaveBeenCalledTimes(2);
+    expect(preview).toHaveBeenCalledTimes(1);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test("an ordinary Planning invalidation does not lower the verified notification revision", async () => {
+  vi.useFakeTimers({ now: 1_000 });
+  const { planning, internal, load, change, count, preview, inbox } = revisionReader();
+  try {
+    change(2);
+    await load();
+    internal.invalidateHeader(["notifications"]);
+    change(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(planning.notificationCount()).toEqual({ value: null, readStatus: "unavailable" });
+    expect(planning.header().data.notifications.data.items.map(event => event.id)).toEqual([2]);
+    expect(planning.notifications().events.map(event => event.id)).toEqual([2]);
+    for (const read of [preview, count, inbox]) expect(read).toHaveBeenCalledTimes(2);
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
