@@ -6,8 +6,8 @@ it("round-trips long Unicode planning text without a storage migration", async (
     await client.query("insert into public.projects (id, name) values ('content-contract', 'Content contract')");
     const description = "😀".repeat(65_536);
     await client.query(`
-      insert into public.tasks (id, project_id, title, task_type, status, priority, approval_status, score_relevant, github_issue_sync_status, description)
-      values ('content-initiative', 'content-contract', 'Unicode initiative', 'initiative', 'Offen', 'P2', 'proposed', false, 'not_applicable', $1)
+      insert into public.tasks (id, project_id, title, task_type, status, priority, approval_status, github_issue_sync_status, description)
+      values ('content-initiative', 'content-contract', 'Unicode initiative', 'initiative', 'Offen', 'P2', 'proposed', 'not_applicable', $1)
     `, [description]);
     const criteria = "ä\u0308".repeat(32_768);
     await client.query("insert into public.planning_item_strategy (task_id, goal, success_criteria, scope_constraints) values ('content-initiative', $1, $2, $1)", [description, criteria]);

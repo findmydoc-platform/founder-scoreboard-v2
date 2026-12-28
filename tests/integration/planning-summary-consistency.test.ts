@@ -5,12 +5,11 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 test("signed summaries reject same-count and supporting-source changes without claiming discussion coverage", async () => {
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, request }) => {
     const parent = `${prefix}-summary-source`, child = `${prefix}-child-open`, done = `${prefix}-child-done`;
-    const endpoint = `${prefix}-endpoint`, replacement = `${prefix}-replacement`, sprint = `${prefix}-summary-sprint`;
-    await db.query("insert into public.sprints(id,project_id,name,start_date,end_date) values($1,'findmydoc-founder-execution','Synthetic source Sprint','2030-01-01','2030-01-14')", [sprint]);
+    const endpoint = `${prefix}-endpoint`, replacement = `${prefix}-replacement`;
     for (const [id, title] of [[parent, parent], [endpoint, "Synthetic supporting endpoint"], [replacement, "Synthetic replacement endpoint"]]) {
-      await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,score_relevant,evidence_link)
-        values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'approved',$4,'P2',$5,'Synthetic AC','Synthetic DoD',$6,$6::text is not null,'https://example.test/evidence')`,
-      [id, title, initiativeId, id === parent ? "Blockiert" : "Offen", actors.other.profileId, id === parent ? sprint : null]);
+      await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,evidence_link)
+        values($1,'findmydoc-founder-execution',$2,'deliverable','board',$3,'approved',$4,'P2',$5,'Synthetic AC','https://example.test/evidence')`,
+      [id, title, initiativeId, id === parent ? "Blockiert" : "Offen", actors.other.profileId]);
     }
     for (const [id, status, owner] of [[child, "Offen", actors.founder.profileId], [done, "Erledigt", actors.other.profileId]]) await db.query(`insert into public.tasks(id,project_id,title,task_type,parent_task_id,status,priority,owner)
       values($1,'findmydoc-founder-execution','Synthetic off-page child','sub_issue',$2,$3,'P2',$4)`, [id, parent, status, owner]);
@@ -28,9 +27,6 @@ test("signed summaries reject same-count and supporting-source changes without c
       return body;
     };
     expect((await read()).model.board.viewerOpenSubIssueIdsByDeliverableId[parent]).toEqual([child]);
-    const beforeHistory = await read();
-    await db.query("update public.sprints set name='Synthetic historical Sprint' where id=$1", [sprint]);
-    expect((await read()).model.scopeRevision).toBe(beforeHistory.model.scopeRevision);
     const { PATCH } = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
     const { GET: detail } = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
     const updateChild = async (actor: "founder" | "other", id: string, status: "Offen" | "Erledigt") => {

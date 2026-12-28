@@ -236,7 +236,7 @@ test("selected Backlog hydrates bounded references with one fresh pre-RPC admiss
   expect(second.model.selection.itemIds).toEqual(expected.slice(20));expect(second.model.selection.sourceRevision).toBe(body.model.selection.sourceRevision);
   expect(second.readAuthority.deadline).toBeLessThanOrEqual(body.readAuthority.deadline);
   expect(dispatches.some(row=>row.path==="/rest/v1/rpc/current_authenticated_profile"&&row.actor==="founder")).toBe(true);
-  expect(dispatches.filter(row=>["/rest/v1/active_tasks","/rest/v1/profiles","/rest/v1/sprints"].includes(row.path)).map(row=>row.path)).toEqual([]);
+  expect(dispatches.filter(row=>["/rest/v1/active_tasks","/rest/v1/profiles"].includes(row.path)).map(row=>row.path)).toEqual([]);
   const selectedDispatch = dispatches.findIndex(row=>row.path==="/rest/v1/rpc/planning_backlog_selection");
   expect(selectedDispatch).toBeGreaterThan(-1);
   // Initial session admission remains separate from the fresh guard at the privileged RPC.

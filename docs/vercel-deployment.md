@@ -180,7 +180,7 @@ Use strings for identifiers and migration versions. Use UTC timestamps at whole-
 | Object | Required fields |
 | --- | --- |
 | Root | Numeric `version` 2, `approved` set to true, `intent` of `apply` or `resume`, `projectRef`, `releaseSha`, `runId`, `attempt`, `ledger`, `pending`, `freeze`, `snapshot`, `restore`. Use the full 40-character commit ID and the GitHub run ID and attempt. |
-| Migration binding | `ledger` lists the original sorted live versions from the verified snapshot. `pending` lists every remaining checkout migration in order as an object with `file` and `sha256` of its exact bytes. Keep both lists on a resume. |
+| Migration binding | `ledger` lists the original sorted live versions from the verified snapshot. `pending` lists every remaining checkout migration in order as an object with `file` and `sha256` of its exact bytes. For each destructive migration the operator must also set `approvedDestructive` to true on that entry after verifying its affected data in the encrypted, restore-tested archive. Keep both lists on a resume. |
 | `freeze` | `startedAt`, `checkedAt`, `expiresAt` and checks `teamNotified`, `jobs`, `inFlightDrained`, `externalWritersPaused`. |
 | `snapshot` | `id` with 1 to 128 letters, digits, periods, underscores or hyphens, `capturedAt`, `sha256` of the encrypted archive, `storageSha256` and `githubProjectSha256`. |
 | `restore` | `snapshotId` and `archiveSha256` copied from the tested archive, `verifiedAt`, `reportSha256` and checks `isolated`, `decrypted`, `roles`, `schema`, `policies`, `sequences`, `rowCounts`, `dataChecksums`, `authBindings`, `encryptedConnections`, `privateTables`, `ledger`, `storage`, `githubProject`, `noDiscrepancies`. |

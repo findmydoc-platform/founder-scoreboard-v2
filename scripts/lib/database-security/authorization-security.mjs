@@ -1,4 +1,4 @@
-import { verifyArchivedPlanning } from "./retired-planning.mjs";
+import { verifyRetiredPlanning } from "./retired-planning.mjs";
 import {
   mappedOwnerTeamWorkweekFunctions,
   mappedOwnerTeamWorkweekReadPolicies,
@@ -29,18 +29,10 @@ export async function verifyAuthorizationSecurity(client, failures) {
       (select not prosecdef from pg_proc where oid=to_regprocedure($1)) as invoker`, [signature])).rows[0];
     if (!privileges?.present || privileges.anonymous_execute || privileges.user_execute || !privileges.server_execute || !privileges.invoker) failures.push(`Planning selection must remain invoker-only and server-executable: ${signature}`);
   }
-  const retiredLayouts = await client.query(`select routine.oid::regprocedure as signature
-    from pg_proc routine
-    where routine.pronamespace='public'::regnamespace
-      and routine.proname in ('planning_structure_controls','planning_structure_selection','planning_gantt_selection','planning_table_risks')
-      and exists (select 1 from pg_roles principal where principal.rolname in ('anon','authenticated','service_role')
-        and has_function_privilege(principal.oid,routine.oid,'execute'))`);
-  if (retiredLayouts.rowCount) failures.push("Retired Planning layouts must deny all API callers");
   const taskReads = await client.query(`select relname, attname from pg_class relation
     join pg_attribute field on field.attrelid=relation.oid and field.attnum>0 and not field.attisdropped
     where relation.relnamespace='public'::regnamespace and relation.relname in ('tasks','active_tasks','projects')
-      and (field.attname ~ '^(sprint_|review_|estimate_hours|definition_of_done|evidence_required|dod_template_version|score_|original_sprint_id|carried_from_|carryover_|self_|start_date|end_date|deadline)'
-        or field.attname in ('creation_request_payload','creation_request_id') or field.attname like 'intake_%')
+      and (field.attname in ('creation_request_payload','creation_request_id') or field.attname like 'intake_%')
       and (has_column_privilege('authenticated',relation.oid,field.attnum,'select')
         or has_column_privilege('anon',relation.oid,field.attnum,'select'))`);
   if (taskReads.rowCount) failures.push("Historical Planning columns must stay outside direct API reads");
@@ -167,20 +159,7 @@ export async function verifyAuthorizationSecurity(client, failures) {
       or (tgrelid = 'public.task_links'::regclass and tgname = 'task_links_lock_evidence_sources'
         and tgfoid = to_regprocedure('workspace_private.lock_evidence_link_tasks()')))`)).rows[0];
   if (kanbanGuards?.active_count !== 2) failures.push("Kanban workflow and evidence locking triggers must be enabled");
-  await verifyArchivedPlanning(client, failures);
-  const legacyPlanningWriters = await client.query(`select procedure.oid::regprocedure::text as signature from pg_proc procedure
-    join pg_namespace namespace on namespace.oid = procedure.pronamespace
-    where namespace.nspname = 'public' and procedure.proname = any($1::text[])
-      and (has_function_privilege('anon',procedure.oid,'EXECUTE')
-        or has_function_privilege('authenticated',procedure.oid,'EXECUTE')
-        or has_function_privilege('service_role',procedure.oid,'EXECUTE'))`, [[
-    "update_task_transaction", "update_planning_task_transaction", "update_browser_planning_task_transaction",
-    "update_administrator_planning_task_transaction", "update_team_planning_item_transaction",
-    "update_team_planning_item_with_review_evidence_transaction_v1", "replace_task_evidence_links",
-    "create_task_transaction", "reparent_planning_item_transaction", "update_backlog_order_transaction",
-    "fail_github_issue_sync_transaction",
-  ]]);
-  for (const { signature } of legacyPlanningWriters.rows) failures.push(`Legacy planning writer remains executable: ${signature}`);
+  await verifyRetiredPlanning(client, failures);
   const completionBoundary = (await client.query(`select
     exists(select 1 from pg_policies where schemaname = 'public' and tablename = 'audit_log'
       and policyname = 'audit_log_protect_completion_insert' and permissive = 'RESTRICTIVE'
@@ -477,13 +456,11 @@ export async function verifyAuthorizationSecurity(client, failures) {
   );
 
   const profileBoundary = (await client.query(`select
-    has_column_privilege('authenticated','public.profiles','weekly_capacity','SELECT,UPDATE') as capacity_access,
-    has_column_privilege('anon','public.profiles','weekly_capacity','SELECT,UPDATE') as anonymous_capacity,
     has_function_privilege('authenticated','public.update_profile_settings_transaction(text,jsonb,jsonb,jsonb,text,text)','EXECUTE') as settings_write,
     has_function_privilege('anon','public.update_profile_settings_transaction(text,jsonb,jsonb,jsonb,text,text)','EXECUTE') as anonymous_write,
     has_function_privilege('service_role','public.update_profile_settings_transaction(text,jsonb,jsonb,jsonb,text,text)','EXECUTE') as settings_service`)).rows[0];
-  if (!profileBoundary?.settings_service || profileBoundary.capacity_access || profileBoundary.anonymous_capacity
-    || profileBoundary.settings_write || profileBoundary.anonymous_write) failures.push("Retired profile capacity must stay private and profile settings writes must remain service-only");
+  if (!profileBoundary?.settings_service
+    || profileBoundary.settings_write || profileBoundary.anonymous_write) failures.push("Profile settings writes must remain service-only");
   const gate = (await client.query(`select
       gate.relrowsecurity and not exists (
         select 1 from pg_roles r where r.rolname in ('anon','authenticated','service_role')

@@ -69,7 +69,6 @@ it("the Planning source observation covers its Board sources and preserves live 
       expect(current, sql).not.toBe(previous);
       previous = current;
     }
-    await fixture.database.query("insert into public.sprints(id,project_id,name) values($1,'findmydoc-founder-execution','Historical Sprint')", [`${prefix}-sprint`]);
     expect(await version()).toBe(previous);
     await fixture.database.query("begin");
     await fixture.database.query("update public.projects set range_label='Synthetic range' where id='findmydoc-founder-execution'");
@@ -116,7 +115,6 @@ it("the Planning source observation covers its Board sources and preserves live 
     await fixture.database.query("rollback");
     await fixture.database.query("select set_config('founderops.trash_lifecycle_write','on',false)");
     await fixture.database.query("delete from public.tasks where id like $1", [`${prefix}%`]);
-    await fixture.database.query("delete from public.sprints where id=$1", [`${prefix}-sprint`]);
     if (createdProject) await fixture.database.query("delete from public.projects where id='findmydoc-founder-execution'");
     await fixture.close();
   }

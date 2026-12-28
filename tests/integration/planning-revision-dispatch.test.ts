@@ -120,7 +120,7 @@ it("Planning revision detects older Item and relationship changes and rejects a 
       expect(value.error).toBeNull();
       expect(value.scopeRevision).toEqual(expect.any(String));
       expect(paths.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot")).toHaveLength(1);
-      expect(paths.filter(path => ["/rest/v1/active_tasks", "/rest/v1/sprints", "/rest/v1/task_relationship_edges"].includes(path))).toEqual([]);
+      expect(paths.filter(path => ["/rest/v1/active_tasks", "/rest/v1/task_relationship_edges"].includes(path))).toEqual([]);
       return value;
     };
     const initial = await read();
@@ -153,16 +153,6 @@ it("Planning revision detects older Item and relationship changes and rejects a 
       expect(after.scopeRevision).not.toBe(before.scopeRevision);
       expect(after.count).toBe(initial.count);
       expect(after.data).toEqual(initial.data);
-    }
-    for (const statement of [
-      "insert into public.sprints(id,project_id,name,status) values('revision-sprint','findmydoc-founder-execution','Synthetic Sprint','planning')",
-      "update public.sprints set name='Changed Sprint' where id='revision-sprint'",
-      "delete from public.sprints where id='revision-sprint'",
-    ]) {
-      const before = await read();
-      await fixture.database.query(statement);
-      const afterHistory = await read();
-      expect(afterHistory, statement).toEqual(before);
     }
     const beforeAvatar = await read();
     await fixture.database.query("update auth.identities set identity_data=jsonb_set(identity_data,'{picture}','\"https://lh3.googleusercontent.com/a/revision\"') where user_id=$1 and provider='google'", [actor.userId]);

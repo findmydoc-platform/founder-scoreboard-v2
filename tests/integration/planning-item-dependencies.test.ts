@@ -156,10 +156,10 @@ async function seedTask(
     `insert into public.tasks (
        id, project_id, title, status, priority, owner, assignee, task_type,
        parent_task_id, approval_status, github_repo, github_issue_sync_status,
-       score_relevant, created_by
+       created_by
      ) values (
        $1, 'findmydoc-founder-execution', $1, 'Offen', 'P2', $2, $2, $3,
-       $4, $5, 'findmydoc-platform/management', $6, false, $2
+       $4, $5, 'findmydoc-platform/management', $6, $2
      )`,
     [
       input.id,
@@ -188,12 +188,12 @@ it("commits, replays, canonicalizes, reads, and removes a dependency atomically"
     await client.query(
       `insert into public.tasks (
          id, project_id, title, status, priority, owner, assignee,
-         task_type, approval_status, github_repo, score_relevant, created_by
+         task_type, approval_status, github_repo, created_by
        ) values
          ($1, 'findmydoc-founder-execution', 'Blocked integration item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3),
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3),
          ($2, 'findmydoc-founder-execution', 'Blocking integration item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3)`,
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3)`,
       [blockedItemId, blockingItemId, actorProfileId],
     );
 
@@ -572,8 +572,7 @@ it("keeps dependency lock and integrity guards inside the atomic API transaction
     const resetGuards = async () => {
       await client.query(
         `update public.tasks
-         set review_status = 'not_requested', score_final = false,
-             trashed_at = null, trashed_by = null, trash_reason = null, trash_cause = null,
+         set trashed_at = null, trashed_by = null, trash_reason = null, trash_cause = null,
              purge_after = null, trash_root_type = null, trash_root_id = null, trash_revision = 0
          where id = any($1::text[])`,
         [["guard-source-parent", "guard-related-parent", "guard-source", "guard-related"]],
@@ -713,19 +712,12 @@ it("keeps dependency lock and integrity guards inside the atomic API transaction
       expect(await relationshipMutationCounts(client), guardCase.name).toEqual(before);
     }
 
-    for (const review of [{ status: "requested", final: false }, { status: "accepted", final: true }]) {
-      await resetGuards();
-      const before = await client.query(
-        `update public.tasks set review_status = $1, score_final = $2 where id = 'guard-source'
-         returning status, placement, review_status, score_final`,
-        [review.status, review.final],
-      );
-      expect(before.rows[0]).toMatchObject({ status: "Offen", placement: "backlog", review_status: review.status, score_final: review.final });
-      const result = await mutateDependency(client, await addInput());
-      expect(result).toMatchObject({ changed: true, replayed: false });
-      const after = await client.query("select status, placement, review_status, score_final from public.tasks where id = 'guard-source'");
-      expect(after.rows).toEqual(before.rows);
-    }
+    await resetGuards();
+    const card = "select status, placement from public.tasks where id = 'guard-source'";
+    expect((await client.query(card)).rows).toEqual([{ status: "Offen", placement: "backlog" }]);
+    const result = await mutateDependency(client, await addInput());
+    expect(result).toMatchObject({ changed: true, replayed: false });
+    expect((await client.query(card)).rows).toEqual([{ status: "Offen", placement: "backlog" }]);
   });
 }, 30_000);
 
@@ -796,12 +788,12 @@ it("enforces the semantic uniqueness constraint and keeps authenticated writes o
     await client.query(
       `insert into public.tasks (
          id, project_id, title, status, priority, owner, assignee,
-         task_type, approval_status, github_repo, score_relevant, created_by
+         task_type, approval_status, github_repo, created_by
        ) values
          ($1, 'findmydoc-founder-execution', 'Blocked uniqueness item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3),
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3),
          ($2, 'findmydoc-founder-execution', 'Blocking uniqueness item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3)`,
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3)`,
       [blockedItemId, blockingItemId, actorProfileId],
     );
     await client.query(
@@ -839,12 +831,12 @@ it("rechecks the update scope inside the dependency transaction", async () => {
     await client.query(
       `insert into public.tasks (
          id, project_id, title, status, priority, owner, assignee,
-         task_type, approval_status, github_repo, score_relevant, created_by
+         task_type, approval_status, github_repo, created_by
        ) values
          ($1, 'findmydoc-founder-execution', 'Scope source item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3),
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3),
          ($2, 'findmydoc-founder-execution', 'Scope related item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3)`,
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3)`,
       [blockedItemId, blockingItemId, actorProfileId],
     );
     const tokenId = randomUUID();
@@ -880,12 +872,12 @@ it("rejects non-dependency relation types in the atomic API transaction", async 
     await client.query(
       `insert into public.tasks (
          id, project_id, title, status, priority, owner, assignee,
-         task_type, approval_status, github_repo, score_relevant, created_by
+         task_type, approval_status, github_repo, created_by
        ) values
          ($1, 'findmydoc-founder-execution', 'Invalid direction source', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3),
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3),
          ($2, 'findmydoc-founder-execution', 'Invalid direction target', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3)`,
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3)`,
       [blockedItemId, blockingItemId, actorProfileId],
     );
     const tokenId = randomUUID();
@@ -945,12 +937,12 @@ it("serializes concurrent add and remove calls across receipt replays and semant
     await setup.query(
       `insert into public.tasks (
          id, project_id, title, status, priority, owner, assignee,
-         task_type, approval_status, github_repo, score_relevant, created_by
+         task_type, approval_status, github_repo, created_by
        ) values
          ($1, 'findmydoc-founder-execution', 'Concurrent blocked item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3),
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3),
          ($2, 'findmydoc-founder-execution', 'Concurrent blocking item', 'Offen', 'P2', $3, $3,
-          'deliverable', 'proposed', 'findmydoc-platform/management', false, $3)`,
+          'deliverable', 'proposed', 'findmydoc-platform/management', $3)`,
       [concurrentBlockedId, concurrentBlockingId, concurrentActorId],
     );
     await setup.query(

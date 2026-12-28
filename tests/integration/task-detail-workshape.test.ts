@@ -13,7 +13,7 @@ test("canonical detail keeps its content read shape across independent history, 
   const transport = globalThis.fetch, content: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init), url = new URL(request.url);
-    if (/\/rest\/v1\/(active_tasks|task_links|planning_item_strategy|planning_item_raci_assignments|task_relationship_edges|task_blockers|task_dependencies|task_comments|task_external_comments|task_audit_timeline|task_reviews)$/.test(url.pathname)) {
+    if (/\/rest\/v1\/(active_tasks|task_links|planning_item_strategy|planning_item_raci_assignments|task_relationship_edges|task_blockers|task_dependencies|task_comments|task_external_comments|task_audit_timeline)$/.test(url.pathname)) {
       url.searchParams.sort(); content.push(url.pathname + url.search);
     }
     return transport(request);
@@ -28,7 +28,7 @@ test("canonical detail keeps its content read shape across independent history, 
     expect(model.ancestors.map((item: { id: string }) => item.id)).toEqual([`${f.prefix}-epic`, f.initiativeId]);
     expect(model.children).toEqual([]); expect(model.relatedItems).toEqual([]);
     expect(model.relationships).toEqual([]); expect(model.coverage).toEqual({});
-    expect(content.some(value => /\/(task_relationship_edges|task_blockers|task_dependencies|task_comments|task_external_comments|task_audit_timeline|task_reviews)(\?|$)/.test(value))).toBe(false);
+    expect(content.some(value => /\/(task_relationship_edges|task_blockers|task_dependencies|task_comments|task_external_comments|task_audit_timeline)(\?|$)/.test(value))).toBe(false);
     const taskReads = content.filter(value => value.startsWith("/rest/v1/active_tasks?"));
     expect(taskReads).toHaveLength(1);
     expect(new URL(taskReads[0], "http://localhost:3000").searchParams.get("id")).toBe(`in.(${target},${f.prefix}-epic,${f.initiativeId})`);
@@ -52,7 +52,7 @@ test("canonical detail keeps its content read shape across independent history, 
     expect(model.children.every((item: { parentTaskId: string; status: string; detailAvailability: string }) => item.parentTaskId === target && item.status === "Offen" && item.detailAvailability === "summary")).toBe(true);
     expect(model.relatedItems).toEqual([]); expect(model.relationships).toEqual([]);
     expect(model.authorityDeadline).toBe(readAuthority.deadline);
-    expect(content.some(value => /\/(task_links|planning_item_strategy|planning_item_raci_assignments|task_relationship_edges|task_blockers|task_dependencies|task_comments|task_external_comments|task_audit_timeline|task_reviews)(\?|$)/.test(value))).toBe(false);
+    expect(content.some(value => /\/(task_links|planning_item_strategy|planning_item_raci_assignments|task_relationship_edges|task_blockers|task_dependencies|task_comments|task_external_comments|task_audit_timeline)(\?|$)/.test(value))).toBe(false);
     const taskReads = content.filter(value => value.startsWith("/rest/v1/active_tasks?"));
     expect(taskReads).toHaveLength(2);
     const scopes = taskReads.map(value => new URL(value, "http://localhost:3000").searchParams);

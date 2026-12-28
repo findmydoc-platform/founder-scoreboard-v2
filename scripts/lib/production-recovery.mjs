@@ -1,3 +1,5 @@
+import { findDestructiveDdl } from "./supabase-migrations.mjs";
+
 const sha256 = /^[a-f0-9]{64}$/;
 const hour = 60 * 60 * 1000;
 
@@ -49,6 +51,11 @@ export function verifyProductionRecovery({ env, project, ledger, migrations, now
   requireEvidence(Array.isArray(evidence.pending) && evidence.pending.length === pending.length
     && pending.every(({ file, sha256: hash }, i) => evidence.pending[i]?.file === file && evidence.pending[i]?.sha256 === hash),
     "pending SQL differs");
+  for (const [index, migration] of pending.entries()) {
+    if (findDestructiveDdl(migration.sql).length) {
+      requireEvidence(evidence.pending[index].approvedDestructive === true, "missing destructive migration approval for " + migration.file);
+    }
+  }
 
   const { freeze, snapshot, restore } = evidence;
   requireEvidence(freeze && snapshot && restore, "missing freeze, snapshot or restore result");

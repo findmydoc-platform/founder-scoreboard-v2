@@ -33,8 +33,8 @@ async function fixture(run:(f:Fixture)=>Promise<void>) {
     await database.query("insert into auth.users(id,email,role,aud,email_confirmed_at) values ($1,$2,'authenticated','authenticated',now())",[userId,`${id}@example.test`]);
     await database.query("insert into public.profiles(id,auth_user_id,name,platform_role,github_login) values ($1,$2,'Synthetic GitHub author','founder','synthetic-author')",[id,userId]);
     await database.query("insert into public.projects(id,name) values ($1,'Synthetic GitHub project')",[id]);
-    await database.query("insert into public.tasks(id,project_id,title,status,priority,task_type,approval_status,score_relevant,github_issue_sync_status) values ($2,$1,'Synthetic initiative','Offen','P2','initiative','approved',false,'not_applicable')",[id,`${id}-initiative`]);
-    await database.query("insert into public.tasks(id,project_id,title,status,priority,approval_status,score_relevant,parent_task_id,owner,assignee,github_repo,github_issue_number) values ($1,$1,'Synthetic authored task','Offen','P2','approved',false,$2,$1,$1,'findmydoc-platform/management',1)",[id,`${id}-initiative`]);
+    await database.query("insert into public.tasks(id,project_id,title,status,priority,task_type,approval_status,github_issue_sync_status) values ($2,$1,'Synthetic initiative','Offen','P2','initiative','approved','not_applicable')",[id,`${id}-initiative`]);
+    await database.query("insert into public.tasks(id,project_id,title,status,priority,approval_status,parent_task_id,owner,assignee,github_repo,github_issue_number) values ($1,$1,'Synthetic authored task','Offen','P2','approved',$2,$1,$1,'findmydoc-platform/management',1)",[id,`${id}-initiative`]);
     const comment=await database.query("insert into public.task_comments(task_id,profile_id,comment) values ($1,$1,'Synthetic authored comment') returning id",[id]);
     f.commentId=Number(comment.rows[0].id);f.claim=randomUUID();
     await database.query("insert into public.task_comment_github_deliveries(task_comment_id,task_id,author_profile_id,github_issue_number,status,lock_token,locked_at) values($1,$2,$2,1,'processing',$3,clock_timestamp())",[f.commentId,id,f.claim]);

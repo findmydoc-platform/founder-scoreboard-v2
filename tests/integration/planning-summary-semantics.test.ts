@@ -8,7 +8,7 @@ test("complete summary predicates preserve negative relationship blocker depende
   await withPlanningCredentialDatabase(async ({ db, prefix, initiativeId, actors, local, request }) => {
     const key = `${prefix}-summary-semantics`, open = `${prefix}-open-endpoint`, closed = `${prefix}-closed-endpoint`;
     const trashed = `${prefix}-trashed-endpoint`, project = `${prefix}-foreign-project`, foreign = `${prefix}-foreign-endpoint`;
-    const foreignEpic = `${prefix}-foreign-epic`, foreignInitiative = `${prefix}-foreign-initiative`, sprint = `${prefix}-evidence-sprint`;
+    const foreignEpic = `${prefix}-foreign-epic`, foreignInitiative = `${prefix}-foreign-initiative`;
     const cases = [
       { id: "reverse-outgoing", signals: [] }, { id: "reverse-incoming", signals: [] }, { id: "neutral", signals: [] },
       { id: "closed-outgoing", signals: [] }, { id: "closed-incoming", signals: [] }, { id: "foreign", signals: [] }, { id: "trashed", signals: [] },
@@ -20,11 +20,9 @@ test("complete summary predicates preserve negative relationship blocker depende
     ];
     const id = (suffix: string) => `${key}-${suffix}`;
     try {
-      await db.query("insert into public.sprints(id,project_id,name) values($1,'findmydoc-founder-execution','Synthetic evidence Sprint')", [sprint]);
-      for (const [index, example] of cases.entries()) await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,definition_of_done,sprint_id,score_relevant,evidence_link,issue_url,sort_order)
-        values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved',$3,'P2',$4,'Synthetic AC','Synthetic DoD',$5,$5::text is not null,$6,$7,$8)`,
+      for (const [index, example] of cases.entries()) await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner,acceptance_criteria,evidence_link,issue_url,sort_order)
+        values($1,'findmydoc-founder-execution',$1,'deliverable','board',$2,'approved',$3,'P2',$4,'Synthetic AC',$5,$6,$7)`,
       [id(example.id), initiativeId, example.id.endsWith("blocker") ? "Blockiert" : "Offen", actors.founder.profileId,
-        example.id.startsWith("evidence-") || example.id.startsWith("issue-") ? sprint : null,
         example.id === "evidence-raw-whitespace" ? " \t" : example.id === "evidence-raw-invalid" ? "not a URL" : null,
         example.id === "issue-raw-whitespace" ? " " : null, index]);
       for (const [endpoint, status] of [[open, "Offen"], [closed, "Erledigt"], [trashed, "Offen"]]) await db.query(`insert into public.tasks(id,project_id,title,task_type,placement,parent_task_id,approval_status,status,priority,owner)
@@ -44,7 +42,6 @@ test("complete summary predicates preserve negative relationship blocker depende
       for (const [suffix, status] of [["closed-blocker", "resolved"], ["open-blocker", "open"]]) await db.query("insert into public.task_blockers(task_id,profile_id,reason,status) values($1,$2,'Synthetic blocker',$3)", [id(suffix), actors.founder.profileId, status]);
       for (const [suffix, note] of [["legacy-note", "Synthetic dependency"], ["empty-note", ""], ["two-empty-notes", ""], ["two-empty-notes", ""]]) await db.query("insert into public.task_dependencies(task_id,note) values($1,$2)", [id(suffix), note]);
       await db.query("insert into public.task_links(task_id,type,label,url) values($1,'evidence','Synthetic invalid evidence','not a URL')", [id("evidence-invalid-link")]);
-      // A long historical link list cannot introduce an old Sprint signal.
       await db.query(`insert into public.task_links(task_id,type,label,url,position)
         select $1,'evidence','Synthetic evidence candidate',case when n=1001 then $2 else 'invalid-candidate-'||n end,n
         from generate_series(1,1001) n`, [id("evidence-last-valid"), " \thttps:example.test/last-valid\n"]);

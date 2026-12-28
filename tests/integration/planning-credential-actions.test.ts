@@ -7,9 +7,9 @@ const context = (id: string) => ({ params: Promise.resolve({ id }) });
 
 it.each(["legacy", "linking"] as const)("Planning %s reads and corrections retain actual owner, revision, permit and administrator boundaries", mode => withPlanningCredentialDatabase(async f => {
   const own = `${f.prefix}-own`, foreign = `${f.prefix}-foreign`;
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,assignee,owner,review_status,score_final,parent_task_id)
-    values($1,'findmydoc-founder-execution','Own planning task','deliverable','In Arbeit','P2','approved',$3,$3,'not_requested',false,$5),
-    ($2,'findmydoc-founder-execution','Foreign planning task','deliverable','In Arbeit','P2','approved',$4,$4,'not_requested',false,$5)`, [own, foreign, f.actors.founder.profileId, f.actors.other.profileId, f.initiativeId]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,assignee,owner,parent_task_id)
+    values($1,'findmydoc-founder-execution','Own planning task','deliverable','In Arbeit','P2','approved',$3,$3,$5),
+    ($2,'findmydoc-founder-execution','Foreign planning task','deliverable','In Arbeit','P2','approved',$4,$4,$5)`, [own, foreign, f.actors.founder.profileId, f.actors.other.profileId, f.initiativeId]);
   const revision = async (id: string) => (await f.db.query("select to_jsonb(updated_at)#>>'{}' as updated_at from public.tasks where id=$1", [id])).rows[0].updated_at as string;
   const before = await revision(own);
   const { GET } = await importTestModule("src/app/api/planning-revision/route.ts", { "server-only": {} });
@@ -119,9 +119,9 @@ it("creation keeps the bound actor, approval is Initiative-only, and trash retai
 
 it("relationships and comments preserve actor and item binding while old Review payloads fail", () => withPlanningCredentialDatabase(async f => {
   const own = `${f.prefix}-review`, related = `${f.prefix}-related`;
-  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,assignee,owner,review_owner_profile_id,evidence_link,parent_task_id)
-    values($1,'findmydoc-founder-execution','Owner review','deliverable','In Arbeit','P2','approved',$3,$3,$4,'https://example.test/evidence',$5),
-    ($2,'findmydoc-founder-execution','Related task','deliverable','In Arbeit','P2','approved',$4,$4,$3,null,$5)`, [own, related, f.actors.founder.profileId, f.actors.other.profileId, f.initiativeId]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,task_type,status,priority,approval_status,assignee,owner,evidence_link,parent_task_id)
+    values($1,'findmydoc-founder-execution','Owner review','deliverable','In Arbeit','P2','approved',$3,$3,'https://example.test/evidence',$5),
+    ($2,'findmydoc-founder-execution','Related task','deliverable','In Arbeit','P2','approved',$4,$4,null,$5)`, [own, related, f.actors.founder.profileId, f.actors.other.profileId, f.initiativeId]);
   const revision = async () => (await f.db.query("select to_jsonb(updated_at)#>>'{}' as updated_at from public.tasks where id=$1", [own])).rows[0].updated_at;
   const relationships = await importTestModule("src/app/api/tasks/[id]/relationships/route.ts", { "server-only": {} });
   const relationPayload = { relationType: "blocked_by", relatedTaskId: related, note: "Owned dependency", expectedUpdatedAt: await revision() };
@@ -130,7 +130,7 @@ it("relationships and comments preserve actor and item binding while old Review 
   const update = await importTestModule("src/app/api/tasks/[id]/route.ts", { "server-only": {} });
   const reviewPayload = { expectedUpdatedAt: await revision(), status: "Review", reviewStatus: "requested", evidenceLinks: ["https://example.test/evidence"] };
   expect((await update.PATCH(f.request("founder", `/api/tasks/${own}`, "PATCH", reviewPayload), context(own))).status).toBe(400);
-  expect((await f.db.query("select status,review_status from public.tasks where id=$1", [own])).rows[0]).toEqual({ status: "In Arbeit", review_status: "not_requested" });
+  expect((await f.db.query("select status from public.tasks where id=$1", [own])).rows[0]).toEqual({ status: "In Arbeit" });
   const next = await import("next/server");
   const comments = await importTestModule("src/app/api/tasks/[id]/comments/route.ts", { "server-only": {}, "next/server": { ...next, after: () => undefined } });
   expect((await comments.POST(f.request("viewer", `/api/tasks/${own}/comments`, "POST", { comment: "Viewer must not publish a comment." }), context(own))).status).toBe(403);

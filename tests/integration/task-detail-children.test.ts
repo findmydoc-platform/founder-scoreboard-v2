@@ -32,7 +32,7 @@ test("independent direct children enumerate above provider limits with complete 
     // Actor profile lookups remain required; only the full display directory
     // and project/sprint data hydration belong to this resource boundary.
     if (url.pathname.endsWith("/profiles") && url.searchParams.get("order") === "name.asc"
-      || /\/(projects|sprints)$/.test(url.pathname)) directoryDataReads.push(url.pathname.split("/").at(-1)!);
+      || /\/projects$/.test(url.pathname)) directoryDataReads.push(url.pathname.split("/").at(-1)!);
     return transport(request);
   });
   let response: Response;
@@ -61,7 +61,7 @@ test("independent direct children enumerate above provider limits with complete 
   expect(model.children[0]).not.toHaveProperty("description");
   expect(model.authorityDeadline).toBe(readAuthority.deadline);
   expect(model.readActor).toEqual({ profileId: f.actors.founder.profileId, platformRole: "founder" });
-  expect(f.observed.slice(before).some(entry => /\/(task_comments|task_external_comments|task_audit_timeline|task_reviews|task_relationship_edges|task_links|planning_item_strategy|planning_item_raci_assignments)$/.test(entry.path))).toBe(false);
+  expect(f.observed.slice(before).some(entry => /\/(task_comments|task_external_comments|task_audit_timeline|task_relationship_edges|task_links|planning_item_strategy|planning_item_raci_assignments)$/.test(entry.path))).toBe(false);
   const opened: Response = await read(lastChild, "target");
   expect(opened.status).toBe(200);
   expect((await opened.json()).taskDetail.item).toMatchObject({ id: lastChild, description: "Private full child content" });

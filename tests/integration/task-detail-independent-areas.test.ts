@@ -4,8 +4,8 @@ import { withPlanningCredentialDatabase } from "./helpers/planning-credential-da
 
 test("canonical target and root-first ancestors are usable before requested discussion and timeline", () => withPlanningCredentialDatabase(async f => {
   const taskId = `${f.prefix}-independent-detail`;
-  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,placement,parent_task_id,status,priority,owner,assignee,acceptance_criteria,definition_of_done,evidence_required,estimate_hours)
-    values($1,'findmydoc-founder-execution','Independent synthetic target','Complete synthetic content','deliverable','board',$2,'Offen','P2',$3,$3,'Synthetic AC','Historical DoD','Archived requirement',8)`, [taskId, f.initiativeId, f.actors.founder.profileId]);
+  await f.db.query(`insert into public.tasks(id,project_id,title,description,task_type,placement,parent_task_id,status,priority,owner,assignee,acceptance_criteria)
+    values($1,'findmydoc-founder-execution','Independent synthetic target','Complete synthetic content','deliverable','board',$2,'Offen','P2',$3,$3,'Synthetic AC')`, [taskId, f.initiativeId, f.actors.founder.profileId]);
   const transport = globalThis.fetch;
   const content: string[] = [], certificates: Array<{ source_revision: string; observed_at: string; valid_until: string | null }> = [];
   let release!: () => void, entered!: () => void;
