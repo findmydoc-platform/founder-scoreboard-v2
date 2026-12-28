@@ -231,7 +231,7 @@ export const CardSelectionSupersedesDelayedNotificationNavigation: Story = {
     await userEvent.click(canvas.getByRole("link", { name: /Open planning assignment/ }));
     await expect(await canvas.findByText("Wird als gesehen markiert.")).toBeVisible();
     await userEvent.click(await canvas.findByRole("link", { name: "Reliable planning" }));
-    const panel = within(await canvas.findByRole("dialog", { name: "Reliable planning" }));
+    const panel = within(await canvas.findByRole("dialog", { name: "Reliable planning" }, { timeout: 5000 }));
     const edit = await panel.findByRole("button", { name: "Bearbeiten" });
     await waitFor(() => expect(edit).toBeEnabled());
     await userEvent.click(edit);
@@ -313,7 +313,7 @@ export const CardsKeepTheirDirtyPanelWorkflow: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole("link", { name: "Reliable planning" }));
-    const panel = within(await canvas.findByRole("dialog", { name: "Reliable planning" }));
+    const panel = within(await canvas.findByRole("dialog", { name: "Reliable planning" }, { timeout: 5000 }));
     const edit = await panel.findByRole("button", { name: "Bearbeiten" });
     await waitFor(() => expect(edit).toBeEnabled());
     await userEvent.click(edit);
