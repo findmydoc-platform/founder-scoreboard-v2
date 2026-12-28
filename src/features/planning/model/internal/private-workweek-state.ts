@@ -17,13 +17,21 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
   let publicView = state;
   const resolvedConflicts = new Map<string, number>();
   let sequence = 0;
+  let contextRequest = 0;
   let contextAcceptedAt = 0;
   let denied = false;
   const forbiddenView: PrivateWorkweekView = freeze({ ...empty(), readStatus: "forbidden", contextRefreshRequired: true });
   let authority = 0;
   let conflictAuthority = 0;
   let conflictRequest: { sequence: number; promise: Promise<PrivateWorkweekReply<WorkweekConflictRead>> } | null = null;
-  function denyConflict() { conflictAuthority++; sequence++; conflictRequest = null; update({ conflict: null, conflictReadStatus: "forbidden", contextRefreshRequired: true, currentContextReady: false }); }
+  const interrupted = { phase: "unconfirmed", checked: false, error: "Die Berechtigung hat sich geändert. Die Bestätigung steht noch aus." } as const;
+  function denyConflict() {
+    // The independent draft request must still be able to report a denial of its own.
+    conflictAuthority++;
+    conflictRequest = null;
+    update({ conflict: null, conflictReadStatus: "forbidden", contextRefreshRequired: true, currentContextReady: false,
+      ...(state.conflictDecision.phase === "resolving" && { conflictDecision: { ...state.conflictDecision, ...interrupted } }) });
+  }
   function loadConflict(): Promise<PrivateWorkweekReply<WorkweekConflictRead>> {
     if (!active()) return Promise.resolve(ended());
     if (conflictRequest?.sequence === sequence) return conflictRequest.promise;
@@ -76,17 +84,43 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
   function blockedReply<T>(): PrivateWorkweekReply<T> { return { status: 409, value: { error: "Die Bestätigung ist noch offen. Lade zuerst den aktuellen Stand.", code: "confirmation_pending" } as NonNullable<PrivateWorkweekReply<T>["value"]> }; }
   function failureStatus(error: unknown) { return typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : 0; }
   function unavailable(error: unknown) { return error instanceof Error ? error.message : "Die Bestätigung ist noch offen."; }
-  function rejectAccess() { denied = true; authority++; sequence++; update({ readStatus: "forbidden", contextRefreshRequired: true, currentContextReady: false }); }
-  function uncertain(status: number) { return status === 0 || status >= 500 || (status >= 200 && status < 300); }
-  function update(patch: Partial<PrivateWorkweekView>) { state = freeze({ ...state, ...structuredClone(patch) }); publicView = freeze({ ...state, recovery: recoveryPermission(), ...(state.conflictReadStatus === "forbidden" ? { conflict: null, conflictDecision: emptyDecision(), history: state.history.filter(entry => entry.kind !== "conflictDecision") } : {}) }); changed(); }
+  function rejectAccess() {
+    denied = true;
+    authority++;
+    sequence++;
+    update({
+      readStatus: "forbidden", contextRefreshRequired: true, currentContextReady: false,
+      ...(state.save.phase === "saving" && { save: { ...state.save, ...interrupted } }),
+      ...(state.publication.phase === "publishing" && { publication: { ...state.publication, ...interrupted } }),
+      ...(state.reconciliation.phase === "reconciling" && { reconciliation: { ...state.reconciliation, ...interrupted } }),
+      ...(state.conflictDecision.phase === "resolving" && { conflictDecision: { ...state.conflictDecision, ...interrupted } }),
+      ...(state.restart.phase === "restarting" && { restart: { ...state.restart, ...interrupted } }),
+      ...(state.resume.phase === "resuming" && { resume: { ...state.resume, ...interrupted } }),
+    });
+  }
+  function uncertain({ status, value }: PrivateWorkweekReply<unknown>) {
+    return status === 0 || status >= 500 || (status >= 200 && status < 300) || value?.code === "session_superseded";
+  }
+  function update(patch: Partial<PrivateWorkweekView>) {
+    // Superseded reads cannot settle their own indicators after an intervening operation.
+    state = freeze({
+      ...state,
+      ...(state.readStatus === "loading" && contextRequest !== sequence && { readStatus: "stale" as const }),
+      ...(state.conflictReadStatus === "loading" && conflictRequest?.sequence !== sequence && { conflictReadStatus: "stale" as const }),
+      ...structuredClone(patch),
+    });
+    publicView = freeze({ ...state, recovery: recoveryPermission(), ...(state.conflictReadStatus === "forbidden" ? { conflict: null, conflictDecision: emptyDecision(), history: state.history.filter(entry => entry.kind !== "conflictDecision") } : {}) });
+    changed();
+  }
   function ended<T>(): PrivateWorkweekReply<T> { return { status: 409, value: { error: "Die Sitzung wurde ersetzt.", code: "session_ended" } as NonNullable<PrivateWorkweekReply<T>["value"]> }; }
   async function load(week?: string): Promise<PrivateWorkweekReply<PrivateWorkweekContext>> {
     if (!active()) return ended();
-    const token = generation(); const started = ++sequence;
+    const token = generation(); const started = ++sequence; const access = conflictAuthority;
+    contextRequest = started;
     update({ readStatus: "loading", currentContextReady: false });
     try {
       const conflictRead = adapter.readWorkweekConflict ? loadConflict() : Promise.resolve(null);
-      const [result, conflictResult] = await Promise.all([adapter.readPrivateWorkweek!(week), conflictRead]);
+      const result = await adapter.readPrivateWorkweek!(week);
       if (!active() || token !== generation()) return ended();
       if (started !== sequence) return { status: 409, value: { error: "Ein neuerer Stand wurde übernommen.", code: "superseded" } };
       if (result.status < 200 || result.status >= 300 || result.value?.version === undefined || typeof result.value.minimumEffectiveFrom !== "string") {
@@ -94,9 +128,13 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
         else update({ readStatus: denied ? "forbidden" : "unavailable", contextRefreshRequired: true });
         return result;
       }
-      if (conflictResult && (conflictResult.status < 200 || conflictResult.status >= 300 || conflictResult.value?.conflict === undefined)) {
+      const conflictResult = await conflictRead;
+      if (!active() || token !== generation()) return ended();
+      if (started !== sequence) return { status: 409, value: { error: "Ein neuerer Stand wurde übernommen.", code: "superseded" } };
+      if (conflictResult && (access !== conflictAuthority || conflictResult.status < 200 || conflictResult.status >= 300 || conflictResult.value?.conflict === undefined)) {
         update({ readStatus: "unavailable", contextRefreshRequired: true });
-        return { status: conflictResult.status || 503, value: { error: conflictResult.value?.error || "Die Varianten konnten nicht geladen werden." } };
+        const status = conflictResult.status === 401 ? 401 : access !== conflictAuthority ? 403 : conflictResult.status || 503;
+        return { status, value: { error: conflictResult.value?.error || "Die Varianten konnten nicht geladen werden." } };
       }
       const incoming = [result.value.latestPublished, result.value.publication, result.value.preparedSuccessor];
       const known = [state.context?.latestPublished, state.context?.publication, state.context?.preparedSuccessor, state.confirmedPublication];
@@ -154,8 +192,8 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
     if (result.status === 401 || result.status === 403) rejectAccess();
     if (result.status >= 200 && result.status < 300 && result.value?.version) {
       const version = { ...result.value.version, windows: submitted.windows };
-      update({ currentContextReady: currentContextReady && contextAcceptedAt <= started && state.readStatus !== "unavailable" && state.readStatus !== "forbidden", savedVersion: version, contextRefreshRequired: contextAcceptedAt > started || state.contextRefreshRequired, readStatus: state.readStatus === "loading" ? "stale" : state.readStatus, context: contextAcceptedAt > started ? state.context : state.context ? { ...state.context, version, publication: null } : null, save: { ...state.save, phase: "confirmed" } });
-    } else update({ contextRefreshRequired: uncertain(result.status) || state.contextRefreshRequired, save: { ...state.save, phase: uncertain(result.status) ? "unconfirmed" : "rejected", error: result.value?.error || "Private Arbeitswoche konnte nicht gespeichert werden." } });
+      update({ currentContextReady: currentContextReady && contextAcceptedAt <= started && state.readStatus !== "unavailable" && state.readStatus !== "forbidden", savedVersion: version, contextRefreshRequired: contextAcceptedAt > started || state.contextRefreshRequired, context: contextAcceptedAt > started ? state.context : state.context ? { ...state.context, version, publication: null } : null, save: { ...state.save, phase: "confirmed" } });
+    } else update({ contextRefreshRequired: uncertain(result) || state.contextRefreshRequired, save: { ...state.save, phase: uncertain(result) ? "unconfirmed" : "rejected", error: result.value?.error || "Private Arbeitswoche konnte nicht gespeichert werden." } });
     return result;
   }
   async function publish(versionId: string): Promise<PrivateWorkweekReply<PrivateWorkweekPublicationConfirmation>> {
@@ -184,9 +222,9 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
       if (publication.status === "published") published();
     } else {
       const completionPending = Boolean(result.value?.completionPending || result.value?.code === "completion_pending");
-      update({ contextRefreshRequired: completionPending || uncertain(result.status) || state.contextRefreshRequired,
+      update({ contextRefreshRequired: completionPending || uncertain(result) || state.contextRefreshRequired,
         publication: { ...state.publication, completionPending, conflict: result.value?.conflict || null,
-          phase: completionPending ? "preparing" : uncertain(result.status) ? "unconfirmed" : "rejected", error: result.value?.error || "Veröffentlichung konnte nicht bestätigt werden." } });
+          phase: completionPending ? "preparing" : uncertain(result) ? "unconfirmed" : "rejected", error: result.value?.error || "Veröffentlichung konnte nicht bestätigt werden." } });
     }
     return result;
   }
@@ -209,7 +247,7 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
       update({ contextRefreshRequired: true, reconciliation: { ...state.reconciliation, result: reconciliation,
         phase: reconciliation.state === "unchanged" || reconciliation.state === "updated" ? "confirmed" : reconciliation.state } });
       if (reconciliation.state === "updated") published();
-    } else update({ contextRefreshRequired: uncertain(result.status) || state.contextRefreshRequired, reconciliation: { ...state.reconciliation, phase: uncertain(result.status) ? "unconfirmed" : "rejected", error: result.value?.error || "Google-Abgleich konnte nicht abgeschlossen werden." } });
+    } else update({ contextRefreshRequired: uncertain(result) || state.contextRefreshRequired, reconciliation: { ...state.reconciliation, phase: uncertain(result) ? "unconfirmed" : "rejected", error: result.value?.error || "Google-Abgleich konnte nicht abgeschlossen werden." } });
     return result;
   }
   async function resume(pending: Pick<import("@/features/team-workweek/model/team-workweek-draft").PendingTeamWorkweekPublication, "id" | "sourceVersionId">): Promise<PrivateWorkweekReply<PrivateWorkweekPublicationConfirmation>> {
@@ -234,7 +272,7 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
         ...(publication.status === "published" && linked ? { publication: { ...state.publication, phase: "confirmed", result: publication, checked: true } } : {}) });
       if (publication.status === "published") published();
     } else {
-      const unknown = uncertain(result.status) || result.value?.code === "session_superseded";
+      const unknown = uncertain(result);
       update({ contextRefreshRequired: true, resume: { ...state.resume, phase: unknown ? "unconfirmed" : "rejected", error: result.value?.error || "Die frühere Veröffentlichung konnte nicht bestätigt werden." } });
     }
     return result;
@@ -259,7 +297,7 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
         ...(outcome.restart.state === "ready" && outcome.version ? { savedVersion: outcome.version,
           ...(state.context && contextAcceptedAt <= started ? { context: { ...state.context, version: outcome.version } } : {}) } : {}) });
     } else {
-      const unknown = uncertain(result.status) || result.value?.code === "session_superseded";
+      const unknown = uncertain(result);
       update({ contextRefreshRequired: unknown || state.contextRefreshRequired, restart: { ...state.restart, phase: unknown ? "unconfirmed" : "rejected", error: result.value?.error || "Neustart konnte nicht bestätigt werden." } });
     }
     return result;
@@ -306,7 +344,7 @@ export function createPrivateWorkweekState({ adapter, active, generation, change
         ...(publication.status === "published" && linkedPublication ? { publication: { ...state.publication, phase: "confirmed", result: completeReceipt, checked: true } } : {}) });
       if (publication.status === "published") published();
     } else {
-      const unknown = uncertain(result.status) || result.value?.code === "session_superseded";
+      const unknown = uncertain(result);
       update({ contextRefreshRequired: unknown || state.contextRefreshRequired,
         conflictDecision: { ...state.conflictDecision, phase: unknown ? "unconfirmed" : result.status === 409 ? "stale" : "rejected", error: result.value?.error || "Die Konfliktentscheidung konnte nicht bestätigt werden." } });
     }

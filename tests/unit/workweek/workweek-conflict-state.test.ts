@@ -31,6 +31,44 @@ test("a failed conflict read cannot replace the previously accepted complete edi
   expect(planning.privateWorkweek()).toMatchObject({ context, contextRefreshRequired: true, conflict, conflictReadStatus: "unavailable" });
 });
 
+test.each([200, 403])("a conflict denial settles the concurrent private read (%s) and keeps only authorized data", async status => {
+  let blocked = false;
+  const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPrivateWorkweek: async () => blocked && status === 403 ? { status, value: { error: "Kein Zugriff" } } : { status: 200, value: context },
+    readWorkweekConflict: async () => blocked ? { status: 403, value: { error: "Kein Konfliktzugriff" } } : { status: 200, value: { conflict } },
+  } });
+  await planning.loadPrivateWorkweek();
+  blocked = true;
+  const reply = await planning.loadPrivateWorkweek();
+  expect(planning.privateWorkweek()).toMatchObject({
+    context: status === 403 ? null : context, conflict: null, contextRefreshRequired: true,
+    readStatus: status === 403 ? "forbidden" : "unavailable",
+  });
+  expect(reply.status).toBe(403);
+  blocked = false;
+  await planning.loadPrivateWorkweek();
+  expect(planning.privateWorkweek()).toMatchObject({ readStatus: "current", conflictReadStatus: "current", conflict, context });
+});
+
+test("a private denial withholds the draft before a pending conflict check finishes", async () => {
+  const pending = deferred<{ status: number; value: { conflict: TeamWorkweekConflict } }>();
+  let blocked = false;
+  const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPrivateWorkweek: async () => blocked ? { status: 401, value: { error: "Kein Zugriff" } } : { status: 200, value: context },
+    readWorkweekConflict: async () => blocked ? pending.promise : { status: 200, value: { conflict } },
+  } });
+  await planning.loadPrivateWorkweek();
+  blocked = true;
+  const read = planning.loadPrivateWorkweek();
+  await Promise.resolve();
+  expect(planning.privateWorkweek()).toMatchObject({ context: null, conflict: null, readStatus: "forbidden" });
+  pending.resolve({ status: 200, value: { conflict } });
+  expect((await read).status).toBe(401);
+  expect(planning.privateWorkweek()).toMatchObject({ context: null, conflict: null, readStatus: "forbidden" });
+});
+
 test("a background revision cannot authorize the displayed earlier choice and unsupported variants never enter the decision adapter", async () => {
   let current = conflict; let posts = 0;
   const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {

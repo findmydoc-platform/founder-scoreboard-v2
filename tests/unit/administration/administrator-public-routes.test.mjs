@@ -70,6 +70,32 @@ test("the CEO directory projection excludes technical identity and delivery deta
   expect(current.calls.map(call => call.name)).toEqual(["administrator_directory_snapshot"]);
 });
 
+test("direct administration entry checks access and lets the active view read its directory exactly once", { timeout: 15_000 }, async () => {
+  const current = administratorProtocol({ role: "ceo", snapshot: { eligible: false, active: false, expiresAt: null }, responses: {
+    administrator_directory_snapshot: { people: [{ id: "person", name: "Person", platformRole: "founder", eligible: false }], project: null },
+  } });
+  vi.resetModules();
+  const { renderWorkspacePage } = await importTestModule("src/app/(workspaces)/workspace-page.tsx", {
+    "server-only": {}, "next/headers": { cookies: async () => current.cookieJar() },
+    "next/cache": { unstable_cache: load => load },
+    "@/features/planning/PlanningApp": { PlanningApp: () => null },
+    "@/features/planning/templates/workspace-data-unavailable-page": { WorkspaceDataUnavailablePage: () => null },
+  });
+  const page = await renderWorkspacePage("administration");
+  expect(page.props.initialWorkspace).toBe("administration");
+  expect(page.props.initialAdministratorAccess).toEqual(current.state.snapshot);
+  const { GET } = await importTestModule("src/app/api/administration-data/route.ts", { "server-only": {} });
+  const response = await GET(current.request("/api/administration-data"));
+  expect(response.status).toBe(200);
+  expect((await response.json()).administration.people[0].id).toBe("person");
+  expect(current.calls.filter(call => call.name === "administrator_directory_snapshot")).toHaveLength(1);
+
+  current.state.role = "founder";
+  await expect(renderWorkspacePage("administration")).rejects.toMatchObject({ digest: expect.stringContaining("/planning") });
+  expect((await GET(current.request("/api/administration-data"))).status).toBe(403);
+  expect(current.calls.filter(call => call.name === "administrator_directory_snapshot")).toHaveLength(1);
+});
+
 test("an issued administrator capability cannot call a different operation or target", async () => {
   const current = administratorProtocol({ role: "ceo", snapshot: { eligible: false, active: false, expiresAt: null }, responses: { set_administrator_eligibility: {} } });
   const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });

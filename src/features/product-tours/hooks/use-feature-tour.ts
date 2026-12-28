@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PlanningState } from "@/features/planning/model/planning-state";
 import type { PlanningShellState, Profile } from "@/lib/types";
 import type { AppWorkspace } from "@/features/planning/model/workspace-routes";
@@ -26,19 +26,22 @@ type TourStatus = {
 } | null;
 
 type FeatureTourResume = {
+  profileId: string | null;
+  workspace: AppWorkspace;
   stepIndex: number;
   tourId: string;
 };
 
 const featureTourResumeStorageKey = "founderops.feature-tour.resume-v1";
 
-function readFeatureTourResume(): FeatureTourResume | null {
+function readFeatureTourResume(workspace: AppWorkspace, profileId: string | null): FeatureTourResume | null {
   try {
     const raw = window.sessionStorage.getItem(featureTourResumeStorageKey);
     if (!raw) return null;
     const value = JSON.parse(raw) as Partial<FeatureTourResume>;
     if (typeof value.tourId !== "string" || !Number.isInteger(value.stepIndex) || value.stepIndex! < 0) return null;
-    return { tourId: value.tourId, stepIndex: value.stepIndex! };
+    if (value.profileId !== profileId || value.workspace !== workspace) return null;
+    return { tourId: value.tourId, stepIndex: value.stepIndex!, profileId, workspace };
   } catch {
     return null;
   }
@@ -68,23 +71,26 @@ function findVisibleTourElement(selector: string) {
   }) || null;
 }
 
-function waitForElement(selector: string, timeoutMs = 8000) {
+function waitForElement(selector: string, signal: AbortSignal) {
+  if (signal.aborted) return Promise.resolve(null);
   window.dispatchEvent(new CustomEvent("fmd:reveal-header-action", { detail: { selector } }));
   const existing = findVisibleTourElement(selector);
   if (existing) return Promise.resolve(existing);
 
   return new Promise<Element | null>((resolve) => {
-    const timeout = window.setTimeout(() => {
-      observer.disconnect();
-      resolve(null);
-    }, timeoutMs);
-    const observer = new MutationObserver(() => {
-      const element = findVisibleTourElement(selector);
-      if (!element) return;
+    const cancel = () => finish(null);
+    const timeout = window.setTimeout(cancel, 8000);
+    function finish(target: Element | null) {
+      signal.removeEventListener("abort", cancel);
       window.clearTimeout(timeout);
       observer.disconnect();
-      resolve(element);
+      resolve(target);
+    }
+    const observer = new MutationObserver(() => {
+      const element = findVisibleTourElement(selector);
+      if (element) finish(element);
     });
+    signal.addEventListener("abort", cancel, { once: true });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true });
   });
 }
@@ -102,30 +108,30 @@ export function useFeatureTour({
   const [resumeStepIndex, setResumeStepIndex] = useState(0);
   const [tourStatus, setTourStatus] = useState<TourStatus>(null);
   const startedTourRef = useRef("");
+  const resumeTimer = useRef<number | undefined>(undefined);
+  const profileId = currentProfile?.id ?? null;
+  const navigate = useEffectEvent(setWorkspace);
   useEffect(() => {
-    const resume = readFeatureTourResume();
-    if (!resume) {
+    const resume = readFeatureTourResume(workspace, profileId);
+    const resumedTour = resume && selectAvailableFeatureTours(featureTours, productUpdates).find((definition) => definition.id === resume.tourId);
+    if (!resume || !resumedTour?.steps[resume.stepIndex]) {
       clearFeatureTourResume();
       return;
     }
-    const resumedTour = selectAvailableFeatureTours(featureTours, productUpdates).find((definition) => definition.id === resume.tourId);
-    if (!resumedTour || !resumedTour.steps[resume.stepIndex]) {
-      clearFeatureTourResume();
-      return;
-    }
-    const timeout = window.setTimeout(() => {
+    resumeTimer.current = window.setTimeout(() => {
       clearFeatureTourResume();
       setResumeStepIndex(resume.stepIndex);
       setRequestedTourId(resume.tourId);
       setTourStatus({ kind: "loading", message: "Hilfe-Tour wird fortgesetzt …" });
       setTourRequested(true);
     }, 0);
-    return () => window.clearTimeout(timeout);
-  }, [workspace]);
+    return () => window.clearTimeout(resumeTimer.current);
+  }, [workspace, profileId]);
 
   useEffect(() => {
     const startFeatureTour = (event: Event) => {
       event.preventDefault();
+      window.clearTimeout(resumeTimer.current);
       const detail = event instanceof CustomEvent ? event.detail as { tourId?: unknown } | undefined : undefined;
       const explicitTourId = typeof detail?.tourId === "string" ? detail.tourId : "";
       const availableTours = selectAvailableFeatureTours(featureTours, productUpdates);
@@ -135,6 +141,7 @@ export function useFeatureTour({
           ? selectNextFeatureTour(availableTours, workspace, currentProfile.id, data.profileFeatureTourAcknowledgements)
           : undefined;
       if (!selectedTour) {
+        clearFeatureTourResume();
         setTourRequested(false);
         setTourStatus({
           kind: "error",
@@ -162,7 +169,9 @@ export function useFeatureTour({
   useEffect(() => {
     if (!tourRequested || !tour || startedTourRef.current === tour.id) return;
     const activeTour = tour;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let activeDriver: import("driver.js").Driver | undefined;
     let seenMarked = false;
     const run: FeatureTourRunClaim = {
       driverStarted: false,
@@ -170,7 +179,7 @@ export function useFeatureTour({
     };
     startedTourRef.current = activeTour.id;
 
-    const runIsActive = () => active;
+    const runIsActive = () => !signal.aborted;
 
     const failTour = (message: string) => {
       if (!runIsActive()) return;
@@ -181,9 +190,9 @@ export function useFeatureTour({
     };
 
     const markSeen = async () => {
-      if (seenMarked || !runIsActive() || !currentProfile) return;
+      if (seenMarked || !runIsActive() || !profileId) return;
       seenMarked = true;
-      await planningState.acknowledgeFeatureTour(currentProfile.id, activeTour.id);
+      await planningState.acknowledgeFeatureTour(profileId, activeTour.id);
     };
 
     async function startTour() {
@@ -200,6 +209,8 @@ export function useFeatureTour({
         && activeTour.startWorkspace !== workspace
       ) {
         const resumeStored = persistFeatureTourResume({
+          profileId,
+          workspace: activeTour.startWorkspace,
           tourId: activeTour.id,
           stepIndex: 0,
         });
@@ -207,7 +218,7 @@ export function useFeatureTour({
           failTour("Hilfe-Tour konnte nicht fortgesetzt werden. Bitte versuche es erneut.");
           return;
         }
-        setWorkspace(activeTour.startWorkspace);
+        navigate(activeTour.startWorkspace);
         return;
       }
 
@@ -215,7 +226,7 @@ export function useFeatureTour({
       const initialSelector = startingStepIndex === 0
         ? activeTour.requiredSelectors[0]
         : typeof initialStep?.element === "string" ? initialStep.element : "";
-      const trigger = initialSelector ? await waitForElement(initialSelector) : null;
+      const trigger = initialSelector ? await waitForElement(initialSelector, signal) : null;
       if (!runIsActive()) return;
       if (!trigger) {
         failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
@@ -224,7 +235,7 @@ export function useFeatureTour({
 
       if (startingStepIndex === 0 && activeTour.openAccountMenu) {
         window.dispatchEvent(new CustomEvent("fmd:open-account-menu"));
-        const menuItem = await waitForElement(activeTour.requiredSelectors[1]);
+        const menuItem = await waitForElement(activeTour.requiredSelectors[1], signal);
         if (!runIsActive()) return;
         if (!menuItem) {
           failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
@@ -239,8 +250,11 @@ export function useFeatureTour({
       const finishTour = () => {
         if (tourFinished) return;
         tourFinished = true;
+        activeDriver = undefined;
+        if (!runIsActive()) return;
         window.dispatchEvent(new CustomEvent("fmd:close-header-actions"));
         if (startedTourRef.current === activeTour.id) startedTourRef.current = "";
+        setTourRequested(false);
         setRequestedTourId(null);
         setResumeStepIndex(0);
       };
@@ -276,7 +290,7 @@ export function useFeatureTour({
               opts.driver.destroy();
               finishTour();
               if (activeTour.doneWorkspace) {
-                setWorkspace(activeTour.doneWorkspace);
+                navigate(activeTour.doneWorkspace);
               }
             },
             onPrevClick: (_element, _step, opts) => {
@@ -285,8 +299,8 @@ export function useFeatureTour({
               void (async () => {
                 const previousStep = opts.driver.getConfig().steps?.[index - 1];
                 const selector = typeof previousStep?.element === "string" ? previousStep.element : "";
-                const target = selector ? await waitForElement(selector) : true;
-                if (!opts.driver.isActive()) return;
+                const target = selector ? await waitForElement(selector, signal) : true;
+                if (!runIsActive() || tourFinished || !opts.driver.isActive()) return;
                 if (!target) {
                   opts.driver.destroy();
                   failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
@@ -306,6 +320,8 @@ export function useFeatureTour({
                 const movesWorkspace = Boolean(transition?.workspace && transition.workspace !== workspace);
                 if (movesWorkspace) {
                   const resumeStored = persistFeatureTourResume({
+                    profileId,
+                    workspace: transition!.workspace!,
                     tourId: activeTour.id,
                     stepIndex: nextStepIndex,
                   });
@@ -315,13 +331,13 @@ export function useFeatureTour({
                     return;
                   }
                   opts.driver.destroy();
-                  setWorkspace(transition!.workspace!);
+                  navigate(transition!.workspace!);
                   return;
                 }
                 const nextStep = opts.driver.getConfig().steps?.[index + 1];
                 const nextSelector = typeof nextStep?.element === "string" ? nextStep.element : "";
-                const target = nextSelector ? await waitForElement(nextSelector) : true;
-                if (!opts.driver.isActive()) return;
+                const target = nextSelector ? await waitForElement(nextSelector, signal) : true;
+                if (!runIsActive() || tourFinished || !opts.driver.isActive()) return;
                 if (!target) {
                   opts.driver.destroy();
                   failTour("Hilfe-Tour konnte nicht vorbereitet werden. Bitte versuche es erneut.");
@@ -338,8 +354,8 @@ export function useFeatureTour({
       });
 
       run.driverStarted = true;
+      activeDriver = driverObject;
       driverObject.drive();
-      setTourRequested(false);
       setTourStatus(null);
     }
 
@@ -348,12 +364,15 @@ export function useFeatureTour({
     });
 
     return () => {
-      active = false;
-      if (shouldReleaseFeatureTourClaim(run, startedTourRef.current)) {
+      controller.abort();
+      if (activeDriver) {
+        startedTourRef.current = "";
+        activeDriver.destroy();
+      } else if (shouldReleaseFeatureTourClaim(run, startedTourRef.current)) {
         startedTourRef.current = "";
       }
     };
-  }, [planningState, currentProfile, resumeStepIndex, setWorkspace, tour, tourRequested, workspace]);
+  }, [planningState, profileId, resumeStepIndex, tour, tourRequested, workspace]);
 
   return tourStatus;
 }

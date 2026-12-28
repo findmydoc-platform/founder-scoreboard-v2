@@ -44,6 +44,7 @@ test("team detail distinguishes unknown, empty, current, and stale successful da
   assert.equal(resolve({ hasLoadedSuccessfully: false, message: "", pending: true, workweekCount: 0 }), "loading");
   assert.equal(resolve({ hasLoadedSuccessfully: false, message: "offline", pending: false, workweekCount: 0 }), "initial-error");
   assert.equal(resolve({ hasLoadedSuccessfully: true, message: "", pending: false, workweekCount: 0 }), "empty");
+  assert.equal(resolve({ hasLoadedSuccessfully: true, message: "", pending: true, workweekCount: 0 }), "empty");
   assert.equal(resolve({ hasLoadedSuccessfully: true, message: "", pending: false, workweekCount: 2 }), "matrix");
   assert.equal(resolve({ hasLoadedSuccessfully: true, message: "offline", pending: false, workweekCount: 2 }), "stale-matrix");
 });

@@ -1,6 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { StrictMode, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { PlanningBusinessStateContext } from "@/features/planning/hooks/use-planning-business-state";
+import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
+import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
+import type { PlatformReleaseReferenceKey } from "../model/platform-release-model";
 import { PlatformReleaseDetail } from "./platform-release-detail";
+import { PlatformReleaseOwnedDetail } from "./platform-release-owned-detail";
 import { historicalReleaseStoryFixture, releaseStoryFixture } from "./platform-release-story-fixture";
 
 const release = releaseStoryFixture();
@@ -14,6 +20,51 @@ const meta = {
 } satisfies Meta<typeof PlatformReleaseDetail>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const ChangingReleaseDiscardsOnlyThePreviousDetail: Story = {
+  play: async ({ mount, userEvent }) => {
+    const profile = { id: "reader", name: "Reader", githubLogin: "", platformRole: "viewer" } as const;
+    const first = Promise.withResolvers<void>();
+    const read = fn(async (key: PlatformReleaseReferenceKey, signal: AbortSignal) => {
+      if (key.version === release.version) await first.promise;
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      return { ...key, readActor: { profileId: profile.id, platformRole: profile.platformRole },
+        readAuthority: { userId: "reader", deadline: Date.now() + 60_000 }, sourceRevision: "source", planningReferences: [] };
+    });
+    const { planning, internal } = createPlanningState({
+      userId: "reader", initialCurrentProfile: profile, initialData: emptyPlanningShellState,
+      adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, readPlatformReleaseReferences: read },
+    });
+    function Detail() {
+      const [selected, setSelected] = useState(release);
+      return <PlanningBusinessStateContext.Provider value={planning}>
+        <button onClick={() => setSelected({ ...release, version: "v0.51.0", manifestDigest: "next" })}>Next release</button>
+        <PlatformReleaseOwnedDetail release={selected} />
+      </PlanningBusinessStateContext.Provider>;
+    }
+    try {
+      const canvas = await mount(<StrictMode><Detail /></StrictMode>);
+      await userEvent.click(canvas.getByRole("button", { name: /Technische Details/ }));
+      await expect(canvas.getByRole("heading", { name: "Pull Requests" })).toBeVisible();
+      await userEvent.click(canvas.getByRole("button", { name: "Next release" }));
+      await expect(await canvas.findByText("Noch keine Planungszuordnung erkannt.")).toBeVisible();
+      await expect(canvas.getByRole("button", { name: /Technische Details/ })).toHaveAttribute("aria-expanded", "false");
+      await expect(read.mock.calls.map(([key]) => key.version)).toEqual([release.version, "v0.51.0"]);
+      await expect(read.mock.calls[0][1].aborted).toBe(true);
+    } finally { first.resolve(); internal.dispose(); }
+  },
+};
+
+export const TechnicalLinksFitOnSmallPhones: Story = {
+  args: { technicalInitiallyOpen: true },
+  globals: { viewport: { value: "smallPhone" } },
+  parameters: { viewport: { options: { smallPhone: { name: "Small phone", styles: { width: "320px", height: "568px" } } } } },
+  play: async ({ canvasElement }) => {
+    for (const link of within(canvasElement).getAllByRole("link", { name: /GitHub Release öffnen/ })) {
+      await expect(link.getBoundingClientRect().right).toBeLessThanOrEqual(link.parentElement!.getBoundingClientRect().right);
+    }
+  },
+};
 
 export const OneHighlight: Story = {
   play: async ({ canvasElement, args }) => {

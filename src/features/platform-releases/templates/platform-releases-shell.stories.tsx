@@ -32,6 +32,7 @@ type ReleaseFixture = { detail?: boolean; independentReferences?: boolean; strea
 const profile: Profile = { id: "release-profile", name: "Mara", githubLogin: "mara", platformRole: "founder", orgRole: "Founder", color: "#2563eb" };
 let restoreGithubFixture = () => {};
 let failFirstReference = () => {};
+let pendingLogout: PromiseWithResolvers<Response>;
 let releaseAreaRequests: string[] = [];
 const releaseSession = { userId: user.id, user: { id: user.id, displayName: "Mara" }, revision: "release-session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 function profilesFor(state: IdentityFixture): HeaderDataSlot<Profile[]> {
@@ -48,6 +49,7 @@ function releaseContentFixture() {
 }
 function releaseBrowserFixture({ administrator = "denied", calendarFailed = false, githubUnavailable = false, independentReferences = false, streamedReferences }: ReleaseFixture) {
   releaseAreaRequests = [];
+  pendingLogout = Promise.withResolvers<Response>();
   let referencesRead = 0;
   failFirstReference = () => undefined;
   let access = accessFor(administrator);
@@ -56,6 +58,7 @@ function releaseBrowserFixture({ administrator = "denied", calendarFailed = fals
   return mockAccountLifecycle("google", { linked: true, workspaceEmail: user.email }, (input, init) => {
     const url = new URL(String(input), window.location.origin), path = url.pathname;
     if (path === "/api/auth/session") return Response.json({ session: releaseSession });
+    if (path === "/api/auth/session/logout") return pendingLogout.promise;
     if (path === "/api/planning-header-data") return Response.json({ headerData });
     if (path === "/api/team/platform-releases/v1/releases") {
       const area = url.searchParams.get("area");
@@ -166,6 +169,26 @@ export const DetailIdentityAndReturn: Story = {
     const context = within(canvas.getByLabelText("Bereichskontext"));
     await expect(context.getByRole("link", { name: "Zurück zu Releases" })).toHaveAttribute("href", "/team/platform-releases");
     await expect(context.getByRole("link", { name: "Zurück zu Releases" })).toBeVisible();
+  },
+};
+
+export const LostLogoutDoesNotClaimSuccessOrShowProtectedContent: Story = {
+  args: { detail: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = "Klinikgruppen im Dashboard vorbereitet";
+    await expect(canvas.getByRole("heading", { name: title })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Account-Menü öffnen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Abmelden" }));
+    await expect(canvas.queryByRole("heading", { name: title })).not.toBeInTheDocument();
+    try {
+      await expect(canvas.getByText("Abmeldung läuft.")).toBeVisible();
+    } finally {
+      pendingLogout.resolve(Response.json({ outcome: "temporarily_unavailable" }, { status: 503 }));
+    }
+    await expect(await canvas.findByText(/Abmeldung konnte nicht bestätigt werden/)).toBeVisible();
+    await expect(canvas.queryByRole("heading", { name: title })).not.toBeInTheDocument();
+    await expect(canvas.queryByText(/Die Sitzung ist beendet/)).not.toBeInTheDocument();
   },
 };
 

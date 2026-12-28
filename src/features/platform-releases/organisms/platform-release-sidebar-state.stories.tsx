@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { PlatformReleaseSidebarCard } from "./platform-release-sidebar-card";
 import { PlatformReleaseDetail } from "./platform-release-detail";
 import { platformReleaseSeed } from "../model/platform-release-seed";
@@ -34,3 +34,49 @@ export const DetailAcknowledgementUpdatesBothSidebarConsumers: Story = { play: a
   await expect(within(canvas.getByLabelText("Mobile release")).getByRole("link")).toBeVisible();
   await expect(canvas.queryAllByLabelText("Neu")).toHaveLength(0);
 } };
+
+export const BackgroundDetailWaitsUntilVisible: Story = {
+  beforeEach: () => {
+    const previous = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    return () => {
+      if (previous) Object.defineProperty(document, "visibilityState", previous);
+      else Reflect.deleteProperty(document, "visibilityState");
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Writes: 0")).toBeInTheDocument();
+    await expect(canvas.getByText("Reads: 0")).toBeInTheDocument();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect(await canvas.findByText("Writes: 1")).toBeVisible();
+    await expect(await canvas.findByText("Reads: 1")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Confirm seen" }));
+    await expect(await canvas.findByText("Reads: 2")).toBeVisible();
+    await expect(canvas.queryAllByLabelText("Neu")).toHaveLength(0);
+  },
+};
+
+export const SidebarReloadsOnceForANewSessionRevision: Story = {
+  play: async ({ mount }) => {
+    const session = { userId: "reader", user: { id: "reader" }, revision: "initial", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
+    const read = fn(async () => [platformReleaseSeed[1]]);
+    const { planning, internal } = createPlanningState({
+      userId: session.userId, initialSession: session, initialData: emptyPlanningShellState,
+      adapter: { saveTask: async () => ({ task: {} }), readWorkspace: async () => null, readPlatformReleases: read },
+    });
+    const canvas = await mount(<PlanningBusinessStateContext.Provider value={planning}>
+      <PlatformReleaseSidebarCard compact />
+      <PlatformReleaseSidebarCard mobile />
+    </PlanningBusinessStateContext.Provider>);
+    await waitFor(() => expect(canvas.getAllByRole("link")).toHaveLength(2));
+    await expect(read).toHaveBeenCalledTimes(1);
+    read.mockResolvedValue([platformReleaseSeed[0]]);
+    internal.bindSession({ ...session, revision: "renewed" });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    for (const link of await canvas.findAllByRole("link")) {
+      await expect(link).toHaveAttribute("href", `/team/platform-releases/${platformReleaseSeed[0].version}`);
+    }
+  },
+};

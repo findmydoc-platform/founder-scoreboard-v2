@@ -50,7 +50,7 @@ export async function authorizeAccount(input: AccountCredentialInput) {
   const strictConfiguration = accountServiceConfiguration(true);
   const configurationBinding = configurationFingerprint();
   let request: NextRequest;
-  let releaseCookieSession: Session | undefined;
+  let pageSession: Session | undefined;
   if (input.credential.kind === "server-cookies") {
     if (action !== "account.preview.read" && action !== "account.profile.read" && action !== "releases.read") return { ok: false as const, status: 403, error: "Keine Berechtigung für diese Aktion." };
     if (action === "account.preview.read" && !validToolPreviewPath(previewPath)) return { ok: false as const, status: 400, error: "Ungültiger Bildpfad." };
@@ -63,7 +63,7 @@ export async function authorizeAccount(input: AccountCredentialInput) {
       const current = await client.auth.getSession();
       if (current.error && isAuthRetryableFetchError(current.error)) return { ok: false as const, status: 503, error: "Anmeldung konnte vorübergehend nicht geprüft werden." };
       if (current.error || !current.data.session?.access_token) return { ok: false as const, status: 401, error: "Anmeldung ungültig oder abgelaufen." };
-      if (action === "releases.read") releaseCookieSession = current.data.session;
+      if (action === "releases.read" || action === "account.profile.read") pageSession = current.data.session;
       request = { headers: new Headers({ authorization: `Bearer ${current.data.session.access_token}` }), method: "GET" } as NextRequest;
     }
   } else if (input.credential.kind === "session-request") {
@@ -158,8 +158,9 @@ export async function authorizeAccount(input: AccountCredentialInput) {
       return { status: releaseReadFailure(error) };
     }
   }
-  const readSession = releaseCookieSession && "user" in permission ? projectSessionView(releaseCookieSession, permission.user) : undefined;
-  return { ok: true as const, profile, ...(readSession ? { readSession } : {}), account: {
+  const readSession = pageSession && "user" in permission ? projectSessionView(pageSession, permission.user) : undefined;
+  return { ok: true as const, profile, ...(readSession ? { readSession } : {}),
+    ...(readSession && action === "account.profile.read" ? { readAuthority: releaseReadAuthority } : {}), account: {
     observeReleaseReferenceSource,
     async markReleaseSeen() {
       if (action !== "releases.seen") return { error: { status: 403, message: "Keine Berechtigung für diese Aktion." } };

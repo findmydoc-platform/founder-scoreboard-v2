@@ -163,9 +163,9 @@ function TechnicalDetails({ release, planningReferences }: { release: PlatformRe
         <h4 className="text-[11px] font-bold uppercase tracking-[0.08em] text-blue-700">Technische Releases</h4>
         <div className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200">
           {release.manifest.components.map((component) => (
-            <div key={component.key} className="flex items-center justify-between gap-4 px-3 py-2.5 text-sm">
+            <div key={component.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
               <span className="font-semibold text-slate-800">{component.displayName} &nbsp;{release.version}</span>
-              <ExternalAnchor href={platformReleaseReferenceUrl(component.release)} className="shrink-0 text-xs font-semibold"><SiGithub size={15} aria-hidden="true" />GitHub Release öffnen</ExternalAnchor>
+              <ExternalAnchor href={platformReleaseReferenceUrl(component.release)} className="min-h-11 text-xs font-semibold sm:min-h-6"><SiGithub size={15} aria-hidden="true" />GitHub Release öffnen</ExternalAnchor>
             </div>
           ))}
         </div>
@@ -223,11 +223,19 @@ export function PlatformReleaseDetail({ release, referenceState, onRetryReferenc
   const visibleHighlights = highlights.slice(0, 3);
   const visibleHighlightIds = new Set(visibleHighlights.map((change) => change.id));
   const remainingChanges = release.manifest.changes.filter((change) => !visibleHighlightIds.has(change.id));
+  const { notificationId, version, seenAt } = release;
 
   useEffect(() => {
-    if (release.seenAt || !release.notificationId) return;
-    void planningState?.markPlatformReleaseSeen(release.version, release.notificationId);
-  }, [planningState, release.notificationId, release.seenAt, release.version]);
+    if (!planningState || seenAt || !notificationId) return;
+    const markVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", markVisible);
+      void planningState.markPlatformReleaseSeen(version, notificationId);
+    };
+    document.addEventListener("visibilitychange", markVisible);
+    markVisible();
+    return () => document.removeEventListener("visibilitychange", markVisible);
+  }, [planningState, notificationId, seenAt, version]);
 
   return (
     <div className="mx-auto max-w-[1190px] px-4 py-6 sm:px-8 lg:py-8">

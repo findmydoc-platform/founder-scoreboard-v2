@@ -3,9 +3,22 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { PlanningState } from "../model/planning-state";
 
+function loadMissingHeaderSlots(planningState: PlanningState) {
+  if (document.visibilityState !== "visible") return;
+  const { slots } = planningState.header();
+  for (const key of ["quickLinks", "calendarEvents"] as const) {
+    if (slots[key].readStatus === "not-loaded" || slots[key].readStatus === "stale") void planningState.refreshHeader([key]);
+  }
+}
+
 export function usePlanningHeaderData({ planningState, enabled, notificationsWorkspace = false, previewOpen = false }: { planningState: PlanningState; enabled: boolean; notificationsWorkspace?: boolean; previewOpen?: boolean }) {
+  const { slots, data } = planningState.header();
   const countMissing = planningState.notificationCount().readStatus === "not-loaded";
   const inboxMissing = notificationsWorkspace && planningState.notifications().readStatus === "not-loaded";
+  useEffect(() => {
+    if (enabled) loadMissingHeaderSlots(planningState);
+  }, [enabled, planningState, slots.quickLinks.readStatus, slots.calendarEvents.readStatus]);
+
   // Session replacement can clear the same owner without remounting this header.
   useEffect(() => {
     if (!enabled || document.visibilityState !== "visible") return;
@@ -33,8 +46,6 @@ export function usePlanningHeaderData({ planningState, enabled, notificationsWor
     previousVisit.current = { owner: planningState, inbox: notificationsWorkspace };
     planningState.setNotificationHeaderActive(document.visibilityState === "visible");
     planningState.setNotificationInboxActive(notificationsWorkspace);
-    const missing = Object.entries(planningState.header().slots).filter(([key, slot]) => key !== "notifications" && (slot.readStatus === "not-loaded" || slot.readStatus === "stale")).map(([key]) => key) as import("@/lib/planning-header-data").PlanningHeaderSlotKey[];
-    for (const slot of missing) void planningState.refreshHeader([slot]);
     const count = planningState.notificationCount();
     if ((newOwner || enteringInbox) && count.readStatus === "stale" && document.visibilityState === "visible") void planningState.refreshNotificationCount();
     if (enteringInbox && planningState.notifications().readStatus === "stale" && document.visibilityState === "visible") void planningState.refreshNotifications();
@@ -53,6 +64,7 @@ export function usePlanningHeaderData({ planningState, enabled, notificationsWor
     const visible = () => {
       if (document.visibilityState !== "visible") { stop(); return; }
       planningState.setNotificationHeaderActive(true);
+      loadMissingHeaderSlots(planningState);
       controller ||= new AbortController();
       interval ??= window.setInterval(refresh, 60_000);
       refresh();
@@ -72,5 +84,5 @@ export function usePlanningHeaderData({ planningState, enabled, notificationsWor
       window.removeEventListener("online", visible);
     };
   }, [planningState, enabled, notificationsWorkspace]);
-  return planningState.header().data;
+  return data;
 }

@@ -14,6 +14,47 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+test("the profile editor keeps each notification event and its own comparison basis while saving", async () => {
+  const existing: NotificationPreference = { id: 1, profileId: profile.id, channel: "google_chat", eventType: "planning_item.approved", enabled: false };
+  const reply = deferred<{ profile: Profile; notificationPreferences: NotificationPreference[] }>();
+  const events = { "planning_item.approved": true, "planning_item.rejected": false };
+  let submitted: unknown;
+  const { planning } = createPlanningState({
+    userId: "account-a", initialData: { ...initial, notificationPreferences: [existing] }, initialWorkspace: "profile",
+    adapter: {
+      saveTask: async () => ({ task }), readWorkspace: async () => ({ data: initial }),
+      saveOwnProfileSettings: async patch => { submitted = patch; return reply.promise; },
+    },
+  });
+  const editor = planning.beginOwnProfileEdit({ profile, notificationPreferences: [existing], uiPreference: preference });
+  const saving = editor.save({ notificationEvents: events });
+  expect(submitted).toMatchObject({
+    notificationEvents: events, expected: { events: { "planning_item.approved": false, "planning_item.rejected": null } },
+  });
+  const confirmed = [{ ...existing, enabled: true }, { ...existing, id: 2, eventType: "planning_item.rejected" }];
+  expect(planning.profileSettings(profile.id).notificationPreferences).toMatchObject(confirmed.map(({ eventType, enabled }) => ({ eventType, enabled })));
+  reply.resolve({ profile, notificationPreferences: confirmed });
+  await expect(saving).resolves.toEqual({ ok: true });
+  expect(planning.profileSettings(profile.id).notificationPreferences).toEqual(confirmed);
+});
+
+test("a check started before the current save cannot verify its unconfirmed outcome", async () => {
+  const earlier = deferred<typeof initial>();
+  let reads = 0;
+  const { planning } = createPlanningState({ userId: "account-a", initialData: initial, initialWorkspace: "profile", adapter: {
+    saveTask: async () => ({ task }), readWorkspace: async () => ({ data: ++reads === 1 ? await earlier.promise : initial }),
+    saveOwnProfileSettings: async () => { throw new Error("Response lost"); },
+  } });
+  const checking = planning.checkOwnProfileSettings(profile.id);
+  await planning.saveOwnProfileSettings(profile.id, { profilePatch: { focus: "Draft" } });
+  earlier.resolve(initial);
+  await checking;
+  expect(planning.profileSettings(profile.id).save.checkStatus).toBeUndefined();
+  await planning.checkOwnProfileSettings(profile.id);
+  expect(planning.profileSettings(profile.id).save).toMatchObject({ phase: "unconfirmed", checkStatus: "checked" });
+  expect(reads).toBe(2);
+});
+
 test("own settings appear together while pending and only the acknowledged profile and preference subset enter confirmed cache", async () => {
   const response = deferred<{ profile: Profile; uiPreference: ProfileUiPreference; notificationPreferences: [] }>();
   const { planning } = createPlanningState({ userId: "account-a", initialData: initial, initialWorkspace: "profile", adapter: {
@@ -175,7 +216,7 @@ test("logout prevents late token metadata and the one-time secret from reaching 
   replace(null);
   response.resolve({ token: "late-secret", tokenRecord: { id: "late" } as never });
   await expect(issuing).resolves.toMatchObject({ ok: false, kind: "sessionSuperseded" });
-  expect(planning.profileApiTokens()).toEqual({ tokens: [], canIssueEmptyEpicDeletes: false, readStatus: "not-loaded", operations: [] });
+  expect(planning.profileApiTokens()).toEqual({ hasList: false, tokens: [], canIssueEmptyEpicDeletes: false, readStatus: "not-loaded", operations: [] });
 });
 
 test("an older token-list response cannot reinsert a token after its confirmed revocation", async () => {
@@ -238,7 +279,7 @@ test("the bounded confirmed cache withholds explicitly denied task identities wh
   expect(planning.protectedCache()?.profiles[0].id).toBe(profile.id);
 });
 
-test("a token-display denial while issuance is pending withholds its late one-time secret even if access is later restored", async () => {
+test.each([true, false])("a token-display denial withholds the pending secret, access restored before response: %s", async restoredBeforeReceipt => {
   const response = deferred<{ token: string; tokenRecord: never }>();
   let denied = true;
   const { planning } = createPlanningState({ userId: "account-a", initialData: initial, adapter: {
@@ -248,6 +289,10 @@ test("a token-display denial while issuance is pending withholds its late one-ti
   } });
   const issuing = planning.issueProfileApiToken({ label: "Automation", allowUpdates: false, allowEmptyEpicDeletes: false, allowGitHubSync: false });
   await planning.loadProfileApiTokens();
+  if (restoredBeforeReceipt) {
+    denied = false;
+    await planning.loadProfileApiTokens();
+  }
   response.resolve({ token: "withheld-secret", tokenRecord: { id: "token-a" } as never });
   const result = await issuing;
   expect(result).toMatchObject({ ok: false, status: 403 });

@@ -102,6 +102,7 @@ test("range reads coalesce and normal publication invalidation discards old read
   const same = planning.loadWorkweekCalendar(week);
   expect(reads).toBe(1);
   internal.invalidatePublishedWorkweeks();
+  expect(planning.workweekCalendar(week)).toMatchObject({ readStatus: "not-loaded", snapshot: null });
   await planning.loadWorkweekCalendar(week);
   expect(reads).toBe(2);
   first.resolve({ currentWorkweeks: [row], calendarWorkweeks: [row], referenceDate: "2026-10-05" });

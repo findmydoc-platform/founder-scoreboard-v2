@@ -107,14 +107,27 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   }
   if (initialTaskDetailRead && (initialTaskDetailRead.itemId !== initialTaskDetailRead.model.item.id || !validDetailReceipt(initialTaskDetailRead.model, initialTaskDetailRead.readAuthority)
     || initialTaskDetailRead.session.userId !== userId || initialSession?.revision !== initialTaskDetailRead.session.revision)) initialData = emptyPlanningShellState;
-  if (initialWorkspaceRead?.workspace === "team" && (initialWorkspace !== "team" || initialWorkspaceRead.session.userId !== userId
-    || initialSession?.revision !== initialWorkspaceRead.session.revision || !initialWorkspaceRead.readAuthority
-    || initialWorkspaceRead.readAuthority.userId !== userId || initialWorkspaceRead.readAuthority.deadline <= (adapter.now?.() ?? Date.now())
-    || initialWorkspaceRead.session.expiresAt * 1000 <= (adapter.now?.() ?? Date.now()) || !initialWorkspaceRead.scopeRevision
-    || initialWorkspaceRead.revision !== initialWorkspaceRead.scopeRevision || initialWorkspaceRead.coverage.profiles !== "complete"
-    || !initialCurrentProfile || !initialData.profiles.some(profile => profile.id === initialCurrentProfile.id && profile.platformRole === initialCurrentProfile.platformRole))) {
+  function supportingWorkspace(workspace: AppWorkspace) {
+    return workspace === "team" || workspace === "events" || workspace === "tools" || workspace === "profile";
+  }
+  function matchesSupportingPage(read: NonNullable<typeof initialWorkspaceRead>, data: PlanningShellState, actor: typeof initialCurrentProfile) {
+    const now = adapter.now?.() ?? Date.now();
+    if (!actor || read.session.userId !== userId || !read.session.revision || !(read.session.expiresAt * 1000 > now)
+      || read.readAuthority?.userId !== userId || !Number.isFinite(read.readAuthority.deadline) || read.readAuthority.deadline <= now) return false;
+    if (read.workspace === "team") {
+      return Boolean(read.scopeRevision && read.revision === read.scopeRevision && read.coverage.profiles === "complete"
+        && data.profiles.some(profile => profile.id === actor.id && profile.platformRole === actor.platformRole));
+    }
+    return read.readActor?.profileId === actor.id && read.readActor.platformRole === actor.platformRole;
+  }
+  const rejectedEntry = initialWorkspaceRead && supportingWorkspace(initialWorkspaceRead.workspace)
+    && (initialWorkspace !== initialWorkspaceRead.workspace || initialSession?.revision !== initialWorkspaceRead.session.revision
+      || initialSession.expiresAt !== initialWorkspaceRead.session.expiresAt || !matchesSupportingPage(initialWorkspaceRead, initialData, initialCurrentProfile));
+  if (rejectedEntry) {
     initialData = emptyPlanningShellState;
     initialWorkspaceRead = undefined;
+    initialHeaderData = emptyPlanningHeaderData;
+    initialServerHeaderRead = undefined;
   }
   let actorIdentity = initialCurrentProfile || null;
   let confirmed = initialData;
@@ -144,12 +157,31 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   let teamMetricsStatus: PlanningReadStatus = "not-loaded";
   let teamMetricsMounts = 0;
   let teamDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
-  let teamSourceCheck: Promise<void> | undefined;
+  let teamSourceCheck: { controller: AbortController; result: Promise<void> } | undefined;
   let teamMetricsPending: { basis: TeamBasis; controller: AbortController; result: Promise<boolean> } | undefined;
   function teamBasisCurrent(basis: TeamBasis) {
     return isActive() && teamBasis === basis && basis.generation === sessionGeneration && basis.session === sessionRevision
       && basis.epoch === planningSourceEpoch && basis.deadline > (adapter.now?.() ?? Date.now())
       && actorIdentity?.id === basis.actorId && actorIdentity.platformRole === basis.role;
+  }
+  function stopTeamReads() {
+    teamSourceCheck?.controller.abort();
+    teamSourceCheck = undefined;
+    teamMetricsPending?.controller.abort();
+    teamMetricsPending = undefined;
+  }
+  function resetTeamBasis(status: "not-loaded" | "forbidden") {
+    stopTeamReads();
+    if (teamDeadlineTimer !== undefined) clearTimeout(teamDeadlineTimer);
+    teamDeadlineTimer = undefined;
+    teamMetricsReceipt = undefined;
+    teamMetricsStatus = status;
+    teamBasis = undefined;
+    if (status === "forbidden") {
+      acceptedRead.set("team", ++sequence);
+      workspaceStatuses.set("team", status);
+      profileSettings.readStatus(status, "team");
+    }
   }
   function scheduleTeamDeadline(basis: TeamBasis, deadline: number) {
     if (teamDeadlineTimer !== undefined) clearTimeout(teamDeadlineTimer);
@@ -158,9 +190,16 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       teamDeadlineTimer = undefined;
       if (teamBasis !== basis || !isActive()) return;
       if (deadline > (adapter.now?.() ?? Date.now())) { scheduleTeamDeadline(basis, deadline); return; }
-      teamMetricsPending?.controller.abort(); teamMetricsPending = undefined;
-      teamMetricsReceipt = undefined; teamMetricsStatus = "stale";
-      workspaceStatuses.set("team", "stale"); publish();
+      stopTeamReads();
+      teamMetricsReceipt = undefined;
+      if (basis.deadline > (adapter.now?.() ?? Date.now())) {
+        teamMetricsStatus = "not-loaded";
+        scheduleTeamDeadline(basis, basis.deadline);
+      } else {
+        teamMetricsStatus = "stale";
+        if (workspaceStatuses.get("team") === "current") workspaceStatuses.set("team", "stale");
+      }
+      publish();
     }, Math.min(remaining, 2_147_483_647));
   }
   function teamMetricsView() {
@@ -173,6 +212,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     const basis = teamBasis, read = adapter.readTeamMetrics;
     if (!basis || !teamBasisCurrent(basis) || !read) return Promise.resolve(false);
     if (teamMetricsPending?.basis === basis) return teamMetricsPending.result;
+    if (teamMetricsView().readStatus === "current") return Promise.resolve(true);
     const controller = new AbortController();
     teamMetricsPending?.controller.abort();
     teamMetricsStatus = "loading";
@@ -200,7 +240,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       } catch (error) {
         if (!controller.signal.aborted && teamBasisCurrent(basis)) {
           teamMetricsStatus = readErrorStatus(error);
-          if (teamMetricsStatus === "forbidden") { workspaceStatuses.set("team", "forbidden"); profileSettings.readStatus("forbidden", "team"); }
+          if (teamMetricsStatus === "forbidden") { resetTeamBasis("forbidden"); publish(); }
         }
         return false;
       } finally {
@@ -250,8 +290,16 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
   function invalidatePlanningSource(invalidateChildren = true) {
     releaseSourceObservation();
     candidateReads.invalidate();
-    selectedBacklog = undefined; selectedBacklogRead?.controller.abort(); clearOrphanBacklog(); clearBacklogSupport();
-    if (backlogSelectionQuery) {
+    if (teamBasis) {
+      stopTeamReads();
+      teamMetricsReceipt = undefined;
+      teamMetricsStatus = "stale";
+      if (workspaceStatuses.get("team") === "current") workspaceStatuses.set("team", "stale");
+      scheduleTeamDeadline(teamBasis, teamBasis.deadline);
+    }
+    // The epoch invalidates membership. Retain the last authorized display until the next receipt.
+    selectedBacklogRead?.controller.abort(); clearOrphanBacklog(); clearBacklogSupport();
+    if (backlogSelectionQuery && workspaceStatuses.get("backlog") !== "forbidden") {
       backlogSupportStatuses.set("controls", "stale");
       if (backlogSelectionQuery.filters.level === "epic") for (const section of orphanSections) backlogSupportStatuses.set(section, "stale");
     }
@@ -332,7 +380,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     workspaceStatuses.set("planning", "forbidden");
   }
   const memberships = new Map<AppWorkspace, Set<string>>([[initialWorkspace, new Set(initialData.tasks.map(task => task.id))]]);
-  const workspaceStatuses = new Map<AppWorkspace, PlanningReadStatus>([[initialWorkspace, "current"]]);
+  const workspaceStatuses = new Map<AppWorkspace, PlanningReadStatus>([[initialWorkspace, rejectedEntry ? "not-loaded" : "current"]]);
   const completeness = new Map<AppWorkspace, PlanningWorkspaceView["completeness"]>([[initialWorkspace, initialWorkspaceRead?.coverage.tasks || workspaceReadCoverage(initialWorkspace).tasks || "none"]]);
   const acceptedRead = new Map<AppWorkspace, number>();
   const workspaceReads = new Map<AppWorkspace, { result: Promise<boolean>; generation: number; started: number; sourceEpoch: number; sessionRevision?: string }>();
@@ -711,7 +759,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     const now = adapter.now?.() ?? Date.now(), observed = Date.parse(read.observedAt), until = Date.parse(read.validUntil);
     return acceptsNotificationSource(read) && Number.isFinite(observed) && observed <= now && Number.isFinite(until) && until > now;
   };
-  const notifications = createHeaderNotificationsState({ initialData: active ? initialData : emptyPlanningShellState, initialHeaderData: active ? initialHeaderData : undefined, serverRead: initialServerHeaderRead, acceptsReadAuthority: read => isActive() && read.userId === userId && read.deadline > (adapter.now?.() ?? Date.now()), acceptsServerRead: read => isActive() && read.userId === userId && read.sessionRevision === sessionRevision && read.deadline > (adapter.now?.() ?? Date.now()) && Number.isFinite(read.timeoutAt) && read.timeoutAt > (adapter.now?.() ?? Date.now()),
+  const notifications = createHeaderNotificationsState({ initialData: active ? initialData : emptyPlanningShellState, initialHeaderData: active ? initialHeaderData : undefined, initialHeaderAuthority: initialWorkspaceRead?.headerData ? initialWorkspaceRead.readAuthority : undefined, serverRead: initialServerHeaderRead, acceptsReadAuthority: read => isActive() && read.userId === userId && read.deadline > (adapter.now?.() ?? Date.now()), acceptsServerRead: read => isActive() && read.userId === userId && read.sessionRevision === sessionRevision && read.deadline > (adapter.now?.() ?? Date.now()) && Number.isFinite(read.timeoutAt) && read.timeoutAt > (adapter.now?.() ?? Date.now()),
     notificationEntry: initialWorkspace === "notifications" ? initialNotificationEntry : undefined,
     acceptsNotificationEntry: read => {
       const now = adapter.now?.() ?? Date.now();
@@ -732,11 +780,11 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     },
     acceptsNotificationSource, acceptsNotificationReceipt, acceptsNotificationCount: read => acceptsNotificationReceipt(read) && Number.isSafeInteger(read.unreadCount) && read.unreadCount >= 0,
     notificationsLoaded: initialWorkspace === "notifications" && !adapter.readNotificationInbox, adapter, isActive, now: () => adapter.now?.() ?? Date.now(), generation: () => sessionGeneration, changed: publish, refreshNotifications: () => planning.refreshWorkspace("notifications") });
-  const events = createEventsState({ initial: active ? initialData.events : [], loaded: initialWorkspace === "events", adapter, active: isActive, generation: () => sessionGeneration, changed: publish, invalidateCalendar: () => notifications.invalidateHeader(["calendarEvents"]), refreshWorkspace: () => planning.refreshWorkspace("events"), endSession,
+  const events = createEventsState({ initial: active ? initialData.events : [], loaded: !rejectedEntry && initialWorkspace === "events", adapter, active: isActive, generation: () => sessionGeneration, changed: publish, invalidateCalendar: () => notifications.invalidateHeader(["calendarEvents"]), refreshWorkspace: () => planning.refreshWorkspace("events"), endSession,
     beginHeaderRead: () => notifications.beginWorkspaceRead("events"),
     acceptHeaderRead: (data, started) => notifications.acceptWorkspaceRead("events", confirmed, { ...emptyPlanningHeaderData, calendarEvents: notifications.publicState.header().slots.calendarEvents.readStatus === "not-loaded" ? emptyPlanningHeaderData.calendarEvents : data.calendarEvents }, started),
   });
-  const tools = createToolsState({ initial: active ? initialData.fmdTools : [], loaded: initialWorkspace === "tools", adapter, active: isActive, generation: () => sessionGeneration, changed: publish, endSession, invalidateQuickLinks: () => notifications.invalidateHeader(["quickLinks"]), refreshWorkspace: () => planning.refreshWorkspace("tools"), beginHeaderRead: () => notifications.beginWorkspaceRead("tools"), acceptHeaderRead: (data, started) => notifications.acceptWorkspaceRead("tools", confirmed, { ...emptyPlanningHeaderData, quickLinks: notifications.publicState.header().slots.quickLinks.readStatus === "not-loaded" ? emptyPlanningHeaderData.quickLinks : data.quickLinks }, started) });
+  const tools = createToolsState({ initial: active ? initialData.fmdTools : [], loaded: !rejectedEntry && initialWorkspace === "tools", adapter, active: isActive, generation: () => sessionGeneration, changed: publish, endSession, invalidateQuickLinks: () => notifications.invalidateHeader(["quickLinks"]), refreshWorkspace: () => planning.refreshWorkspace("tools"), beginHeaderRead: () => notifications.beginWorkspaceRead("tools"), acceptHeaderRead: (data, started) => notifications.acceptWorkspaceRead("tools", confirmed, { ...emptyPlanningHeaderData, quickLinks: notifications.publicState.header().slots.quickLinks.readStatus === "not-loaded" ? emptyPlanningHeaderData.quickLinks : data.quickLinks }, started) });
   const blockerReports = createTaskBlockerReports({ initial: active ? initialData.taskBlockers : [], adapter, active: isActive, generation: () => sessionGeneration, changed: publish, nextSequence: () => ++sequence,
     canRead: id => !deniedTaskReads.has(id) && confirmed.tasks.some(task => task.id === id && !lifecycle.isRemoved(task)),
     dependencyPending: task => githubSync.blocksTask(task.id) || initiativeApprovals.blocksTask(task.id) || relationshipChanges.blocksTask(task.id) || attachmentUploads.blocksTask(task.id) || githubImports.blocksTask(task.id) || lifecycle.isRemoving(task) || backlogOrdering.blocksTask(task.id),
@@ -1219,7 +1267,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     moveBacklogRelative,
     loadBacklogSupport,
     loadBacklogSelection,
-    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { retainedItemIds: !selection ? currentBacklogSelection(undefined, true)?.itemIds : undefined, invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selectedBacklog?.selection.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles }, readStatus: view.readStatus }; },
+    backlog: () => { const controls = currentBacklogSupport("controls") as BacklogControls | undefined; const selection = currentBacklogSelection(); const retained = !selection && currentBacklogSelection(undefined, true); const orphanSelections = Object.fromEntries(orphanSections.flatMap(section => { const value = currentBacklogSelection(section); return value ? [[section, value]] : []; })); const view = planning.workspace("backlog"); return { retainedSelection: retained ? { ...retained, continuation: null } : undefined, invalidationEpoch: planningSourceEpoch, orphanReadStatus: { orphanInitiatives: backlogSupportStatuses.get("orphanInitiatives") || "not-loaded", orphanDeliverables: backlogSupportStatuses.get("orphanDeliverables") || "not-loaded" }, supportReadStatus: { controls: backlogSupportStatuses.get("controls") || "not-loaded" }, model: { orphanSelections, ...(controls ? { controls } : {}), ...(selection ? { selection } : {}), revision: selection?.sourceRevision || "", coverage: { ...(view.tasks.some(task => taskEffectsPending(task.id)) || backlogOrdering.pending() || pending.size ? { ...backlogCoverage, items: "partial" as const } : backlogCoverage) }, items: view.tasks, people: view.readStatus === "forbidden" || !isActive() ? [] : visible.profiles }, readStatus: view.readStatus }; },
 
     ...workweekCalendars.publicState,
     ...privateWorkweek.publicState,
@@ -1236,7 +1284,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     beginTeamProfileEdit: profileSettings.beginTeamEdit,
     team() {
       const view = profileSettings.team();
-      if (teamBasis && teamBasis.deadline <= (adapter.now?.() ?? Date.now())) return { ...view, profiles: [], completeness: "none", readStatus: "stale" };
+      if (teamBasis && teamBasis.deadline <= (adapter.now?.() ?? Date.now())) {
+        return { ...view, profiles: [], completeness: "none", readStatus: view.readStatus === "current" ? "stale" : view.readStatus };
+      }
       return view;
     },
     teamMetrics: teamMetricsView,
@@ -1246,26 +1296,30 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       if (teamBasis && teamDeadlineTimer === undefined) scheduleTeamDeadline(teamBasis, teamBasis.deadline);
       return () => {
         teamMetricsMounts = Math.max(0, teamMetricsMounts - 1);
-        if (!teamMetricsMounts && teamMetricsPending) {
-          teamMetricsPending.controller.abort(); teamMetricsPending = undefined;
-          teamMetricsStatus = teamMetricsReceipt ? "stale" : "not-loaded"; publish();
-        }
+        if (teamMetricsMounts) return;
+        const interrupted = Boolean(teamMetricsPending);
+        stopTeamReads();
+        if (interrupted) { teamMetricsStatus = "not-loaded"; publish(); }
       };
     },
     checkTeamMetricsSource() {
       const basis = teamBasis, read = adapter.readPlanningSourceVersion;
       if (!teamMetricsMounts || !basis || !teamBasisCurrent(basis) || !read) return Promise.resolve();
-      if (teamSourceCheck) return teamSourceCheck;
+      if (teamSourceCheck) return teamSourceCheck.result;
+      const controller = new AbortController();
+      const applies = () => !controller.signal.aborted && teamMetricsMounts && teamBasisCurrent(basis);
       const check = (async () => {
         try {
-          const remote = await read();
-          if (teamMetricsMounts && teamBasisCurrent(basis) && remote && remote !== basis.source) {
-            invalidatePlanningSource(); workspaceStatuses.set("team", "stale"); publish();
+          const remote = await read({ signal: controller.signal });
+          if (applies() && remote && remote !== basis.source) {
+            invalidatePlanningSource(); publish();
           }
-        } catch { /* Keep the current receipt until its original deadline. */ }
+        } catch (error) {
+          if (applies() && readErrorStatus(error) === "forbidden") { resetTeamBasis("forbidden"); publish(); }
+        }
       })();
-      teamSourceCheck = check;
-      void check.finally(() => { if (teamSourceCheck === check) teamSourceCheck = undefined; });
+      teamSourceCheck = { controller, result: check };
+      void check.finally(() => { if (teamSourceCheck?.controller === controller) teamSourceCheck = undefined; });
       return check;
     },
     saveTeamProfile: profileSettings.saveTeam,
@@ -1713,7 +1767,9 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       return consumer;
     },
     prepareWorkspaceHydration(workspace) {
-      if (isActive() && sessionRevision && (workspace === "planning" || workspace === "projects")) hydrationRequests.set(workspace, beginWorkspaceRead(workspace));
+      if (isActive() && sessionRevision && (workspace === "planning" || workspace === "projects" || supportingWorkspace(workspace))) {
+        hydrationRequests.set(workspace, beginWorkspaceRead(workspace, undefined, undefined, true));
+      }
     },
     refreshWorkspace(workspace) {
       if (!isActive()) return Promise.resolve(false);
@@ -1764,6 +1820,20 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     void result.finally(() => { if (columnReads.get(column)?.result === result) columnReads.delete(column); }).catch(() => undefined);
     return result;
   }
+  function resetBacklogReads(status: "forbidden" | "stale") {
+    selectedBacklogRead?.controller.abort();
+    selectedBacklogRead = undefined;
+    selectedBacklog = undefined;
+    clearOrphanBacklog(true);
+    displayedBacklogMembers.clear();
+    publishBacklogMembers();
+    clearBacklogSupport();
+    for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort();
+    backlogOrdering.clear();
+    workspaceStatuses.set("backlog", status);
+    backlogSupportStatuses.set("controls", status);
+    if (backlogSelectionQuery?.filters.level === "epic") for (const section of orphanSections) backlogSupportStatuses.set(section, status);
+  }
   function moveBacklogRelative(source: Task, action: BacklogMoveAction, options: { signal?: AbortSignal } = {}): Promise<BacklogOrderResult | null> {
     const selection = currentBacklogSelection(), shown = structuredClone(source);
     const failure = (phase: BacklogOrderResult["phase"], error: string): BacklogOrderResult => ({ phase, affectedCount: 0, error });
@@ -1802,15 +1872,17 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         const targetTask = confirmed.tasks.find(task => task.id === target.targetId);
         if (!bindingCurrent() || !targetTask || !target.placement) return failure("ended", "Die Backlog-Auswahl ist nicht mehr aktuell.");
         entry.writing = true;
-        const outcome = await backlogOrdering.begin([shown, structuredClone(targetTask)], { complete: false, refreshAfterReceipt: false }).move(shown.id, targetTask.id, target.placement);
+        const outcome = await backlogOrdering.begin([shown, structuredClone(targetTask)], { complete: false }).move(shown.id, targetTask.id, target.placement);
         if (outcome.phase === "saved" || outcome.phase === "unconfirmed") {
           invalidatePlanningSource();
-          void planning.refreshWorkspace("backlog");
+          if (consumers.size) void planning.refreshWorkspace("backlog");
         }
         return outcome;
       }).catch(error => {
         if (!bindingCurrent()) return failure("ended", "Die Backlog-Auswahl ist nicht mehr aktuell.");
-        workspaceStatuses.set("backlog", "stale"); publish();
+        if (readErrorStatus(error) === "forbidden") resetBacklogReads("forbidden");
+        else workspaceStatuses.set("backlog", "stale");
+        publish();
         return failure(typeof error === "object" && error !== null && "status" in error && error.status === 409 ? "conflict" : "rejected",
           error instanceof Error ? error.message : "Backlog-Ziel konnte nicht geladen werden.");
       }).finally(() => { controller.signal.removeEventListener("abort", onAbort); if (relativeBacklogMoves.get(key)?.result === result) relativeBacklogMoves.delete(key); });
@@ -1830,17 +1902,19 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     // This floor grants no field or membership authority. Expiring a receipt
     // cannot make an older, already superseded source current again.
     if (compatible && previous.revision !== revision) {
-      if (previous.started > token.started) return false;
-      if (selectedBacklog && selectedBacklog.selection.sourceRevision !== revision) {
-        selectedBacklog = undefined;
-        if (workspaceStatuses.get("backlog") !== "forbidden") workspaceStatuses.set("backlog", "stale");
-      }
+      // Real source clocks are bigint counters. Opaque legacy revisions only support request ordering.
+      const counter = /^(0|[1-9]\d{0,18})$/;
+      if (counter.test(revision) && counter.test(previous.revision)
+        ? BigInt(revision) < BigInt(previous.revision)
+        : previous.started > token.started) return false;
+      if (selectedBacklog && selectedBacklog.selection.sourceRevision !== revision && workspaceStatuses.get("backlog") === "current")
+        workspaceStatuses.set("backlog", "stale");
       for (const [section, entry] of orphanBacklogSelections) if (entry.selection.sourceRevision !== revision) {
         orphanBacklogSelections.delete(section); backlogSupportStatuses.set(section, "stale");
       }
       for (const [area, entry] of backlogSupport) if (entry.value.sourceRevision !== revision) backlogSupportStatuses.set(area, "stale");
     }
-    if (!compatible || previous.started <= token.started) backlogSourceReceipt = { revision, started: token.started,
+    if (!compatible || previous.revision !== revision || previous.started <= token.started) backlogSourceReceipt = { revision, started: token.started,
       generation: token.generation, session: token.sessionRevision, epoch: token.sourceEpoch,
       actorId: actorIdentity.id, actorRole: actorIdentity.platformRole };
     return true;
@@ -1899,8 +1973,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       } catch (error) {
         if (!current()) return "unverified";
         if (readErrorStatus(error) === "forbidden") {
-          denyPlanningScope(); selectedBacklog = undefined; clearOrphanBacklog(); clearBacklogSupport();
-          workspaceStatuses.set("backlog", "forbidden"); backlogSupportStatuses.set("controls", "forbidden");
+          denyPlanningScope();
+          resetBacklogReads("forbidden");
         }
         sourceStatus = "unverified"; return "unverified";
       } finally { publish(); }
@@ -1933,6 +2007,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       const actor = { id: actorIdentity.id, role: actorIdentity.platformRole };
       const bindingCurrent = () => readIsCurrent("backlog", token) && actorIdentity?.id === actor.id && actorIdentity.platformRole === actor.role && !controller.signal.aborted;
       backlogSupportStatuses.set(query.area, "loading");
+      const sourceAtDispatch = backlogSourceReceipt?.revision;
       const dispatched = adapter.readBacklogSupport(query, { signal: controller.signal });
       let onAbort!: () => void;
       const aborted = new Promise<null>(resolve => { onAbort = () => resolve(null); controller.signal.addEventListener("abort", onAbort, { once: true }); });
@@ -1948,15 +2023,19 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           backlogSupportStatuses.set(query.area, "unavailable"); publish(); return false;
         }
         if (!acceptBacklogSource(value.sourceRevision, token)) {
-          backlogSupportStatuses.set(query.area, "stale"); publish(); return false;
+          backlogSupportStatuses.set(query.area, sourceAtDispatch === backlogSourceReceipt?.revision ? "unavailable" : "stale");
+          publish(); return false;
         }
-        if (!acceptWorkspaceRead("backlog", read, token) || backlogSupportStatuses.get(query.area) !== "current") return false;
+        if (!acceptWorkspaceRead("backlog", read, token, false)) return false;
+        if (backlogSupportStatuses.get(query.area) !== "current") { publish(); return false; }
         backlogSupport.set(query.area, { value, generation: token.generation, session: token.sessionRevision, epoch: token.sourceEpoch,
           actorId: actor.id, actorRole: actor.role, deadline: Math.min(read.readAuthority.deadline, Date.parse(value.validUntil)) });
         publish(); return true;
       }).catch(error => {
         if (!bindingCurrent()) return false;
-        backlogSupport.delete(query.area); backlogSupportStatuses.set(query.area, readErrorStatus(error)); publish(); return false;
+        if (readErrorStatus(error) === "forbidden") resetBacklogReads("forbidden");
+        else { backlogSupport.delete(query.area); backlogSupportStatuses.set(query.area, "unavailable"); }
+        publish(); return false;
       }).finally(() => {
         controller.signal.removeEventListener("abort", onAbort);
         if (backlogSupportReads.get(query.area)?.result === result) backlogSupportReads.delete(query.area);
@@ -1974,13 +2053,13 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     options.signal?.addEventListener("abort", release, { once: true });
     return lease.result.then(ok => !aborted && ok).finally(() => { options.signal?.removeEventListener("abort", release); lease.consumers.delete(consumer); });
   }
-  function currentBacklogSelection(section?: BacklogOrphanSection, retainWhileLoading = false) {
+  function currentBacklogSelection(section?: BacklogOrphanSection, displayOnly = false) {
     const entry = section ? orphanBacklogSelections.get(section) : selectedBacklog;
     if (!entry) return undefined;
     const status = section ? backlogSupportStatuses.get(section) : workspaceStatuses.get("backlog");
-    if (!isActive() || entry.generation !== sessionGeneration
-      || entry.session !== sessionRevision || entry.epoch !== planningSourceEpoch
-      || entry.deadline <= (adapter.now?.() ?? Date.now()) || status !== "current" && !(retainWhileLoading && status === "loading")) {
+    const retained = displayOnly && (status === "loading" || status === "unavailable" || status === "stale");
+    if (!isActive() || entry.generation !== sessionGeneration || entry.session !== sessionRevision
+      || entry.deadline <= (adapter.now?.() ?? Date.now()) || (!retained && (entry.epoch !== planningSourceEpoch || status !== "current"))) {
       if (status === "current") {
         if (section) backlogSupportStatuses.set(section, "stale"); else workspaceStatuses.set("backlog", "stale");
       }
@@ -2024,6 +2103,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         && seed.read.readActor.profileId === actorIdentity.id && seed.read.readActor.platformRole === actorIdentity.platformRole
         && Boolean(seed.read.backlogSelection.sourceRevision && seed.read.backlogSelection.scopeRevision);
       let token = beginWorkspaceRead("backlog", undefined, section);
+      let sourceAtDispatch = backlogSourceReceipt?.revision;
       const controller = new AbortController();
       const actor = { id: actorIdentity.id, role: actorIdentity.platformRole };
       const consumers = new Set<symbol>();
@@ -2037,6 +2117,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       const freshSelectedRead = (): Promise<boolean> => {
         if (!bindingCurrent()) return Promise.resolve(false);
         token = beginWorkspaceRead("backlog", undefined, section);
+        sourceAtDispatch = backlogSourceReceipt?.revision;
         return Promise.race([readSelected(query, { signal: controller.signal }), aborted]).then(read => receive(read, false));
       };
       const receive = (read: PlanningWorkspaceRead | null, fromSeed: boolean): boolean | Promise<boolean> => {
@@ -2055,6 +2136,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           || [...selection.itemIds, ...selection.contextIds].some(id => !ids.has(id))
           || selection.parentProgressById !== undefined && !validBacklogParentProgress(selection.parentProgressById, selection.contextIds)
           || selection.itemIds.some(id => !Number.isSafeInteger(selection.rankById[id]) || selection.rankById[id] < 1)) {
+          setReceipt(undefined);
           setStatus("unavailable"); publish(); return false;
         }
         let acceptedSelection = selection;
@@ -2076,9 +2158,10 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         }
         if (!acceptBacklogSource(selection.sourceRevision, token)) {
           if (fromSeed) return freshSelectedRead();
-          setStatus("stale"); publish(); return false;
+          setStatus(sourceAtDispatch === backlogSourceReceipt?.revision ? "unavailable" : "stale");
+          publish(); return false;
         }
-        if (!acceptWorkspaceRead("backlog", read, token)) return false;
+        if (!acceptWorkspaceRead("backlog", read, token, false)) return false;
         setReceipt({ selection: acceptedSelection, intent, generation: token.generation, session: token.sessionRevision, epoch: token.sourceEpoch,
           deadline: Math.min(previousPage?.deadline ?? Infinity, read.readAuthority.deadline, Date.parse(selection.validUntil)) });
         displayedBacklogMembers.set(section || "level", new Set([...acceptedSelection.itemIds, ...acceptedSelection.contextIds]));
@@ -2091,10 +2174,8 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
           setReceipt(undefined); setStatus("stale"); publish(); return false;
         }
         const status = readErrorStatus(error);
-        if (!previousPage || status === "forbidden") {
-          setReceipt(undefined);
-          setStatus(status);
-        }
+        if (status === "forbidden") resetBacklogReads("forbidden");
+        else if (!previousPage) setStatus(status);
         publish(); return false;
       }).finally(() => { controller.signal.removeEventListener("abort", onAbort); if (pendingRead()?.result === result) setPending(undefined); });
       pending = { key: requestKey, result, controller, consumers };
@@ -2201,6 +2282,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
         return false;
       }
       notifications.workspaceFailed(workspace, error);
+      if (workspace === "team" && readErrorStatus(error) === "forbidden") resetTeamBasis("forbidden");
       if (workspace === "backlog" && readErrorStatus(error) === "forbidden") { backlogOrdering.denied(); }
       if (toolRead !== null) tools.failed(error, toolRead);
       if (workspace === "events" && eventRead !== null) events.failed(error, eventRead);
@@ -2402,7 +2484,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     summaryReads.set(request.token, { result, controller });
     return result;
   }
-  function beginWorkspaceRead(workspace: AppWorkspace, query?: PlanningBoardQueryInput, backlogArea?: BacklogReadClass) {
+  function beginWorkspaceRead(workspace: AppWorkspace, query?: PlanningBoardQueryInput, backlogArea?: BacklogReadClass, preparing = false) {
     const page = query?.column && boardResult ? { column: query.column, queryKey: boardResult.queryKey, revision: boardResult.revision, baseRead: acceptedRead.get(workspace), continuation: query.continuation } : undefined;
     const token = {
       page, backlogArea,
@@ -2411,15 +2493,15 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       sourceEpoch: planningSourceEpoch,
       started: ++sequence,
       notificationRead: notifications.beginWorkspaceRead(workspace),
-      eventRead: workspace === "events" ? events.beginRead() : null,
-      toolRead: workspace === "tools" ? tools.beginRead() : null,
+      eventRead: workspace === "events" ? (preparing ? events.reserveRead() : events.beginRead()) : null,
+      toolRead: workspace === "tools" ? (preparing ? tools.reserveRead() : tools.beginRead()) : null,
     };
     if (backlogArea) backlogSupportSequences.set(backlogArea, token.started);
     else if (page) columnRequests.set(page.column, token.started);
-    else acceptedRead.set(workspace, token.started);
+    else if (!preparing) acceptedRead.set(workspace, token.started);
     return token;
   }
-  function acceptWorkspaceRead(workspace: AppWorkspace, result: PlanningWorkspaceRead, token: ReturnType<typeof beginWorkspaceRead>) {
+  function acceptWorkspaceRead(workspace: AppWorkspace, result: PlanningWorkspaceRead, token: ReturnType<typeof beginWorkspaceRead>, publishNow = true) {
     const { started, notificationRead, eventRead, toolRead } = token;
     if (!readIsCurrent(workspace, token)) return false;
     if (workspace === "team" && token.sessionRevision !== sessionRevision && (!result.sessionRevision || result.sessionRevision !== sessionRevision)) {
@@ -2572,16 +2654,19 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     if (workspace === "planning" && boardResult && stale) { pageStatus = "stale"; if (token.page) columnReadStatus[token.page.column] = "stale"; }
     if (toolRead !== null) tools.acceptRead({ tools: result.data.fmdTools, completeness: result.toolCoverage || "partial" }, toolRead, Boolean(result.headerData && result.headerData.quickLinks.state === "ready"));
     if (eventRead !== null) events.acceptRead({ events: result.data.events, coverage: result.eventCoverage || { range: null, completeness: "partial" } }, eventRead, Boolean(result.headerData && result.headerData.calendarEvents.state !== "idle"));
-    notifications.acceptWorkspaceRead(workspace, result.data, result.headerData, notificationRead, result.notificationCoverage);
+    notifications.acceptWorkspaceRead(workspace, result.data, result.headerData, notificationRead, result.notificationCoverage, result.readAuthority);
     if (!token.backlogArea) profileSettings.readStatus(stale ? "stale" : "current", workspace);
+    if (result.currentProfile && actorIdentity && (backlogSelectionQuery || backlogSupportStatuses.size)
+      && (result.currentProfile.id !== actorIdentity.id || result.currentProfile.platformRole !== actorIdentity.platformRole)) {
+      resetBacklogReads("stale");
+    }
     if (result.currentProfile) actorIdentity = { ...result.currentProfile };
     if (workspace === "team") {
-      teamMetricsPending?.controller.abort(); teamMetricsPending = undefined; teamMetricsReceipt = undefined; teamMetricsStatus = "not-loaded";
+      resetTeamBasis("not-loaded");
       teamBasis = result.scopeRevision && result.readAuthority && sessionRevision && actorIdentity && coverage.profiles === "complete" && !stale
         ? { source: result.scopeRevision, deadline: result.readAuthority.deadline, generation: sessionGeneration, session: sessionRevision, epoch: planningSourceEpoch, actorId: actorIdentity.id, role: actorIdentity.platformRole }
         : undefined;
       if (teamBasis) scheduleTeamDeadline(teamBasis, teamBasis.deadline);
-      else if (teamDeadlineTimer !== undefined) { clearTimeout(teamDeadlineTimer); teamDeadlineTimer = undefined; }
     }
     acceptWorkspaceContext?.(result);
     freshness = stale ? "stale" : "current";
@@ -2592,12 +2677,12 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       rememberPlanningQuery();
     }
     if (workspace === "planning" && !result.append && result.board?.delivery) reserveBoardDelivery(result.board.delivery.id, result);
-    publish();
+    // Selected Backlog callers publish the rows together with their membership or controls.
+    if (publishNow) publish();
     return true;
   }
   function suspendProtected() {
-    if (teamDeadlineTimer !== undefined) { clearTimeout(teamDeadlineTimer); teamDeadlineTimer = undefined; }
-    teamMetricsPending?.controller.abort(); teamMetricsPending = undefined; teamMetricsReceipt = undefined; teamBasis = undefined; teamMetricsStatus = "not-loaded";
+    resetTeamBasis("not-loaded");
     backlogSelectionQuery = undefined;
     for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort();
     candidateReads.clear();
@@ -2690,7 +2775,7 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     let authorityChanged = false;
     sessionChanged(session?.userId || null);
     if (session?.userId === userId && !ended) {
-      const initialBacklogBinding = !sessionRevision && initialWorkspace === "backlog";
+      const initialBacklogBinding = !sessionRevision && (initialWorkspace === "backlog" || workspaceStatuses.get("backlog") === "loading");
       if (sessionRevision && sessionRevision !== session.revision) {
         const selectedQuery = boardQuery;
         suspendProtected();
@@ -2711,16 +2796,33 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     userId = account;
     active = Boolean(account);
     if (!isActive()) return;
-    // The Notifications workspace page carries only its authenticated shell. The
-    // existing owner accepts its content through the separately bound receipts.
-    if (workspace === "notifications" && adapter.readNotificationInbox && !read) return;
+    // These pages supply their own content through separately authorized readers.
+    if (workspace === "administration" || workspace === "decision-log" || (workspace === "notifications" && adapter.readNotificationInbox && !read)) return;
+    // The Backlog shell has no visible filters. Its mounted view requests the selected scope and controls.
+    if (workspace === "backlog" && adapter.readBacklogSelection) {
+      // When navigation beats session discovery, bindSession wakes the waiting view.
+      if (!sessionRevision && !workspaceStatuses.has("backlog")) {
+        workspaceStatuses.set("backlog", "loading");
+        publish();
+      }
+      return;
+    }
     const boundRead = read && read.workspace === workspace && (read.queryKey === "workspace" || (read.query && planningBoardQueryKey(read.query) === read.queryKey) || read.board?.queryKey === read.queryKey) && read.session.userId === userId
       && read.session.revision === sessionRevision && read.session.expiresAt === sessionExpiresAt
       && read.session.expiresAt * 1000 > (adapter.now?.() ?? Date.now())
       && (!read.readAuthority || read.readAuthority.userId === userId && read.readAuthority.deadline > (adapter.now?.() ?? Date.now()));
-    if (read?.readAuthority && !boundRead) return;
-    const requested = hydrationRequests.get(workspace);
+    const prepared = hydrationRequests.get(workspace);
     hydrationRequests.delete(workspace);
+    const supporting = supportingWorkspace(workspace);
+    // A canceled navigation must not take ownership of an already visible read.
+    const requested = prepared && prepared.started > (acceptedRead.get(workspace) || 0) ? prepared : undefined;
+    if (supporting && prepared && !requested) return;
+    if (read?.readAuthority && !boundRead) {
+      if (supporting && workspaceStatuses.get(workspace) !== "forbidden" && (workspace !== "team" || !teamBasis || !teamBasisCurrent(teamBasis))) {
+        void planning.refreshWorkspace(workspace);
+      }
+      return;
+    }
     if (requiresBoundHydration && !boundRead) {
       // Reject the page payload, but recover its target through the current authority.
       void planning.refreshWorkspace(workspace);
@@ -2729,7 +2831,11 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
     if (boundRead && read) {
       const identity = read;
       if (workspaceStatuses.get(workspace) === "current" && hydrationReads.get(workspace) === identity) return;
-      if (requested && acceptWorkspaceRead(workspace, {
+      const actorMatches = !supporting || matchesSupportingPage(read, data, actorIdentity);
+      if (requested && actorMatches) acceptedRead.set(workspace, requested.started);
+      if (requested && actorMatches && acceptWorkspaceRead(workspace, {
+        currentProfile: supporting ? actorIdentity : undefined,
+        eventCoverage: read.eventCoverage, toolCoverage: read.toolCoverage, headerData: read.headerData,
         data, readAuthority: read.readAuthority, scopeRevision: read.scopeRevision, board: read.board, query: read.query || read.board?.query, queryRevision: read.queryRevision, coverage: read.coverage, taskCoverage: read.coverage.tasks,
         taskOmittedFields: read.taskOmittedFields,
         profileOmittedFields: ["notificationsEnabled", "googleChatUserId", "googleChatDmSpace"],
@@ -2830,6 +2936,6 @@ export function createPlanningState({ userId, initialData, initialWorkspace = "p
       deferNotifications = true;
       try { endSession(); } finally { deferNotifications = false; }
     },
-    dispose: () => { clearReplacingColumns(); discardQueuedQuery(); for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort(); clearBacklogSupport(); clearOrphanBacklog(true); selectedBacklogRead?.controller.abort(); candidateReads.clear(); administration.clear(); notifications.dispose(); unsubscribeSession?.(); },
+    dispose: () => { resetTeamBasis("not-loaded"); clearReplacingColumns(); discardQueuedQuery(); for (const move of relativeBacklogMoves.values()) if (!move.writing) move.controller.abort(); clearBacklogSupport(); clearOrphanBacklog(true); selectedBacklogRead?.controller.abort(); candidateReads.clear(); administration.clear(); notifications.dispose(); unsubscribeSession?.(); },
   } };
 }

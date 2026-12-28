@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { berlinDateKey } from "../model/team-workweek-calendar";
 import type { WorkweekCalendarScope } from "../model/published-workweek-calendar-state";
 import type { PlanningState } from "@/features/planning/model/planning-state";
@@ -22,16 +22,31 @@ export function useWorkweekCalendarLoading({ planningState, from, to, enabled, p
   const canPresent = policy === "header-month" || presentation.cached || (view?.acceptedRead || 0) > presentation.read;
   const today = berlinDateKey(now);
   const load = useCallback(async () => { if (planningState) await planningState.loadWorkweekCalendar({ from, to, policy }); }, [planningState, from, to, policy]);
-  const lastRange = useRef(rangeKey);
   useEffect(() => {
     if (!enabled) return;
-    const timeout = window.setTimeout(() => {
-      const navigated = lastRange.current !== rangeKey;
-      lastRange.current = rangeKey;
-      if (navigated || snapshot()?.readStatus !== "current") void load();
-    }, 0);
-    return () => window.clearTimeout(timeout);
-  }, [enabled, load, rangeKey, snapshot, today, view?.invalidation]);
+    let timeout: number;
+    function schedule(explicit: boolean) {
+      window.clearTimeout(timeout);
+      if (document.visibilityState === "hidden") return;
+      timeout = window.setTimeout(() => {
+        if (document.visibilityState === "hidden") return;
+        const status = snapshot()?.readStatus;
+        if (status !== "current" && status !== "loading" && (explicit || status !== "forbidden")) void load();
+      }, 0);
+    }
+    const resume = () => {
+      if (document.visibilityState === "visible") setNow(new Date());
+      schedule(false);
+    };
+    schedule(true);
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+    };
+  }, [enabled, load, snapshot, today, view?.invalidation]);
   const nextActivationAt = view?.snapshot?.nextActivationAt;
   useEffect(() => {
     if (!enabled || !nextActivationAt) return;
@@ -39,7 +54,7 @@ export function useWorkweekCalendarLoading({ planningState, from, to, enabled, p
     const refreshWhenActive = () => {
       const remaining = Date.parse(nextActivationAt) - Date.now() + 100;
       if (remaining > 0) timeout = window.setTimeout(refreshWhenActive, Math.min(2_147_483_647, remaining));
-      else { setNow(new Date()); void load(); }
+      else if (document.visibilityState !== "hidden") { setNow(new Date()); void load(); }
     };
     refreshWhenActive();
     return () => window.clearTimeout(timeout);

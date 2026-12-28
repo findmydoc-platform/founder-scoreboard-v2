@@ -70,6 +70,7 @@ export async function resourceAuthority(input: ResourceCredentialInput, startedA
   const userData = "constrainedData" in permission ? permission.constrainedData(assertCurrent) : permission.data;
   const readAuthority = "readDeadline" in permission ? { userId: permission.user.id, deadline: permission.readDeadline } : undefined;
   const readSessionId = "readSessionId" in permission ? permission.readSessionId : undefined;
-  const readSession = (action === "team.read" || action === "notifications.read") && cookieSession && "user" in permission ? projectSessionView(cookieSession, permission.user) : undefined;
+  const workspaceRead = action === "team.read" || action === "notifications.read" || action === "events.read" || action === "tools.read";
+  const readSession = workspaceRead && cookieSession && "user" in permission ? projectSessionView(cookieSession, permission.user) : undefined;
   return { ok: true as const, readAuthority, readSession, readSessionId, profile, correction, service, userData, followup: planningService(false)!, current, assertCurrent, request, strictService, strictFollowup: planningService(true) };
 }

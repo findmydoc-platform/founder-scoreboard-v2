@@ -11,7 +11,6 @@ export function useTeamProfileDrafts({
   onSaveProfileSettings: (profile: Profile, patch: Partial<Profile>, editor?: TeamProfileEditor, resave?: boolean) => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Record<string, TeamProfileDraft>>({});
-  const [savingProfileId, setSavingProfileId] = useState("");
   const [profileSaveMessage, setProfileSaveMessage] = useState("");
 
   const draftFor = (profile: Profile) => ({
@@ -41,7 +40,6 @@ export function useTeamProfileDrafts({
   const saveProfileDraft = async (profile: Profile, editor?: TeamProfileEditor, resave = false) => {
     const draft = drafts[profile.id];
     if (!draft || !isProfileDirty(profile) && !(resave && editor?.view().phase === "conflict")) return false;
-    setSavingProfileId(profile.id);
     setProfileSaveMessage("");
     try {
       await onSaveProfileSettings(profile, draft, editor, resave);
@@ -51,8 +49,6 @@ export function useTeamProfileDrafts({
     } catch (error) {
       setProfileSaveMessage(error instanceof Error ? error.message : "Profil konnte nicht gespeichert werden.");
       return false;
-    } finally {
-      setSavingProfileId("");
     }
   };
 
@@ -62,7 +58,6 @@ export function useTeamProfileDrafts({
     profileSaveMessage,
     resetProfileDraft,
     saveProfileDraft,
-    savingProfileId,
     setProfileDraft,
   };
 }

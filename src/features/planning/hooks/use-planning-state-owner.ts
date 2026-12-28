@@ -30,10 +30,14 @@ export function usePlanningStateOwner(options: PlanningPageState) {
   useEffect(() => {
     if (hydratedBundle.current === bundle) return;
     hydratedBundle.current = bundle;
-    if (bundle.initialPage !== initialPage) {
+    if (bundle.initialPage === initialPage) {
+      if (initialPage.initialWorkspaceRead && bundle.owner.planning.workspace(initialPage.initialWorkspace).readStatus === "not-loaded") {
+        void bundle.owner.planning.refreshWorkspace(initialPage.initialWorkspace);
+      }
+    } else {
       if (initialPage.initialTaskDetailRead) bundle.owner.internal.acceptTaskDetailHydration(initialPage.initialTaskDetailRead);
       else bundle.acceptProtectedData(initialPage.initialData, initialPage.initialUserId, initialPage.initialWorkspace, initialPage.initialWorkspaceRead);
-      bundle.acceptHeaderHydration(initialPage.initialHeaderData);
+      if (!initialPage.initialWorkspaceRead?.headerData) bundle.acceptHeaderHydration(initialPage.initialHeaderData);
       bundle.owner.internal.acceptDecisionLogHydration(initialPage.initialDecisionLogResult);
     }
   }, [bundle, initialPage]);

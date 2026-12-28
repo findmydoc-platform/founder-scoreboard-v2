@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { AuthControl } from "./auth-control";
 import type { User } from "@supabase/supabase-js";
@@ -87,6 +88,40 @@ export const LinkedAccountWithUnavailableAvatar: Story = {
 };
 
 let accountCheck: PromiseWithResolvers<Response>;
+
+export const AccountReentryWaitsForItsOwnCheck: Story = {
+  args: LinkedAccount.args,
+  beforeEach: () => {
+    let checks = 0;
+    accountCheck = Promise.withResolvers<Response>();
+    return loginMode("linking", async () => ++checks === 1
+      ? Response.json({ linked: true, workspaceEmail: "before@example.test", workspaceAvatarUrl: sampleWorkspaceAvatar })
+      : accountCheck.promise);
+  },
+  play: async ({ args, mount, userEvent }) => {
+    function Account() {
+      const [loggedIn, setLoggedIn] = useState(true);
+      return (
+        <AuthControl
+          {...args}
+          variant="gate"
+          user={loggedIn ? args.user : null}
+          onSignOut={() => setLoggedIn(false)}
+          onSignIn={() => setLoggedIn(true)}
+        />
+      );
+    }
+    const canvas = await mount(<Account />);
+    await expect(await canvas.findByText("before@example.test")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Abmelden" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Mit Google anmelden" }));
+    await expect(canvas.queryByText("before@example.test")).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("img", { name: "Google-Profilbild" })).not.toBeInTheDocument();
+    await expect(canvas.getByText("Workspace-Adresse wird geprüft")).toBeVisible();
+    accountCheck.resolve(Response.json({ linked: true, workspaceEmail: "after@example.test" }));
+    await expect(await canvas.findByText("after@example.test")).toBeVisible();
+  },
+};
 
 export const UnlinkedAccountFinishesCheckingWithoutMovingProfile: Story = {
   args: LinkedAccount.args,

@@ -17,6 +17,7 @@ import { UiNotice, UiButton } from "@/shared/atoms/ui-primitives";
 import { FilterField, FilterToolbar } from "@/shared/molecules/filter-toolbar";
 import { useTableUrlState } from "@/shared/hooks/use-table-url-state";
 import { backlogFilterSchema, normalizeBacklogUrlFilters } from "../model/backlog-url-filters";
+import { BacklogListSkeleton } from "./backlog-content-skeleton";
 
 type BacklogOverviewProps = {
   planningState: PlanningState;
@@ -38,10 +39,10 @@ export function BacklogOverview({ planningState, currentProfile, updateTask, onO
   const canManageBacklog = Boolean(currentProfile?.id && isOperationalLeadRole(currentProfile.platformRole));
   const canCreate = canManageBacklog || Boolean(currentProfile?.id && currentProfile.platformRole === "founder" && level !== "epic");
   const view = useMemo(
-    () => buildSelectedBacklogOverviewViewModel(model, filters, canManageBacklog, backlog.retainedItemIds),
-    [canManageBacklog, filters, model, backlog.retainedItemIds],
+    () => buildSelectedBacklogOverviewViewModel(model, filters, canManageBacklog, backlog.retainedSelection),
+    [canManageBacklog, filters, model, backlog.retainedSelection],
   );
-  const { selectionCurrent } = view;
+  const { selectionCurrent, displayed } = view;
   const canEdit = selectionCurrent && backlog.readStatus === "current";
   const { isReordering, moveTask, reorderTask } = useBacklogOrdering({
     planningState, canManageBacklog, orderedTasks: view.orderedTasks, setMessage,
@@ -51,7 +52,7 @@ export function BacklogOverview({ planningState, currentProfile, updateTask, onO
   const rankByTaskId = new Map(view.visibleItems.filter(item => item.rank > 0).map(item => [item.task.id, item.rank]));
   const activeFilters = view.activeFilters.map(({ reset, ...filter }) => ({ ...filter, onRemove: () => updateFilters(reset) }));
   const { assignees, epics, initiatives, priorities, statuses } = view.filterOptions;
-  const total = model.selection?.total;
+  const total = displayed?.total;
   const hasContextFilter = level !== "epic";
   const parentLabel = level === "initiative" ? "Epic" : "Initiative";
   const parentField = level === "initiative" ? "epic" : "initiative";
@@ -95,7 +96,7 @@ export function BacklogOverview({ planningState, currentProfile, updateTask, onO
         activeFilters={activeFilters}
         isDirty={view.filterStateIsDirty}
         onReset={() => updateFilters({ ...DEFAULT_BACKLOG_FILTERS, level })}
-        results={selectionCurrent && total !== undefined ? [{ id: "backlog", visibleCount: view.visibleLevelTasks.length, totalCount: total }] : []}
+        results={total !== undefined ? [{ id: "backlog", label: selectionCurrent ? undefined : "Bisher", visibleCount: view.visibleLevelTasks.length, totalCount: total }] : []}
         panelId="backlog-data-filters"
         leadingControls={(
           <div data-tour-id="backlog-level-switch" aria-busy={!selectionCurrent && backlog.readStatus !== "unavailable"}>
@@ -115,16 +116,22 @@ export function BacklogOverview({ planningState, currentProfile, updateTask, onO
           <FilterField label="Zuständig"><CustomSelect aria-label="Backlog nach Zuständigkeit filtern" value={filters.assignee} onChange={(assignee) => updateFilters({ assignee })} options={assignees} className="h-11 text-sm" /></FilterField>
         </div>
       </FilterToolbar>
-      {!selectionCurrent ? <UiNotice role="status" tone={backlog.readStatus === "unavailable" ? "warning" : "info"}>
-        {backlog.readStatus === "unavailable" ? "Backlog konnte nicht geladen werden." : "Backlog wird geladen."}
-        {backlog.readStatus === "unavailable" ? <UiButton onClick={backlog.reload}>Backlog erneut laden</UiButton> : null}
+      {!selectionCurrent && backlog.readStatus === "unavailable" ? <UiNotice role="status" tone="warning">
+        Backlog konnte nicht geladen werden.
+        <UiButton onClick={() => {
+          root.current?.querySelector<HTMLElement>('[data-tour-id="backlog-level-switch"] [role="combobox"]')?.focus({ preventScroll: true });
+          backlog.reload();
+        }}>Backlog erneut laden</UiButton>
       </UiNotice> : null}
       {backlog.supportReadStatus.controls === "unavailable" ? <UiNotice role="status" tone="warning">Backlog-Filter konnten nicht geladen werden. <UiButton onClick={backlog.loadControls}>Filter erneut laden</UiButton></UiNotice> : null}
-      {selectionCurrent || view.visibleLevelTasks.length || backlog.orphanGroups ? <PlanningBacklogTree
+      {!selectionCurrent && backlog.readStatus !== "unavailable" && (displayed
+        ? <span role="status" className="sr-only">Backlog wird aktualisiert. Bisherige Ergebnisse bleiben sichtbar.</span>
+        : <div role="status" aria-busy="true" aria-label="Backlog wird geladen"><BacklogListSkeleton /></div>)}
+      {displayed || backlog.orphanGroups ? <PlanningBacklogTree
         childOwner={planningState}
         orphanGroups={backlog.orphanGroups}
-        parentProgressById={selectionCurrent ? model.selection?.parentProgressById : undefined}
-        collectionCoverage={selectionCurrent ? model.coverage?.items : undefined}
+        parentProgressById={displayed?.parentProgressById}
+        collectionCoverage={displayed ? model.coverage?.items : undefined}
         canCreate={canCreate}
         data={[...model.items]}
         level={level}
@@ -133,9 +140,9 @@ export function BacklogOverview({ planningState, currentProfile, updateTask, onO
         visibleTaskIds={view.visibleTaskIds}
         rankByTaskId={rankByTaskId}
         assigneeLabel={assigneeLabel}
-        renderDeliverableActions={selectionCurrent ? task => <BacklogDeliverableActions task={task} profile={currentProfile} planningState={planningState} readCurrent={canEdit} updateTask={save} /> : undefined}
+        renderDeliverableActions={displayed ? task => <BacklogDeliverableActions task={task} profile={currentProfile} planningState={planningState} readCurrent={canEdit} updateTask={save} /> : undefined}
       /> : null}
-      {level === "deliverable" && selectionCurrent ? (
+      {level === "deliverable" && displayed ? (
         <details className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white" data-tour-id="backlog-deliverable-ranking">
           <summary className="min-h-11 cursor-pointer border-l-4 border-blue-700 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500">
             Deliverable-Rangfolge

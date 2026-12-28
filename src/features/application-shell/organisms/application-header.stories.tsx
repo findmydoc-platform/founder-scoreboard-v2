@@ -275,6 +275,29 @@ export const PhoneMenusAndFocusRestore: Story = {
 };
 
 
+function ReplacedHelpHeader() {
+  const [ready, setReady] = useState(false);
+  return <div ref={node => { if (node && !ready) setReady(true); }}>
+    <PlanningComposition key={String(ready)} tours />
+  </div>;
+}
+
+export const HelpEntrySurvivesAHeaderReplacement: Story = {
+  beforeEach: () => {
+    const url = window.location.href;
+    window.history.replaceState(null, "", "/planning?help=tour&tourId=unknown-guide&tab=1#heading");
+    return () => window.history.replaceState(null, "", url);
+  },
+  render: () => <ReplacedHelpHeader />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Diese Hilfe-Tour ist nicht verfügbar.");
+    await expect(window.location.search).toBe("?tab=1");
+    await expect(window.location.hash).toBe("#heading");
+    await expect(canvas.getByLabelText("Destination")).toBeEmptyDOMElement();
+  },
+};
+
 export const ExpiredTourCannotResumeOrStart: Story = {
   args: { tours: true },
   beforeEach: () => {

@@ -1221,6 +1221,8 @@ export const CommitsDraftAndConflictAsOneEditingContext: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole("button", { name: "Andere Woche öffnen" });
     await expect(canvas.queryByLabelText("Montag, Fenster 1, Beginn")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Noch nicht eingerichtet")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Deine Arbeitszeiten fehlen noch.")).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Andere Woche öffnen" }));
     await waitFor(() => expect(canvas.getByLabelText("Montag, Fenster 1, Beginn")).toHaveValue("13:00"));
     await userEvent.click(canvas.getByRole("button", { name: "Alte Antwort freigeben" }));
@@ -1407,6 +1409,34 @@ export const CanCloseWhileAnotherWeekLoads: Story = {
 export const LoadingWeekPreview: Story = {
   ...CanCloseWhileAnotherWeekLoads,
   play: undefined,
+};
+
+export const RetryAfterDraftDenialDoesNotWaitForAnObsoleteConflictCheck: Story = {
+  args: { profile, apiClient: client() },
+  render: function DeniedWeekRead() {
+    const [apiClient] = useState(() => {
+      const base = client();
+      let denied = true;
+      return { requestJson: async (path: string) => {
+        if (denied && path.startsWith("/api/team-workweek/private-draft")) {
+          return { body: { error: "Kein Zugriff" }, response: new Response(null, { status: 403 }) };
+        }
+        if (denied && path === "/api/team-workweek/conflict") {
+          denied = false;
+          return new Promise(() => {});
+        }
+        return base.requestJson(path);
+      } } as BrowserApiClient;
+    });
+    return <PrivateTeamWorkweekCard profile={profile} apiClient={apiClient} />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const retry = await canvas.findByRole("button", { name: "Erneut laden" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await userEvent.click(retry);
+    await expect(await canvas.findByRole("button", { name: "Arbeitswoche bearbeiten" })).toBeEnabled();
+  },
 };
 
 export const DiscardedInputsStayDiscardedAfterALateWeekRead: Story = {

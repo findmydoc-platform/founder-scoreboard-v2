@@ -36,6 +36,7 @@ test("complete empty date ranges preserve outside events and protect against old
   const reading = planning.refreshEvents({ from: "2099-01-05T00:00:00.000Z", to: "2099-02-01T00:00:00.000Z" });
   await planning.refreshEvents(jan); old.resolve({ events: [event], coverage: { range: { from: "2099-01-05T00:00:00.000Z", to: "2099-02-01T00:00:00.000Z" }, completeness: "complete" } }); await reading;
   expect(planning.events().events.map(item => item.id)).toEqual([2]);
+  expect(planning.events()).toMatchObject({ readStatus: "current", coverage: { range: jan, completeness: "complete" } });
 });
 test("bounded partial reads retain omitted rows; a lost create is retained and checked without replay", async () => {
   let writes = 0; const { planning } = fixture({ readEvents: async range => ({ events: [], coverage: { range, completeness: "partial" } }), createEvent: async () => { writes++; throw new Error("Lost response"); } });

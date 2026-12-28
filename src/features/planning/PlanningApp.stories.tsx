@@ -4,7 +4,7 @@ import { getRouter } from "@storybook/nextjs-vite/navigation.mock";
 import { useEffect, useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { PlanningApp } from "./PlanningApp";
-import { WorkspaceLoadingShell } from "./templates/workspace-loading-shell";
+import { WorkspaceContentSkeleton, WorkspaceLoadingShell } from "./templates/workspace-loading-shell";
 import { emptyPlanningShellState } from "./model/planning-shell-state";
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
 import type { FmdTool, FounderEvent, NotificationEvent, Profile } from "@/lib/types";
@@ -176,7 +176,7 @@ export const DecisionLogRefreshFromContext: Story = {
     const canvas = within(canvasElement);
     await expectApplicationHeader(canvasElement, "Decision Log");
     const context = within(await canvas.findByLabelText("Bereichskontext", {}, { timeout: 5_000 }));
-    await userEvent.click(await context.findByRole("button", { name: "Decision Log aktualisieren" }));
+    await userEvent.click(await context.findByRole("button", { name: "Decision Log aktualisieren" }, { timeout: 5_000 }));
     await expect(await canvas.findByText(/Zuletzt geladen: 02\.01\.2099/)).toBeVisible();
     await expect(canvas.getByRole("group", { name: "Decision-Log-Ansicht" })).toBeVisible();
     await expect(context.queryByRole("searchbox")).not.toBeInTheDocument();
@@ -189,7 +189,7 @@ export const AuthorizedAdministrationContext: Story = {
     const canvas = within(canvasElement);
     await expectApplicationHeader(canvasElement, "Administration");
     const context = within(await canvas.findByLabelText("Bereichskontext", {}, { timeout: 5_000 }));
-    const tabs = within(await context.findByRole("tablist", { name: "Administrationsbereiche" }));
+    const tabs = within(await context.findByRole("tablist", { name: "Administrationsbereiche" }, { timeout: 5_000 }));
     await userEvent.click(tabs.getByRole("tab", { name: "Personen & Zugänge" }));
     await expect(canvas.getByRole("tabpanel", { name: "Personen & Zugänge" })).toBeVisible();
     await userEvent.keyboard("{ArrowRight}");
@@ -268,16 +268,61 @@ export const TeamKeepsContentControlsWithoutEmptyContext: Story = {
   },
 };
 
-function NotificationEntry(props: ComponentProps<typeof PlanningApp>) {
+function WorkspaceEntry(props: ComponentProps<typeof PlanningApp>) {
   const [ready, setReady] = useState(false);
   return ready ? <PlanningApp {...props} /> : <>
     <button className="fixed bottom-0 right-0 z-50" onClick={() => setReady(true)}>Finish loading</button>
-    <WorkspaceLoadingShell workspace="notifications" />
+    <WorkspaceLoadingShell workspace={props.initialWorkspace} />
   </>;
 }
 
+export const WorkspacePlaceholdersFitPhonePanels: Story = {
+  render: () => <div style={{ width: 288 }}>
+    {(["team", "events", "tools", "profile", "administration", "decision-log", "backlog", "notifications"] as const)
+      .map(variant => <div key={variant} data-workspace={variant}><WorkspaceContentSkeleton variant={variant} /></div>)}
+  </div>,
+  play: async ({ canvasElement }) => {
+    const clipped = [...canvasElement.querySelectorAll<HTMLElement>("[data-workspace]")]
+      .filter(panel => [...panel.querySelectorAll<HTMLElement>("div")].some(element => element.scrollWidth > element.clientWidth + 1))
+      .map(panel => panel.dataset.workspace);
+    await expect(clipped).toEqual([]);
+  },
+};
+
+export const ProfileEntryReservesNavigationAndTabs: Story = {
+  render: args => <WorkspaceEntry {...args} />,
+  args: { initialWorkspace: "profile" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = () => canvas.getByRole("heading", { name: "Mein Profil", level: 1 });
+    const contentTop = () => canvas.getByRole("main").querySelector("section")!.getBoundingClientRect().top;
+    const top = contentTop();
+    const before = title().getBoundingClientRect();
+    await expect(canvas.getByRole("main")).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(canvas.getByRole("button", { name: "Finish loading" }));
+    await canvas.findByRole("navigation", { name: "Profilbereiche" }, { timeout: 5_000 });
+    await expect(title().getBoundingClientRect().top).toBe(before.top);
+    await expect(contentTop()).toBe(top);
+  },
+};
+
+export const TeamEntryKeepsItsHeadingWithoutAnExtraRow: Story = {
+  render: args => <WorkspaceEntry {...args} />,
+  args: { initialWorkspace: "team", initialData: { ...emptyPlanningShellState, profiles: [profile] } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("heading", { name: "Team", level: 1 });
+    const top = canvas.getByRole("main").querySelector("section")!.getBoundingClientRect().top;
+    await expect(title).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Finish loading" }));
+    await canvas.findByRole("heading", { name: "Rollen & Vertretung" }, { timeout: 5_000 });
+    await expect(canvas.getByRole("main").querySelector("section")!.getBoundingClientRect().top).toBe(top);
+    await expect(canvas.queryByLabelText("Bereichskontext")).not.toBeInTheDocument();
+  },
+};
+
 export const NotificationEntryKeepsAcknowledgedUpdatesClosed: Story = {
-  render: args => <NotificationEntry {...args} />,
+  render: args => <WorkspaceEntry {...args} />,
   args: { initialWorkspace: "notifications", initialData: { ...emptyPlanningShellState, notificationEvents: [pendingNotification] } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

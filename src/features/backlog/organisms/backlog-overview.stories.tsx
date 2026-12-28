@@ -24,7 +24,10 @@ function Fixture({ scenario = "success" }: { scenario?: string }) {
    let writes = 0, reads = 0, completeRead = () => {}, completeMove = () => {};
    const page = backlogStoryReads("backlog-user", lead, model);
    const current = backlogStoryReads("backlog-user", lead, {
-     ...model, items: tasks.map(task => ({ ...task, updatedAt: task.id === (scenario === "order-basis" ? "b" : "a") ? "2026-11-01T12:00:01Z" : task.updatedAt })),
+     ...model,
+     items: scenario === "rank-reconciliation"
+       ? [{ ...tasks[1], order: 10, updatedAt: "confirmed-r3" }, { ...tasks[0], order: 20, updatedAt: "confirmed-r3" }, tasks[2]]
+       : tasks.map(task => ({ ...task, updatedAt: task.id === (scenario === "order-basis" ? "b" : "a") ? "2026-11-01T12:00:01Z" : task.updatedAt })),
    });
    const client: BrowserApiClient = {
      async requestJson<T>(url: Parameters<BrowserApiClient["requestJson"]>[0], options?: Parameters<BrowserApiClient["requestJson"]>[1]) {
@@ -40,9 +43,9 @@ function Fixture({ scenario = "success" }: { scenario?: string }) {
            });
          }
          const scope = JSON.parse(path.searchParams.get("scope") || "null");
-         if (scope?.view === "backlog" && ++reads > 1) {
+         if (scope?.view === "backlog" && (++reads > 1 || scenario === "initial-loading")) {
            return new Promise<BrowserApiJsonResult<T>>(resolve => {
-             if (scenario === "level-change") {
+             if (scenario === "level-change" || scenario === "sort-retry" && reads === 2) {
                completeRead = () => resolve({ response: new Response(null, { status: 503 }), body: { error: "Unavailable" } as T });
                return;
              }
@@ -72,6 +75,67 @@ const meta = { title: "Planning/Backlog/CoordinatedOrdering", component: Fixture
 async function openBetaRankMenu(canvasElement: HTMLElement) {
  const canvas = within(canvasElement); await canvas.findByText("Deliverable-Rangfolge"); await userEvent.click(canvas.getByText("Deliverable-Rangfolge")); await userEvent.click(canvas.getAllByRole("button", { name: "Backlog-Aktionen für Deliverable Beta" })[0]); return canvas;
 }
+async function sortByTitle(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  const summary = await canvas.findByText("Deliverable-Rangfolge");
+  await userEvent.click(summary);
+  const rank = within(summary.closest("details")!);
+  const desktop = rank.queryByRole("button", { name: "Titel sortieren" });
+  const control = desktop || rank.getByRole("combobox", { name: "Backlog-Rangfolge sortieren" });
+  await userEvent.click(control);
+  if (!desktop) await userEvent.click(await within(document.body).findByRole("option", { name: "Titel aufsteigend" }));
+  return { canvas, summary, rank, control };
+}
+export const FirstLoadKeepsOneWorkingFilterAboveTheReservedList: Story = {
+  args: { scenario: "initial-loading" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const search = await canvas.findByRole("searchbox", { name: "Backlog durchsuchen" });
+    await userEvent.click(search);
+    const pending = canvas.getByRole("status", { name: "Backlog wird geladen" });
+    await expect(pending).toHaveAttribute("aria-busy", "true");
+    await expect(pending).toBeVisible();
+    await expect(canvas.queryByText("Backlog wird geladen.")).not.toBeInTheDocument();
+    controls.get("initial-loading")!.completeRead();
+    await canvas.findByText("Deliverable-Rangfolge");
+    await expect(pending).not.toBeInTheDocument();
+    await expect(search).toHaveFocus();
+  },
+};
+
+export const SortingPreservesTheOpenRankingAndFocus: Story = {
+  args: { scenario: "sort" },
+  play: async ({ canvasElement }) => {
+    const { rank, canvas, summary, control } = await sortByTitle(canvasElement);
+    await expect(canvas.queryByRole("status", { name: "Backlog wird geladen" })).not.toBeInTheDocument();
+    await expect(summary.closest("details")).toHaveAttribute("open");
+    await expect(control).toHaveFocus();
+    await expect(rank.getByRole("link", { name: "Deliverable Alpha" })).toBeVisible();
+    controls.get("sort")!.completeRead();
+    await canvas.findByText("Detail Alpha version: 2026-11-01T12:00:01Z");
+    await expect(control).toHaveFocus();
+    await expect(rank.getByRole("link", { name: "Deliverable Alpha" })).toBeVisible();
+  },
+};
+
+export const FailedSortKeepsThePreviousRowsUntilRetry: Story = {
+  args: { scenario: "sort-retry" },
+  play: async ({ canvasElement }) => {
+    const { rank, canvas, control } = await sortByTitle(canvasElement);
+    controls.get("sort-retry")!.completeRead();
+    const retry = await canvas.findByRole("button", { name: "Backlog erneut laden" });
+    await expect(control).toBeVisible();
+    await expect(rank.getByRole("link", { name: "Deliverable Alpha" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Aufs Board: Deliverable Alpha" })).toBeDisabled();
+    await userEvent.click(retry);
+    await expect(canvas.getByRole("combobox", { name: "Planungsebene im Backlog" })).toHaveFocus();
+    controls.get("sort-retry")!.completeRead();
+    await canvas.findByText("Detail Alpha version: 2026-11-01T12:00:01Z");
+    await expect(canvas.getByRole("button", { name: "Aufs Board: Deliverable Alpha" })).toBeEnabled();
+    await expect(control).toBeVisible();
+  },
+};
+
 export const PendingLevelNeverPromotesParentContextToResults: Story = {
   args: { scenario: "level-change" },
   play: async ({ canvasElement }) => {
@@ -79,7 +143,9 @@ export const PendingLevelNeverPromotesParentContextToResults: Story = {
     await canvas.findByText("Deliverable-Rangfolge");
     await userEvent.click(canvas.getByRole("combobox", { name: "Planungsebene im Backlog" }));
     await userEvent.click(await within(document.body).findByRole("option", { name: /^Initiativen/ }));
-    await expect(await canvas.findByText("Backlog wird geladen.")).toBeVisible();
+    const pending = await canvas.findByRole("status", { name: "Backlog wird geladen" });
+    await expect(pending).toHaveAttribute("aria-busy", "true");
+    await expect(canvas.queryByText("Backlog wird geladen.")).not.toBeInTheDocument();
     const expectNoResultsYet = async () => {
       await expect(canvas.queryByRole("link", { name: "Approved Initiative" })).not.toBeInTheDocument();
       await expect(canvas.queryByText("Noch keine Initiativen vorhanden.")).not.toBeInTheDocument();
@@ -87,7 +153,26 @@ export const PendingLevelNeverPromotesParentContextToResults: Story = {
     await expectNoResultsYet();
     controls.get("level-change")!.completeRead();
     await expect(await canvas.findByRole("button", { name: "Backlog erneut laden" })).toBeVisible();
+    await expect(pending).not.toBeInTheDocument();
     await expectNoResultsYet();
+  },
+};
+
+export const AConfirmedMoveKeepsTheRankingOpenDuringReconciliation: Story = {
+  args: { scenario: "rank-reconciliation" },
+  play: async ({ canvasElement }) => {
+    const canvas = await openBetaRankMenu(canvasElement);
+    const ranking = canvas.getByText("Deliverable-Rangfolge").closest("details")!;
+    await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" }));
+    await canvas.findByText("2 Positionen gespeichert.");
+    await expect(ranking).toBeVisible();
+    await expect(ranking).toHaveAttribute("open");
+    await expect(within(ranking).getByRole("link", { name: "Deliverable Alpha" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Aufs Board: Deliverable Alpha" })).toBeDisabled();
+    controls.get("rank-reconciliation")!.completeRead();
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Aufs Board: Deliverable Alpha" })).toBeEnabled());
+    await expect(ranking).toHaveAttribute("open");
+    await expect(within(ranking).getAllByRole("link")[0]).toHaveTextContent("Deliverable Beta");
   },
 };
 
@@ -102,9 +187,21 @@ export const RankMenuRejectsAnOutdatedSource: Story = { args: { scenario: "order
  await expect(within(document.body).queryByRole("menuitem", { name: "Ganz nach oben" })).not.toBeInTheDocument();
  expect(controls.get("order-basis")!.writes()).toBe(0);
 } };
-export const UnknownRankSurvivesNavigationAndChecksWithoutReplay: Story = { args: { scenario: "order-unknown" }, play: async ({ canvasElement }) => {
- const canvas = await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getAllByText("Bestätigung verloren")[0]).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" })); await expect(canvas.getByText(/Verschiebung: Deliverable Beta vor Deliverable Alpha/)).toBeVisible(); await userEvent.click(canvas.getByRole("button", { name: "Reihenfolge prüfen" })); controls.get("order-unknown")!.completeRead(); await expect(canvas.getByText("Bestätigung verloren")).toBeVisible(); expect(controls.get("order-unknown")!.writes()).toBe(1);
-} };
+export const UnknownRankSurvivesNavigationAndChecksWithoutReplay: Story = {
+  args: { scenario: "order-unknown" },
+  play: async ({ canvasElement }) => {
+    const canvas = await openBetaRankMenu(canvasElement);
+    await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" }));
+    await expect(canvas.getByText("Bestätigung verloren")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ansicht wechseln" }));
+    await expect(canvas.getByText(/Verschiebung: Deliverable Beta vor Deliverable Alpha/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Reihenfolge prüfen" }));
+    controls.get("order-unknown")!.completeRead();
+    await expect(canvas.getByText("Bestätigung verloren")).toBeVisible();
+    expect(controls.get("order-unknown")!.writes()).toBe(1);
+  },
+};
 export const RejectedRankRestoresOnlyItsOwnPosition: Story = { args: { scenario: "order-denied" }, play: async ({ canvasElement }) => {
  const canvas = await openBetaRankMenu(canvasElement); await userEvent.click(within(document.body).getByRole("menuitem", { name: "Ganz nach oben" })); await expect(canvas.getByText("Keine Berechtigung")).toBeVisible(); await expect(canvas.getByText("Detail Alpha order: 10")).toBeVisible(); await expect(canvas.getByText("Detail Beta order: 20")).toBeVisible(); expect(controls.get("order-denied")!.writes()).toBe(1);
 } };
@@ -183,7 +280,7 @@ export const OpenBacklogGroupLoadsChildrenIndependentlyAndRetriesWithoutLosingIt
 };
 
 const scopedBacklogChecks = new Map<string, { connectSession(): void }>();
-function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = false }: { parentRollups?: boolean; smallComplete?: boolean } = {}) {
+function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = false, fromDecisionLog = false }: { parentRollups?: boolean; smallComplete?: boolean; fromDecisionLog?: boolean } = {}) {
  const [requests,setRequests]=useState({selected:0,controls:0,sprints:0,legacy:0,children:0});
  const [bundle]=useState(()=>{
   const profile={id:"scoped-backlog-ceo",name:"Synthetic CEO",platformRole:"ceo" as const,orgRole:"CEO",githubLogin:""};
@@ -233,10 +330,13 @@ function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = fals
   let connectSession=()=>{};
   const sessionReady=new Promise<typeof session>(resolve=>{connectSession=()=>resolve(session);});
   const lifetime=createBrowserPlanningLifetime({current:()=>sessionReady,subscribe:()=>()=>{}});
-  const browser=lifetime.page({initialData:emptyPlanningShellState,initialWorkspace:"backlog",initialUserId:userId,initialHeaderData:emptyPlanningHeaderData,initialCurrentProfile:profile})!;
+  const browser=lifetime.page({initialData:emptyPlanningShellState,initialWorkspace:fromDecisionLog ? "decision-log" : "backlog",initialUserId:userId,initialHeaderData:emptyPlanningHeaderData,initialCurrentProfile:profile})!;
   browser.runtime.apiClient=client;
   return{browser,lifetime,connectSession:()=>connectSession()};
  });
+ useEffect(() => {
+  if (fromDecisionLog) bundle.browser.acceptProtectedData(emptyPlanningShellState, bundle.browser.runtime.userId, "backlog");
+ }, [bundle, fromDecisionLog]);
  useEffect(()=>{const disconnect=bundle.lifetime.connect();return()=>{disconnect();bundle.browser.owner.internal.dispose();};},[bundle]);
  useSyncExternalStore(bundle.browser.owner.planning.subscribe,bundle.browser.owner.internal.getSnapshot,bundle.browser.owner.internal.getSnapshot);
  scopedBacklogChecks.set("selected",bundle);
@@ -244,6 +344,21 @@ function SelectedBacklogScopeStory({ parentRollups = false, smallComplete = fals
   <output aria-label="Vollständige Parent-Kinderabfragen">{requests.children}</output><output aria-label="Sprintbasis-Abfragen">{requests.sprints}</output><output aria-label="Unbegrenzte Backlog-Abfragen">{requests.legacy}</output>
   <BacklogOverview planningState={bundle.browser.owner.planning} currentProfile={null} updateTask={unexpectedTaskUpdate} onOpenTask={()=>{}} onCreatePlanningItem={()=>{}}/></main>;
 }
+export const WarmBacklogWaitsForBrowserSession: Story = {
+ render: () => <SelectedBacklogScopeStory parentRollups smallComplete fromDecisionLog />,
+ play: async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await expect(canvas.getByLabelText("Ausgewählte Backlog-Abfragen")).toHaveTextContent("0");
+  await expect(canvas.getByLabelText("Backlog-Filterabfragen")).toHaveTextContent("0");
+  scopedBacklogChecks.get("selected")!.connectSession();
+  const group = within(await canvas.findByRole("region", { name: "Vollständiger ausgewählter Kontext" }));
+  await expect(group.getByRole("link", { name: "Backlog-Zeile 1" })).toBeVisible();
+  await expect(canvas.getByLabelText("Ausgewählte Backlog-Abfragen")).toHaveTextContent("1");
+  await expect(canvas.getByLabelText("Backlog-Filterabfragen")).toHaveTextContent("1");
+  await expect(canvas.getByLabelText("Unbegrenzte Backlog-Abfragen")).toHaveTextContent("0");
+ },
+};
+
 export const SelectedBacklogSearchUsesScopedRowsAndIndependentControls: Story = {
  render: () => <SelectedBacklogScopeStory parentRollups />,
  beforeEach: () => {
@@ -345,6 +460,7 @@ export const TypedStalePageRestartsOnlyTheSelectedQueryAndPreservesSearchFocus: 
   await expect(canvas.getByLabelText("Unbegrenzte Initiative-Abfragen")).toHaveTextContent("0");
   const group=within(await canvas.findByRole("region",{name:"Ausgewähltes Epic"}));
   await expect(await group.findByRole("link",{name:"Ausgewählte Initiative 01"})).toHaveAttribute("href","/tasks/strategic-initiative-1");
+  await expect(canvas.queryByText("Weitere Einträge konnten nicht geladen werden.")).not.toBeInTheDocument();
   await userEvent.click(canvas.getByRole("button",{name:"Weitere Initiativen laden"}));
   await expect(await group.findByRole("link",{name:"Erledigte Initiative jenseits der Seite"})).toHaveAttribute("href","/tasks/strategic-initiative-21");
   await expect(canvas.getByLabelText("Ausgewählte Initiative-Abfragen")).toHaveTextContent("4");

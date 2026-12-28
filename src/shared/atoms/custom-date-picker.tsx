@@ -139,7 +139,12 @@ export function CustomDatePicker({
     const focusedKey = toDateKey(focusedDate);
     const focusedIndex = days.findIndex((day) => toDateKey(day) === focusedKey);
     if (focusedIndex < 0) return;
-    requestAnimationFrame(() => dayRefs.current[focusedIndex]?.focus());
+    const previousFocus = document.activeElement;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== previousFocus && document.activeElement !== document.body) return;
+      dayRefs.current[focusedIndex]?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [days, focusedDate, open]);
 
   const selectDate = (date: Date) => {
@@ -281,38 +286,42 @@ export function CustomDatePicker({
             </button>
           </div>
 
-          <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">
-            {weekdayLabels.map((label) => <div key={label} role="columnheader">{label}</div>)}
-          </div>
-          <div className="mt-1 grid grid-cols-7 gap-1" role="grid" aria-labelledby={monthLabelId}>
-            {days.map((day, index) => {
-              const key = toDateKey(day);
-              const selected = key === datePart;
-              const focused = key === toDateKey(focusedDate);
-              const today = key === toDateKey(new Date());
-              const muted = day.getMonth() !== viewMonth.getMonth();
-              return (
-                <button
-                  key={key}
-                  ref={(node) => {
-                    dayRefs.current[index] = node;
-                  }}
-                  type="button"
-                  role="gridcell"
-                  aria-selected={selected}
-                  aria-current={today ? "date" : undefined}
-                  aria-label={new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "2-digit", month: "long", year: "numeric" }).format(day)}
-                  tabIndex={focused ? 0 : -1}
-                  data-date-key={key}
-                  onClick={() => selectDate(day)}
-                  className={`grid h-8 place-items-center rounded-md text-sm transition ${
-                    selected ? "bg-blue-600 font-semibold text-white" : focused ? "bg-blue-50 text-blue-700 ring-2 ring-blue-100" : muted ? "text-slate-400 hover:bg-slate-50" : "text-slate-800 hover:bg-blue-50 hover:text-blue-700"
-                  }`}
-                >
-                  {day.getDate()}
-                </button>
-              );
-            })}
+          <div className="mt-3 grid gap-1" role="grid" aria-labelledby={monthLabelId}>
+            <div role="row" className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-slate-500">
+              {weekdayLabels.map((label) => <div key={label} role="columnheader">{label}</div>)}
+            </div>
+            {Array.from({ length: days.length / 7 }, (_, week) => (
+              <div role="row" key={toDateKey(days[week * 7])} className="grid grid-cols-7 gap-1">
+                {days.slice(week * 7, week * 7 + 7).map((day, weekday) => {
+                  const key = toDateKey(day);
+                  const selected = key === datePart;
+                  const focused = key === toDateKey(focusedDate);
+                  const today = key === toDateKey(new Date());
+                  const muted = day.getMonth() !== viewMonth.getMonth();
+                  return (
+                    <button
+                      key={key}
+                      ref={(node) => {
+                        dayRefs.current[week * 7 + weekday] = node;
+                      }}
+                      type="button"
+                      role="gridcell"
+                      aria-selected={selected}
+                      aria-current={today ? "date" : undefined}
+                      aria-label={new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "2-digit", month: "long", year: "numeric" }).format(day)}
+                      tabIndex={focused ? 0 : -1}
+                      data-date-key={key}
+                      onClick={() => selectDate(day)}
+                      className={`grid h-8 place-items-center rounded-md text-sm transition ${
+                        selected ? "bg-blue-600 font-semibold text-white" : focused ? "bg-blue-50 text-blue-700 ring-2 ring-blue-100" : muted ? "text-slate-500 hover:bg-slate-50" : "text-slate-800 hover:bg-blue-50 hover:text-blue-700"
+                      }`}
+                    >
+                      {day.getDate()}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
 
           {mode === "datetime" && (

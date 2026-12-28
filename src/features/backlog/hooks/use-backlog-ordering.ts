@@ -6,11 +6,17 @@ import type { Task } from "@/lib/types";
 export function useBacklogOrdering({ planningState, canManageBacklog, orderedTasks, setMessage }: { planningState: PlanningState; canManageBacklog: boolean; orderedTasks: Task[]; setMessage(message: string): void }) {
   const [resolving, setResolving] = useState(false), pending = useRef<AbortController | null>(null), mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; pending.current?.abort(); }; }, []);
-  const report = (result: import("../model/backlog-ordering").BacklogOrderResult | null) => { if (mounted.current && result) setMessage(result.phase === "saved" ? `${result.affectedCount} Positionen gespeichert.` : result.error || "Die Rangfolge ist noch nicht bestätigt."); };
+  const report = (result: import("../model/backlog-ordering").BacklogOrderResult | null) => {
+    if (!mounted.current || !result || result.phase === "ended") return;
+    if (planningState.backlogOrders().some(item => item.phase === result.phase && item.error === result.error)) return;
+    setMessage(result.phase === "saved" ? `${result.affectedCount} Positionen gespeichert.` : result.error || "Die Rangfolge ist noch nicht bestätigt.");
+  };
   const reorderTask = (taskId: string, targetTaskId: string, placement: BacklogPlacement, shown: readonly Task[] = orderedTasks): BacklogMoveResult => {
     if (!canManageBacklog) { setMessage("Nur CEO oder Deputy können die Backlog-Reihenfolge ändern."); return "blocked"; }
     if (taskId === targetTaskId || !shown.some(task => task.id === taskId) || !shown.some(task => task.id === targetTaskId)) return "ignored";
-    setMessage(""); void planningState.beginBacklogOrder(shown, { complete: false }).move(taskId,targetTaskId,placement).then(result => { report(result); if (["saved", "unconfirmed"].includes(result.phase)) void planningState.refreshWorkspace("backlog"); }); return "queued";
+    setMessage("");
+    void planningState.beginBacklogOrder(shown, { complete: false }).move(taskId, targetTaskId, placement).then(report);
+    return "queued";
   };
   return { isReordering: resolving || planningState.backlogOrders().some(view => view.phase === "saving"), reorderTask,
     moveTask(taskId: string, action: BacklogMoveAction, shown: readonly Task[] = orderedTasks): BacklogMoveResult {

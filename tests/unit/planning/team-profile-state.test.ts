@@ -52,6 +52,30 @@ test("partial Team membership and a complete empty Team result never erase indep
   expect(planning.profileSettings(ceo.id).profile?.name).toBe("Ada");
 });
 
+for (const order of ["read-first", "receipt-first"] as const) {
+  test(`Team ${order} keeps a newer role without dropping an independent confirmation when the follow-up fails`, async () => {
+    const write = deferred<Partial<Profile> & { id: string }>();
+    const read = deferred<typeof initial>();
+    const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
+      saveTask: async () => ({ task }), saveTeamProfile: () => write.promise,
+      readWorkspace: async workspace => {
+        if (workspace === "team") throw new Error("Team unavailable");
+        return { data: await read.promise, coverage: { profiles: "complete" } };
+      },
+    } });
+    const saving = planning.saveTeamProfile(founder.id, { orgRole: "Operations", platformRole: "deputy" });
+    const reading = planning.refreshWorkspace("profile");
+    const newer = { ...initial, profiles: [ceo, { ...founder, orgRole: "Engineering" }] };
+    if (order === "read-first") { read.resolve(newer); await reading; }
+    write.resolve({ id: founder.id, orgRole: "Operations", platformRole: "deputy" });
+    await expect(saving).resolves.toMatchObject({ ok: true });
+    if (order === "receipt-first") { read.resolve(newer); await reading; }
+    const expected = { orgRole: "Engineering", platformRole: "deputy" };
+    expect(planning.team().profiles.find(profile => profile.id === founder.id)).toMatchObject(expected);
+    expect(planning.protectedCache()?.profiles.find(profile => profile.id === founder.id)).toMatchObject(expected);
+  });
+}
+
 test("a delayed own-settings acknowledgement does not replace independently confirmed Team governance fields", async () => {
   const own = deferred<{ profile: Profile; notificationPreferences: [] }>();
   const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
@@ -350,6 +374,29 @@ test("a restored color after a business rejection is not silently sent again wit
   expect((sent as {profilePatch: object}).profilePatch).toEqual({ focus: "Draft" });
 });
 
+
+test("a delayed manual check cannot mark a newer confirmed Team edit unavailable", async () => {
+  const check = deferred<typeof initial>();
+  let reads = 0;
+  const { planning } = createPlanningState({ userId: "account", initialData: initial, initialWorkspace: "team", adapter: {
+    saveTask: async () => ({ task }),
+    saveTeamProfile: async (id, patch) => ({ id, ...patch }),
+    readWorkspace: async () => {
+      if (++reads === 1) throw new Error("Offline");
+      const data = reads === 2 ? await check.promise : { ...initial, profiles: [ceo, { ...founder, orgRole: "Delivery" }] };
+      return { data, coverage: { profiles: "complete", profileUiPreferences: "complete", notificationPreferences: "complete" } };
+    },
+  } });
+  await planning.saveTeamProfile(founder.id, { orgRole: "Operations" });
+  expect(planning.team().saves).toMatchObject([{ followup: "unavailable" }]);
+  const checking = planning.checkTeamProfile(founder.id);
+  await planning.saveTeamProfile(founder.id, { orgRole: "Delivery" });
+  expect(planning.team().saves).toMatchObject([{ followup: "current" }]);
+  check.reject(new Error("Earlier request failed"));
+  await checking;
+  expect(planning.team().saves).toMatchObject([{ phase: "saved", followup: "current" }]);
+  expect(planning.team().profiles.find(profile => profile.id === founder.id)?.orgRole).toBe("Delivery");
+});
 
 test("a late followup for an earlier confirmed Team write cannot replace a newer pending operation", async () => {
   const read = deferred<typeof initial>();

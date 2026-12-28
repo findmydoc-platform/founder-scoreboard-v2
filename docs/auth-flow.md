@@ -157,11 +157,13 @@ sequenceDiagram
 
 The browser imports `createBrowserSessionAdapter` from `@/lib/credentials/browser`. It receives safe identity, expiry and an opaque credential revision, never an access/refresh token. Requests use same-origin cookies; the adapter has no Auth SDK, token introspection or independent provider refresh. Explicit Bearer callers retain their supplied Authorization. Its presence takes precedence over cookies, including malformed credentials.
 
+The root listens for session changes even while Next.js streams the first workspace. The active page checks the session on entry. If the root already has a page, both callers share the pending check. Signing out before a delayed page arrives keeps the page closed. A new credential revision retires reads tied to the previous one.
+
 Each replacement login creates a random cookie generation. Refresh and callback responses write only their own generation and never replace the active-generation pointer. Logout revokes that generation so delayed Set-Cookie cannot restore it. Pointerless legacy cookies use a fixed compatibility generation and cannot overwrite a newer login pointer. Canonical SDK cookies are adopted into scoped HttpOnly storage and removed; browser code does not maintain a second mirror.
 
 Proxy constructs its response after awaited renewal and forwards updated cookies to both the downstream request and browser response. SSR authorizes before loading protected data and retains the verification start preceding cookie-session work.
 
-Explicit login starts use a cross-tab Web Lock through the actual same-origin POST response and cookie application, then navigate to the server-selected provider. Unsupported locking fails visibly without starting login. The adapter shares equivalent reads and recovery requests across consumers and coordinates account changes across tabs.
+Explicit login starts use a cross-tab Web Lock through the actual same-origin POST response and cookie application, then navigate to the server-selected provider. Unsupported locking fails visibly without starting login. Focus and refresh events cannot interrupt an in-flight login. A pending logout blocks a new login and invalidates one still waiting for its lock. The adapter shares equivalent reads and recovery requests across consumers and coordinates account changes across tabs.
 
 When the tab gains focus during the first session check, existing callers wait for the fresh cookie check. A verified recovery replaces any older pending read. A confirmed sign-out or revision change also discards pending recovery results for the previous session. Logout immediately clears protected state and settles pending reads with no session. Delayed responses cannot restore a previous account.
 

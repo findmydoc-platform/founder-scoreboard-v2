@@ -16,7 +16,7 @@ export function createBacklogOrdering(options: {
     if (reading && reading.boundary >= boundary) return reading.promise;
     const started = options.nextSequence(); const promise = options.refresh().then(ok => ({ ok, started })); reading = { boundary, promise }; void promise.finally(() => { if (reading?.promise === promise) reading = undefined; }); return promise;
   }
-  function begin(shown: readonly Task[], basisOptions: { complete?: boolean; refreshAfterReceipt?: boolean } = {}): BacklogOrderEditor {
+  function begin(shown: readonly Task[], basisOptions: { complete?: boolean } = {}): BacklogOrderEditor {
     let basis = structuredClone([...shown]); const generation = options.generation(), scope = authority, id = `order:${++nextId}`;
     let view: BacklogOrderView = { id, phase: "editing", source: null, target: null, placement: "before", error: "", checking: false, canResave: false, serverTasks: [], confirmedIds: [] };
     let compared: Task[] | undefined;
@@ -55,7 +55,7 @@ export function createBacklogOrdering(options: {
         });
         const unresolvedMembership = updates.length ? options.accept(updates,started,basis) : false;
         view = { ...view, confirmedIds: updates.map(update => update.id) }; retained.get(id)!.view = view; boundary++;
-        if (unresolvedMembership) { options.invalidate(false); if (basisOptions.refreshAfterReceipt !== false) void refresh(); }
+        if (unresolvedMembership) { options.invalidate(false); if (basisOptions.complete !== false) void refresh(); }
         return malformed || receipt.completeness !== "complete" ? finish("unconfirmed", view.confirmedIds.length ? "Ein Teil der Reihenfolge ist gespeichert. Für den Rest ist das noch unklar. Bitte prüfen und nicht erneut verschieben." : "Ob die Reihenfolge gespeichert wurde, ist noch unklar. Bitte prüfen und nicht erneut verschieben.") : finish("saved");
       } catch (error) {
         if (!valid()) return result("ended");
@@ -68,7 +68,12 @@ export function createBacklogOrdering(options: {
     const editor: BacklogOrderEditor = {
       view: () => valid() ? structuredClone(view) : { ...view, phase: "ended", source: null, target: null, serverTasks: [], confirmedIds: [], canResave: false }, move,
       async checkOutcome() {
-        if (!valid()) return false; view = { ...view, checking: true }; publish(); const { ok, started } = await refresh(); if (!valid()) return false;
+        if (!valid()) return false;
+        compared = undefined;
+        view = { ...view, checking: true, canResave: false, serverTasks: [] };
+        publish();
+        const { ok, started } = await refresh();
+        if (!valid()) return false;
         view = { ...view, checking: false, serverTasks: ok ? options.current().tasks.filter(task => (task.id === view.source?.id || task.id === view.target?.id) && options.readVersion(task.id) > started) : [] }; publish(); return ok;
       },
       async refreshConflict() {

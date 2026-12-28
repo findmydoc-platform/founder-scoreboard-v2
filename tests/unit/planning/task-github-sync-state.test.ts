@@ -69,6 +69,24 @@ test("an older projection receipt cannot overwrite a later accepted task and tri
     expect(planning.taskGitHubSync(task.id)?.receipt).toEqual(success);
     expect(reads).toBe(2);
 });
+test("a check already in progress cannot stand in for the required read after a later GitHub attempt", async () => {
+    const earlier = deferred<{ model: TaskDetailModel }>();
+    let reads = 0, writes = 0;
+    const failed = { ...success.task, githubIssueSyncStatus: "failed" as const, githubIssueSyncError: "Retry" };
+    const { planning } = fixture({
+        syncTaskGitHub: async () => classifyTaskGitHubSyncResponse(503, taskGitHubSyncFailure("github_sync_unavailable", "Retry", ++writes === 1 ? failed : undefined)),
+        readTaskDetail: async () => ++reads === 1 ? earlier.promise : { model: detail({ ...failed, title: "Current result", updatedAt: "2026-10-28T10:06:00Z" }) },
+    });
+    await planning.syncTaskToGitHub(task);
+    const firstCheck = planning.checkTaskGitHubSync(task.id);
+    await planning.syncTaskToGitHub(planning.taskDetail(task.id).task!);
+    const nextCheck = planning.checkTaskGitHubSync(task.id);
+    earlier.resolve({ model: detail(failed) });
+    await Promise.all([firstCheck, nextCheck]);
+    expect({ reads, writes }).toEqual({ reads: 2, writes: 2 });
+    expect(planning.taskGitHubSync(task.id)).toMatchObject({ taskReadStatus: "current", checking: false, serverTask: { title: "Current result" } });
+});
+
 test("bulk preserves parent ordering, skips its dependent child after failure and aggregates only returned delivery facts", async () => {
     const parent = { ...task, id: "parent", title: "A parent" }, child = { ...task, id: "child", title: "A child", taskType: "sub_issue" as const, parentTaskId: parent.id }, other = { ...task, id: "other", title: "B independent" };
     const calls: string[] = [];
@@ -84,6 +102,31 @@ test("bulk preserves parent ordering, skips its dependent child after failure an
     expect(planning.githubConnection().waitingCommentCount).toBe(12);
     expect(planning.taskGitHubSync(child.id)).toMatchObject({ phase: "blocked" });
 });
+test.each(["failed", "confirmed"])("a queued child that lost access cannot dispatch after its parent is %s", async outcome => {
+    const pending = deferred<ReturnType<typeof classifyTaskGitHubSyncResponse>>();
+    const parent = { ...task, id: "parent", title: "A parent" };
+    const child = { ...task, id: "child", title: "A child", taskType: "sub_issue" as const, parentTaskId: parent.id };
+    const other = { ...task, id: "other", title: "Z independent" };
+    const calls: string[] = [];
+    let reads = 0;
+    const { planning } = createPlanningState({ userId: "user", initialData: { ...emptyPlanningShellState, tasks: [child, parent, other] }, adapter: {
+        readWorkspace: async () => null, saveTask: async () => ({ task: {} }),
+        syncTaskGitHub: async id => { calls.push(id); return id === parent.id ? pending.promise : classifyTaskGitHubSyncResponse(200, success); },
+        readTaskDetail: async () => {
+            if (++reads === 1) throw Object.assign(new Error("Access denied"), { status: 403 });
+            return { model: detail(child) };
+        },
+    } });
+    const running = planning.syncGitHubTasks();
+    await planning.loadTaskDetail(child.id);
+    await planning.loadTaskDetail(child.id);
+    expect(planning.taskGitHubSync(child.id)).toBeNull();
+    pending.resolve(outcome === "failed" ? classifyTaskGitHubSyncResponse(409, taskGitHubSyncFailure("github_sync_invalid_target", "Parent failed")) : classifyTaskGitHubSyncResponse(200, success));
+    await expect(running).resolves.toMatchObject({ phase: "complete", skippedTaskIds: [child.id] });
+    expect(calls).toEqual([parent.id, other.id]);
+    expect(planning.taskGitHubSync(child.id)).toBeNull();
+});
+
 test("session replacement stops a retained batch before dispatching its next Task", async () => {
     const response = deferred<ReturnType<typeof classifyTaskGitHubSyncResponse>>();
     const calls: string[] = [];
@@ -111,6 +154,30 @@ test("task authority recovery cannot admit a projection response from before the
     expect(planning.taskGitHubSync(task.id)).toBeNull();
     expect(planning.taskDetail(task.id).task).toMatchObject({ title: "Fresh authorized Task", updatedAt: "2026-10-28T10:05:00Z" });
 });
+test("GitHub status distinguishes failed initial reads from checks and preserves confirmed connectivity during refresh", async () => {
+    let reads = 0;
+    const status = { installationAvailable: true, userConnected: true, state: "connected" as const, waitingCommentCount: 2 };
+    const refreshed = deferred<typeof status>();
+    const { planning } = fixture({
+        readGitHubConnection: async () => {
+            if (++reads === 1) throw new Error("Offline");
+            return reads === 2 ? status : refreshed.promise;
+        },
+        syncTaskGitHub: async () => classifyTaskGitHubSyncResponse(200, success),
+    });
+    const initial = planning.loadGitHubConnection();
+    expect(planning.githubConnection().state).toBe("checking");
+    await initial;
+    expect(planning.githubConnection()).toMatchObject({ state: "unknown", readStatus: "unavailable" });
+    await planning.loadGitHubConnection();
+    await planning.syncTaskToGitHub(task);
+    expect(planning.githubConnection()).toMatchObject({ state: "connected", readStatus: "loading", waitingCommentCount: null });
+    refreshed.resolve({ ...status, waitingCommentCount: 0 });
+    await planning.loadGitHubConnection();
+    expect(planning.githubConnection()).toMatchObject({ state: "connected", readStatus: "current", waitingCommentCount: 0 });
+    expect(reads).toBe(3);
+});
+
 test("an in-flight pre-effect connection read cannot restore an older waiting count after sync", async () => {
     const old = deferred<{
         installationAvailable: boolean;

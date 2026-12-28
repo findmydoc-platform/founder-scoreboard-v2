@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { ChevronLeft, ChevronRight, ExternalLink, MousePointerClick, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useModalDialog } from "@/shared/hooks/use-modal-dialog";
 import { productUpdates, type ProductUpdateDefinition } from "@/features/product-updates/model/product-update-registry";
 import {
@@ -39,11 +39,12 @@ function formatReleaseDate(value: string) {
     .format(new Date(`${value}T12:00:00Z`));
 }
 
-export function ProductUpdatesProvider({
-  profileId,
-}: {
-  profileId: string | null;
-}) {
+export function ProductUpdatesProvider({ profileId }: { profileId: string | null }) {
+  return <ProductUpdatesGallery key={profileId} profileId={profileId} />;
+}
+
+function ProductUpdatesGallery({ profileId }: { profileId: string | null }) {
+  const pendingTour = useRef<number | undefined>(undefined);
   const [visibleUpdates, setVisibleUpdates] = useState<ProductUpdateDefinition[]>([]);
   const [slideIndex, setSlideIndex] = useState(0);
   const [open, setOpen] = useState(false);
@@ -62,6 +63,7 @@ export function ProductUpdatesProvider({
 
   const showUpdates = useCallback((updates: ProductUpdateDefinition[]) => {
     if (!updates.length) return;
+    window.clearTimeout(pendingTour.current);
     setVisibleUpdates(updates);
     setSlideIndex(0);
     setOpen(true);
@@ -73,15 +75,16 @@ export function ProductUpdatesProvider({
       readSeenUpdateIds(profileId),
       new Date(),
     );
-    if (!unseen.length) return;
-    const frame = window.requestAnimationFrame(() => showUpdates(unseen));
+    const frame = unseen.length ? window.requestAnimationFrame(() => showUpdates(unseen)) : undefined;
     const prioritizeFeatureTour = () => {
-      window.cancelAnimationFrame(frame);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      window.clearTimeout(pendingTour.current);
       setOpen(false);
     };
     window.addEventListener("fmd:start-feature-tour", prioritizeFeatureTour);
     return () => {
-      window.cancelAnimationFrame(frame);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      window.clearTimeout(pendingTour.current);
       window.removeEventListener("fmd:start-feature-tour", prioritizeFeatureTour);
     };
   }, [profileId, showUpdates]);
@@ -103,7 +106,7 @@ export function ProductUpdatesProvider({
   const startFeatureTour = () => {
     const tourId = activeSlide.featureTourId;
     close();
-    window.setTimeout(() => {
+    pendingTour.current = window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent("fmd:start-feature-tour", { cancelable: true, detail: { tourId } }));
     }, 0);
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type DragEvent } from "react";
+import { useState, type DragEvent } from "react";
 import type { BacklogMoveAction, BacklogMoveResult, BacklogPlacement } from "@/features/backlog/model/backlog-ordering";
 import { BacklogTaskActions } from "@/features/backlog/molecules/backlog-task-actions";
 import type { BacklogItem, BacklogSort, BacklogTableFilters } from "@/features/backlog/model/backlog-view-model";
@@ -47,17 +47,16 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
   onOpenTask: (taskId: string) => void;
   onReorderTask: (source: string, target: string, placement: BacklogPlacement, shown: readonly Task[]) => BacklogMoveResult;
 }) {
-  const drag = useRef<{ id: string; tasks: readonly Task[] } | null>(null);
-  const [draggedTaskId, setDraggedTaskId] = useState("");
+  const [drag, setDrag] = useState<{ id: string; tasks: readonly Task[] } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; placement: BacklogPlacement } | null>(null);
-  const finishDrag = () => { drag.current = null; setDraggedTaskId(""); setDropTarget(null); };
+  const finishDrag = () => { setDrag(null); setDropTarget(null); };
   const enabled = canReorder && !isReordering;
+  if (!enabled && drag) finishDrag();
   const rowActions = ({ task, rank }: BacklogItem) => canManageBacklog && rank > 0 ? (
-    <BacklogTaskActions task={task} rank={rank} lastRank={lastRank} canReorder={canReorder} isReordering={isReordering}
+    <BacklogTaskActions key={canReorder ? "editable" : "readonly"} task={task} rank={rank} lastRank={lastRank} canReorder={canReorder} isReordering={isReordering}
       orderedTasks={orderedTasks} onMoveTask={onMoveTask} onDragEnd={finishDrag} onDragStart={event => {
         if (!enabled) { event.preventDefault(); return; }
-        drag.current = { id: task.id, tasks: structuredClone(orderedTasks) };
-        setDraggedTaskId(task.id);
+        setDrag({ id: task.id, tasks: structuredClone(orderedTasks) });
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData("text/plain", task.id);
       }} />
@@ -118,7 +117,7 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
           {items.map(item => {
             const { id } = item.task;
             const target = dropTarget?.id === id ? dropTarget : null;
-            const validDrop = () => enabled && item.rank > 0 && drag.current && drag.current.id !== id;
+            const validDrop = () => enabled && item.rank > 0 && drag && drag.id !== id;
             return <DataRow key={id} onDragOver={event => {
               if (!validDrop()) return;
               event.preventDefault();
@@ -127,11 +126,11 @@ export function BacklogRankTable({ canManageBacklog, canReorder, filters, isReor
             }} onDragLeave={event => {
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(value => value?.id === id ? null : value);
             }} onDrop={event => {
-              if (!validDrop() || !drag.current) return;
+              if (!validDrop() || !drag) return;
               event.preventDefault();
-              onReorderTask(drag.current.id, id, target?.placement || dropPlacement(event), drag.current.tasks);
+              onReorderTask(drag.id, id, target?.placement || dropPlacement(event), drag.tasks);
               finishDrag();
-            }} className={classNames(target?.placement === "before" && "border-t-4 border-t-blue-700", target?.placement === "after" && "border-b-4 border-b-blue-700", draggedTaskId === id && "opacity-55")}>
+            }} className={classNames(target?.placement === "before" && "border-t-4 border-t-blue-700", target?.placement === "after" && "border-b-4 border-b-blue-700", drag?.id === id && "opacity-55")}>
               {canManageBacklog ? <DataCell>{rowActions(item)}</DataCell> : null}
               <DataCell className="font-semibold text-slate-600">{item.rank ? `#${item.rank}` : ""}</DataCell>
               <DataCell className="max-w-sm">{title(item)}</DataCell>

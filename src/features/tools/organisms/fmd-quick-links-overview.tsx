@@ -3,6 +3,7 @@
 import { Plus } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import type { PlanningState } from "@/features/planning/model/planning-state";
+import { WorkspaceContentSkeleton } from "@/features/planning/templates/workspace-loading-shell";
 import type { FmdTool, Profile } from "@/lib/types";
 import {
   defaultFmdToolDraft,
@@ -138,12 +139,23 @@ export function FmdQuickLinksOverview({
       <UiButton className="mt-2 min-h-11" onClick={() => setEditor({ ...editor, tool: conflictBasis, conflictBasis: undefined, conflictAdopted: true })}>Aktuellen Stand übernehmen</UiButton>
     </> : <UiButton className="mt-2 min-h-11" onClick={loadConflict}>Aktuellen Stand laden</UiButton>}
   </UiNotice> : null;
-  if (view.readStatus === "not-loaded" || view.readStatus === "forbidden") return <UiNotice>Links sind in dieser Sitzung nicht verfügbar.</UiNotice>;
+  if (view.readStatus === "forbidden") return <UiNotice>Links sind in dieser Sitzung nicht verfügbar.</UiNotice>;
+  if (view.readStatus === "not-loaded" || (view.readStatus === "loading" && !tools.length && !editor)) {
+    return <div aria-busy="true" aria-label="Links werden geladen" role="status"><WorkspaceContentSkeleton /></div>;
+  }
+  const unavailable = view.readStatus === "unavailable";
+  const readNotice = unavailable || (view.readStatus === "stale" && !view.operations.some(item => item.phase === "unconfirmed")) ? (
+    <UiNotice tone={unavailable ? "warning" : "info"} role="status">
+      {unavailable ? "Links konnten nicht geladen werden." : "Die Linkdaten müssen erneut geprüft werden."}
+      <UiButton className="min-h-11" onClick={() => void planningState.refreshTools()}>Links aktualisieren</UiButton>
+    </UiNotice>
+  ) : null;
+  if (unavailable && !tools.length && !editor) return readNotice;
 
   return (
     <div className="grid gap-4">
       <div className="space-y-2" aria-live="polite">
-        {view.readStatus === "stale" ? <UiNotice>Die Linkdaten müssen erneut geprüft werden. <UiButton className="min-h-11" onClick={() => void planningState.refreshTools()}>Links aktualisieren</UiButton></UiNotice> : null}
+        {readNotice}
         {!editor ? view.operations.filter(item => item.phase === "unconfirmed").map(item => <UiNotice key={item.id} tone="warning">{item.draft.name}: Ob der Link gespeichert wurde, ist noch unklar. Deine Eingaben bleiben erhalten. <UiButton className="min-h-11" disabled={item.checking} onClick={() => void planningState.checkToolOutcome(item.id)}>Aktuellen Stand prüfen</UiButton></UiNotice>) : null}
         {view.operations.filter(item => item.phase === "saved" && item.warning).map(item => <UiNotice key={item.id} tone="warning">{item.warning}</UiNotice>)}
         {view.previews.filter(item => item.phase === "unconfirmed").map(item => <UiNotice key={item.id} tone="warning">{item.fileName}: Ob das Bild hochgeladen wurde, ist noch unklar. Nicht erneut hochladen. <UiButton className="min-h-11" onClick={() => void planningState.checkToolPreview(item.id)}>Upload-Ergebnis prüfen</UiButton>{item.verification === "no-reference" ? <p>Die Prüfung hat nichts erneut hochgeladen. Der Upload bleibt unklar.</p> : null}</UiNotice>)}

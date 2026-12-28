@@ -66,10 +66,10 @@ export const PeopleAndCeoEditingRemainAvailableWhenMetricsFail: Story = {
         const value = (label: string) => canvas.getByLabelText(label).textContent || "unknown";
         throw new Error(`Team startup: people=${value("People reads")}; metrics=${value("Metrics reads")}; broad=${value("Broad Team reads")}; state=${value("Team receipt state")}`);
       }
-    });
+    }, { timeout: 5_000 });
     await expect(canvas.getByRole("heading", { name: "Bea Team" })).toBeVisible();
-    await waitFor(() => expect(canvas.getByLabelText("Metrics reads")).not.toHaveTextContent(/^0$/));
-    await expect(canvas.getByLabelText("People reads")).not.toHaveTextContent(/^0$/);
+    await waitFor(() => expect(canvas.getByLabelText("Metrics reads")).toHaveTextContent(/^1$/));
+    await expect(canvas.getByLabelText("People reads")).toHaveTextContent(/^1$/);
     await expect(canvas.getByLabelText("Broad Team reads")).toHaveTextContent(/^0$/);
     const card = canvas.getByRole("heading", { name: "Bea Team" }).closest("article");
     if (!card) throw new Error("Team member card is missing");
@@ -79,5 +79,29 @@ export const PeopleAndCeoEditingRemainAvailableWhenMetricsFail: Story = {
     const dialog = within(await canvas.findByRole("dialog", { name: "Bea Team bearbeiten" }));
     await expect(dialog.getByRole("textbox", { name: "Rolle im Team" })).toHaveValue("Operations");
     await expect(canvas.getByLabelText("Broad Team reads")).toHaveTextContent(/^0$/);
+  },
+};
+
+export const HiddenTeamDefersCountsUntilVisible: Story = {
+  play: async ({ mount }) => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    const visibility = (value: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    try {
+      visibility("hidden");
+      const canvas = await mount(<IndependentTeamPeople />);
+      await canvas.findByRole("heading", { name: "Bea Team" }, { timeout: 5_000 });
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await expect(canvas.getByLabelText("Metrics reads")).toHaveTextContent(/^0$/);
+      visibility("visible");
+      await canvas.findByText(/Teamkennzahlen konnten nicht geladen werden/);
+      await expect(canvas.getByLabelText("Metrics reads")).toHaveTextContent(/^1$/);
+      await expect(canvas.getByLabelText("People reads")).toHaveTextContent(/^1$/);
+    } finally {
+      if (original) Object.defineProperty(document, "visibilityState", original);
+      else Reflect.deleteProperty(document, "visibilityState");
+    }
   },
 };

@@ -21,13 +21,23 @@ export function PersonAccessDetailPanel({ busy, person, showTechnicalIdentity, o
   onSave: (patch: PersonAdministrationPatch) => Promise<void>;
 }) {
   const [opening] = useState(person);
-  const [editor] = useState(() => planningState?.resumeAdministrationPersonEdit(person.id) || planningState?.beginAdministrationPersonEdit(opening));
+  const [editor, setEditor] = useState(() => planningState?.resumeAdministrationPersonEdit(person.id));
   useEffect(() => () => editor?.close(), [editor]);
   const result = editor?.view();
   busy = busy || Boolean(result && ["saving", "unconfirmed", "conflict", "blocked", "ended"].includes(result.phase));
   const original = { githubLogin: opening.githubLogin, googleChatUserId: opening.googleChatUserId, googleChatDmSpace: opening.googleChatDmSpace, eligible: opening.administratorAccess.eligible };
   const [draft, setDraft] = useState(() => result?.submitted ? { ...result.submitted.technicalIdentity, eligible: result.submitted.eligible } : original);
   const accepted = result?.phase === "saved" && result.submitted ? { ...result.submitted.technicalIdentity, eligible: result.submitted.eligible } : original;
+  const save = () => {
+    const patch = {
+      eligible: draft.eligible,
+      technicalIdentity: { githubLogin: draft.githubLogin, googleChatUserId: draft.googleChatUserId, googleChatDmSpace: draft.googleChatDmSpace },
+    };
+    if (!planningState) return onSave(patch);
+    const current = editor ?? planningState.beginAdministrationPersonEdit(opening);
+    if (!editor) setEditor(current);
+    return current.save(patch);
+  };
   const dirty = draft.githubLogin !== accepted.githubLogin
     || draft.googleChatUserId !== accepted.googleChatUserId
     || draft.googleChatDmSpace !== accepted.googleChatDmSpace
@@ -47,7 +57,7 @@ export function PersonAccessDetailPanel({ busy, person, showTechnicalIdentity, o
         </UiNotice>}
         {showTechnicalIdentity && <section className="grid gap-3"><div><h3 className="font-semibold text-slate-950">Zugangsdaten</h3><p className="mt-1 text-sm text-slate-500">Technische Zuordnungen für Integrationen und Benachrichtigungen.</p></div><UiField>GitHub-Login<UiTextInput value={draft.githubLogin} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, githubLogin: event.target.value }))} /></UiField>{person.githubConnection && <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2"><div className="text-xs font-semibold uppercase tracking-wide text-slate-500">GitHub-Status</div><div className="mt-1 text-sm font-semibold text-slate-900">{person.githubConnection.status === "active" ? "Aktiv" : person.githubConnection.status === "prepared" ? "Vorbereitet" : "Unvollständig"}</div><p className="mt-1 text-xs leading-5 text-slate-600">{person.githubConnection.description}</p>{person.githubConnection.lastSignInAt && <p className="mt-1 text-xs text-slate-500">Zuletzt angemeldet am {formatSignIn(person.githubConnection.lastSignInAt)}</p>}</div>}<UiField>Google-Chat-User-ID<UiTextInput value={draft.googleChatUserId} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, googleChatUserId: event.target.value }))} /></UiField><UiField>DM-Space<UiTextInput value={draft.googleChatDmSpace} disabled={busy} onChange={(event) => setDraft((current) => ({ ...current, googleChatDmSpace: event.target.value }))} /></UiField></section>}
         <section className="border-t border-slate-100 pt-5"><h3 className="font-semibold text-slate-950">Admin-Zugang</h3><p className="mt-1 text-sm text-slate-500">Ermöglicht den selbst aktivierten 60-Minuten-Zugang.</p><label className="mt-3 flex items-center gap-3 text-sm font-semibold"><ToggleSwitch checked={draft.eligible} disabled={busy} label={draft.eligible ? "Admin-Zugang berechtigt" : "Kein Admin-Zugang"} onChange={(eligible) => setDraft((current) => ({ ...current, eligible }))} />{draft.eligible ? "Admin-Zugang berechtigt" : "Kein Admin-Zugang"}</label>{person.administratorAccess.active && person.administratorAccess.expiresAt && <p className="mt-2 text-xs font-semibold text-emerald-700">Aktiv bis {new Date(person.administratorAccess.expiresAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</p>}</section>
-        <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-5"><UiButton onClick={() => setDraft(original)} disabled={busy || !dirty}>Abbrechen</UiButton><UiButton variant="primary" disabled={busy || !dirty} onClick={() => void (editor ? editor.save({ eligible: draft.eligible, technicalIdentity: { githubLogin: draft.githubLogin, googleChatUserId: draft.googleChatUserId, googleChatDmSpace: draft.googleChatDmSpace } }) : onSave({ eligible: draft.eligible, technicalIdentity: { githubLogin: draft.githubLogin, googleChatUserId: draft.googleChatUserId, googleChatDmSpace: draft.googleChatDmSpace } })).catch(() => undefined)}>Speichern</UiButton></div>
+        <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-5"><UiButton onClick={() => setDraft(original)} disabled={busy || !dirty}>Abbrechen</UiButton><UiButton variant="primary" disabled={busy || !dirty} onClick={() => void save().catch(() => undefined)}>Speichern</UiButton></div>
       </div>
     </aside>
   );

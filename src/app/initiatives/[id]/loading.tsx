@@ -1,3 +1,5 @@
+import { WorkspaceLoadingShell } from "@/features/planning/templates/workspace-loading-shell";
+
 export default function InitiativeDetailLoading() {
-  return <div className="min-h-screen bg-slate-50" aria-label="Initiativendetails werden geladen" />;
+  return <WorkspaceLoadingShell workspace="planning" variant="task-detail" />;
 }

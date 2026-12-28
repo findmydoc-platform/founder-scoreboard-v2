@@ -12,6 +12,7 @@ import { FilterField, FilterSegmentedControl, FilterToolbar, type ActiveFilter }
 
 import type { FounderEventDraft } from "../model/event-state";
 import type { PlanningState } from "@/features/planning/model/planning-state";
+import { WorkspaceContentSkeleton } from "@/features/planning/templates/workspace-loading-shell";
 
 type EventFilter = "upcoming" | "past" | "cancelled" | "all";
 type EventCategoryFilter = FounderEvent["category"] | "all";
@@ -104,7 +105,13 @@ export function EventsOverview({
     || eventView.operations.find(item => item.eventId === editingEvent?.id && (item.phase === "saving" || item.phase === "unconfirmed"));
   const unresolved = eventView.operations.filter(item => item.phase === "unconfirmed");
   const saveBlocked = operation?.phase === "unconfirmed" || operation?.phase === "saving" || (operation?.phase === "conflict" && !conflictAdopted);
-  const feedback = <div className="space-y-2" aria-live="polite">{eventView.readStatus === "stale" ? <UiNotice>Die Eventdaten müssen erneut geprüft werden. <UiButton className="min-h-11" onClick={() => void planningState.refreshEvents()}>Events aktualisieren</UiButton></UiNotice> : null}{unresolved.map(item => <UiNotice key={item.id}>
+  const unavailable = eventView.readStatus === "unavailable";
+  const feedback = <div className="space-y-2" aria-live="polite">
+    {unavailable || (eventView.readStatus === "stale" && !unresolved.length) ? <UiNotice tone={unavailable ? "warning" : "info"}>
+      {unavailable ? "Events konnten nicht geladen werden." : "Die Eventdaten müssen erneut geprüft werden."}
+      <UiButton className="min-h-11" onClick={() => void planningState.refreshEvents()}>Events aktualisieren</UiButton>
+    </UiNotice> : null}
+    {unresolved.map(item => <UiNotice key={item.id}>
     <p>{item.draft.title}: Ob das Event gespeichert wurde, ist noch unklar. Deine Eingaben bleiben erhalten. Prüfe zuerst die Speicherung.</p>
     <UiButton className="mt-2 min-h-11" disabled={item.checking} onClick={() => void planningState.checkEventOutcome(item.id)}>{item.checking ? "Aktueller Stand wird geprüft" : "Aktuellen Stand prüfen"}</UiButton>
   </UiNotice>)}</div>;
@@ -288,7 +295,11 @@ export function EventsOverview({
     </UiPanel>
   ) : null;
 
-  if (eventView.readStatus === "not-loaded" || eventView.readStatus === "forbidden") return <UiNotice>Events sind in dieser Sitzung nicht verfügbar.</UiNotice>;
+  if (eventView.readStatus === "forbidden") return <UiNotice>Events sind in dieser Sitzung nicht verfügbar.</UiNotice>;
+  if (eventView.readStatus === "not-loaded" || (eventView.readStatus === "loading" && !events.length && !editor)) {
+    return <div aria-busy="true" aria-label="Events werden geladen" role="status"><WorkspaceContentSkeleton variant="events" /></div>;
+  }
+  if (unavailable && !events.length && !editor) return feedback;
 
   if (!events.length) {
     return (

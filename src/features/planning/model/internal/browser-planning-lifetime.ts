@@ -42,6 +42,10 @@ export function createBrowserPlanningLifetime(sessions: SessionSource = createBr
   }
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    prepareNavigation(workspace: PlanningPageState["initialWorkspace"]) {
+      current?.owner.planning.cancelNotificationNavigation();
+      current?.owner.planning.prepareWorkspaceHydration(workspace);
+    },
     page(options: PlanningPageState) {
       const permitted = Boolean(options.initialUserId) && (session === undefined || session?.userId === options.initialUserId);
       if (!permitted) return undefined;
@@ -66,7 +70,11 @@ export function createBrowserPlanningLifetime(sessions: SessionSource = createBr
       let active = true;
       let received = false;
       const unsubscribe = sessions.subscribe(next => { if (active) { received = true; acceptSession(next); } });
-      void sessions.current().then(next => { if (active && !received) acceptSession(next); }).catch(() => undefined);
+      // The root can mount before its streamed workspace. Its subscription already
+      // sees sign-outs and the workspace's first session check in that interval.
+      if (current || session !== undefined) {
+        void sessions.current().then(next => { if (active && !received) acceptSession(next); }).catch(() => undefined);
+      }
       return () => { active = false; unsubscribe(); if (expiry) clearTimeout(expiry); };
     },
   };

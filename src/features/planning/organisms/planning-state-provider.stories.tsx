@@ -71,6 +71,36 @@ function NavigationStory() {
 const meta = { component: NavigationStory, title: "Planning/Lifetime/Navigation" } satisfies Meta<typeof NavigationStory>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+function WaitingForWorkspace() {
+  const [reads, setReads] = useState(0);
+  const [network] = useState(networkFixture);
+  const [sessions] = useState(sessionFixture);
+  const [arrived, setArrived] = useState(false);
+  const [lifetime] = useState(() => createBrowserPlanningLifetime({
+    subscribe: sessions.source.subscribe,
+    current: () => { setReads(value => value + 1); return sessions.source.current(); },
+  }));
+  useEffect(() => lifetime.connect(), [lifetime]);
+  return <PlanningStateLifetimeContext.Provider value={lifetime}>
+    <output aria-label="Session reads">{reads}</output>
+    <button onClick={sessions.logout}>End session</button>
+    <button onClick={() => setArrived(true)}>Deliver workspace</button>
+    {arrived && <Page workspace="team" network={network} />}
+  </PlanningStateLifetimeContext.Provider>;
+}
+
+export const DelayedWorkspaceDoesNotStartAnExtraSessionCheck: Story = {
+  render: () => <WaitingForWorkspace />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByText("End session"));
+    await userEvent.click(canvas.getByText("Deliver workspace"));
+    await expect(canvas.getByText("Task: cleared")).toBeVisible();
+    await expect(canvas.getByLabelText("Session reads")).toHaveTextContent(/^0$/);
+  },
+};
+
 export const PendingTaskSurvivesWorkspaceAndReleaseNavigation: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

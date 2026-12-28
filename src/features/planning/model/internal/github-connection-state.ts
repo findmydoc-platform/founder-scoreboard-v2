@@ -61,7 +61,11 @@ export function createGitHubConnectionState(options: {
     };
     return {
         load,
-        view: () => options.active() ? { ...value } : { ...empty },
+        view(): GitHubConnectionView {
+            if (!options.active()) return { ...empty };
+            const checking = value.state === "unknown" && ["not-loaded", "loading", "stale"].includes(value.readStatus);
+            return { ...value, state: checking ? "checking" : value.state };
+        },
         invalidate() {
             if (!options.active() || value.readStatus === "not-loaded" || value.readStatus === "forbidden")
                 return;

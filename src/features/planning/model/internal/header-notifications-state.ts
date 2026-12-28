@@ -19,7 +19,7 @@ export type HeaderNotificationsAdapter = {
   markPlatformReleaseSeen?: (version: string) => Promise<void>;
 };
 export function createHeaderNotificationsState(options: {
-  initialHeaderData?: PlanningHeaderData; initialData: PlanningShellState; notificationsLoaded: boolean;
+  initialHeaderData?: PlanningHeaderData; initialHeaderAuthority?: PlanningReadAuthority; initialData: PlanningShellState; notificationsLoaded: boolean;
   adapter: HeaderNotificationsAdapter; isActive: () => boolean; generation: () => number; changed: () => void;
   refreshNotifications: () => Promise<boolean>;
   serverRead?: PlanningServerHeaderRead;
@@ -73,6 +73,7 @@ export function createHeaderNotificationsState(options: {
   function clearInboxReceipt() { if (inboxExpiry) clearTimeout(inboxExpiry); inboxExpiry = undefined; inboxReceipt = undefined; }
   function expiration(read: NotificationReadReceipt) { return Math.max(0, Math.min(read.readAuthority.deadline, Date.parse(read.validUntil)) - options.now()); }
   let releases: PlatformReleaseContent[] = [];
+  const acknowledgedReleases = new Map<number, string>();
   let releaseStatus: PlanningReadStatus = "not-loaded";
   let clock = 0;
   const issuedAt = { count: 0, inbox: 0, preview: 0 };
@@ -104,6 +105,9 @@ export function createHeaderNotificationsState(options: {
   let releaseRead: Promise<boolean> | undefined;
   const slots = Object.fromEntries(planningHeaderSlotKeys.map(key => [key, { readStatus: (header[key].state === "ready" ? header[key].freshness === "stale" ? "stale" : "current" : header[key].state === "error" ? "unavailable" : "not-loaded") as PlanningReadStatus, error: header[key].error || "" }])) as ReturnType<PlanningNotificationsState["header"]>["slots"];
   const headerAuthorities = new Map<PlanningHeaderSlotKey, PlanningReadAuthority>();
+  if (options.initialHeaderAuthority) {
+    for (const key of planningHeaderSlotKeys) if (header[key].state !== "idle") headerAuthorities.set(key, options.initialHeaderAuthority);
+  }
   const acceptedHeaderAt = new Map<PlanningHeaderSlotKey, number>();
   const headerReads = new Map<PlanningHeaderSlotKey, { started: number; controller?: AbortController; promise: Promise<boolean> }>();
   const originalServerRead = options.serverRead ? { ...options.serverRead } : undefined;
@@ -186,7 +190,11 @@ export function createHeaderNotificationsState(options: {
   function invalidateReleases() {
     releaseAffectedAt = ++clock;
     releaseRead = undefined;
-    if (releaseStatus !== "not-loaded") releaseStatus = "stale";
+    if (releaseStatus !== "not-loaded") releaseStatus = releasesDenied ? "forbidden" : "stale";
+  }
+  function clearReleases() {
+    releases = [];
+    acknowledgedReleases.clear();
   }
   function invalidateNotifications({ resetSource = false } = {}) {
     affectedAt = ++clock;
@@ -497,13 +505,14 @@ export function createHeaderNotificationsState(options: {
     }
   }
 
-  function acceptHeader(incoming: PlanningHeaderData | undefined, started: number) {
+  function acceptHeader(incoming: PlanningHeaderData | undefined, started: number, authority?: PlanningReadAuthority) {
     if (!incoming) return;
     const normalized = normalizePlanningHeaderData(incoming);
     for (const key of planningHeaderSlotKeys) {
       if (started < (acceptedHeaderAt.get(key) || 0) || key === "notifications" && started < affectedAt) continue;
       if (normalized[key].state === "idle") continue;
-      headerAuthorities.delete(key);
+      if (authority) headerAuthorities.set(key, authority);
+      else headerAuthorities.delete(key);
       acceptedHeaderAt.set(key, started);
       header = { ...header, [key]: normalized[key] };
       slots[key] = { readStatus: normalized[key].state === "error" ? "unavailable" : "current", error: normalized[key].error || "" };
@@ -543,6 +552,16 @@ export function createHeaderNotificationsState(options: {
     options.changed();
     return promise;
   }
+  function failHeaderSlot(key: PlanningHeaderSlotKey, started: number, error?: unknown) {
+    // A previous page may still deliver this slot after a newer read has been denied.
+    acceptedHeaderAt.set(key, started);
+    const forbidden = denied(error);
+    slots[key] = { readStatus: forbidden ? "forbidden" : "unavailable", error: error instanceof Error ? error.message : "Kalender und Benachrichtigungen konnten nicht geladen werden." };
+    if (forbidden) {
+      headerAuthorities.delete(key);
+      header = { ...header, [key]: emptyPlanningHeaderData[key] };
+    }
+  }
   async function refreshHeader(requested: readonly PlanningHeaderSlotKey[] = planningHeaderSlotKeys): Promise<boolean> {
     if (requested.includes("notifications") && options.adapter.readNotificationPreview) {
       const others = requested.filter(key => key !== "notifications");
@@ -561,20 +580,18 @@ export function createHeaderNotificationsState(options: {
         const incoming = await options.adapter.readHeader!(pending);
         if (!current(generation)) return false;
         if (incoming.readAuthority && !options.acceptsReadAuthority?.(incoming.readAuthority)) throw Object.assign(new Error("Die ursprüngliche Leseberechtigung ist abgelaufen."), { status: 403 });
-        const accepted = pending.filter(key => headerReads.get(key)?.started === started && !(key === "notifications" && started < affectedAt));
+        const accepted = pending.filter(key => headerReads.get(key)?.started === started && started >= (acceptedHeaderAt.get(key) || 0) && !(key === "notifications" && started < affectedAt));
         const selected = { ...emptyPlanningHeaderData };
         accepted.forEach(key => Object.assign(selected, { [key]: incoming[key] }));
-        acceptHeader(selected, started);
-        if (incoming.readAuthority) accepted.forEach(key => headerAuthorities.set(key, { ...incoming.readAuthority! }));
-        accepted.filter(key => incoming[key].state === "idle").forEach(key => { slots[key] = { readStatus: "unavailable", error: "Kalender und Benachrichtigungen konnten nicht geladen werden." }; });
+        acceptHeader(selected, started, incoming.readAuthority);
+        const missing = accepted.filter(key => incoming[key].state === "idle");
+        missing.forEach(key => failHeaderSlot(key, started));
         options.changed();
-        return accepted.length === pending.length;
+        return accepted.length === pending.length && !missing.length;
       } catch (error) {
         if (!current(generation)) return false;
         for (const key of pending) if (headerReads.get(key)?.started === started && started >= (acceptedHeaderAt.get(key) || 0) && !(key === "notifications" && started < affectedAt)) {
-          const forbidden = denied(error);
-          slots[key] = { readStatus: forbidden ? "forbidden" : "unavailable", error: error instanceof Error ? error.message : "Kalender und Benachrichtigungen konnten nicht geladen werden." };
-          if (forbidden) Object.assign(header, { [key]: emptyPlanningHeaderData[key] });
+          failHeaderSlot(key, started, error);
         }
         options.changed(); return false;
       } finally { pending.forEach(key => { if (headerReads.get(key)?.started === started) headerReads.delete(key); }); }
@@ -650,9 +667,12 @@ export function createHeaderNotificationsState(options: {
     });
     const preview = header.notifications;
     header = { ...header, notifications: { ...preview, data: { ...preview.data, items: preview.data.items.filter(event => event.id !== id) } } };
-    if ((!status || status === "pending" && action === "seen" || status === "dismissed") && releases.some(release => release.notificationId === id && !release.seenAt)) {
-      releases = releases.map(release => release.notificationId === id && !release.seenAt ? { ...release, seenAt: now.toISOString() } : release);
-    }
+  }
+  function acknowledgeRelease(id: number) {
+    // The detail acknowledgement can arrive before either sidebar receives its first list.
+    const seenAt = new Date(options.now()).toISOString();
+    acknowledgedReleases.set(id, seenAt);
+    releases = releases.map(release => release.notificationId === id && !release.seenAt ? { ...release, seenAt } : release);
   }
   function action(key: string, operation: NotificationOperationView, execute: () => Promise<{ status?: NotificationEvent["status"]; releaseNotificationId?: number }>): Promise<NotificationActionResult> {
     if (!options.isActive()) return Promise.resolve({ ok: false, phase: "session-ended" });
@@ -682,12 +702,15 @@ export function createHeaderNotificationsState(options: {
           options.changed();
           return { ok: true, phase: "saved", status };
         }
+        const id = operation.eventId ?? saved.releaseNotificationId;
         if (authority === notificationAuthorityGeneration && !notificationsDenied) {
-          const id = operation.eventId ?? saved.releaseNotificationId;
           if (id) acknowledgeEvent(id, operation.action, status);
           invalidateNotifications();
         }
-        if (affectsRelease) invalidateReleases();
+        if (affectsRelease || id && releases.some(release => release.notificationId === id)) {
+          if (id && !releasesDenied && (!status || status === "pending" && operation.action === "seen" || status === "dismissed")) acknowledgeRelease(id);
+          invalidateReleases();
+        }
         scheduleRefresh();
         options.changed();
         return { ok: true, phase: "saved", status: saved.status };
@@ -701,7 +724,7 @@ export function createHeaderNotificationsState(options: {
           if (affectsRelease) invalidateReleases();
         }
         if (denied(error)) {
-          if (operation.releaseVersion) { invalidateReleases(); releases = []; releasesDenied = true; releaseStatus = "forbidden"; }
+          if (operation.releaseVersion) { invalidateReleases(); clearReleases(); releasesDenied = true; releaseStatus = "forbidden"; }
           else revokeNotifications(operation.error);
           operations.delete(key);
         }
@@ -851,8 +874,24 @@ export function createHeaderNotificationsState(options: {
     const generation = options.generation(), started = ++clock;
     releaseStatus = "loading"; options.changed();
     const read = (async () => {
-      try { const next = await options.adapter.readPlatformReleases!(); if (!current(generation) || started < releaseAffectedAt) return false; releases = next; releasesDenied = false; releaseStatus = "current"; options.changed(); return true; }
-      catch (error) { if (!current(generation) || started < releaseAffectedAt) return false; releaseStatus = denied(error) ? "forbidden" : "unavailable"; if (denied(error)) { releases = []; releasesDenied = true; } options.changed(); return false; }
+      try {
+        const next = await options.adapter.readPlatformReleases!();
+        if (!current(generation) || started < releaseAffectedAt) return false;
+        releases = next.map(release => {
+          const seenAt = release.notificationId && acknowledgedReleases.get(release.notificationId);
+          return seenAt && !release.seenAt ? { ...release, seenAt } : release;
+        });
+        releasesDenied = false;
+        releaseStatus = "current";
+        options.changed();
+        return true;
+      } catch (error) {
+        if (!current(generation) || started < releaseAffectedAt) return false;
+        releaseStatus = denied(error) ? "forbidden" : "unavailable";
+        if (denied(error)) { clearReleases(); releasesDenied = true; }
+        options.changed();
+        return false;
+      }
     })();
     releaseRead = read;
     void read.finally(() => { if (releaseRead === read) releaseRead = undefined; });
@@ -898,8 +937,7 @@ export function createHeaderNotificationsState(options: {
       if (headerReads.get(key)?.started === prepared.started) headerReads.delete(key);
       if (accepted) {
         if (incoming[key].state === "idle") Object.assign(selected, { [key]: { ...emptyPlanningHeaderData[key], state: "error", error: "Header-Daten konnten nicht geladen werden." } });
-        acceptHeader(selected, prepared.started);
-        headerAuthorities.set(key, prepared.read);
+        acceptHeader(selected, prepared.started, prepared.read);
       } else if (slots[key].readStatus === "loading" && !headerReads.has(key)) slots[key] = { readStatus: "not-loaded", error: "" };
       prepared.finish(accepted);
       options.changed();
@@ -968,14 +1006,13 @@ export function createHeaderNotificationsState(options: {
     },
     platformReleases: () => { options.isActive(); return { releases, readStatus: releaseStatus }; }, loadPlatformReleases,
     markPlatformReleaseSeen: (version, notificationId) => {
-      const previous = operations.get(`release:${version}`);
-      if (previous?.phase === "saved") return Promise.resolve({ ok: true, phase: "saved" });
       const id = notificationId ?? releases.find(release => release.version === version)?.notificationId;
+      if (id ? acknowledgedReleases.has(id) : operations.get(`release:${version}`)?.phase === "saved") return Promise.resolve({ ok: true, phase: "saved" });
       if (id) {
-        // Opening the release from a notification already verifies this personal event.
+        // Opening or dismissing the same personal notification already marks it seen.
         const key = `notification:${id}`;
         const existing = operations.get(key);
-        if (existing?.action === "seen") {
+        if (existing) {
           const pending = requests.get(key);
           if (pending) return pending;
           if (existing.phase === "saved") return Promise.resolve({ ok: true, phase: "saved" });
@@ -1039,8 +1076,8 @@ export function createHeaderNotificationsState(options: {
       await Promise.all(jobs);
     },
     beginWorkspaceRead(workspace: string) { const started = ++clock; if (workspace === "notifications") notificationStatus = "loading"; return started; },
-    acceptWorkspaceRead(workspace: string, data: PlanningShellState, headerData: PlanningHeaderData | undefined, started: number, coverage?: import("@/features/notifications/model/notifications-read-model").NotificationsWorkspaceModel["coverage"]) {
-      acceptHeader(headerData, started);
+    acceptWorkspaceRead(workspace: string, data: PlanningShellState, headerData: PlanningHeaderData | undefined, started: number, coverage?: import("@/features/notifications/model/notifications-read-model").NotificationsWorkspaceModel["coverage"], authority?: PlanningReadAuthority) {
+      acceptHeader(headerData, started, authority);
       if (workspace === "notifications" && started >= affectedAt) { const merge = <T extends { id: number }>(before: T[], next: T[], complete: boolean) => complete ? next : [...before.filter(item => !next.some(row => row.id === item.id)), ...next];
         events = merge(events, data.notificationEvents, coverage?.events === "complete");
         deliveries = coverage?.deliveries === "forbidden" ? [] : merge(deliveries, data.notificationDeliveries, coverage?.deliveries === "complete");
@@ -1083,7 +1120,13 @@ export function createHeaderNotificationsState(options: {
       if (notificationsAffected && scoped) scheduleRefresh();
       else if (notificationsAffected && inboxLoaded && inboxActive) void options.refreshNotifications();
     },
-    hydrateHeader(incoming: PlanningHeaderData) { if (!options.isActive()) return; const requested = planningHeaderSlotKeys.filter(key => incoming[key].state !== "idle" && (key !== "notifications" || shouldRefreshPreview())); if (requested.length) void refreshHeader(requested); },
-    clear() { cancelRefresh(); cancelNotificationReads(); clearReleasePlanningReferences(); if (serverTimeout) clearTimeout(serverTimeout); serverTimeout = undefined; serverReads.forEach(read => read.finish(false)); serverReads.clear(); headerAuthorities.clear(); header = { ...emptyPlanningHeaderData }; events = []; deliveries = []; releases = []; references = []; referenceCoverage = "unavailable"; inboxContinuation = null; inboxInteraction = false; deferredInbox = undefined; furtherReadStatus = "not-loaded"; operations.clear(); requests.clear(); headerReads.clear(); countRead = undefined; inboxRead = undefined; clearCountReceipt(); clearPreviewReceipt(); clearInboxReceipt(); countView = { readStatus: "not-loaded", value: null }; releaseRead = undefined; notificationsDenied = false; releasesDenied = false; audienceRestricted = false; notificationStatus = "not-loaded"; releaseStatus = "not-loaded"; planningHeaderSlotKeys.forEach(key => { slots[key] = { readStatus: "not-loaded", error: "" }; }); },
+    hydrateHeader(incoming: PlanningHeaderData) {
+      if (!options.isActive()) return;
+      expireHeaderAuthorities();
+      const requested = planningHeaderSlotKeys.filter(key => incoming[key].state !== "idle"
+        && (key === "notifications" ? shouldRefreshPreview() : !headerAuthorities.has(key) || slots[key].readStatus !== "current"));
+      if (requested.length) void refreshHeader(requested);
+    },
+    clear() { cancelRefresh(); cancelNotificationReads(); clearReleasePlanningReferences(); if (serverTimeout) clearTimeout(serverTimeout); serverTimeout = undefined; serverReads.forEach(read => read.finish(false)); serverReads.clear(); headerAuthorities.clear(); header = { ...emptyPlanningHeaderData }; events = []; deliveries = []; clearReleases(); references = []; referenceCoverage = "unavailable"; inboxContinuation = null; inboxInteraction = false; deferredInbox = undefined; furtherReadStatus = "not-loaded"; operations.clear(); requests.clear(); headerReads.clear(); countRead = undefined; inboxRead = undefined; clearCountReceipt(); clearPreviewReceipt(); clearInboxReceipt(); countView = { readStatus: "not-loaded", value: null }; releaseRead = undefined; notificationsDenied = false; releasesDenied = false; audienceRestricted = false; notificationStatus = "not-loaded"; releaseStatus = "not-loaded"; planningHeaderSlotKeys.forEach(key => { slots[key] = { readStatus: "not-loaded", error: "" }; }); },
   };
 }

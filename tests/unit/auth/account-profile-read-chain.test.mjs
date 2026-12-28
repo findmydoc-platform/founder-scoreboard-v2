@@ -71,6 +71,77 @@ it("uses the same profile operation for the actual server cookie transport", asy
   expect((await permission.account.loadProfile()).status).toBe("ready");
 });
 
+it.each(["profile", "tools", "events"])("admits a %s page once on navigation under its original session", async workspace => {
+  const jar = protocol.cookieJar();
+  const { renderWorkspacePage } = await importTestModule("src/app/(workspaces)/workspace-page.tsx", {
+    ...framework(), "next/headers": { cookies: async () => jar, headers: async () => new Headers() },
+    "@/features/planning/PlanningApp": { PlanningApp: () => null },
+    "@/features/planning/templates/workspace-data-unavailable-page": { WorkspaceDataUnavailablePage: () => null },
+  });
+  const page = await renderWorkspacePage(workspace);
+  expect(page.props.initialWorkspace).toBe(workspace);
+  const { initialWorkspaceRead: receipt, initialData, initialCurrentProfile: actor, initialAuthUser } = page.props;
+  expect(receipt).toMatchObject({
+    workspace, session: { userId: initialAuthUser.id }, readAuthority: { userId: initialAuthUser.id },
+    readActor: { profileId: actor.id, platformRole: actor.platformRole },
+  });
+  expect(receipt.readAuthority.deadline).toBeGreaterThan(Date.now());
+  const { createPlanningState } = await import("../../../src/features/planning/model/internal/planning-state-owner");
+  const { emptyPlanningShellState } = await import("../../../src/features/planning/model/planning-shell-state");
+  const readWorkspace = vi.fn(async () => null);
+  let now = Date.now();
+  const state = createPlanningState({ userId: initialAuthUser.id, initialSession: receipt.session, initialCurrentProfile: actor,
+    initialData: { ...emptyPlanningShellState, profiles: [{ ...actor, notificationsEnabled: false }] }, initialWorkspace: "planning",
+    adapter: { readWorkspace, saveTask: async task => ({ task }), now: () => now } });
+  try {
+    state.planning.prepareWorkspaceHydration(workspace);
+    state.internal.acceptHydration(initialData, initialAuthUser.id, workspace, receipt);
+    expect(state.planning.workspace(workspace).readStatus).toBe("current");
+    if (workspace === "events") expect(state.planning.events().readStatus).toBe("current");
+    if (workspace === "tools") expect(state.planning.tools().readStatus).toBe("current");
+    if (workspace === "profile") {
+      expect(state.internal.getSnapshot().profileUiPreferences).toEqual(initialData.profileUiPreferences);
+      expect(state.planning.profileSettings(actor.id).profile).toMatchObject({ id: actor.id, name: actor.name, notificationsEnabled: false });
+    }
+    expect(readWorkspace).not.toHaveBeenCalled();
+    expect(state.planning.header().slots.quickLinks.readStatus).toBe("current");
+    now = receipt.readAuthority.deadline;
+    expect(state.planning.header().slots.quickLinks.readStatus).toBe("not-loaded");
+  } finally { state.internal.dispose(); }
+});
+
+it.each(["actor", "role", "deadline", "session"])("withholds a returned profile with mismatched %s and reads under current credentials", async mismatch => {
+  const jar = protocol.cookieJar();
+  const { renderWorkspacePage } = await importTestModule("src/app/(workspaces)/workspace-page.tsx", {
+    ...framework(), "next/headers": { cookies: async () => jar, headers: async () => new Headers() },
+    "@/features/planning/PlanningApp": { PlanningApp: () => null },
+    "@/features/planning/templates/workspace-data-unavailable-page": { WorkspaceDataUnavailablePage: () => null },
+  });
+  const { props } = await renderWorkspacePage("profile");
+  const { initialWorkspaceRead: receipt, initialData, initialCurrentProfile: actor, initialAuthUser } = props;
+  const invalid = structuredClone(receipt);
+  if (mismatch === "actor") invalid.readActor.profileId = "other-profile";
+  if (mismatch === "role") invalid.readActor.platformRole = "viewer";
+  if (mismatch === "session") invalid.session.revision = "other";
+  if (mismatch === "deadline") invalid.readAuthority.deadline = Date.now();
+  const { createPlanningState } = await import("../../../src/features/planning/model/internal/planning-state-owner");
+  const { emptyPlanningShellState } = await import("../../../src/features/planning/model/planning-shell-state");
+  const readWorkspace = vi.fn(async () => null);
+  const options = { userId: initialAuthUser.id, initialSession: receipt.session, initialCurrentProfile: actor,
+    adapter: { readWorkspace, saveTask: async task => ({ task }) } };
+  const cold = createPlanningState({ ...options, initialWorkspace: "profile", initialWorkspaceRead: invalid, initialData, initialHeaderData: props.initialHeaderData });
+  const open = createPlanningState({ ...options, initialData: emptyPlanningShellState });
+  try {
+    open.planning.prepareWorkspaceHydration("profile");
+    open.internal.acceptHydration(initialData, initialAuthUser.id, "profile", invalid);
+    expect(readWorkspace).toHaveBeenCalledOnce();
+    for (const owner of [cold, open]) {
+      expect(owner.internal.getSnapshot().profiles).toEqual([]);
+      expect(owner.planning.header().slots.quickLinks.readStatus).not.toBe("current");
+    }
+  } finally { cold.internal.dispose(); open.internal.dispose(); }
+});
+
 it("does not combine an earlier SSR shell actor with a newly rebound profile model", async () => {
   protocol.state.rebindAfterShell = true;
   const jar = protocol.cookieJar();

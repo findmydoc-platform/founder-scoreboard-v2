@@ -8,6 +8,34 @@ const now = Date.parse("2026-01-01T12:00:00Z");
 const authority = sessionAuthority({ platformRole: "ceo", credentialKind: "session", administratorAccess: { eligible: true, active: true, expiresAt: new Date(now + 60000).toISOString() } });
 const model = { ...administrationStoryModel, coverage: { people: "complete" as const, technical: true, notificationEvents: "partial" as const, notificationDeliveries: "partial" as const } };
 afterEach(() => vi.useRealTimers());
+test.each(["response", "error"])("a delivery denial (%s) from an expired administrator session cannot end the replacement", async mode => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const release = deferred<void>();
+    const owner = createPlanningState({
+        userId: "user", initialData: emptyPlanningShellState, initialAdministrationAuthority: authority,
+        adapter: {
+            saveTask: async () => ({ task: {} }), readWorkspace: async () => null, readAdministration: async () => model,
+            executeAdministrationDelivery: async () => {
+                await release.promise;
+                const denial = { ok: false, status: 403, code: "administrator_access_expired" };
+                if (mode === "error") throw Object.assign(new Error("Access expired"), denial);
+                return denial;
+            },
+        },
+    });
+    await owner.planning.loadAdministration();
+    const sending = owner.planning.runAdministrationDelivery({ kind: "events", eventIds: [7] });
+    await vi.advanceTimersByTimeAsync(60_001);
+    owner.internal.bindAdministrationAuthority(sessionAuthority({
+        platformRole: "ceo", credentialKind: "session",
+        administratorAccess: { eligible: true, active: true, expiresAt: new Date(now + 120_000).toISOString() },
+    }));
+    await owner.planning.loadAdministration();
+    release.resolve();
+    await expect(sending).resolves.toMatchObject({ phase: "ended" });
+    expect(owner.planning.administration()).toMatchObject({ readStatus: "current", coverage: { technical: true } });
+});
 test("a mixed delivery receipt retains each actual result when later Administration reads fail", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);

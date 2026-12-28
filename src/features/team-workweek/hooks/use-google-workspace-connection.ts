@@ -28,21 +28,26 @@ export function useGoogleWorkspaceConnection(planningState: PlanningState) {
   const load = useCallback(() => planningState.loadGoogleWorkspace(), [planningState]);
   const disconnecting = view.operation.phase === "disconnecting";
   const awaitingOperation = useRef(false);
+  const activeOwner = useRef<PlanningState | null>(null);
   useEffect(() => {
-    if (planningState.googleWorkspace().operation.phase === "disconnecting") { awaitingOperation.current = true; return; }
-    const timeout = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timeout);
+    activeOwner.current = planningState;
+    awaitingOperation.current = planningState.googleWorkspace().operation.phase === "disconnecting";
+    const timeout = awaitingOperation.current ? undefined : window.setTimeout(() => void load(), 0);
+    return () => {
+      activeOwner.current = null;
+      window.clearTimeout(timeout);
+    };
   }, [load, planningState]);
   useEffect(() => {
     if (!disconnecting && awaitingOperation.current) {
       awaitingOperation.current = false;
-      if (view.readStatus !== "current") void load();
+      if (view.operation.result || view.readStatus !== "current") void load();
     }
-  }, [disconnecting, view.readStatus, load]);
+  }, [disconnecting, view.operation.result, view.readStatus, load]);
   const startConnect = useCallback(() => { window.location.assign(googleWorkspaceConnectPath(window.location)); }, []);
   const disconnectConnection = async (basis?: GoogleDisconnectBasis) => {
     const result = basis ? await planningState.disconnectGoogleWorkspace(basis) : await planningState.continueGoogleDisconnect();
-    if (result.value?.result) await load();
+    if (result.value?.result && activeOwner.current === planningState) void load();
     return result.value?.result?.state === "completed";
   };
   const operation = view.operation;
@@ -54,6 +59,8 @@ export function useGoogleWorkspaceConnection(planningState: PlanningState) {
   return { callbackError, connection: view.connection || EMPTY_CONNECTION, disconnectView: view.preview || { ...EMPTY_DISCONNECT, ...(view.disconnectPending ? { state: "cleanup_pending" as const } : {}) },
     disconnectConnection, load, loadDisconnectPreview: planningState.loadGoogleDisconnectPreview, startConnect,
     pending: ["not-loaded", "loading"].includes(view.readStatus) || operation.phase === "disconnecting",
+    checking: !view.connection && ["not-loaded", "loading"].includes(view.readStatus),
+    disconnectConfirmed: operation.phase === "completed" && !view.error,
     unavailable: !view.connection && ["unavailable", "forbidden"].includes(view.readStatus),
     canContinue: view.canContinue, canDisconnect: operation.phase !== "partial" && (operation.phase !== "unconfirmed" || operation.checked && !view.disconnectPending),
     previewWithheld: ["not-loaded", "forbidden"].includes(view.readStatus) || ["not-loaded", "forbidden"].includes(view.previewStatus),

@@ -15,9 +15,29 @@ type Props = {
 
 export function PlatformReleaseSidebarCard({ compact = false, mobile = false, onNavigate, onRequestNavigation }: Props) {
   const planning = usePlanningBusinessState();
-  useSyncExternalStore(planning?.subscribe || (() => () => {}), () => planning?.platformReleases().releases || null, () => null);
-  const release = planning?.platformReleases().releases[0];
-  useEffect(() => { if (planning && !["current", "loading"].includes(planning.platformReleases().readStatus)) void planning.loadPlatformReleases(); }, [planning]);
+  const releases = useSyncExternalStore(planning?.subscribe || (() => () => {}), () => planning?.platformReleases().releases || null, () => null);
+  const release = releases?.[0];
+  useEffect(() => {
+    // A session revision clears the list without replacing its owner.
+    if (!releases?.length && document.visibilityState === "visible" && planning?.platformReleases().readStatus === "not-loaded") {
+      void planning.loadPlatformReleases();
+    }
+  }, [planning, releases]);
+  useEffect(() => {
+    if (!planning) return;
+    const load = () => {
+      if (document.visibilityState === "visible" && ["not-loaded", "stale", "unavailable"].includes(planning.platformReleases().readStatus)) {
+        void planning.loadPlatformReleases();
+      }
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("online", load);
+    return () => {
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener("online", load);
+    };
+  }, [planning]);
 
   if (!release) return null;
   return <PlatformReleaseSidebarCardView release={release} compact={compact} mobile={mobile} onNavigate={onNavigate} onRequestNavigation={onRequestNavigation} />;

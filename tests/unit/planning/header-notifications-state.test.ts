@@ -4,6 +4,30 @@ import { emptyPlanningShellState } from "@/features/planning/model/planning-shel
 import { emptyPlanningHeaderData, readyHeaderSlot } from "@/lib/planning-header-data";
 
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
+test("a superseded Header response cannot shorten a newer slot's authority or retry a current slot on return", async () => {
+  let now = Date.now();
+  const userId = "header-user";
+  const headerData = { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([]) };
+  const earlier = deferred<typeof headerData & { readAuthority: { userId: string; deadline: number } }>();
+  const readHeader = vi.fn(() => earlier.promise);
+  const { planning, internal } = createPlanningState({ userId, initialData: emptyPlanningShellState, adapter: {
+    now: () => now, saveTask: async () => ({ task: {} }), readHeader,
+    readWorkspace: async () => ({ data: emptyPlanningShellState, headerData, readAuthority: { userId, deadline: now + 5000 } }),
+  } });
+  try {
+    const pending = planning.refreshHeader(["quickLinks"]);
+    await planning.refreshWorkspace("tools");
+    earlier.resolve({ ...headerData, readAuthority: { userId, deadline: now + 2000 } });
+    await pending;
+    now += 2000;
+    expect(planning.header().slots.quickLinks.readStatus).toBe("current");
+    internal.acceptHeaderHydration(headerData);
+    expect(readHeader).toHaveBeenCalledTimes(1);
+    now += 3000;
+    expect(planning.header().slots.quickLinks.readStatus).toBe("not-loaded");
+  } finally { internal.dispose(); }
+});
+
 test("Header slots retain independent authoritative data and read failures", async () => {
   const { planning } = createPlanningState({ userId: "header-user", initialData: emptyPlanningShellState, initialHeaderData: { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([]) }, adapter: {
     saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
@@ -13,6 +37,40 @@ test("Header slots retain independent authoritative data and read failures", asy
   await planning.refreshHeader(["calendarEvents"]);
   expect(planning.header().slots).toMatchObject({ quickLinks: { readStatus: "current" }, calendarEvents: { readStatus: "unavailable" }, notifications: { readStatus: "current" } });
   expect(planning.header().data.notifications.data.unreadCount).toBe(27);
+});
+
+test.each([
+  [401, "forbidden"],
+  [403, "forbidden"],
+  [503, "unavailable"],
+  [200, "unavailable"],
+] as const)("a late workspace cannot undo a more recent Header failure (%s) or block a new retry", async (status, expected) => {
+  const old = deferred<{ data: typeof emptyPlanningShellState; headerData: typeof emptyPlanningHeaderData }>();
+  const link = { id: "handbook", name: "Team handbook", category: "tool" as const, url: "https://example.test/handbook", previewImageUrl: "" };
+  const headerData = { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([link]), calendarEvents: readyHeaderSlot([]) };
+  let retry = false;
+  const { planning, internal } = createPlanningState({ userId: "header-user", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: () => old.promise,
+    readHeader: async () => {
+      if (retry) return headerData;
+      if (status === 200) return emptyPlanningHeaderData;
+      throw Object.assign(new Error("Cannot load links"), { status });
+    },
+  } });
+  try {
+    const reading = planning.refreshWorkspace("tools");
+    expect(await planning.refreshHeader(["quickLinks"])).toBe(false);
+    expect(planning.header().slots.quickLinks.readStatus).toBe(expected);
+    old.resolve({ data: emptyPlanningShellState, headerData });
+    await reading;
+    expect(planning.header().slots.quickLinks.readStatus).toBe(expected);
+    expect(planning.header().data.quickLinks).toMatchObject({ state: "error", data: [] });
+    expect(planning.header().slots.calendarEvents.readStatus).toBe("current");
+    retry = true;
+    await planning.refreshHeader(["quickLinks"]);
+    expect(planning.header().slots.quickLinks.readStatus).toBe("current");
+    expect(planning.header().data.quickLinks.data).toEqual([link]);
+  } finally { internal.dispose(); }
 });
 
 test("an older workspace Header cannot replace a newer accepted slot", async () => {
@@ -320,6 +378,56 @@ test("a late release list cannot restore content after a denied acknowledgement"
   } finally { internal.dispose(); }
 });
 
+test("a late acknowledgement of an earlier release cannot reopen the sidebar after access was denied", async () => {
+  const { platformReleaseSeed } = await import("@/features/platform-releases/model/platform-release-seed");
+  const first = deferred<void>();
+  const read = vi.fn(async () => platformReleaseSeed);
+  const { planning, internal } = createPlanningState({ userId: "header-user", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null, readPlatformReleases: read,
+    markPlatformReleaseSeen: async version => {
+      if (version === "v1.0.0") return first.promise;
+      throw Object.assign(new Error("Forbidden"), { status: 403 });
+    },
+  } });
+  vi.useFakeTimers();
+  try {
+    await planning.loadPlatformReleases();
+    const pending = planning.markPlatformReleaseSeen("v1.0.0");
+    await planning.markPlatformReleaseSeen("v1.0.1");
+    first.resolve();
+    await pending;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(planning.platformReleases()).toEqual({ releases: [], readStatus: "forbidden" });
+    expect(read).toHaveBeenCalledOnce();
+    await expect(planning.loadPlatformReleases()).resolves.toBe(true);
+    expect(planning.platformReleases().readStatus).toBe("current");
+  } finally { internal.dispose(); vi.useRealTimers(); }
+});
+
+test.each([true, false])("a confirmed detail stays seen when the sidebar first loads (notification access %s)", async notificationAccess => {
+  const { platformReleaseSeed } = await import("@/features/platform-releases/model/platform-release-seed");
+  const release = { ...platformReleaseSeed[0], notificationId: 7, seenAt: null };
+  const first = deferred<typeof release[]>();
+  const read = vi.fn(async () => [release]).mockImplementationOnce(() => first.promise);
+  const mark = vi.fn(async () => undefined);
+  const { planning, internal } = createPlanningState({ userId: "header-user", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null, readPlatformReleases: read,
+    markPlatformReleaseSeen: mark,
+    readNotificationCount: async () => { throw Object.assign(new Error("Forbidden"), { status: 403 }); },
+  } });
+  try {
+    if (!notificationAccess) await planning.refreshNotificationCount();
+    const pending = planning.loadPlatformReleases();
+    await planning.markPlatformReleaseSeen(release.version, release.notificationId);
+    await planning.loadPlatformReleases();
+    first.resolve([release]);
+    await expect(pending).resolves.toBe(false);
+    expect(planning.platformReleases().releases[0].seenAt).toBeTruthy();
+    await planning.markPlatformReleaseSeen(release.version, release.notificationId);
+    expect(mark).toHaveBeenCalledOnce();
+  } finally { internal.dispose(); }
+});
+
 test("dismissing a regular notification keeps the current release list", async () => {
   const { platformReleaseSeed } = await import("@/features/platform-releases/model/platform-release-seed");
   let reads = 0;
@@ -376,11 +484,12 @@ test("a stale release acknowledgement refreshes once on visibility restoration",
   } finally { internal.dispose(); }
 });
 
-test.each(["detail", "notification"] as const)("a %s first view keeps the linked release, preview and inbox consistent", async origin => {
+test.each(["detail", "notification", "dismissal"] as const)("a %s first view keeps the linked release, preview and inbox consistent", async origin => {
   const { platformReleaseSeed } = await import("@/features/platform-releases/model/platform-release-seed");
   const release = { ...platformReleaseSeed[0], notificationId: 5, seenAt: null };
   const entry = { ...notification, id: release.notificationId, entityType: "platform_release", entityId: release.version };
-  const reply = deferred<{ action: "seen"; status: "pending" }>();
+  const response = origin === "dismissal" ? { action: "dismiss", status: "dismissed" } as const : { action: "seen", status: "pending" } as const;
+  const reply = deferred<typeof response>();
   const seen = vi.fn(async () => undefined);
   const patch = vi.fn(() => reply.promise);
   const read = vi.fn(async () => [release]);
@@ -398,9 +507,9 @@ test.each(["detail", "notification"] as const)("a %s first view keeps the linked
       expect(seen).toHaveBeenCalledTimes(1);
       expect(patch).not.toHaveBeenCalled();
     } else {
-      const open = planning.updateNotificationStatus(entry.id, "seen");
+      const open = planning.updateNotificationStatus(entry.id, response.action);
       const automatic = planning.markPlatformReleaseSeen(release.version);
-      reply.resolve({ action: "seen", status: "pending" });
+      reply.resolve(response);
       await Promise.all([open, automatic]);
       await planning.markPlatformReleaseSeen(release.version);
       expect(patch).toHaveBeenCalledTimes(1);
@@ -411,5 +520,12 @@ test.each(["detail", "notification"] as const)("a %s first view keeps the linked
     expect(planning.platformReleases().releases[0].seenAt).toBeTruthy();
     await vi.advanceTimersByTimeAsync(500);
     expect(read).toHaveBeenCalledTimes(2);
+    expect(planning.platformReleases().releases[0].seenAt).toBeTruthy();
+    const replacement = { ...release, notificationId: entry.id + 1 };
+    read.mockResolvedValue([replacement]);
+    await planning.loadPlatformReleases();
+    expect(planning.platformReleases().releases[0].seenAt).toBeNull();
+    await planning.markPlatformReleaseSeen(replacement.version, replacement.notificationId);
+    expect(seen).toHaveBeenCalledTimes(origin === "detail" ? 2 : 1);
   } finally { internal.dispose(); vi.useRealTimers(); }
 });

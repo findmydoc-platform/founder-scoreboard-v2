@@ -13,7 +13,7 @@ export function createGoogleWorkspaceState({ adapter, active, generation, change
   function update(patch: Partial<GoogleWorkspaceView>) { state = freeze({ ...state, ...structuredClone(patch) }); publicView = freeze({ ...state, canContinue: canContinue(), ...(state.previewStatus === "forbidden" ? { preview: null, previewBasis: null, operation: emptyOperation(), history: [] } : {}) }); changed(); }
   function deny() { epoch++; authority++; denied = true; privateChanged(); update({ connection: null, readStatus: "forbidden", preview: null, previewBasis: null, previewStatus: "forbidden", ...(state.operation.phase === "disconnecting" ? { operation: { ...state.operation, phase: "unconfirmed", checked: false, error: "Die Berechtigung wurde während der Trennung geändert. Die Bestätigung bleibt ausstehend." } } : {}) }); }
   function denyPreview() {
-    epoch++; authority++; privateChanged();
+    authority++; previewRequest = null; privateChanged();
     update({ preview: null, previewBasis: null, previewStatus: "forbidden", previewError: "Trennungsvorschau ist nicht mehr verfügbar.", ...(state.operation.phase === "disconnecting" ? { operation: { ...state.operation, phase: "unconfirmed", checked: false, error: "Die Vorschau-Berechtigung wurde während der Trennung geändert. Die Bestätigung bleibt ausstehend." } } : {}) });
   }
   function load(): Promise<GoogleWorkspaceReply<GoogleWorkspaceRead>> {
@@ -64,11 +64,15 @@ export function createGoogleWorkspaceState({ adapter, active, generation, change
     try { result = await adapter.disconnectGoogleWorkspace!(); } catch (error) { result = { status: errorStatus(error), value: { error: message(error) } }; }
     if (!active() || token !== generation() || denied || access !== authority) return ended(); ++epoch;
     if ([401, 403].includes(result.status)) { deny(); return result; }
+    const settled = {
+      readStatus: state.readStatus === "loading" ? "stale" as const : state.readStatus,
+      previewStatus: "stale" as const, previewBasis: null, preview: null, previewError: "",
+    };
     if ([200, 202].includes(result.status) && result.value?.result) {
       const outcome = result.value.result;
-      update({ operation: { ...state.operation, phase: outcome.state === "completed" ? "completed" : "partial", result: outcome }, disconnectPending: outcome.state !== "completed", ...(outcome.state === "completed" ? { connection: disconnected } : {}) });
+      update({ ...settled, operation: { ...state.operation, phase: outcome.state === "completed" ? "completed" : "partial", result: outcome }, disconnectPending: outcome.state !== "completed", ...(outcome.state === "completed" ? { connection: disconnected, readStatus: "current" } : {}) });
       invalidate();
-    } else { update({ operation: { ...state.operation, phase: result.status === 0 || result.status >= 500 || result.status >= 200 && result.status < 300 || result.value?.code === "session_superseded" ? "unconfirmed" : "rejected", error: result.value?.error || "Trennung konnte nicht bestätigt werden." } });
+    } else { update({ ...settled, operation: { ...state.operation, phase: result.status === 0 || result.status >= 500 || result.status >= 200 && result.status < 300 || result.value?.code === "session_superseded" ? "unconfirmed" : "rejected", error: result.value?.error || "Trennung konnte nicht bestätigt werden." } });
       if (state.operation.phase === "unconfirmed") invalidate();
     }
     return result;

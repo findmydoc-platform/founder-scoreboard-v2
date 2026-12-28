@@ -116,27 +116,40 @@ export function createAdministrationPersonState(options: {
             model = null;
             readStatus = "forbidden";
         }
-        else if (!technical() && model) {
+        else if (!model)
+            readStatus = "not-loaded";
+        else if (!technical()) {
             model = reduced(model);
             readStatus = "stale";
         }
         schedule();
         options.changed();
     }
-    async function load() {
+    let loading: { sequence: number; result: Promise<boolean> } | undefined;
+    function load() {
         enforceExpiry();
         if (!mayRead() || !options.read) {
             readStatus = mayRead() ? "unavailable" : "forbidden";
             options.changed();
-            return false;
+            return Promise.resolve(false);
         }
-        const generation = options.generation(), startedEpoch = epoch, token = ++sequence, full = technical(), started = options.nextSequence();
+        if (loading?.sequence === sequence) return loading.result;
+        const request = Promise.withResolvers<boolean>();
+        const token = ++sequence;
+        loading = { sequence: token, result: request.promise };
+        void readDirectory(token, options.read).finally(() => {
+            if (loading?.sequence === token) loading = undefined;
+        }).then(request.resolve, request.reject);
+        return request.promise;
+    }
+    async function readDirectory(token: number, read: () => Promise<AdministrationWorkspaceModel>) {
+        const generation = options.generation(), startedEpoch = epoch, full = technical(), started = options.nextSequence();
         readStatus = "loading";
         options.changed();
         try {
-            const incoming = await options.read();
+            const incoming = await read();
             enforceExpiry();
-            if (!options.active() || generation !== options.generation() || startedEpoch !== epoch || token !== sequence)
+            if (!options.active() || generation !== options.generation() || startedEpoch !== epoch)
                 return false;
             if (!incoming.capabilities.manageAdministratorEligibility) {
                 eligibilityDenied = true;
@@ -151,7 +164,13 @@ export function createAdministrationPersonState(options: {
                 authority = { ...authority, capabilities: { ...authority.capabilities, technicalAdministration: false, operationalCorrection: false, manageAdministratorEligibility: authority.capabilities.ceoGovernance } };
                 epoch++;
                 revokeTechnical();
+                if (token !== sequence) {
+                    model = mayRead() && model ? reduced(model) : null;
+                    readStatus = model ? "stale" : "forbidden";
+                    options.changed();
+                }
             }
+            if (token !== sequence) return false;
             const previous = model;
             const people = incoming.people.map(person => {
                 const before = previous?.people.find(row => row.id === person.id);
@@ -187,7 +206,7 @@ export function createAdministrationPersonState(options: {
         }
         catch (error) {
             enforceExpiry();
-            if (!options.active() || generation !== options.generation() || startedEpoch !== epoch || token !== sequence)
+            if (!options.active() || generation !== options.generation() || startedEpoch !== epoch)
                 return false;
             const failure = error as {
                 status?: number;
@@ -202,6 +221,8 @@ export function createAdministrationPersonState(options: {
                 model = null;
                 readStatus = "forbidden";
             }
+            else if (token !== sequence)
+                return false;
             else
                 readStatus = "unavailable";
             options.changed();
@@ -320,6 +341,7 @@ export function createAdministrationPersonState(options: {
                     changed();
                 }
                 view = { ...view, phase: "saved" };
+                sequence++;
                 await load();
                 if (active()) {
                     view = { ...view, readStatus };
@@ -328,7 +350,7 @@ export function createAdministrationPersonState(options: {
                 return { ok: true };
             }
             catch (error) {
-                if (!active())
+                if (!active() || step === "technical" && (technicalEnded || technicalEpoch !== epoch))
                     return { ok: false, kind: "sessionSuperseded", error: "Der Administrationszugang wurde beendet." };
                 const failure = error as {
                     status?: number;
@@ -460,6 +482,7 @@ export function createAdministrationPersonState(options: {
                 }
                 basis = structuredClone(result.project);
                 state = { ...state, phase: "saved" };
+                sequence++;
                 readStatus = "stale";
                 options.changed();
                 await load();
@@ -550,7 +573,18 @@ export function createAdministrationPersonState(options: {
         }
         return data;
     }
-    return { captureDispatchGuard() { enforceExpiry(); const audience = epoch; return () => { enforceExpiry(); return options.active() && epoch === audience; }; }, delivery, acceptProjectRead, projectVisible, beginProject, projectViews: () => [...projectEditors.values()].map(editor => editor.view()), resumeProject: () => [...projectEditors.values()].findLast(editor => editor.view().submitted) || null, bindAuthority, load, begin, views: (id: string) => options.active() ? [...editors.values()].filter(entry => entry.id === id).map(entry => entry.editor.view()) : [], resume: (id: string) => [...editors.values()].findLast(entry => entry.id === id && entry.editor.view().submitted)?.editor || null,
+    function hasDraft(editor: AdministrationPersonEditor | AdministrationProjectEditor) {
+        const { submitted, phase } = editor.view();
+        return submitted && phase !== "saved";
+    }
+    return {
+        captureDispatchGuard() { enforceExpiry(); const audience = epoch; return () => { enforceExpiry(); return options.active() && epoch === audience; }; },
+        delivery, acceptProjectRead, projectVisible, beginProject,
+        projectViews: () => [...projectEditors.values()].map(editor => editor.view()),
+        resumeProject: () => [...projectEditors.values()].findLast(hasDraft) || null,
+        bindAuthority, load, begin,
+        views: (id: string) => options.active() ? [...editors.values()].filter(entry => entry.id === id).map(entry => entry.editor.view()) : [],
+        resume: (id: string) => [...editors.values()].findLast(entry => entry.id === id && hasDraft(entry.editor))?.editor || null,
         view(): AdministrationStateView {
             enforceExpiry();
             let shown = mayRead() && model ? technical() ? model : reduced(model) : null;
@@ -579,6 +613,7 @@ export function createAdministrationPersonState(options: {
             eligibilityDenied = false;
             model = null;
             editors.clear();
+            loading = undefined;
             projectEditors.clear();
             delivery.clear();
             projectConfirmedAt = 0;

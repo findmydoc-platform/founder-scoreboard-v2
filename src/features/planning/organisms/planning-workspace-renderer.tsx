@@ -8,33 +8,27 @@ import { TaskGitHubSyncQueue } from "@/features/tasks/organisms/task-github-sync
 import { isLocalLoginSimulationEnabled } from "@/lib/local-development-auth";
 import type { BacklogModel } from "@/features/backlog/model/backlog-read-model";
 import type { AuthorityCapabilities } from "@/features/administrator-access/model/administrator-access";
-import type { AdministrationWorkspaceModel } from "@/features/administration/model/administration-read-model";
 import { NotificationCenterSkeleton } from "@/features/notifications/molecules/notification-list-skeleton";
 import { notificationCountSlot } from "@/features/notifications/model/notification-count-slot";
 
-const GenericWorkspacePanelLoading = () => <WorkspaceContentSkeleton variant="generic" />;
-const BacklogWorkspacePanelLoading = () => <WorkspaceContentSkeleton variant="backlog" />;
-const EventsWorkspacePanelLoading = () => <WorkspaceContentSkeleton variant="events" />;
-
-const BacklogOverview = dynamic(() => import("@/features/backlog/organisms/backlog-overview").then((mod) => mod.BacklogOverview), { loading: BacklogWorkspacePanelLoading });
-const EventsOverview = dynamic(() => import("@/features/events/organisms/events-overview").then((mod) => mod.EventsOverview), { loading: EventsWorkspacePanelLoading });
-const ProfileSettingsOverview = dynamic(() => import("@/features/profile/organisms/profile-settings-overview").then((mod) => mod.ProfileSettingsOverview), { loading: GenericWorkspacePanelLoading });
+const BacklogOverview = dynamic(() => import("@/features/backlog/organisms/backlog-overview").then((mod) => mod.BacklogOverview), { loading: () => <WorkspaceContentSkeleton variant="backlog" /> });
+const EventsOverview = dynamic(() => import("@/features/events/organisms/events-overview").then((mod) => mod.EventsOverview), { loading: () => <WorkspaceContentSkeleton variant="events" /> });
+const ProfileSettingsOverview = dynamic(() => import("@/features/profile/organisms/profile-settings-overview").then((mod) => mod.ProfileSettingsOverview), { loading: () => <WorkspaceContentSkeleton variant="profile" /> });
 const NotificationsOverview = dynamic(() => import("@/features/notifications/organisms/notifications-overview").then((mod) => mod.NotificationsOverview), { loading: () => <NotificationCenterSkeleton /> });
-const PlanningDecisionLog = dynamic(() => import("@/features/decision-log/organisms/planning-decision-log").then(mod => mod.PlanningDecisionLog), { loading: GenericWorkspacePanelLoading });
-const FmdQuickLinksOverview = dynamic(() => import("@/features/tools/organisms/fmd-quick-links-overview").then((mod) => mod.FmdQuickLinksOverview), { loading: GenericWorkspacePanelLoading });
-const TeamOverview = dynamic(() => import("@/features/team/organisms/team-overview").then((mod) => mod.TeamOverview), { loading: GenericWorkspacePanelLoading });
-const AdministrationWorkspaceHost = dynamic(() => import("@/features/administration/organisms/administration-workspace-host").then((mod) => mod.AdministrationWorkspaceHost), { loading: GenericWorkspacePanelLoading });
+const PlanningDecisionLog = dynamic(() => import("@/features/decision-log/organisms/planning-decision-log").then(mod => mod.PlanningDecisionLog), { loading: () => <WorkspaceContentSkeleton variant="decision-log" /> });
+const FmdQuickLinksOverview = dynamic(() => import("@/features/tools/organisms/fmd-quick-links-overview").then((mod) => mod.FmdQuickLinksOverview), { loading: () => <WorkspaceContentSkeleton variant="tools" /> });
+const TeamOverview = dynamic(() => import("@/features/team/organisms/team-overview").then((mod) => mod.TeamOverview), { loading: () => <WorkspaceContentSkeleton variant="team" /> });
+const AdministrationWorkspaceHost = dynamic(() => import("@/features/administration/organisms/administration-workspace-host").then((mod) => mod.AdministrationWorkspaceHost), { loading: () => <WorkspaceContentSkeleton variant="administration" /> });
 
 type PlanningWorkspaceRendererProps = {
   controller: PlanningAppController;
   administrationCapabilities: AuthorityCapabilities;
-  initialAdministrationModel?: AdministrationWorkspaceModel | null;
   onAdministratorAccessInvalid: () => void;
   source: "supabase";
   initialBacklogModel?: BacklogModel;
 };
 
-export function PlanningWorkspaceRenderer({ controller, administrationCapabilities, initialAdministrationModel = null, onAdministratorAccessInvalid, source, initialBacklogModel }: PlanningWorkspaceRendererProps) {
+export function PlanningWorkspaceRenderer({ controller, administrationCapabilities, onAdministratorAccessInvalid, source, initialBacklogModel }: PlanningWorkspaceRendererProps) {
   const {
     actualProfile,
     authBusy,
@@ -161,7 +155,6 @@ export function PlanningWorkspaceRenderer({ controller, administrationCapabiliti
           apiClient={apiClient}
           planningState={controller.planningState}
           capabilities={administrationCapabilities}
-          initialModel={initialAdministrationModel}
           onAdministratorAccessInvalid={onAdministratorAccessInvalid}
         />
       )}

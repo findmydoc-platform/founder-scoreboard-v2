@@ -12,7 +12,7 @@ function normalizedProfileValue(profile: Profile, field: keyof typeof profileCol
   if (field === "color") return profile[field] || "#64748b";
   return profile[field] ?? "";
 }
-export function profileBasis(profile: Profile, fields: readonly (keyof typeof profileColumns)[]): Record<string, unknown> {
+export function profileBasis(profile: Partial<Profile>, fields: readonly (keyof typeof profileColumns)[]): Record<string, unknown> {
   return Object.fromEntries(fields.map(field => {
     const column = profileColumns[field];
     return [column, profile.persistenceBasis && column in profile.persistenceBasis ? profile.persistenceBasis[column] : (profile[field] === "" || profile[field] === undefined) && !["platformRole", "orgRole"].includes(field) ? null : profile[field]];
@@ -130,7 +130,9 @@ export function createOwnProfileEditor(options: { shown: OwnProfileEditingSnapsh
     const ui = uiValues(current.uiPreference);
     let hasUi = false;
     for (const [key, value] of intent) {
-      const [group, field] = key.split(".");
+      const separator = key.indexOf(".");
+      const group = key.slice(0, separator);
+      const field = key.slice(separator + 1);
       if (group === "profile") { Object.assign(patch.profilePatch!, { [field]: value }); Object.assign(patch.expected!.profile, profileBasis(basis.profile, [field as keyof typeof profileColumns])); }
       if (group === "event") { patch.notificationEvents![field] = value as boolean; patch.expected!.events[field] = basis.notificationPreferences.find(item => item.channel === "google_chat" && item.eventType === field)?.enabled ?? null; }
       if (group === "ui") { Object.assign(ui, { [field]: value }); hasUi = true; }

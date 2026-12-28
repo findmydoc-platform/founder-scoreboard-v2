@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { createPlanningState } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
@@ -23,6 +23,17 @@ function SaveStory() {
 const meta = { title: "Administration/People/CoordinatedSave", component: SaveStory, parameters: { layout: "fullscreen" } } satisfies Meta<typeof SaveStory>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+export const EditsAfterRepeatedMountEffects: Story = {
+    play: async ({ mount, userEvent }) => {
+        const canvas = await mount(<StrictMode><SaveStory /></StrictMode>);
+        await userEvent.click(await canvas.findByRole("tab", { name: "Personen & Zugänge" }));
+        const login = await canvas.findByLabelText("GitHub-Login");
+        await userEvent.clear(login);
+        await userEvent.type(login, "changed");
+        await userEvent.click(canvas.getByRole("button", { name: "Speichern" }));
+        await expect(await canvas.findByText("Kontozuordnungen gespeichert")).toBeVisible();
+    },
+};
 export const TechnicalConfirmationSurvivesEligibilityAndReloadFailure: Story = { play: async ({ canvasElement }) => { const canvas = within(canvasElement); await userEvent.click(await canvas.findByRole("tab", { name: "Personen & Zugänge" })); const login = await canvas.findByLabelText("GitHub-Login"); await userEvent.clear(login); await userEvent.type(login, "new-confirmed-login"); await userEvent.click(canvas.getByRole("switch", { name: "Admin-Zugang berechtigt" })); await userEvent.click(canvas.getByRole("button", { name: "Speichern" })); await expect(await canvas.findByText("Kontozuordnungen gespeichert")).toBeVisible(); await expect(canvas.getByText("Adminberechtigung nicht gespeichert")).toBeVisible(); await expect(login).toHaveValue("new-confirmed-login"); await expect(canvas.getByText("Die Ergebnisdaten konnten nicht nachgeladen werden.")).toBeVisible(); } };
 function authorityNetwork() {
     const initial = { eligible: true, active: true, expiresAt: new Date(Date.now() + 3600000).toISOString() };
@@ -75,7 +86,13 @@ function AuthorityPage({ page, network }: {
 function AuthorityNavigationStory() {
     const [network] = useState(authorityNetwork);
     const [page, setPage] = useState<"administration" | "planning">("administration");
-    const [lifetime] = useState(() => createBrowserPlanningLifetime({ current: async () => ({ userId: "authority-user", user: { id: "authority-user" }, revision: "session", expiresAt: Math.floor(Date.now() / 1000) + 3600 }), subscribe: () => () => { } }));
+    const [lifetime] = useState(() => {
+        const session = { userId: "authority-user", user: { id: "authority-user" }, revision: "session", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
+        return createBrowserPlanningLifetime({
+            current: async () => session,
+            subscribe(listener) { queueMicrotask(() => listener(session)); return () => {}; },
+        });
+    });
     const [ready,setReady]=useState(false);
     useEffect(() => {const disconnect=lifetime.connect();queueMicrotask(()=>setReady(true));return disconnect;}, [lifetime]);
     if(!ready)return <p>Sitzung wird geprüft.</p>;

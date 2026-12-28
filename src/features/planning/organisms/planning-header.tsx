@@ -2,8 +2,7 @@
 
 import { useCallback } from "react";
 import { RefreshCw } from "lucide-react";
-import { UiSkeletonPulse } from "@/shared/atoms/skeleton-primitives";
-import { useRouter } from "next/navigation";
+import { WorkspaceControlSkeleton } from "../molecules/workspace-control-skeleton";
 import type { PlanningAppController } from "@/features/planning/hooks/use-planning-app-controller";
 import { ApplicationHeader } from "@/features/application-shell/organisms/application-header";
 import { ApplicationWorkspaceContextOutlet, useApplicationWorkspaceContextAvailable } from "@/features/application-shell/molecules/application-workspace-context";
@@ -16,8 +15,20 @@ import { isLocalLoginSimulationEnabled } from "@/lib/local-development-auth";
 import type { AdministratorAccessController } from "@/features/administrator-access/hooks/use-administrator-access-controller";
 import { AdministratorModeIndicator } from "@/features/administrator-access/molecules/administrator-mode-indicator";
 
+function expectsWorkspaceControls(controller: PlanningAppController, canOpenAdministration: boolean) {
+  const { workspace, planningState, currentProfile } = controller;
+  switch (workspace) {
+    case "notifications": return ["not-loaded", "loading", "current"].includes(planningState.notifications().readStatus);
+    case "administration": return canOpenAdministration && !["forbidden", "unavailable"].includes(planningState.administration().readStatus);
+    case "profile": return Boolean(currentProfile && planningState.profileSettings(currentProfile.id).readStatus !== "forbidden");
+    case "events": return (controller.canManageTaskMeta || controller.canCorrectOperationally) && !["forbidden", "unavailable"].includes(planningState.events().readStatus);
+    case "tools": return !["forbidden", "unavailable"].includes(planningState.tools().readStatus);
+    case "decision-log": return true;
+    default: return false;
+  }
+}
+
 export function PlanningHeader({ controller, administratorAccessController }: { controller: PlanningAppController; administratorAccessController: AdministratorAccessController }) {
-  const router = useRouter();
   const workspaceContextAvailable = useApplicationWorkspaceContextAvailable();
   const retainSourceRetryFocus = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
@@ -48,8 +59,8 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
   const administratorModeIndicator = administratorModeActive ? <AdministratorModeIndicator busy={administratorAccessController.busy} remainingSeconds={administratorAccessController.remainingSeconds} onEnd={() => void administratorAccessController.end()} /> : null;
   const focusModeAvailable = workspace === "planning" || workspace === "backlog";
 
-  const waitingForNotificationFilters = workspace === "notifications" && !workspaceContextAvailable
-    && ["not-loaded", "loading", "current"].includes(controller.planningState.notifications().readStatus);
+  const waitingForControls = !workspaceContextAvailable
+    && expectsWorkspaceControls(controller, administratorAccessController.authority.capabilities.manageAdministratorEligibility);
   const sourceStatus = planningRemoteChangesAvailable ? (
     <div role="status" className="flex shrink-0 items-center gap-1 text-xs text-blue-800">
       <span className="sr-only">Neue Änderungen an Planungselementen sind verfügbar.</span>
@@ -83,7 +94,7 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
         supportingContext: workspace === "planning" ? `${data.project.name} · ${data.project.range}` : undefined,
         status: sourceStatus,
       }}
-      navigation={{ mobileNavOpen, openMobileNav: () => setMobileNavOpen(true), navigate: href => router.push(href) }}
+      navigation={{ mobileNavOpen, openMobileNav: () => setMobileNavOpen(true), navigate: controller.navigateWorkspaceHref }}
       lifecycle={{
         planningState: controller.planningState,
         enabled: Boolean(authUser) && controller.protectedDataLoaded,
@@ -103,9 +114,9 @@ export function PlanningHeader({ controller, administratorAccessController }: { 
         github: { count: githubSyncQueue.count, failedCount: githubSyncQueue.failedCount, installationAvailable: githubInstallationAvailable, localMode: isLocalLoginSimulationEnabled(), connectionState: githubConnectionState, open: githubSyncQueueOpen, onOpen: () => setGithubSyncQueueOpen(true) },
       }}
       focus={focusModeAvailable ? { active: focusModeActive, toggle: toggleFocusMode } : undefined}
-      context={controller.filtersAvailable || controller.headerActions.length > 0 || workspaceContextAvailable || waitingForNotificationFilters ? (
+      context={controller.filtersAvailable || controller.headerActions.length > 0 || workspaceContextAvailable || waitingForControls ? (
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
-          {waitingForNotificationFilters ? <UiSkeletonPulse aria-hidden="true" className="h-11 w-64 max-w-full" /> : <ApplicationWorkspaceContextOutlet />}
+          {waitingForControls ? <WorkspaceControlSkeleton workspace={workspace} /> : <ApplicationWorkspaceContextOutlet />}
           {controller.filtersAvailable || controller.headerActions.length > 0 ? <div className={controller.filtersAvailable ? "min-w-0 w-full" : "ml-auto min-w-0 max-w-full"}><PlanningContextControls {...controller} /></div> : null}
         </div>
       ) : undefined}

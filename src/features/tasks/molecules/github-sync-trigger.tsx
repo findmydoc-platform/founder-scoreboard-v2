@@ -38,6 +38,8 @@ export function GitHubSyncTrigger({
     : "border-amber-200 bg-amber-50 text-amber-700";
   const statusText = localMode && !installationAvailable
     ? "GitHub App lokal nicht verfügbar"
+    : connectionState === "unknown"
+    ? "Verbindungsstatus nicht verfügbar"
     : isNeutral
     ? "Verbindung wird geprüft"
     : !installationAvailable

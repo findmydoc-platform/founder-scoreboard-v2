@@ -32,6 +32,16 @@ export function PrivateTeamWorkweekCard({ planningState, profile, editorRequeste
   const state = usePrivateTeamWorkweekState(planningState, requestedWeek);
   const { card } = state;
 
+  if (state.readStatus === "not-loaded" && !state.pending) return null;
+  if (state.readStatus === "forbidden") {
+    return (
+      <UiNotice tone="warning">
+        <p>Deine private Arbeitswoche ist nicht verfügbar.</p>
+        <UiButton className="mt-2" onClick={() => void state.reload()} disabled={state.pending}>Erneut laden</UiButton>
+      </UiNotice>
+    );
+  }
+
   return (
     <>
       <UiPanel aria-labelledby="private-team-workweek-title">

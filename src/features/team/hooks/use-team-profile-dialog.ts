@@ -4,13 +4,12 @@ import { useState } from "react";
 import type { Profile } from "@/lib/types";
 
 export function useTeamProfileDialog(profiles: Profile[]) {
-  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
-  const editingProfile = editingProfileId ? profiles.find((profile) => profile.id === editingProfileId) || null : null;
+  const [opening, setOpening] = useState<{ id: string } | null>(null);
+  const editingProfile = profiles.find(profile => profile.id === opening?.id) || null;
 
   return {
-    closeProfileDialog: () => setEditingProfileId(null),
+    closeProfileDialog: () => setOpening(current => current === opening ? null : current),
     editingProfile,
-    editingProfileId,
-    openProfileDialog: setEditingProfileId,
+    openProfileDialog: (id: string) => setOpening({ id }),
   };
 }

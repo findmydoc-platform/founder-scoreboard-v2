@@ -1,10 +1,14 @@
 import { expect, test } from "vitest";
+import { createBrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
 import { createPlanningState, type PlanningWorkspaceRead } from "@/features/planning/model/internal/planning-state-owner";
 import { emptyPlanningShellState } from "@/features/planning/model/planning-shell-state";
 import { normalizeBacklogSelection, type BacklogSelection, type BacklogParentProgress, type BacklogSelectionQuery } from "@/features/backlog/model/backlog-selection";
 import { DEFAULT_BACKLOG_FILTERS } from "@/features/backlog/model/backlog-view-model";
 import { taskDetailStoryTask } from "@/features/tasks/molecules/task-detail-story-fixtures";
+import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
+import { emptyPlanningHeaderData } from "@/lib/planning-header-data";
 import type { Task } from "@/lib/types";
+import { backlogStoryReads } from "../../helpers/backlog-story-reads";
 
 const actor = { id: "selected-backlog-reader", name: "Synthetic reader", platformRole: "founder" as const, orgRole: "Founder", githubLogin: "" };
 const selectedVersion = "2026-11-01T12:00:00Z";
@@ -24,6 +28,30 @@ function response():SelectedRead {
     backlogSelection:{parentProgressById:{[parent.id]:{total:1009,completed:1,unfinished:1008,percentage:0}},query,itemIds:[selected.id],contextIds:[parent.id],rankById:{[selected.id]:1008},total:1,coverage:"complete",continuation:null,
       sourceRevision:"selected-backlog-source",scopeRevision:"selected-backlog-scope",observedAt:new Date().toISOString(),validUntil:new Date(deadline).toISOString()}};
 }
+
+test("entering Backlog from Profile only requests the visible selection and its controls", async () => {
+  const page = backlogStoryReads("selected-backlog-user", actor, { revision: "source", items: [selected, parent], people: [actor] });
+  const browser = createBrowserPlanningState({ initialWorkspace: "profile", initialUserId: page.session.userId, initialCurrentProfile: actor,
+    initialData: { ...emptyPlanningShellState, profiles: [actor] }, initialHeaderData: emptyPlanningHeaderData });
+  browser.runtime.session = page.session;
+  browser.owner.internal.bindSession(page.session);
+  const scopes: unknown[] = [];
+  browser.runtime.apiClient.requestJson = async <T>(input: Parameters<BrowserApiClient["requestJson"]>[0]) => {
+    const raw = new URL(String(input), "http://localhost:3000").searchParams.get("scope");
+    scopes.push(raw && JSON.parse(raw));
+    return page.response(String(input)) as BrowserApiJsonResult<T>;
+  };
+  const controls = { view: "backlog-support", area: "controls", day: "2026-11-01" } as const;
+  const { planning } = browser.owner;
+  try {
+    browser.acceptProtectedData(emptyPlanningShellState, page.session.userId, "backlog");
+    await Promise.all([planning.loadBacklogSelection(query), planning.loadBacklogSupport(controls)]);
+    expect(scopes).toHaveLength(2);
+    expect(scopes).toEqual(expect.arrayContaining([query, controls]));
+    expect(planning.backlog()).toMatchObject({ readStatus: "current", supportReadStatus: { controls: "current" },
+      model: { selection: { itemIds: [selected.id] } } });
+  } finally { browser.owner.internal.dispose(); }
+});
 
 test("selected Backlog coalesces compatible reads and keeps scoped membership, context, rank and partial field evidence distinct",async()=>{
   const held=deferred<SelectedRead>(),reads:BacklogSelectionQuery[]=[];
@@ -51,6 +79,72 @@ function selectedOwner(read: (query: BacklogSelectionQuery, options?: { signal?:
       readWorkspace: async () => { throw new Error("No workspace fallback"); }, readBacklogSelection: read } });
   return { ...owner, session };
 }
+
+test("returning to Backlog waits for the visible filters before refreshing a previous selection", async () => {
+  const reads: BacklogSelectionQuery[] = [];
+  const owner = selectedOwner(async scope => {
+    reads.push(scope);
+    const read = response();
+    return { ...read, backlogSelection: { ...read.backlogSelection, query: scope } };
+  });
+  try {
+    await owner.planning.loadBacklogSelection(query);
+    owner.internal.acceptHydration(emptyPlanningShellState, owner.session.userId, "backlog");
+    const replacement = { ...query, filters: { ...query.filters, query: "child" } };
+    expect(await owner.planning.loadBacklogSelection(replacement)).toBe(true);
+    expect(reads).toEqual([query, replacement]);
+    expect(owner.planning.backlog().model.selection?.query).toEqual(replacement);
+  } finally { owner.internal.dispose(); }
+});
+
+test("each current Backlog snapshot pairs the selected query with its own rows", async () => {
+  const replacement = { ...query, filters: { ...query.filters, query: "replacement" } };
+  const owner = selectedOwner(async scope => {
+    const read = response();
+    read.data = { ...read.data, tasks: [{ ...selected, title: scope.filters.query }, parent] };
+    read.backlogSelection = { ...read.backlogSelection, query: scope };
+    return read;
+  });
+  const snapshots: string[][] = [];
+  const unsubscribe = owner.planning.subscribe(() => {
+    const view = owner.planning.backlog();
+    if (view.readStatus !== "current") return;
+    snapshots.push([
+      view.model.selection?.query.filters.query || "missing selection",
+      view.model.items.find(item => item.id === selected.id)?.title || "missing row",
+    ]);
+  });
+  try {
+    await owner.planning.loadBacklogSelection(query);
+    await owner.planning.loadBacklogSelection(replacement);
+    expect(snapshots).toContainEqual(["selected", "selected"]);
+    expect(snapshots).toContainEqual(["replacement", "replacement"]);
+    expect(snapshots.every(([filter, title]) => filter === title)).toBe(true);
+  } finally { unsubscribe(); owner.internal.dispose(); }
+});
+
+test.each(["deadline", "session", "actor"] as const)("a retained Backlog display drops its previous rows on a changed %s", async boundary => {
+  let now = Date.now();
+  const first = response();
+  first.backlogSelection = { ...first.backlogSelection, coverage: "partial", total: 2, continuation: "old-page" };
+  const replacement = deferred<SelectedRead>();
+  const owner = selectedOwner(async scope => scope.filters.query === "selected" ? first : replacement.promise, () => now);
+  try {
+    await owner.planning.loadBacklogSelection(query);
+    const pending = owner.planning.loadBacklogSelection({ ...query, filters: { ...query.filters, query: "new" } });
+    expect(owner.planning.backlog().model.selection).toBeUndefined();
+    expect(owner.planning.backlog().retainedSelection).toMatchObject({ itemIds: [selected.id], continuation: null });
+    if (boundary === "deadline") now = first.readAuthority.deadline + 1;
+    if (boundary === "session") owner.internal.bindSession({ ...owner.session, revision: "replaced" });
+    const next = { ...first, readActor: { ...first.readActor } };
+    next.backlogSelection = { ...next.backlogSelection, query: { ...query, filters: { ...query.filters, query: "new" } } };
+    if (boundary === "actor") next.readActor = { ...next.readActor, profileId: "other-profile" };
+    else expect(owner.planning.backlog().retainedSelection).toBeUndefined();
+    replacement.resolve(next);
+    expect(await pending).toBe(false);
+    expect(owner.planning.backlog().retainedSelection).toBeUndefined();
+  } finally { owner.internal.dispose(); }
+});
 
 test("selected Backlog expires its original receipt without certifying retained membership as current", async () => {
   let now = Date.now();

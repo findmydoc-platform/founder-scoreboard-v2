@@ -11,6 +11,80 @@ const model: AdministrationWorkspaceModel = { revision: "not-a-record-version", 
 const profile = { id: person.id, name: person.name, platformRole: person.platformRole, orgRole: person.orgRole, githubLogin: "independently-authorized" } satisfies Profile;
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 afterEach(() => vi.useRealTimers());
+test("a same-session access denial remains binding when a save supersedes a directory refresh", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const pending = deferred<AdministrationWorkspaceModel>();
+    let reads = 0;
+    const owner = createPlanningState({
+        userId: "user", initialData: emptyPlanningShellState, initialAdministrationAuthority: authority,
+        adapter: {
+            saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+            readAdministration: async () => ++reads === 2 ? pending.promise : model,
+            saveAdministrationEligibility: async () => ({ profileId: person.id, ...person.administratorAccess, eligible: true }),
+        },
+    });
+    await owner.planning.loadAdministration();
+    const earlier = owner.planning.loadAdministration();
+    const editor = owner.planning.beginAdministrationPersonEdit(person);
+    await editor.save({ eligible: true, technicalIdentity: person.technicalBasis });
+    pending.reject(Object.assign(new Error("Denied"), { status: 403 }));
+    await earlier;
+    expect(owner.planning.administration()).toMatchObject({ readStatus: "forbidden", model: null });
+});
+test("a late technical rejection cannot revoke a replacement administrator session for the same CEO", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const pending = deferred<never>();
+    const owner = createPlanningState({
+        userId: "user", initialData: emptyPlanningShellState, initialAdministrationAuthority: authority,
+        adapter: {
+            saveTask: async () => ({ task: {} }), readWorkspace: async () => null, readAdministration: async () => model,
+            saveAdministrationTechnical: () => pending.promise,
+        },
+    });
+    await owner.planning.loadAdministration();
+    const editor = owner.planning.beginAdministrationPersonEdit(person);
+    const saving = editor.save({ eligible: false, technicalIdentity: { ...person.technicalBasis, githubLogin: "pending" } });
+    await vi.advanceTimersByTimeAsync(60_001);
+    owner.internal.bindAdministrationAuthority(sessionAuthority({
+        platformRole: "ceo", credentialKind: "session",
+        administratorAccess: { eligible: true, active: true, expiresAt: new Date(now + 120_000).toISOString() },
+    }));
+    await owner.planning.loadAdministration();
+    pending.reject(Object.assign(new Error("Expired"), { status: 403, code: "administrator_access_expired" }));
+    await expect(saving).resolves.toMatchObject({ kind: "sessionSuperseded" });
+    expect(owner.planning.administration()).toMatchObject({ readStatus: "current", coverage: { technical: true } });
+});
+test("overlapping refreshes share a directory read while an eligibility change needs a fresh result", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const waiting = deferred<AdministrationWorkspaceModel>();
+    let reads = 0;
+    const updated = { ...person.administratorAccess, eligible: true };
+    const owner = createPlanningState({
+        userId: "user", initialData: emptyPlanningShellState, initialAdministrationAuthority: authority,
+        adapter: {
+            saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+            readAdministration: async () => {
+                reads++;
+                if (reads === 1) return model;
+                return reads === 2 ? waiting.promise : { ...model, people: [{ ...person, administratorAccess: updated }] };
+            },
+            saveAdministrationEligibility: async () => ({ profileId: person.id, ...updated }),
+        },
+    });
+    await owner.planning.loadAdministration();
+    const first = owner.planning.loadAdministration();
+    const second = owner.planning.loadAdministration();
+    expect(reads).toBe(2);
+    const editor = owner.planning.beginAdministrationPersonEdit(person);
+    await editor.save({ eligible: true, technicalIdentity: person.technicalBasis });
+    expect(reads).toBe(3);
+    waiting.resolve(model);
+    await expect(Promise.all([first, second])).resolves.toEqual([false, false]);
+    expect(owner.planning.administration()).toMatchObject({ readStatus: "current", model: { people: [{ administratorAccess: updated }] } });
+});
 test("the shared Admin projection expires its restricted audience after navigation and rejects a late full read while independent Profile data survives", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
@@ -224,6 +298,7 @@ test("an older own technical receipt confirms its step without replacing a later
     expect(owner.planning.administration().model?.people[0].githubLogin).toBe("foreign-after-own");
     expect(owner.planning.profileSettings(person.id).profile?.githubLogin).toBe("foreign-after-own");
     expect(owner.planning.protectedCache()?.profiles[0].githubLogin).toBe("foreign-after-own");
+    expect(owner.planning.resumeAdministrationPersonEdit(person.id)).toBeNull();
     await expect(editor.save({ ...input, technicalIdentity: { ...input.technicalIdentity, githubLogin: "next-draft" } })).resolves.toMatchObject({ kind: "versionConflict" });
 });
 test.each([null, "another-account"])("session replacement %s clears restricted submitted input and rejects late reads and confirmations", async (replacement) => {
@@ -280,6 +355,14 @@ test("a known authorization rejection cannot be regranted by the same cached aut
     expect(owner.planning.administration()).toMatchObject({ model: null, readStatus: "forbidden" });
     expect(editor.view()).toMatchObject({ phase: "ended", submitted: null });
     expect(reads).toBe(1);
+    owner.internal.bindAdministrationAuthority(sessionAuthority({
+        platformRole: "ceo", credentialKind: "session",
+        administratorAccess: { eligible: true, active: true, expiresAt: new Date(now + 120_000).toISOString() },
+    }));
+    expect(owner.planning.administration()).toMatchObject({ model: null, readStatus: "not-loaded" });
+    await expect(owner.planning.loadAdministration()).resolves.toBe(true);
+    expect(owner.planning.administration()).toMatchObject({ readStatus: "current", coverage: { technical: true } });
+    expect(editor.view()).toMatchObject({ phase: "ended", submitted: null });
 });
 
 

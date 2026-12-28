@@ -78,6 +78,30 @@ test("an explicit relative rank action resolves its off-page target once without
   } finally { owner.internal.dispose(); }
 });
 
+test("leaving the Backlog after dispatch keeps the saved rank without loading a hidden selection", async () => {
+  const write = deferred<{ updates: BacklogOrderPatch[]; completeness: "complete" }>(), sent = deferred<void>();
+  const view = new AbortController();
+  let reads = 0;
+  const owner = createPlanningState({ userId, initialData: { ...emptyPlanningShellState, tasks: [source] }, initialCurrentProfile: actor, initialSession: session(), adapter: {
+    saveTask: async () => ({ task: source }), readWorkspace: async () => null,
+    readBacklogSelection: async () => selectedRead(++reads > 1),
+    readBacklogRankTarget: async query => rankRead(query),
+    moveBacklog: async () => { sent.resolve(); return write.promise; },
+  } });
+  try {
+    await owner.planning.loadBacklogSelection(pageQuery);
+    const moving = owner.planning.moveBacklogRelative(source, "top", { signal: view.signal });
+    await sent.promise;
+    view.abort();
+    write.resolve({ updates: canonicalUpdates(), completeness: "complete" });
+    expect(await moving).toMatchObject({ phase: "ended" });
+    expect(owner.planning.taskDetail(source.id).task?.order).toBe(10);
+    expect(reads).toBe(1);
+    expect(await owner.planning.loadBacklogSelection(restartedQuery)).toBe(true);
+    expect(reads).toBe(2);
+  } finally { owner.internal.dispose(); }
+});
+
 test("a rejected relative rank mutation preserves the displayed source and newer foreign data without replay", async () => {
   const write = deferred<{ updates: BacklogOrderPatch[]; completeness: "complete" }>(), dispatched = deferred<void>(); let reads = 0, moves = 0;
   const owner = createPlanningState({ userId, initialData: { ...emptyPlanningShellState, tasks: [source, unrelated] }, initialCurrentProfile: actor, initialSession: session(), adapter: {

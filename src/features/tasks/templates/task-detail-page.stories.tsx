@@ -20,6 +20,33 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+let pendingTask: PromiseWithResolvers<void>;
+export const PendingTaskKeepsTheWorkspaceFrame: Story = {
+  args: { taskId: "next-task" },
+  beforeEach: ({ args }) => {
+    pendingTask = Promise.withResolvers<void>();
+    return mockItemPageBrowser({ respond: input => {
+      if (new URL(String(input), window.location.origin).pathname !== "/api/tasks/next-task/detail-data") return;
+      const taskDetail = { ...args.initialModel, item: { ...args.initialModel.item, id: args.taskId, title: "Next task" } };
+      return pendingTask.promise.then(() => Response.json({ taskDetail, unavailable: [] }));
+    } });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const loading = { name: "Aufgabendetails werden geladen" };
+    try {
+      await expect(canvas.getByRole("status", loading)).toBeVisible();
+      await expect(canvas.getByRole("main", { busy: true })).toBeVisible();
+      await expect(canvas.getByLabelText("Hauptnavigation")).toBeInTheDocument();
+      await expect(canvas.queryByRole("heading", { name: "Reliable planning" })).not.toBeInTheDocument();
+    } finally {
+      pendingTask.resolve();
+    }
+    await expect(await canvas.findByRole("heading", { name: "Next task", level: 1 })).toBeVisible();
+    await expect(canvas.queryByRole("status", loading)).not.toBeInTheDocument();
+  },
+};
+
 export const StoredUpdateTimestamp: Story = {
   args: {
     initialModel: { ...itemPageModel(), item: { ...itemPageModel().item, updatedAt: "2026-11-05T14:51:00" } },
@@ -104,6 +131,112 @@ export const EpicKeepsStrategicContent: Story = {
 export const InitiativeKeepsStrategicContent: Story = {
   args: { initialModel: itemPageModel("initiative") },
   play: EpicKeepsStrategicContent.play,
+};
+
+const proposed = itemPageModel("initiative");
+const proposedInitiative = { ...proposed, item: { ...proposed.item, approvalStatus: "proposed" as const } };
+let decision: PromiseWithResolvers<Response>;
+let decisions = 0;
+function holdDecision() {
+  decision = Promise.withResolvers<Response>();
+  decisions = 0;
+  return mockItemPageBrowser({ detailModel: proposedInitiative, respond: input => {
+    if (!String(input).endsWith("/approval")) return;
+    decisions++;
+    return decision.promise;
+  } });
+}
+async function submitRejection(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await userEvent.click(await canvas.findByRole("button", { name: "Ablehnen" }));
+  const dialog = within(await canvas.findByRole("dialog"));
+  await userEvent.type(dialog.getByRole("textbox"), "Bitte erneut abstimmen");
+  await userEvent.click(dialog.getByRole("button", { name: "Ablehnen" }));
+  await waitFor(() => expect(decisions).toBe(1));
+  return canvas;
+}
+
+export const ConfirmedRejectionKeepsTheReturnPath: Story = {
+  args: { initialModel: proposedInitiative },
+  beforeEach: holdDecision,
+  play: async ({ canvasElement }) => {
+    const canvas = await submitRejection(canvasElement);
+    try {
+      await expect(canvas.getByText("Die Ablehnung wird gespeichert.")).toBeVisible();
+    } finally {
+      decision.resolve(Response.json({ task: { ...proposedInitiative.item, approvalStatus: "rejected" } }));
+    }
+    await expect(await canvas.findByText("Die Initiative wurde abgelehnt.")).toBeVisible();
+    await expect(canvas.getByRole("link", { name: "Zur Planung" })).toBeVisible();
+    await expect(canvas.queryByText(/Aufgabendetails werden geladen/)).not.toBeInTheDocument();
+  },
+};
+
+export const UnconfirmedRejectionCanBeCheckedWithoutAnotherDecision: Story = {
+  args: { initialModel: proposedInitiative },
+  beforeEach: holdDecision,
+  play: async ({ canvasElement }) => {
+    const canvas = await submitRejection(canvasElement);
+    decision.resolve(Response.json({ error: "Offline" }, { status: 503 }));
+    await expect(await canvas.findByText("Ablehnung unklar")).toBeVisible();
+    await userEvent.click(canvas.getByText("Eingaben anzeigen"));
+    await expect(canvas.getByText("Bitte erneut abstimmen")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Ergebnis prüfen" }));
+    await expect(await canvas.findByText(/Ob die Änderung vollständig ausgeführt wurde, bleibt unklar/)).toBeVisible();
+    await expect(decisions).toBe(1);
+  },
+};
+
+export const UnconfirmedApprovalOffersAStatusCheck: Story = {
+  args: { initialModel: proposedInitiative },
+  beforeEach: holdDecision,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Freigeben" }));
+    decision.resolve(Response.json({ error: "Offline" }, { status: 503 }));
+    await expect(await canvas.findByText("Freigabe der Initiative Ergebnis unklar")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Aktuellen Stand prüfen" }));
+    await expect(await canvas.findByText(/Ob die Änderung vollständig gespeichert wurde, bleibt unklar/)).toBeVisible();
+    await expect(decisions).toBe(1);
+  },
+};
+
+export const AccessLostWhileCheckingADecisionDoesNotShowAnEndlessLoader: Story = {
+  args: { initialModel: proposedInitiative },
+  beforeEach: () => {
+    let checking = false;
+    return mockItemPageBrowser({ detailModel: proposedInitiative, respond: input => {
+      const { pathname } = new URL(String(input), window.location.origin);
+      if (pathname.endsWith("/approval")) {
+        checking = true;
+        return Response.json({ error: "Offline" }, { status: 503 });
+      }
+      if (checking && pathname.endsWith("/detail-data")) {
+        checking = false;
+        return Response.json({ error: "Kein Zugriff" }, { status: 403 });
+      }
+    } });
+  },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Freigeben" }));
+    await userEvent.click(await canvas.findByRole("button", { name: "Aktuellen Stand prüfen" }));
+    await expect(await canvas.findByText("Die Aufgabe ist nicht mehr verfügbar.")).toBeVisible();
+    await expect(canvas.queryByText("Reliable planning")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Erneut laden" }));
+    await expect(await canvas.findByRole("heading", { name: "Reliable planning", level: 1 })).toBeVisible();
+  },
+};
+
+export const OpeningATaskDismissesTheGitHubQueue: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /GitHub öffnen/ }));
+    const queue = await canvas.findByRole("dialog", { name: "GitHub-Sync" }, { timeout: 5_000 });
+    await userEvent.click(within(queue).getByRole("link", { name: "Reliable planning" }));
+    await expect(queue).not.toBeInTheDocument();
+    await expect(await canvas.findByRole("dialog", { name: "Reliable planning" }, { timeout: 5_000 })).toBeVisible();
+  },
 };
 
 export const SubIssueKeepsItemProjection: Story = {

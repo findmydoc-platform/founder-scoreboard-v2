@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { useState, useSyncExternalStore } from "react";
+import { StrictMode, useState, useSyncExternalStore } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import type { BrowserApiClient, BrowserApiJsonResult } from "@/lib/browser-api-client";
 import { createBrowserPlanningState } from "@/features/planning/model/internal/browser-planning-state";
@@ -57,7 +57,7 @@ export const ConfirmedSettingsSurviveProviderRefreshFailure: Story = { play: asy
         await expect(canvas.getByText("Die Statusdaten konnten nicht nachgeladen werden.")).toBeVisible();
         await expect(number).toHaveValue(8);
         await expect(canvas.getByLabelText("Project writes")).toHaveTextContent("1");
-    } };
+    }, render: () => <StrictMode><ProjectStory /></StrictMode> };
 export const OriginalTupleRequiresConsciousConflictResave: Story = { args: { mode: "conflict" }, play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);
         await userEvent.click(await canvas.findByRole("tab", { name: "Integrationen & Zustellung" }));
@@ -75,6 +75,11 @@ export const OriginalTupleRequiresConsciousConflictResave: Story = { args: { mod
         await userEvent.click(canvas.getByRole("button", { name: "Erneut speichern" }));
         await expect(await canvas.findByText("GitHub-Projekteinstellungen gespeichert")).toBeVisible();
         await expect(canvas.getByLabelText("Expected Project tuple")).toHaveTextContent('["foreign-org",9,"foreign-team"]');
+        await userEvent.click(canvas.getByRole("tab", { name: "Übersicht" }));
+        await userEvent.click(canvas.getByRole("button", { name: "Background Project change" }));
+        await userEvent.click(canvas.getByRole("tab", { name: "Integrationen & Zustellung" }));
+        await expect(canvas.getByLabelText("Project-Nummer")).toHaveValue(9);
+        await expect(canvas.queryByText("GitHub-Projekteinstellungen gespeichert")).not.toBeInTheDocument();
     } };
 export const UnknownSettingsRemainPendingAfterNavigationAndReadonlyCheck: Story = { args: { mode: "unknown" }, play: async ({ canvasElement }) => {
         const canvas = within(canvasElement);

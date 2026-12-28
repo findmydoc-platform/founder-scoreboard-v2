@@ -11,15 +11,18 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
-function fixture(now: number, metrics: () => Promise<{ model: TeamMetricsModel; readAuthority: { userId: string; deadline: number }; currentProfile: typeof actor }>, options?: { deadline?: number; saveTeamProfile?: () => Promise<Partial<Profile> & { id: string }>; source?: () => string }) {
+function fixture(now: number, metrics: () => Promise<{ model: TeamMetricsModel; readAuthority: { userId: string; deadline: number }; currentProfile: typeof actor }>, options?: { deadline?: number; saveTeamProfile?: () => Promise<Partial<Profile> & { id: string }>; source?: (signal?: AbortSignal) => string | Promise<string>; beforePeople?: () => void }) {
   const deadline = options?.deadline ?? now + 120_000;
   const session = { userId: "user", user: { id: "user" }, revision: "revision", expiresAt: (now + 3_600_000) / 1000 };
   let people: Profile[] = [actor, member];
   const state = createPlanningState({ userId: session.userId, initialSession: session, initialCurrentProfile: actor, initialWorkspace: "team", initialData: { ...emptyPlanningShellState, profiles: people }, adapter: {
     now: () => Date.now(), saveTask: async task => ({ task }),
-    readWorkspace: async () => ({ data: { ...emptyPlanningShellState, profiles: people }, coverage: { profiles: "complete", tasks: "partial" }, scopeRevision: "source-1", currentProfile: actor, readAuthority: { userId: session.userId, deadline } }),
+    readWorkspace: async () => {
+      options?.beforePeople?.();
+      return { data: { ...emptyPlanningShellState, profiles: people }, coverage: { profiles: "complete", tasks: "partial" }, scopeRevision: "source-1", currentProfile: actor, readAuthority: { userId: session.userId, deadline } };
+    },
     readTeamMetrics: metrics,
-    readPlanningSourceVersion: async () => options?.source?.() || "source-1",
+    readPlanningSourceVersion: async request => options?.source?.(request?.signal) || "source-1",
     saveTeamProfile: options?.saveTeamProfile ? async () => {
       const saved = await options.saveTeamProfile!();
       people = people.map(profile => profile.id === saved.id ? { ...profile, ...saved } : profile);
@@ -31,6 +34,84 @@ function fixture(now: number, metrics: () => Promise<{ model: TeamMetricsModel; 
 function validMetrics(now: number, deadline: number) {
   return { model: { revision: "source-1", scopeRevision: "source-1", observedAt: new Date(now).toISOString(), validUntil: null, coverage: "complete" as const, metricsByProfileId: { ceo: { openTasks: 0, highPriorityTasks: 0 }, founder: { openTasks: 3, highPriorityTasks: 1 } } }, readAuthority: { userId: "user", deadline }, currentProfile: actor };
 }
+
+test("reusing current Team counts needs no request and an earlier count expiry leaves people current", async () => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  const metrics = vi.fn(async () => validMetrics(now, now + 1000));
+  const state = fixture(now, metrics);
+  try {
+    await state.planning.refreshWorkspace("team");
+    await state.planning.loadTeamMetrics();
+    expect(await state.planning.loadTeamMetrics()).toBe(true);
+    expect(metrics).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state.planning.teamMetrics().metricsByProfileId).toEqual({});
+    expect(state.planning.team()).toMatchObject({ readStatus: "current", completeness: "complete" });
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(state.planning.team().profiles).toEqual([]);
+  } finally { state.internal.dispose(); vi.useRealTimers(); }
+});
+
+test.each([403, 503])("an expired Team receipt cannot hide the result of a failed %i retry", async status => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  let fail = false;
+  const state = fixture(now, async () => validMetrics(now, now + 1000), {
+    deadline: now + 1000, beforePeople: () => { if (fail) throw Object.assign(new Error("failure"), { status }); },
+  });
+  try {
+    await state.planning.refreshWorkspace("team");
+    await vi.advanceTimersByTimeAsync(1000);
+    fail = true;
+    expect(await state.planning.refreshWorkspace("team")).toBe(false);
+    expect(state.planning.team()).toMatchObject({ readStatus: status === 403 ? "forbidden" : "unavailable", profiles: [] });
+  } finally { state.internal.dispose(); vi.useRealTimers(); }
+});
+
+test("losing access to Team people retires late counts and source checks", async () => {
+  const now = Date.now(), delayed = deferred<ReturnType<typeof validMetrics>>(), source = deferred<string>();
+  let revoked = false;
+  const state = fixture(now, () => delayed.promise, {
+    source: () => source.promise,
+    beforePeople: () => { if (revoked) throw Object.assign(new Error("forbidden"), { status: 403 }); },
+  });
+  const leave = state.planning.activateTeamMetrics();
+  try {
+    await state.planning.refreshWorkspace("team");
+    const pending = state.planning.loadTeamMetrics();
+    const check = state.planning.checkTeamMetricsSource();
+    revoked = true;
+    await state.planning.refreshWorkspace("team");
+    delayed.resolve(validMetrics(now, now + 120_000));
+    source.resolve("source-2");
+    await check;
+    expect(await pending).toBe(false);
+    expect(state.planning.team().readStatus).toBe("forbidden");
+    expect(state.planning.teamMetrics()).toMatchObject({ metricsByProfileId: {}, readStatus: "forbidden" });
+  } finally { leave(); state.internal.dispose(); }
+});
+
+test("a pending Team observation cannot block a new view or change it after returning", async () => {
+  const now = Date.now(), held = deferred<string>();
+  const source = vi.fn<(signal?: AbortSignal) => Promise<string>>().mockReturnValueOnce(held.promise).mockResolvedValue("source-1");
+  const state = fixture(now, async () => validMetrics(now, now + 120_000), { source });
+  try {
+    await state.planning.refreshWorkspace("team");
+    await state.planning.loadTeamMetrics();
+    const leave = state.planning.activateTeamMetrics();
+    const first = state.planning.checkTeamMetricsSource();
+    leave();
+    const leaveAgain = state.planning.activateTeamMetrics();
+    const second = state.planning.checkTeamMetricsSource();
+    held.resolve("stale");
+    await Promise.all([first, second]);
+    expect(source).toHaveBeenCalledTimes(2);
+    expect(source.mock.calls[0][0]?.aborted).toBe(true);
+    expect(state.planning.teamMetrics().readStatus).toBe("current");
+    leaveAgain();
+  } finally { state.internal.dispose(); }
+});
 
 test("Team people stay usable when metrics fail and a later retry succeeds", async () => {
   const now = Date.now(); let attempts = 0;
@@ -59,6 +140,22 @@ test("an earlier metrics response cannot publish after a confirmed Team profile 
     expect(state.planning.teamMetrics().metricsByProfileId).toEqual({});
     expect(state.planning.team().profiles.find(profile => profile.id === "founder")?.orgRole).toBe("Technik");
   } finally { state.internal.dispose(); }
+});
+
+test("a changed source ends in-flight count loading even before the old response arrives", async () => {
+  const now = Date.now(), held = deferred<ReturnType<typeof validMetrics>>();
+  const state = fixture(now, () => held.promise, { source: () => "source-2" });
+  const release = state.planning.activateTeamMetrics();
+  try {
+    await state.planning.refreshWorkspace("team");
+    const old = state.planning.loadTeamMetrics();
+    expect(state.planning.teamMetrics().readStatus).toBe("loading");
+    await state.planning.checkTeamMetricsSource();
+    expect(state.planning.teamMetrics().readStatus).toBe("stale");
+    held.resolve(validMetrics(now, now + 120_000));
+    expect(await old).toBe(false);
+    expect(state.planning.teamMetrics()).toMatchObject({ readStatus: "stale", metricsByProfileId: {} });
+  } finally { release(); state.internal.dispose(); }
 });
 
 test("a source change invalidates the metric receipt and an expired original deadline notifies subscribers", async () => {

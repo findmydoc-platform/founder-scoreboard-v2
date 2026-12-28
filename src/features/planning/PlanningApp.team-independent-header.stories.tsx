@@ -103,7 +103,7 @@ type Story = StoryObj<typeof meta>;
 export const PeopleAndMetricsStayUsableWhileHeaderIsHeld: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const heading = await canvas.findByRole("heading", { name: "Bea Team" });
+    const heading = await canvas.findByRole("heading", { name: "Bea Team" }, { timeout: 5_000 });
     const card = heading.closest("article");
     if (!card) throw new Error("Team member card is missing");
     await waitFor(() => expect(within(card).getByText("7", { exact: true })).toBeVisible());

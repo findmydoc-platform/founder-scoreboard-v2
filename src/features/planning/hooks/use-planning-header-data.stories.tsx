@@ -28,6 +28,45 @@ function BackgroundHeaderStory() {
 const meta = { component: BackgroundHeaderStory, title: "Planning/Hooks/BackgroundHeader" } satisfies Meta<typeof BackgroundHeaderStory>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+function SuspendedHeader() {
+  const [reads, setReads] = useState<string[]>([]);
+  const [owner] = useState(() => createPlanningState({
+    userId: "header-story", initialData: emptyPlanningShellState,
+    initialHeaderData: { ...emptyPlanningHeaderData, calendarEvents: readyHeaderSlot([]) },
+    adapter: {
+      saveTask: async task => ({ task }), readWorkspace: async () => null,
+      readHeader: async slots => {
+        setReads(current => [...current, ...slots]);
+        return { ...emptyPlanningHeaderData, quickLinks: readyHeaderSlot([]) };
+      },
+    },
+  }));
+  useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
+  usePlanningHeaderData({ planningState: owner.planning, enabled: true });
+  return <main><output aria-label="Header reads">{reads.join(",") || "none"}</output></main>;
+}
+export const HiddenPageWaitsForVisibleHeaderDemand: Story = {
+  play: async ({ mount }) => {
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    const visibility = (value: DocumentVisibilityState) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    try {
+      visibility("hidden");
+      const canvas = await mount(<SuspendedHeader />);
+      await expect(canvas.getByLabelText("Header reads")).toHaveTextContent("none");
+      visibility("visible");
+      await waitFor(() => expect(canvas.getByLabelText("Header reads")).toHaveTextContent(/^quickLinks$/));
+      window.dispatchEvent(new Event("online"));
+      await expect(canvas.getByLabelText("Header reads")).toHaveTextContent(/^quickLinks$/);
+    } finally {
+      if (original) Object.defineProperty(document, "visibilityState", original);
+      else Reflect.deleteProperty(document, "visibilityState");
+    }
+  },
+};
+
 export const InitialFetchAndVisibilityRefresh: Story = { play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   await expect(canvas.getByRole("button", { name: "Benachrichtigungen werden geladen" })).toHaveAttribute("aria-busy", "true");

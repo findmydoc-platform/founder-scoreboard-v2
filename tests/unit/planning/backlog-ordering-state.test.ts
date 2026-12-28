@@ -84,6 +84,27 @@ test("a complete no-op and normal known-row success add no workspace or Header r
 });
 
 
+test("rechecking a rank conflict suspends the old comparison until both rows are verified again", async () => {
+  const second = deferred<PlanningWorkspaceRead>();
+  let reads = 0, writes = 0;
+  const owner = fixture({
+    readWorkspace: async () => ++reads === 1 ? { data: { ...emptyPlanningShellState, tasks }, coverage: { tasks: "partial" } } : second.promise,
+    moveBacklog: async () => { writes++; throw Object.assign(new Error("Changed"), { status: 409, code: "backlog_order_revision_conflict" }); },
+  });
+  try {
+    const editor = owner.planning.beginBacklogOrder(tasks);
+    await editor.move("c", "a", "before");
+    expect(await editor.refreshConflict()).toBe(true);
+    const recheck = editor.refreshConflict();
+    expect(editor.view().canResave).toBe(false);
+    expect((await editor.resave()).phase).toBe("rejected");
+    second.resolve({ data: { ...emptyPlanningShellState, tasks: [tasks[0]] }, coverage: { tasks: "partial" } });
+    expect(await recheck).toBe(false);
+    expect(editor.view().canResave).toBe(false);
+    expect(writes).toBe(1);
+  } finally { owner.internal.dispose(); }
+});
+
 test("concurrent conflict comparisons share the same fresh source and target evidence", async () => {
  const read = deferred<PlanningWorkspaceRead>(); const { planning } = fixture({ readWorkspace: () => read.promise, moveBacklog: async () => { throw Object.assign(new Error("Changed"), { status: 409, code: "backlog_order_revision_conflict" }); } }); const editor = planning.beginBacklogOrder(tasks); await editor.move("c", "a", "before");
  const first = editor.refreshConflict(), second = editor.refreshConflict(); read.resolve({ data: { ...emptyPlanningShellState, tasks }, coverage: { tasks: "partial" } }); expect(await Promise.all([first, second])).toEqual([true, true]); expect(editor.view()).toMatchObject({ canResave: true }); expect(editor.view().serverTasks.map(task => task.id)).toEqual(["a", "c"]);

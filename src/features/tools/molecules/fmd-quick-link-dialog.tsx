@@ -197,8 +197,22 @@ export function FmdQuickLinkDialog({
   }
 
   function triggerMetadataLoad() {
+    if (pending) return;
     if (metadataDebounceRef.current) clearTimeout(metadataDebounceRef.current);
     void loadMetadata(draftRef.current.url);
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    if (pending || imagePending || saveBlocked) {
+      event.preventDefault();
+      return;
+    }
+    // Keep the displayed fields aligned with the draft already sent to the server.
+    if (metadataDebounceRef.current) clearTimeout(metadataDebounceRef.current);
+    metadataRequestIdRef.current++;
+    lastLoadedMetadataUrlRef.current = draftRef.current.url.trim();
+    if (metadataStatus === "loading") setMetadataStatus("idle");
+    onSubmit(event);
   }
 
   const metadataStatusLabel = metadataStatus === "loading"
@@ -211,7 +225,7 @@ export function FmdQuickLinkDialog({
 
   return (
     <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 py-6" role="dialog" aria-modal="true" aria-label={title}>
-      <form onSubmit={onSubmit} className="max-h-[calc(100vh-3rem)] w-full max-w-2xl overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-2xl lg:p-5">
+      <form onSubmit={submit} className="max-h-[calc(100vh-3rem)] w-full max-w-2xl overflow-y-auto rounded-lg border border-slate-200 bg-white p-4 shadow-2xl lg:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-lg font-semibold text-slate-950">{title}</h3>

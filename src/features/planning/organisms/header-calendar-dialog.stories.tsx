@@ -347,6 +347,7 @@ export const HookRetainsOtherMonthsWhenReturningDuringAnOutage: Story = {
     await canvas.findAllByText("11:00–17:00");
     await userEvent.click(canvas.getByRole("tab", { name: "Termine" }));
     await userEvent.click(canvas.getByRole("button", { name: "Vorheriger Monat" }));
+    invalidateFixturePublication();
     await userEvent.click(canvas.getByRole("button", { name: new RegExp(`^${dayLabel},`) }));
     await userEvent.click(canvas.getByRole("tab", { name: "Arbeitswoche" }));
     await canvas.findByText("Aktualisierung verzögert. Zuletzt bestätigte Zeiten.");

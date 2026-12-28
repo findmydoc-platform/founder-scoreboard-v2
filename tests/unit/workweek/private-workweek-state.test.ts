@@ -86,6 +86,33 @@ test("reads begun before a save cannot replace its accepted version, and account
   expect(planning.privateWorkweek()).toMatchObject({ context: null, savedVersion: null, confirmedPublication: null, save: { submitted: null }, publication: { submitted: null } });
 });
 
+test.each(["before", "during"] as const)("the draft and conflict reads started %s a rejected save cannot stay pending", async when => {
+  const saving = deferred<{ status: number; value: { error: string } }>();
+  const oldDraft = deferred<{ status: number; value: typeof context }>();
+  const oldConflict = deferred<{ status: number; value: { conflict: null } }>();
+  let delayed = false;
+  const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPrivateWorkweek: async () => delayed ? oldDraft.promise : { status: 200, value: context },
+    readWorkweekConflict: async () => delayed ? oldConflict.promise : { status: 200, value: { conflict: null } },
+    savePrivateWorkweek: async () => saving.promise,
+  } });
+  await planning.loadPrivateWorkweek();
+  delayed = true;
+  const earlier = when === "before" ? planning.loadPrivateWorkweek() : null;
+  const write = planning.savePrivateWorkweek(draft);
+  const read = earlier ?? planning.loadPrivateWorkweek();
+  saving.resolve({ status: 422, value: { error: "Ungültige Eingabe" } });
+  await write;
+  expect(planning.privateWorkweek()).toMatchObject({ readStatus: "stale", conflictReadStatus: "stale", save: { phase: "rejected" } });
+  delayed = false;
+  await planning.loadPrivateWorkweek();
+  oldDraft.resolve({ status: 200, value: { ...context, minimumEffectiveFrom: "2026-10-19" } });
+  oldConflict.resolve({ status: 200, value: { conflict: null } });
+  await read;
+  expect(planning.privateWorkweek()).toMatchObject({ readStatus: "current", conflictReadStatus: "current", context });
+});
+
 test("a lost publication response uses only a GET check; an explicitly bound resumable pending result preserves domain recovery", async () => {
   let writes = 0;
   const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {
@@ -118,6 +145,52 @@ test("denial withholds retained private inputs and invalidates older reads witho
   expect(planning.protectedCache()?.tasks).toEqual([task]);
   denied = false; await planning.loadPrivateWorkweek();
   expect(planning.privateWorkweek().readStatus).toBe("current");
+});
+
+test("rechecking access after an interrupted save cannot leave it saving forever or confirm a late reply", async () => {
+  const pending = deferred<{ status: number; value: { version: typeof version } }>();
+  let blocked = false;
+  let writes = 0;
+  const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPrivateWorkweek: async () => blocked ? { status: 403, value: { error: "Kein Zugriff" } } : { status: 200, value: context },
+    savePrivateWorkweek: async () => { writes++; return pending.promise; },
+  } });
+  await planning.loadPrivateWorkweek();
+  const save = planning.savePrivateWorkweek(draft);
+  blocked = true;
+  await planning.loadPrivateWorkweek();
+  expect(planning.privateWorkweek()).toMatchObject({ readStatus: "forbidden", save: { submitted: null } });
+  blocked = false;
+  await planning.loadPrivateWorkweek();
+  pending.resolve({ status: 200, value: { version } });
+  await save;
+  expect(planning.privateWorkweek()).toMatchObject({
+    readStatus: "current", savedVersion: null, save: { phase: "unconfirmed", checked: true },
+  });
+  expect(writes).toBe(1);
+});
+
+test.each(["save", "publication", "reconciliation"] as const)("a suppressed %s reply requires verification before another action", async kind => {
+  let posts = 0;
+  const suppressed = async () => {
+    posts++;
+    return { status: 409, value: { code: "session_superseded", error: "Die Sitzung wurde ersetzt." } };
+  };
+  const { planning } = createPlanningState({ userId: "account", initialData: emptyPlanningShellState, adapter: {
+    saveTask: async () => ({ task: {} }), readWorkspace: async () => null,
+    readPrivateWorkweek: async () => ({ status: 200, value: context }),
+    savePrivateWorkweek: suppressed, publishPrivateWorkweek: suppressed, reconcilePrivateWorkweek: suppressed,
+  } });
+  await planning.loadPrivateWorkweek();
+  if (kind === "save") await planning.savePrivateWorkweek(draft);
+  if (kind === "publication") await planning.publishPrivateWorkweek(version.id);
+  if (kind === "reconciliation") await planning.reconcileWorkweek();
+  expect(planning.privateWorkweek()).toMatchObject({ contextRefreshRequired: true, [kind]: { phase: "unconfirmed", checked: false } });
+  await planning.savePrivateWorkweek(draft);
+  await planning.loadPrivateWorkweek();
+  expect(planning.privateWorkweek()[kind]).toMatchObject({ phase: "unconfirmed", checked: true });
+  expect(posts).toBe(1);
 });
 
 test("a delayed provider result retains its actual recovery and cannot change the confirmed Team baseline", async () => {

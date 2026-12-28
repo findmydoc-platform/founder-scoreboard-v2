@@ -18,6 +18,10 @@ Header notifications always resolve through `notificationTarget` to a full page.
 
 The root `PlanningStateProvider` retains accepted data and in-flight operations across host changes. The header reuses that owner and its existing read and command ports. It does not add credential clients, pollers or an authorization policy. Independent slots retain loading, confirmed-empty, failed and denied states. Account replacement and session end clear protected data and reject delayed results. Server-rendered Release content is withheld when that authority ends.
 
+Team, Profile, Events and Tools accept the server result for a prepared navigation only when the account, session revision, original deadline and acting profile still match. Calendar and curated link slots keep their own read order and expiry. A hidden header waits for visibility before it requests missing slots. A later denial takes precedence over earlier successes.
+
+The Decision Log orders server and browser results by the server’s request start time. An older result cannot reverse a newer one. After access is denied, only a successful new authorized request can restore entries. The Administration host loads the directory once after the page verifies access. If the GitHub connection check fails, opening the sync queue retries that check.
+
 The notification preview applies dismissals immediately. A rejected dismissal restores only its row and shows the reason there until the preview closes. If the response is lost, the change remains unconfirmed and the user can check it without repeating the write. Concurrent changes share one refresh per visible area after the final response. The bell uses an exact server count. Details are in the [Planning read contracts](planning-item-read-contracts.md).
 
 `ApplicationHeaderLifecycle.calendarProfiles` is an optional independent protected calendar identity slot. Release calendar identities must never hydrate the full business profiles used by Team and Profile. The calendar mounts and requests data only when opened. Reopening it reuses current weeks. A denial stops automatic retries. Publication, date, week, timezone and error semantics belong to the existing workweek module.
@@ -25,6 +29,8 @@ The notification preview applies dismissals immediately. A rejected dismissal re
 ## Menus and help
 
 Opening `Mehr` focuses its first item on the next animation frame. Keyboard navigation starts after that visible focus has entered the menu. Home, End, arrows and Escape retain their menu behavior. Dialogs opened from the menu receive focus and return it to the visible `Mehr` trigger on close. Account and notification dialogs retain their own focus return.
+
+Loading screens use the destination heading and reserve space for its actions or tabs. Dialog cleanup returns focus only when the user has not moved it elsewhere. Repositioning a filter popover preserves focus in the current field.
 
 Help can resume an explicit tour through the Planning route. An explicit request takes priority over the automatic updates gallery. The coordinator checks the current release window when a tour starts or resumes, discards invalid saved progress and uses visible targets at each viewport.
 

@@ -15,6 +15,7 @@ export function createEventsState(options: { initial: readonly FounderEvent[]; l
   const receipts = new Map<number, { started: number; acceptedAt: number; readThrough: number; basisVersion: string | undefined }>();
   const accepted = new Map<number, number>(), barriers: { range: EventRange | null; at: number }[] = [], operations = new Map<string, EventOperation>();
   const reads = new Map<string, { started: number; promise: Promise<boolean> }>();
+  let latestRead = 0, latestFullRead = 0;
   function visible() {
     if (denied || !options.active()) return [];
     const result = [...records];
@@ -26,13 +27,18 @@ export function createEventsState(options: { initial: readonly FounderEvent[]; l
     }
     return result;
   }
-  function beginRead() { readStatus = "loading"; return ++sequence; }
+  function beginRead(range: EventRange | null = null) {
+    readStatus = "loading";
+    latestRead = ++sequence;
+    if (!range) latestFullRead = latestRead;
+    return latestRead;
+  }
   function calendarIdentity(events: readonly FounderEvent[]) {
     return JSON.stringify(events.map(({ id, title, category, startsAt, endsAt, location, status }) => ({ id, title, category, startsAt, endsAt: endsAt || startsAt, location, status })).sort((a, b) => a.id - b.id));
   }
   function calendarChanged(before: FounderEvent | undefined, after: FounderEvent) { return !before || calendarIdentity([before]) !== calendarIdentity([after]); }
   function acceptRead(result: EventRead, started: number, includesHeader = false) {
-    if (started < denialAt) return false;
+    if (started < denialAt || (!result.coverage.range && started < latestFullRead)) return false;
     const previousCalendar = calendarIdentity(records);
     let stale = false;
     denied = false;
@@ -53,13 +59,20 @@ export function createEventsState(options: { initial: readonly FounderEvent[]; l
     const existing = barriers.findIndex(barrier => JSON.stringify(barrier.range) === JSON.stringify(result.coverage.range));
     if (existing >= 0) barriers[existing].at = Math.max(barriers[existing].at, started);
     else barriers.push({ range: result.coverage.range, at: started });
-    coverage = result.coverage; readStatus = stale ? "stale" : "current";
+    // Independent date ranges can still contribute rows, but only the latest read owns the visible status.
+    if (!result.coverage.range) latestFullRead = Math.max(latestFullRead, started);
+    if (started >= latestRead) {
+      latestRead = started;
+      coverage = result.coverage;
+      readStatus = stale ? "stale" : "current";
+    }
     if (!includesHeader && previousCalendar !== calendarIdentity(records)) options.invalidateCalendar();
     return true;
   }
   function failed(error: unknown, started = sequence) {
     if (started < denialAt || barriers.some(barrier => barrier.at > started)) return;
     const status = (error as { status?: number })?.status;
+    if (started < latestRead && status !== 401 && status !== 403) return;
     readStatus = status === 401 || status === 403 ? "forbidden" : "unavailable";
     if (readStatus === "forbidden") { denied = true; denialAt = ++sequence; authorityGeneration++; records = []; coverage = null; operations.clear(); }
   }
@@ -72,8 +85,8 @@ export function createEventsState(options: { initial: readonly FounderEvent[]; l
       range = { from: from.toISOString(), to: to.toISOString() };
     }
     const key = JSON.stringify(range), existingRead = reads.get(key);
-    if (existingRead && existingRead.started >= mutationBoundary) return existingRead.promise;
-    const generation = options.generation(), started = beginRead(), headerRead = options.beginHeaderRead(); options.changed();
+    if (existingRead && existingRead.started >= Math.max(mutationBoundary, denialAt, latestFullRead)) return existingRead.promise;
+    const generation = options.generation(), started = beginRead(range), headerRead = options.beginHeaderRead(); options.changed();
     const promise = (async () => {
       try {
         const result = await options.adapter.readEvents!(range);
@@ -138,7 +151,7 @@ export function createEventsState(options: { initial: readonly FounderEvent[]; l
       return result;
     },
   };
-  return { publicState, beginRead, acceptRead, failed,
+  return { publicState, reserveRead: () => ++sequence, beginRead, acceptRead, failed,
     projectConfirmed: (data: PlanningShellState): PlanningShellState => ({ ...data, events: denied ? [] : records }),
     projectVisible: (data: PlanningShellState): PlanningShellState => ({ ...data, events: visible() }),
     clear() { records = []; operations.clear(); reads.clear(); accepted.clear(); receipts.clear(); barriers.length = 0; coverage = null; readStatus = "not-loaded"; },

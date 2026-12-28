@@ -1,7 +1,7 @@
 "use client";
 
 import { Info } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { NotionDecisionLogEntry, NotionDecisionLogResult } from "@/lib/notion-decision-log";
 import {
   buildDecisionLogViewModel,
@@ -107,6 +107,7 @@ function statusLabel(entry: NotionDecisionLogEntry) {
 }
 
 function DecisionLogLoadedOverview({ entries, fetchedAt }: { entries: NotionDecisionLogEntry[]; fetchedAt: string }) {
+  const root = useRef<HTMLDivElement>(null);
   const categories = useMemo(
     () => Array.from(new Set(entries.map((entry) => entry.category).filter(Boolean))).sort((left, right) => left.localeCompare(right, "de")),
     [entries],
@@ -124,9 +125,18 @@ function DecisionLogLoadedOverview({ entries, fetchedAt }: { entries: NotionDeci
   }
   const visibleLimit = visibleRowsState.filterKey === filterKey ? visibleRowsState.limit : DECISION_LOG_PAGE_SIZE;
   const visibleEntries = visibleDecisionLogEntries(viewModel.filteredEntries, visibleLimit);
-  const selectedEntry = selectedId === null
-    ? null
-    : viewModel.filteredEntries.find((entry) => entry.id === selectedId) || viewModel.filteredEntries[0] || null;
+  const selectedEntry = selectedId === undefined
+    ? viewModel.filteredEntries[0]
+    : viewModel.filteredEntries.find((entry) => entry.id === selectedId);
+  if (selectedId && !selectedEntry) {
+    setSelectedId(null);
+    setMobileDetailOpen(false);
+  }
+  useEffect(() => {
+    if (selectedId === null && document.activeElement === document.body) {
+      root.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
+    }
+  }, [selectedId]);
   const selectedReasons = selectedEntry ? viewModel.reasonsById.get(selectedEntry.id) || [] : [];
 
   const updateFilters = (patch: Partial<DecisionLogFilters>, history: "push" | "replace" = "push") => {
@@ -200,7 +210,7 @@ function DecisionLogLoadedOverview({ entries, fetchedAt }: { entries: NotionDeci
   );
 
   return (
-    <div className="grid gap-3">
+    <div ref={root} className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <span>Direkt aus Notion · keine Speicherung</span>
         <span>Zuletzt geladen: {formatFetchedAt(fetchedAt)}</span>
@@ -229,7 +239,7 @@ function DecisionLogLoadedOverview({ entries, fetchedAt }: { entries: NotionDeci
                   return (
                     <article key={entry.id} className={classNames("grid gap-3 px-4 py-4 md:rounded-md md:border md:border-slate-200 md:bg-white", selected && "bg-blue-50/60 md:!bg-blue-50/60")}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold tabular-nums text-slate-500">{formatDate(entry.date)}</span>
+                        <span className="text-xs font-semibold tabular-nums text-slate-600">{formatDate(entry.date)}</span>
                         <UiBadge tone={statusTone(entry.status)} shape="rectangular">{statusLabel(entry)}</UiBadge>
                       </div>
                       <button

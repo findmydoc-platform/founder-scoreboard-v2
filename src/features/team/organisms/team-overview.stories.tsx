@@ -57,6 +57,30 @@ const meta={component:TeamCalendarFixture,title:"Team/Organisms/TeamOverview",pa
 export default meta;
 type Story=StoryObj<typeof meta>;
 
+function ArrivingTeam(props: Parameters<typeof TeamCalendarFixture>[0]) {
+  const [owner] = useState(() => createPlanningState({
+    userId: "user", initialWorkspace: "planning", initialData: emptyPlanningShellState,
+    adapter: { saveTask: async task => ({ task }), readWorkspace: async () => ({ data: { ...emptyPlanningShellState, profiles: [profile] }, coverage: { profiles: "complete" } }) },
+  }));
+  useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
+  return <>
+    <button onClick={() => void owner.planning.refreshWorkspace("team")}>Load directory</button>
+    <TeamOverview {...props} actualProfile={null} planningState={owner.planning} />
+  </>;
+}
+
+export const DelayedDirectoryDoesNotReportZeroPeople: Story = {
+  render: args => <ArrivingTeam {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("heading", { name: "Rollen & Vertretung" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("status", { name: "Team wird geladen" })).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(canvas.getByRole("button", { name: "Load directory" }));
+    await expect(await canvas.findByRole("heading", { name: "Rollen & Vertretung" })).toBeVisible();
+    await expect(canvas.queryByRole("status", { name: "Team wird geladen" })).not.toBeInTheDocument();
+  },
+};
+
 export const ShowsAConfirmedPlanInItsSelectedWeek:Story={
   play:async({canvasElement})=>{
     const canvas=within(canvasElement);
@@ -68,21 +92,48 @@ export const ShowsAConfirmedPlanInItsSelectedWeek:Story={
 export const StartsWithoutPublishedTimes:Story={args:{apiClient:previewClient(false)}};
 
 
-function TeamEditingFixture({ lost = false, conflict = false }: { lost?: boolean; conflict?: boolean }) {
+function TeamEditingFixture({ lost = false, conflict = false, waitForSave }: { lost?: boolean; conflict?: boolean; waitForSave?: (id: string) => Promise<void> }) {
   const target = { ...profile, id: "target", name: "Bea", platformRole: "founder" as const, orgRole: "Founder" };
   const [counts] = useState(() => ({ writes: 0, reads: 0 }));
   const [owner] = useState(() => createPlanningState({ userId: "preview", initialData: { ...emptyPlanningShellState, profiles: [profile, target] }, initialWorkspace: "team", adapter: {
     saveTask: async () => ({ task: {} }),
     readWorkspace: async () => { counts.reads++; return { data: { ...emptyPlanningShellState, profiles: [profile, { ...target, orgRole: conflict && counts.writes === 1 ? "Engineering" : "Operations" }] }, coverage:{profiles:"complete"} }; },
-    saveTeamProfile: async (profileId, patch) => { counts.writes++; if (conflict && counts.writes === 1) throw Object.assign(new Error("Das Profil wurde zwischenzeitlich geändert."), { status: 409, code: "profile_revision_conflict" }); if (lost) throw new Error("Die Profiländerung ist noch nicht bestätigt."); return { id: profileId, ...patch }; },
+    saveTeamProfile: async (profileId, patch) => { counts.writes++; await waitForSave?.(profileId); if (conflict && counts.writes === 1) throw Object.assign(new Error("Das Profil wurde zwischenzeitlich geändert."), { status: 409, code: "profile_revision_conflict" }); if (lost) throw new Error("Die Profiländerung ist noch nicht bestätigt."); return { id: profileId, ...patch }; },
     saveOwnProfileSettings: async patch => ({ profile: { ...target, ...patch.profilePatch }, notificationPreferences: [] }),
   } }));
   const data = useSyncExternalStore(owner.planning.subscribe, owner.internal.getSnapshot, owner.internal.getSnapshot);
   const [error, setSaveError] = useState("");
   const { saveProfileSettings } = useProfileSettingsCommands({ planningState: owner.planning, setSaveError });
   const { saveOwnProfileSettings } = useOwnProfileSettingsCommands({ planningState: owner.planning, currentProfile: target as Profile, setSaveError });
-  return <><p>{error}</p><p>Writes: {counts.writes}; reads: {counts.reads}</p><button onClick={() => { void saveOwnProfileSettings({ profilePatch: { focus: "Eigener Fokus bestätigt" } }); }}>Eigenen Fokus speichern</button><p>Eigener Fokus: {data.profiles.find(person => person.id === target.id)?.focus || "leer"}</p><TeamOverview planningState={owner.planning} actualProfile={null} pending={false} canManageTeam apiClient={previewClient(false)} onSaveProfileSettings={saveProfileSettings} /></>;
+  return <><p>{error}</p><p>Writes: {counts.writes}; reads: {counts.reads}</p><button onClick={() => { void owner.planning.refreshWorkspace("team"); }}>Team aktualisieren</button><button onClick={() => { void saveOwnProfileSettings({ profilePatch: { focus: "Eigener Fokus bestätigt" } }); }}>Eigenen Fokus speichern</button><p>Eigener Fokus: {data.profiles.find(person => person.id === target.id)?.focus || "leer"}</p><TeamOverview planningState={owner.planning} actualProfile={null} pending={false} canManageTeam apiClient={previewClient(false)} onSaveProfileSettings={saveProfileSettings} /></>;
 }
+export const IndependentSavesKeepTheCurrentDialogBusy: Story = {
+  play: async ({ mount, userEvent }) => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const canvas = await mount(<TeamEditingFixture waitForSave={id => id === profile.id ? second.promise : first.promise} />);
+    const save = async (name: string, value: string) => {
+      await userEvent.click(canvas.getByRole("button", { name }));
+      const dialog = within(canvas.getByRole("dialog", { name }));
+      const role = dialog.getByRole("textbox", { name: "Rolle im Team" });
+      await userEvent.clear(role);
+      await userEvent.type(role, value);
+      await userEvent.click(dialog.getByRole("button", { name: "Speichern" }));
+      return dialog;
+    };
+    const bea = await save("Bea bearbeiten", "Operations");
+    await userEvent.click(bea.getByRole("button", { name: "Dialog schließen" }));
+    const alex = await save("Alex bearbeiten", "Strategy");
+    first.resolve();
+    await expect(await canvas.findByText("Writes: 2; reads: 1")).toBeInTheDocument();
+    await expect(canvas.getByRole("dialog", { name: "Alex bearbeiten" })).toBeVisible();
+    await expect(alex.getByRole("textbox", { name: "Rolle im Team" })).toHaveValue("Strategy");
+    await expect(alex.getByRole("textbox", { name: "Rolle im Team" })).toBeDisabled();
+    second.resolve();
+    await waitFor(() => expect(canvas.queryByRole("dialog")).not.toBeInTheDocument());
+  },
+};
+
 export const KeepsUnknownTeamDraftOpenAndChecksWithoutReplay: Story = {
   render: () => <TeamEditingFixture lost />,
   play: async ({ canvasElement }) => {
@@ -130,11 +181,50 @@ export const KeepsConflictingTeamDraftUntilConsciousSave: Story = {
     await userEvent.type(dialog.getByRole("textbox", { name: "Rolle im Team" }), "Operations");
     await userEvent.click(dialog.getByRole("button", { name: "Speichern" }));
     await expect(dialog.getByText("Engineering")).toBeVisible();
+    await expect(canvas.getAllByText(/Das Profil wurde zwischenzeitlich geändert/)).toHaveLength(1);
     await expect(dialog.getByRole("textbox", { name: "Rolle im Team" })).toHaveValue("Operations");
     await expect(dialog.getByRole("button", { name: "Speichern" })).toBeDisabled();
     await expect(canvas.getByText("Writes: 1; reads: 1")).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Erneut speichern" }));
     await waitFor(() => expect(canvas.queryByRole("dialog", { name: "Bea bearbeiten" })).not.toBeInTheDocument());
     await expect(canvas.getByText("Writes: 2; reads: 2")).toBeVisible();
+  },
+};
+
+export const CleanDialogReopensOnTheLatestTeamRole: Story = {
+  render: () => <TeamEditingFixture />,
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Bea bearbeiten" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Dialog schließen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Team aktualisieren" }));
+    await expect(await canvas.findByText("Writes: 0; reads: 1")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Bea bearbeiten" }));
+    const role = canvas.getByRole("textbox", { name: "Rolle im Team" });
+    await expect(role).toHaveValue("Operations");
+    await userEvent.type(role, " Lead");
+    await userEvent.click(canvas.getByRole("button", { name: "Speichern" }));
+    await expect(canvas.getByText("Writes: 1; reads: 2")).toBeVisible();
+    await expect(canvas.queryByRole("dialog")).not.toBeInTheDocument();
+  },
+};
+
+export const DelayedErrorStaysWithTheSubmittedProfile: Story = {
+  play: async ({ mount, userEvent }) => {
+    const request = Promise.withResolvers<void>();
+    const canvas = await mount(<TeamEditingFixture waitForSave={() => request.promise} />);
+    await userEvent.click(canvas.getByRole("button", { name: "Bea bearbeiten" }));
+    const bea = within(canvas.getByRole("dialog", { name: "Bea bearbeiten" }));
+    await userEvent.type(bea.getByRole("textbox", { name: "Rolle im Team" }), " Ops");
+    await userEvent.click(bea.getByRole("button", { name: "Speichern" }));
+    await userEvent.click(bea.getByRole("button", { name: "Dialog schließen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Alex bearbeiten" }));
+    request.reject(Object.assign(new Error("Rolle für Bea abgelehnt."), { status: 422 }));
+    const alex = within(canvas.getByRole("dialog", { name: "Alex bearbeiten" }));
+    await userEvent.type(alex.getByRole("textbox", { name: "Rolle im Team" }), " Ops");
+    await expect(canvas.queryByText("Rolle für Bea abgelehnt.")).not.toBeInTheDocument();
+    await userEvent.click(alex.getByRole("button", { name: "Dialog schließen" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Bea bearbeiten" }));
+    await expect(within(canvas.getByRole("dialog")).getByText("Rolle für Bea abgelehnt.")).toBeVisible();
   },
 };

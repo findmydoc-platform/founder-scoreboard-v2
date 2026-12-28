@@ -13,10 +13,10 @@ export function useOwnProfileSettingsCommands({ planningState, currentProfile, s
     if (result.ok) return;
     if (result.code === "profile_color_conflict") {
       const error: ProfileColorConflictError = await recoverProfileColorConflict(() => planningState.checkOwnProfileSettings(currentProfile.id));
-      setSaveError(error.message);
+      if (!editor) setSaveError(error.message);
       throw error;
     }
-    setSaveError(result.error);
+    if (!editor) setSaveError(result.error);
     throw new Error(result.error);
   };
   return { saveOwnProfileSettings };

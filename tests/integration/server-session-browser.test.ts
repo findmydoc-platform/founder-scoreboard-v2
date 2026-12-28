@@ -460,7 +460,8 @@ test.each(["/planning", "/team/platform-releases", "/team/platform-releases/v1.0
       expect(await page.getByRole("heading", { name: "Synthetic planning item" }).count()).toBe(0);
       expect(await page.getByRole("button", { name: /Account-Menü öffnen/ }).count()).toBe(0);
     } else {
-      await page.getByRole("status").filter({ hasText: "Zugriff auf die Releases ist gesperrt" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "Abmeldung läuft." }).waitFor();
+      expect(await page.getByText(/Die Sitzung ist beendet/).count()).toBe(0);
       expect(await page.getByRole("textbox", { name: "Releases durchsuchen" }).count()).toBe(0);
       expect(await page.getByText("Synthetic replacement release", { exact: true }).count()).toBe(0);
       expect(await page.getByRole("link", { name: "Zurück zu Releases", exact: true }).count()).toBe(0);
