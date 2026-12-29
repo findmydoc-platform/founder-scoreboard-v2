@@ -99,15 +99,6 @@ if [[ -d "${staging_dir}/.git" ]] || find "${staging_dir}" -type d -name ".git" 
   exit 1
 fi
 
-# Routing Middleware defaults to all regions even when the project specifies one.
-node -e '
-  const fs = require("node:fs");
-  const { regions } = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-  const file = process.argv[2];
-  const middleware = JSON.parse(fs.readFileSync(file, "utf8"));
-  fs.writeFileSync(file, JSON.stringify({ ...middleware, regions }));
-' "${staging_dir}/vercel.json" "${staging_dir}/.vercel/output/functions/_middleware.func/.vc-config.json"
-
 extract_deployment_url() {
   local file_path="$1"
   if command -v rg >/dev/null 2>&1; then
@@ -239,6 +230,27 @@ done
 
 case "${ready_state}" in
   READY)
+    # Report actual placement. Vercel distributes Routing Middleware separately.
+    node -e '
+      const { builds } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      const counts = new Map();
+      const outputs = Array.isArray(builds) ? builds.flatMap(build => build?.output ?? []) : [];
+      for (const output of outputs) {
+        if (output?.type !== "lambda") continue;
+        const regions = output.lambda?.deployedTo;
+        const placement = Array.isArray(regions) && regions.length && regions.every(r => typeof r === "string" && /^[a-z]{3}[0-9]$/.test(r))
+          ? regions.sort().join(", ") : "Unknown";
+        const group = output.path === "_middleware" ? "Routing Middleware" : "Application";
+        const row = group + " | " + placement;
+        counts.set(row, (counts.get(row) ?? 0) + 1);
+      }
+      if (counts.size) {
+        console.log("\n| Function | Deployed regions | Paths |\n| --- | --- | ---: |");
+        for (const [row, count] of counts) console.log("|", row, "|", count, "|");
+        console.log();
+      } else console.log("- Vercel did not report function paths.");
+    ' "${inspect_output_file}" >> "${GITHUB_STEP_SUMMARY}"
+
     if [[ "${target}" == "production" ]]; then
       promote_command=(pnpm dlx "vercel@${vercel_cli_version}" promote "${deployment_url}" --yes --timeout=3m --token="${VERCEL_TOKEN}")
       if [[ -n "${VERCEL_ORG_ID:-}" ]]; then
