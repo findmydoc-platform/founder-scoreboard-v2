@@ -99,6 +99,15 @@ if [[ -d "${staging_dir}/.git" ]] || find "${staging_dir}" -type d -name ".git" 
   exit 1
 fi
 
+# Routing Middleware defaults to all regions even when the project specifies one.
+node -e '
+  const fs = require("node:fs");
+  const { regions } = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  const file = process.argv[2];
+  const middleware = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...middleware, regions }));
+' "${staging_dir}/vercel.json" "${staging_dir}/.vercel/output/functions/_middleware.func/.vc-config.json"
+
 extract_deployment_url() {
   local file_path="$1"
   if command -v rg >/dev/null 2>&1; then
