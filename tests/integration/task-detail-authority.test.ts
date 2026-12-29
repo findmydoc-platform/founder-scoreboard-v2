@@ -14,9 +14,20 @@ test.each(["target", "children"] as const)("%s certificates retain mapped team r
   const { GET } = await importTestModule("src/app/api/tasks/[id]/detail-data/route.ts", { "server-only": {} });
   const args = { p_item_id: f.initiativeId, p_area: area };
   for (const name of ["ceo", "deputy", "founder", "other", "viewer"] as const) {
+    const start = f.observed.length;
     const response = await GET(f.request(name, `/api/tasks/${f.initiativeId}/detail-data?area=${area}`), routeContext(f.initiativeId));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ taskDetail: { item: { id: f.initiativeId }, readActor: { profileId: f.actors[name].profileId } }, readAuthority: { userId: f.actors[name].userId } });
+    const calls = f.observed.slice(start);
+    const rpc = (operation: string) => calls.filter(call => call.path === `/rest/v1/rpc/${operation}`);
+    const userReads = calls.filter(call => call.actor !== null);
+    expect(rpc("workspace_calendar_entry")).toHaveLength(1);
+    expect(rpc("workspace_access_context")).toHaveLength(0);
+    expect(rpc("workspace_issue_permit")).toHaveLength(0);
+    expect(rpc("current_authenticated_profile").length).toBeGreaterThan(1);
+    expect(userReads.every(call => call.actor === name && call.permit)).toBe(true);
+    expect(rpc("workspace_dispatch_prepare")).toHaveLength(userReads.length);
+    expect(rpc("workspace_release_permit")).toHaveLength(userReads.length);
     expect((await f.rpc("planning_detail_source", args, name)).status).toBe(403);
   }
   const server = await f.rpc("planning_detail_source", args, "service"); expect(server.status).toBe(200);
@@ -77,6 +88,21 @@ test("prepared target and secondary content cannot outlive original authority or
     }
   }
   expect((await f.db.query("select count(*)::int count from workspace_private.request_permits where user_id=any($1)", [Object.values(f.actors).map(actor => actor.userId)])).rows[0].count).toBe(0);
+}, "linking"));
+
+test("a revoked Workspace login stops a previously admitted detail read before its first query", () => withPlanningCredentialDatabase(async f => {
+  const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {} });
+  const request = f.request("viewer", `/api/tasks/${f.initiativeId}/detail-data?area=children`);
+  const permission = await authorizeCredentialAction({ credential: { kind: "session-request", request }, action: "planning.task.read", targetId: f.initiativeId });
+  if (!permission.ok) throw new Error("Fresh detail admission unavailable");
+  const { userId, sessionId } = f.actors.viewer;
+  await f.db.query("delete from workspace_private.google_login_sessions where user_id=$1 and session_id=$2", [userId, sessionId]);
+  const start = f.observed.length;
+  expect(await permission.planning.loadDetail({ area: "children" })).toEqual({ status: "forbidden" });
+  const calls = f.observed.slice(start);
+  expect(calls.some(call => call.path.endsWith("/workspace_dispatch_prepare"))).toBe(true);
+  expect(calls.some(call => call.actor || call.path.endsWith("/planning_detail_source"))).toBe(false);
+  expect((await f.db.query("select 1 from workspace_private.request_permits where user_id=$1", [userId])).rowCount).toBe(0);
 }, "linking"));
 
 test("detail cancellation reaches the SDK signal while the actual SQL read remains blocked", () => withPlanningCredentialDatabase(async f => {
