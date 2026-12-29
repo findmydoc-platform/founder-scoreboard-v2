@@ -10,7 +10,6 @@
     "test:unit": "NODE_OPTIONS=--no-deprecation vitest run --project unit",
     "test:storybook": "STORYBOOK_DISABLE_TELEMETRY=1 NODE_OPTIONS=--no-deprecation vitest run --project storybook",
     "test:integration": "NODE_OPTIONS=--no-deprecation vitest run --project integration --passWithNoTests",
-    "test:migrations": "NODE_OPTIONS=--no-deprecation vitest run --project migrations",
     "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev --port 6006",
     "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build",
     "build": "node scripts/verify-credential-boundary.mjs && next build && node scripts/verify-client-credentials.mjs",

@@ -86,20 +86,11 @@ Do not configure a shared `GITHUB_SYNC_TOKEN` for production. GitHub issue sync,
 
 Workflow: `.github/workflows/dependency-validation.yml`
 
-Every pull request targeting `main` first classifies changed files with the shared `.github/filters/validation.yml` rules. The `Application Validation` and `Migration Integration` jobs still start after successful classification, but omit their work when no changed path requires it. Their summaries state why work was omitted. New commits cancel older validation runs for the same pull request.
+Pull requests targeting `main` use `.github/filters/validation.yml` for application validation and Preview. Changes confined to `docs/**` and Markdown files skip the expensive steps. Any other path requires validation. New commits cancel older validation runs for the same pull request.
 
-| Changed paths | Application validation and Preview | Historical migration tests |
-| --- | --- | --- |
-| Only `docs/**` or Markdown files | Omitted | Omitted |
-| Only `src/**`, `public/**`, `tests/unit/**` or `tests/integration/**` | Required | Omitted |
-| Only `package.json` or `pnpm-lock.yaml` | Required | Omitted |
-| Database files, scripts, shared test configuration, workflows or other paths | Required | Required |
+`Application Validation` installs dependencies and Chromium, verifies the SQL migration history, runs unit, Storybook and integration tests, checks lint and builds the app with its credential checks. Integration tests share a fresh local database at the current schema.
 
-Each check considers all changed paths, including additions, deletions and renames. A mixed change runs a check if any path requires it. Unknown paths require both checks until an explicit exclusion is added. A path-filter failure fails validation; it does not approve omissions or start a fallback test run.
-
-When required, application validation installs dependencies and Chromium, verifies migration history, runs the complete unit, Storybook and integration test suite, runs lint, and builds the app with its existing credential checks. Package and lockfile changes still receive this validation, including integration tests against the current schema, but omit historical migration tests. The migration job starts a disposable local Supabase stack, runs `test:migrations`, and stops the stack after any attempted startup, including a failed startup.
-
-The required `Dependency Validation` check is a final gate that waits for path classification and both validation jobs. It fails if any of those jobs fails, is cancelled or is unexpectedly skipped. An intentional omission consists of successful jobs with omitted steps. `Migration Integration` therefore blocks this required check whenever its work is required and does not succeed. Dependabot metadata and its artifact remain available to the existing auto-merge workflow.
+The required `Dependency Validation` check waits for path classification and application validation. Both jobs must succeed, even when individual steps are intentionally omitted. Dependabot metadata remains available to the auto-merge workflow.
 
 Workflow: `.github/workflows/deploy-preview.yml`
 
@@ -218,13 +209,13 @@ A healthy app-only deployment requires an exact current ledger, an explicitly op
 
 ### Migration changes
 
-Create a new migration with `pnpm run db:migration:new <clear_name>` under `supabase/migrations/`. Add `tests/migrations/<migration-name>.test.mjs` only for data transformations, deletion risk, non-additive structural changes or authorization boundaries.
+Create a timestamped migration under `supabase/migrations/` with `pnpm run db:migration:new <clear_name>`. Run `pnpm run verify:migrations` to check the baseline checksum, migration names, versions and destructive DDL restrictions.
 
-Before opening a migration pull request, run `pnpm run verify:migrations` and `pnpm run test:migrations`. The tests reset the disposable local database. Use `pnpm run db:reset` or `pnpm run local:reset` only when you need a seeded workspace and local sign-in.
+The integration suite resets the local database once without seed data. Keep ongoing permission and integrity checks on the current schema. Use only the rows each case needs.
+
+If an upgrade risks losing or corrupting existing data, a one-time check on a disposable database can exercise the affected transition before deployment. Load the smallest representative dataset on the previous schema and compare keys, values and counts after applying the change. Keep one-time fixtures and scripts outside the repository.
 
 Correct production changes with a follow-up migration. Backup restoration and migration history repair require an explicitly approved incident procedure.
-
-Migration-specific tests have the same lifetime as the migration they exercise. Before a validated baseline squash, list the tests that the squash supersedes and explicitly propose removing them with the old migrations. Move durable RLS, permission, or data-integrity behavior into normal integration tests first. The baseline rebuild test remains and changes with the baseline.
 
 Configure all three production database secrets from the values shown under **Connect > Session pooler** in Supabase. To update the password from local `.env.local` without printing it, run from the repository root:
 

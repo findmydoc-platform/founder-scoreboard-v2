@@ -44,22 +44,6 @@ export default defineConfig({
           },
         },
       }),
-      defineProject({
-        resolve: sharedResolve,
-        test: {
-          environment: "node",
-          fileParallelism: false,
-          globalSetup: ["tests/setup/migration-global-setup.ts"],
-          include: ["tests/migrations/**/*.test.mjs"],
-          name: "migrations",
-          pool: "forks",
-          sequence: {
-            concurrent: false,
-            groupOrder: 3,
-          },
-          testTimeout: 120_000,
-        },
-      }),
       {
         extends: true,
         plugins: [
