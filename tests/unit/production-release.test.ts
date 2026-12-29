@@ -1,16 +1,17 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { runProductionRelease } from "../../scripts/lib/production-release.mjs";
+import { productionBaseline } from "../../scripts/lib/supabase-migrations.mjs";
 
-const baseline = "20260827064853";
-const legacy = "20261122143658";
-const guard = "20261224084433";
-const applied = [baseline, legacy];
+const baseline = productionBaseline.version;
+const previous = "20270101000000";
+const next = "20270103000000";
+const applied = [baseline, previous];
 const migration = (version: string) => ({
   version, file: `${version}_change.sql`, sql: "select 1;\n",
   sha256: createHash("sha256").update("select 1;\n").digest("hex"),
 });
-const migrations = [...applied, guard].map(migration);
+const migrations = [...applied, next].map(migration);
 const versions = migrations.map(({ version }) => version);
 
 const env = {
@@ -53,13 +54,12 @@ function approve(receipt: unknown = evidence) {
 
 function deployment() {
   let ledger = applied;
-  let maintenance: boolean | null = null;
+  const maintenance = true;
   const writes: string[][] = [];
   const runCli = vi.fn(async (flags: string[]) => {
     if (flags.includes("--dry-run")) return migrations.filter(({ version }) => !ledger.includes(version)).map(({ file }) => file).join("\n");
     writes.push(flags);
     ledger = versions;
-    maintenance = true;
     return "";
   });
   const readState = async () => ({ ledger, maintenance });
@@ -76,7 +76,7 @@ describe("production deployment", () => {
     expect(target.writes).toEqual([]);
   });
 
-  it("applies a manually approved initial release once and keeps deliveries paused", async () => {
+  it("applies a manually approved schema release once and keeps deliveries paused", async () => {
     const target = deployment();
     await expect(runProductionRelease({ ...target, env: approve() })).resolves.toBe("maintenance");
     expect(target.writes).toEqual([["--yes"]]);
@@ -118,7 +118,7 @@ describe("production deployment", () => {
 
   it("checks restore evidence even for an explicitly approved out-of-order push", async () => {
     const target = deployment();
-    const earlier = migration("20261224080000");
+    const earlier = migration("20270102000000");
     const plan = { ledger: versions, pending: [{ file: earlier.file, sha256: earlier.sha256 }] };
     const approved = {
       ...target, runCli: async (flags: string[]) => flags.includes("--dry-run") ? earlier.file : target.runCli(flags),
@@ -134,16 +134,27 @@ describe("production deployment", () => {
     expect(target.writes).toEqual([]);
   });
 
-  it("refuses a partial initial install and a missing post-apply fence", async () => {
+  it("serves a database with only the recorded baseline without replaying SQL", async () => {
     const target = deployment();
-    const early = migration("20261224060000");
-    const checkout = [migrations[0], migrations[1], early, migrations[2]];
-    const ledger = [...applied, early.version];
-    const partial = { ...target, migrations: checkout, env: approve({ ...evidence, ledger }), readState: async () => ({ ledger, maintenance: null }) };
-    await expect(runProductionRelease(partial)).rejects.toThrow("maintenance");
-    expect(target.writes).toEqual([]);
-    const result = { ...target, env: approve(), readState: async () => ({ ...await target.readState(), maintenance: null }) };
-    await expect(runProductionRelease(result)).rejects.toThrow("durable maintenance");
+    const readState = async () => ({ ledger: [baseline], maintenance: false });
+    await expect(runProductionRelease({ ...target, migrations: [migrations[0]], readState })).resolves.toBe("serving");
+    expect(target.runCli).not.toHaveBeenCalled();
+  });
+
+  it.each([null, false])("blocks schema writes when maintenance is %s", async maintenance => {
+    const target = deployment();
+    const readState = async () => ({ ledger: applied, maintenance });
+    await expect(runProductionRelease({ ...target, env: approve(), readState })).rejects.toThrow("maintenance");
+    expect(target.runCli).not.toHaveBeenCalled();
+  });
+
+  it("refuses publication when the fence disappears after apply", async () => {
+    const target = deployment();
+    const readState = async () => {
+      const state = await target.readState();
+      return { ...state, maintenance: state.ledger === versions ? null : true };
+    };
+    await expect(runProductionRelease({ ...target, env: approve(), readState })).rejects.toThrow("durable maintenance");
     expect(target.writes).toHaveLength(1);
   });
 
@@ -185,7 +196,7 @@ describe("production deployment", () => {
   });
 
   it("can finish an approved release after SQL without renewing permission to apply", async () => {
-    const earlier = migration("20261224080000");
+    const earlier = migration("20270102000000");
     const plan = { ledger: versions, pending: [{ file: earlier.file, sha256: earlier.sha256 }] };
     const checkout = [migrations[0], migrations[1], earlier, migrations[2]];
     const ledger = checkout.map(({ version }) => version);
@@ -225,7 +236,7 @@ describe("production deployment", () => {
   });
 
   it("applies only the approved SQL under a verified maintenance fence", async () => {
-    const earlier = migration("20261224080000");
+    const earlier = migration("20270102000000");
     const plan = { ledger: versions, pending: [{ file: earlier.file, sha256: earlier.sha256 }] };
     const checkout = [migrations[0], migrations[1], earlier, migrations[2]];
     let ledger = versions;
@@ -240,7 +251,7 @@ describe("production deployment", () => {
       env: approve({ ...evidence, ...plan }),
     };
     await expect(runProductionRelease(target)).resolves.toBe("maintenance");
-    expect(ledger).toEqual([...applied, earlier.version, guard]);
+    expect(ledger).toEqual([...applied, earlier.version, next]);
     expect(runCli).toHaveBeenCalledTimes(2);
   });
 });

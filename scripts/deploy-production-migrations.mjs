@@ -10,7 +10,7 @@ import { productionProject } from "./lib/production-recovery.mjs";
 import { runProductionRelease } from "./lib/production-release.mjs";
 import { resolveProductionSchemaConnection } from "./lib/production-schema-connection.mjs";
 import {
-  findUnapprovedDestructiveDdl,
+  findDestructiveDdl,
   listSupabaseMigrations,
   productionBaseline,
 } from "./lib/supabase-migrations.mjs";
@@ -39,7 +39,7 @@ if (migrations[0].sha256 !== productionBaseline.sha256) {
   throw new Error("Production baseline checksum differs from the pinned value.");
 }
 for (const migration of migrations) {
-  const destructiveDdl = findUnapprovedDestructiveDdl(migration);
+  const destructiveDdl = findDestructiveDdl(migration.sql);
   if (destructiveDdl.length) {
     throw new Error(`${migration.file} contains destructive DDL (${destructiveDdl.join(", ")}); use the explicitly approved destructive path.`);
   }
@@ -85,7 +85,6 @@ async function readState(client) {
            to_regprocedure('public.production_maintenance_active()') is not null as callable
   `);
   const { installed, callable } = guard.rows[0];
-  if (!installed && !callable) return { ledger: ledgerVersions, maintenance: null };
   if (!installed || !callable) throw new Error("Incomplete production maintenance installation.");
   const state = await client.query(`
     select singleton, active, public.production_maintenance_active() as reported

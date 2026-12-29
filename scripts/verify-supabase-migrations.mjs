@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import {
-  findUnapprovedDestructiveDdl,
+  findDestructiveDdl,
   listSupabaseMigrations,
   migrationFilePattern,
   productionBaseline,
@@ -25,7 +25,7 @@ for (const migration of migrations) {
   if (versions.has(migration.version)) failures.push(`Duplicate migration version: ${migration.version}`);
   versions.add(migration.version);
 
-  const unapprovedDestructiveDdl = findUnapprovedDestructiveDdl(migration);
+  const unapprovedDestructiveDdl = findDestructiveDdl(migration.sql);
   if (unapprovedDestructiveDdl.length) {
     failures.push(`${migration.file} contains destructive DDL (${unapprovedDestructiveDdl.join(", ")}); use the explicitly approved destructive path.`);
   }

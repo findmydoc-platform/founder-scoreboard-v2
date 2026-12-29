@@ -5,9 +5,7 @@ import {
   verifyInOrderPendingMigrations,
 } from "./deploy-production-migration-plan.mjs";
 import { productionProject, verifyProductionRecovery } from "./production-recovery.mjs";
-
-const lastBeforeMaintenance = "20261122143658";
-const guardVersion = "20261224084433";
+import { productionBaseline } from "./supabase-migrations.mjs";
 
 function requireRelease(condition, reason) {
   if (!condition) throw new Error(`Refusing production release: ${reason}.`);
@@ -22,7 +20,7 @@ export async function runProductionRelease({
 }) {
   const project = productionProject(connection, env);
   const versions = migrations.map(({ version }) => version);
-  requireRelease(versions.includes(guardVersion), "maintenance migration missing");
+  requireRelease(versions[0] === productionBaseline.version, "unexpected production baseline");
   const { ledger, maintenance } = await readState();
   if (phase !== "schema") {
     requireRelease(phase === "publish" || phase === "reconcile", "unknown deployment phase");
@@ -49,8 +47,7 @@ export async function runProductionRelease({
 
   const checkBefore = (state) => {
     requireRelease(same(state.ledger, ledger), "live ledger changed before apply");
-    const bootstrap = same(ledger, versions.filter((version) => version <= lastBeforeMaintenance));
-    requireRelease(bootstrap ? state.maintenance === null : state.maintenance === true, "unverified maintenance state");
+    requireRelease(state.maintenance === true, "unverified maintenance state");
     verifyProductionRecovery({ env, project, ledger, migrations, now: now(), approvedLedger: plan?.ledger });
   };
   checkBefore({ ledger, maintenance });

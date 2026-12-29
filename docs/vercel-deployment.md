@@ -129,7 +129,7 @@ GitHub Actions executes the production flow in this order:
 
 `vercel.json` sets `buildCommand` to `pnpm run build`. Vercel still creates the environment-specific `.vercel/output` artifact for the prebuilt deployment, but it does not run the pull-request validation suite again.
 
-`supabase/migrations/20260827064853_current_schema_baseline.sql` is the immutable current-schema baseline. A fresh local database starts from it and then applies later timestamp migrations in order. Production must never replay the baseline over the existing schema.
+`supabase/migrations/20261229160426_current_schema_baseline.sql` is the immutable current-schema baseline. A fresh local database starts from it and then applies later timestamp migrations in order. Production must never replay the baseline over the existing schema.
 
 The production migration ledger is initialized to this baseline and records every later applied migration. The deploy script fails closed when the baseline entry is missing, which prevents the current-schema baseline from being replayed over production.
 
@@ -161,7 +161,7 @@ The job reads commits since the highest reachable `vMAJOR.MINOR.PATCH` tag. A br
 
 The session pooler user must be the project's Postgres owner. Its project reference must match the canonical project URL in `NEXT_PUBLIC_SUPABASE_URL`. Keep that URL and database credentials in the protected `production` environment. Restrict its deployment branch to `main` and require manual approval for schema releases.
 
-Notify the team of the maintenance window and the recovery point. Pause scheduled jobs, webhook processing and other external writers before capture. Wait for in-flight work to finish and check that no GitHub sync locks are active. Keep delivery paused through verification. If the agreed recovery point allows loss of user edits during maintenance, the team can observe the write pause by agreement. Otherwise enforce the pause on every client and database path. The first release requires external controls for automated writers because the old runtime predates the database fence. On later schema releases also activate the database fence before capture.
+Notify the team of the maintenance window and the recovery point. Pause scheduled jobs, webhook processing and other external writers before capture. Wait for in-flight work to finish and check that no GitHub sync locks are active. Keep delivery paused through verification. If the agreed recovery point allows loss of user edits during maintenance, the team can observe the write pause by agreement. Otherwise enforce the pause on every client and database path. Activate the database fence before capture and keep external writers paused.
 
 Record the exact ledger under the freeze. Encrypt the role, schema, private data, Auth and migration archives, store them outside Git and keep the decryption key separately. Back up Storage objects and GitHub Project fields, values and views separately. Restore the same archive with outbound access disabled on an isolated target. Verify every comparison below, keep the operator report and digests in private evidence storage, then dispose of plaintext copies and the restore target. Any discrepancy blocks approval.
 
@@ -189,13 +189,13 @@ Size the window from a measured rehearsal. The freeze must precede capture and t
 
 #### Recover a failed deployment
 
-Keep the external controls active through any failure, cancellation or retry, including failures before the database guard exists. Inspect the live ledger and the actual application version. A partial application, inconsistent switch or unknown version requires incident investigation. Keep the original encrypted snapshot and journal. Obtain separate authorization for a correction, ledger repair or restore. Secure later journal entries before any restore and compare them against GitHub afterwards.
+Keep the external controls active through any failure, cancellation or retry, including failures during startup. Inspect the live ledger and the actual application version. A partial application, inconsistent switch or unknown version requires incident investigation. Keep the original encrypted snapshot and journal. Obtain separate authorization for a correction, ledger repair or restore. Secure later journal entries before any restore and compare them against GitHub afterwards.
 
 For an untouched original ledger, renew `apply` evidence. If SQL completed but publication failed, inspect the exact final ledger and frozen database, then issue `resume` evidence for that same commit with the original snapshot, ledger and pending SQL. Update the run and attempt, reconfirm the continuous freeze, refresh its check time and renew manual approval. An approved out-of-order retry must still match the original push, manifest and PR. A resume allows publication with all versions recorded and the gate active. It cannot apply any SQL. A release outside the evidence window needs a new verified snapshot and renewed authorization.
 
 #### Reopen after verification
 
-The protected schema job only reads the persistent maintenance row and its operator RPC. The installation migration creates the initial closed row. No deploy job reopens it. A missing, invalid or inconsistent row blocks publication. While maintenance is active the workflow omits both comment endpoints, even on an already-current ledger. A successful health check confirms application readiness for inspection.
+The protected schema job only reads the persistent maintenance row and its operator RPC. The baseline creates the initial closed row. No deploy job reopens it. A missing, invalid or inconsistent row blocks publication. While maintenance is active the workflow omits both comment endpoints, even on an already-current ledger. A successful health check confirms application readiness for inspection.
 
 While the fence is active, the runtime returns HTTP 503 before starting sessions, callbacks, Skill requests, reconciliation or scheduled jobs. Only the read-only health probe and verified GitHub journal intake remain available. Health does not exercise sign-in. A matching signed redelivery acknowledges the original journal row. The app defers processing to an authorized replay after reopening. Missing credentials, an unavailable RPC, a timeout or an ambiguous result keep the runtime closed.
 
