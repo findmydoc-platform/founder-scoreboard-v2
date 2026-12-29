@@ -362,8 +362,11 @@ export async function authorizePlanning(input: PlanningCredentialInput) {
       return loadPlanningTrashTaskDetail(service, targetId, detailPeople);
     },
     async startBoardQuery(query?: PlanningBoardQueryInput, options?: { signal?: AbortSignal; beforePublication?: Promise<void> }) {
-      const denial = action === "planning.board.read" ? await current() : forbidden();
-      if (denial) return { status: "forbidden" as const };
+      if (action !== "planning.board.read") return { status: "forbidden" as const };
+      // The server page admits the query at its first live actor/source
+      // check (saved filters) or guarded plan dispatch (explicit filters).
+      // API refreshes and local overrides keep their separate admission.
+      if ((!cookieSession || !publicationSource) && await current()) return { status: "forbidden" as const };
       const deadlineSignal = readAuthority ? AbortSignal.timeout(Math.max(0, Math.ceil(readAuthority.deadline - Date.now()))) : undefined;
       const signal = options?.signal && deadlineSignal ? AbortSignal.any([options.signal, deadlineSignal]) : options?.signal || deadlineSignal;
       const result = await createSupabasePlanningBoardReadModel(service).startQuery({ authorized: true, beforePublication: options?.beforePublication, actorProfileId: profile?.id || null, authorityDeadline: readAuthority?.deadline, signal, query, publicationSource, authorityKey: createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || resolveSessionRequest(request).token || "local-planning").update(JSON.stringify(["planning-board-continuation-v1", resolveSessionRequest(request).token, profile?.id, profile?.platformRole])).digest("hex") });

@@ -63,7 +63,7 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       if (tamperProfile) rejectedProfileStatus = response.status;
       return response;
     });
-    const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {}, "next/headers": { cookies: async () => jar }, "next/cache": { unstable_cache: (read: () => Promise<unknown>) => read } });
+    const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", { "server-only": {}, "next/headers": { cookies: async () => jar, headers: async () => new Headers() }, "next/cache": { unstable_cache: (read: () => Promise<unknown>) => read } });
     const { GET } = await importTestModule("src/app/api/planning-board-data/route.ts", { "server-only": {} });
     const { GET: headerGET } = await importTestModule("src/app/api/planning-header-data/route.ts", { "server-only": {} });
     const authorize = () => authorizeCredentialAction({ credential: { kind: "session-request", request: new NextRequest("https://application.example.test/api/planning-board-data", { headers: { authorization: `Bearer ${token}` } }) }, action: "planning.board.read" });
@@ -120,6 +120,23 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       expect(count("/rest/v1/rpc/workspace_dispatch_prepare")).toBe(2);
       expect(count("/rest/v1/rpc/workspace_release_permit")).toBe(2);
       expect((await fixture.database.query("select count(*)::integer as remaining from workspace_private.request_permits where user_id=$1", [actor.userId])).rows[0].remaining).toBe(0);
+      const serverBoard = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.board.read" });
+      if (!serverBoard.ok) throw new Error("Expected an independently admitted server Board");
+      for (const query of [{}, { filters: { query: actor.userId } }]) {
+        attempts = [];
+        const result = await serverBoard.planning.startBoardQuery(query);
+        expect(result.status).toBe("ready");
+        if (result.status !== "ready") throw new Error("Expected server Board selection");
+        result.delivery?.abort();
+        const plan = attempts.indexOf("/rest/v1/rpc/planning_deliverable_query_plan");
+        expect(plan).toBeGreaterThan(0);
+        const beforePlan = attempts.slice(0, plan);
+        const liveChecks = query.filters ? 1 : 3;
+        for (const path of ["/auth/v1/user", "/rest/v1/rpc/workspace_dispatch_prepare", "/rest/v1/rpc/workspace_release_permit"]) {
+          expect(beforePlan.filter(entry => entry === path)).toHaveLength(liveChecks);
+        }
+        expect(count("/rest/v1/rpc/planning_board_publication_context")).toBe(query.filters ? 1 : 2);
+      }
       // Header admission has its own original deadline. It cannot borrow the Board clock.
       const headerRequest = new NextRequest("https://application.example.test/api/planning-header-data?slots=quickLinks", { headers: { authorization: `Bearer ${token}` } });
       const headerAuthority = await authorizeCredentialAction({ credential: { kind: "session-request", request: headerRequest }, action: "planning.header.read" });
@@ -161,11 +178,16 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       expect(await pageSession()).toMatchObject({ ok: false, status: 403 });
       expect(await page.loadAdministratorAccess()).toEqual({ eligible: false, active: false, expiresAt: null });
       expect(count("/rest/v1/rpc/administrator_access_snapshot")).toBe(0);
+      expect(await serverBoard.planning.startBoardQuery({})).toEqual({ status: "forbidden" });
+      expect(count("/rest/v1/profile_ui_preferences")).toBe(0);
+      expect(count("/rest/v1/rpc/planning_deliverable_query_plan")).toBe(0);
       expect((await authorized.planning.loadBoard()).status).toBe("forbidden");
       expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot" || path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(0);
       await fixture.database.query("update public.profiles set auth_user_id=$1 where id=$2", [actor.userId, actor.profileId]);
       await fixture.database.query("delete from auth.sessions where id=$1", [actor.sessionId]);
       attempts = [];
+      expect(await serverBoard.planning.startBoardQuery({ filters: {} })).toEqual({ status: "forbidden" });
+      expect(count("/rest/v1/rpc/planning_deliverable_query_plan")).toBe(0);
       expect((await authorized.planning.loadBoard()).status).toBe("forbidden");
       expect(attempts.filter(path => path === "/rest/v1/active_tasks" || path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(0);
     }

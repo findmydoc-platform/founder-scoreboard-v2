@@ -96,7 +96,7 @@ Exercise the independently specified old completed search and proven-empty query
 
 ## Entry correctness cases
 
-`planning-kanban-startup.test.ts` holds the administrator response while Board selection runs. It checks that a changed role or revoked session prevents publication and a denied administrator snapshot yields an inactive display. `board-entry-verification.test.mjs` covers the page's independent permit lifecycle and deadline. `planning-board-dispatch.test.ts` exercises both credentials with real local Auth and PostgREST for all four roles and denies an unmapped session.
+`planning-kanban-startup.test.ts` holds the administrator response while Board selection runs. It checks that a changed role or revoked session prevents publication and a denied administrator snapshot yields an inactive display. `board-entry-verification.test.mjs` covers the page's independent permits, deadlines, loss of access before preference selection and API refresh denials. `planning-board-dispatch.test.ts` checks the live calls before selection for both explicit and saved filters. It exercises all four roles against real local Auth and PostgREST and denies unmapped or revoked sessions.
 
 Run `planning-entry-reads.test.ts` through the Unit project for sufficient session-bound hydration, missing coverage, changed source, failed observation, forbidden scope and expired/replaced sessions. Run `planning-workspace-enhancements.test.mjs` and `board-entry-verification.test.mjs` for the separate source-only API and content/header independence through controlled external protocols. These checks prove observable request suppression, result acceptance and authority behavior, not real SQL or latency.
 

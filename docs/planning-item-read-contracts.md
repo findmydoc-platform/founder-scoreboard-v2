@@ -86,7 +86,7 @@ The existing external-change scheduler checks Backlog membership, controls and r
 
 ### Kanban entry
 
-The server checks the Kanban page session and Board permission in parallel. The user, profile, role, session revision and expiry must match, and the original Board authority must still be valid. Only then can Board selection, header reads and the optional administrator status request run together. The Board waits for the status request before the live actor and source check, including for empty results. Each dispatch and publication keeps its live checks.
+The server checks the Kanban page session and Board permission in parallel. The user, profile, role, session revision and expiry must match, and the original Board authority must still be valid. Only then can Board selection, header reads and the optional administrator status request run together. [The first live dispatch admits the server query](credential-verification.md#user-data-permits-and-dispatch-preparation). The Board waits for the status request before the final metadata check of the actor and source, including for empty results. Each dispatch and publication keeps its live checks.
 
 The Planning page opens Kanban for all saved view modes. It applies supported saved filters when no supported URL filter is present. Retired URL levels, modes and filters have no effect on the selection. The unscoped Board API reads a bounded column from the same authorized Kanban scope. Explicit HTTP scopes for retired modes or strategic levels return 400 after admission. Candidate and summary operations retain their independent contracts. Old Sprint and Review pages redirect to Planning. A historical per-task Review URL resolves to the direct task page.
 

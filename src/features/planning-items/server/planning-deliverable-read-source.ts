@@ -145,7 +145,7 @@ async function resolveQuery(supabase: SupabaseClient, context: PlanningWorkspace
     preferenceRevision = version.data;
     const preferenceRead = supabase.from("profile_ui_preferences").select("profile_id,default_workspace,default_task_view,planning_filters,expanded_item_ids,created_at,updated_at").eq("profile_id", context.actorProfileId || "");
     const preferenceResult = await (context.signal ? preferenceRead.abortSignal(context.signal) : preferenceRead).maybeSingle();
-    if (preferenceResult.error) return { status: "unavailable" };
+    if (preferenceResult.error) return { status: preferenceResult.status === 401 || preferenceResult.status === 403 ? "forbidden" : "unavailable" };
     const preference = preferenceResult.data ? mapProfileUiPreference(preferenceResult.data as DbProfileUiPreference) : undefined;
     if (preference && preference.profileId !== context.actorProfileId) return { status: "unavailable" };
     query = normalizePlanningBoardQuery({ ...input, filters: preference?.planningFilters });

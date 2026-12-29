@@ -433,12 +433,67 @@ test("a delayed scalar observation cannot outlive its own original capability de
   await expect(observed).resolves.toMatchObject({ version: null, status: 503 });
 });
 
-test.each(["role", "session"])("a live %s change after admission prevents the first progressive Board read", async change => {
-  const permission = await authorize();
+test.each([
+  ["explicit", { filters: {} }, ["current_authenticated_profile", "planning_deliverable_query_plan"]],
+  ["saved", {}, ["planning_board_publication_context", "current_authenticated_profile", "profile_ui_preferences", "current_authenticated_profile", "planning_deliverable_query_plan"]],
+])("server Board admission checks live access once per dispatch with %s filters", async (_, query, expected) => {
+  const permission = await authorizeServerBoard();
+  expect(permission.ok).toBe(true);
+  const start = requests.length;
+  state.respond = name => name === "planning_deliverable_query_plan" ? Response.json({
+    ...emptyBoardSelection(),
+    columns: Object.fromEntries(["Offen", "In Arbeit", "Blockiert", "Erledigt"].map(status => [status, { total: 0, ids: [] }])),
+  }) : null;
+  const result = await permission.planning.startBoardQuery(query);
+  expect(result.status).toBe("ready");
+  const reads = requests.slice(start);
+  const guarded = reads.filter(r => ["current_authenticated_profile", "planning_board_publication_context"].includes(r.name));
+  expect(reads.map(r => r.name).filter(name => !["user", "workspace_dispatch_prepare", "workspace_release_permit"].includes(name)))
+    .toEqual([...expected, "planning_board_publication_context"]);
+  for (const name of ["user", "workspace_dispatch_prepare", "workspace_release_permit"]) {
+    expect(reads.filter(r => r.name === name)).toHaveLength(guarded.length);
+  }
+  const permits = guarded.map(r => r.headers.get("x-founderops-workspace-permit"));
+  expect(permits.every(Boolean) && new Set(permits).size === guarded.length).toBe(true);
+  expect(guarded.every(r => r.headers.get("authorization") === protocol.request().headers.get("authorization"))).toBe(true);
+});
+
+test.each([
+  ["role", "server"], ["session", "server"], ["role", "API"], ["session", "API"],
+])("a live %s change after admission prevents the first progressive %s Board read", async (change, transport) => {
+  const permission = transport === "server" ? await authorizeServerBoard() : await authorize();
   expect(permission.ok).toBe(true);
   if (change === "role") protocol.state.role = "viewer";
   else state.dispatchDenied = true;
   expect(await permission.planning.startBoardQuery({ filters: {} })).toEqual({ status: "forbidden" });
+  expect(await permission.planning.startBoardQuery({})).toEqual({ status: "forbidden" });
+  expect(names()).not.toContain("profile_ui_preferences");
   expect(names()).not.toContain("planning_deliverable_query_plan");
   expect(names()).not.toContain("planning_deliverable_column");
+});
+
+test("a failed live profile check still forbids a streaming API refresh before data dispatch", async () => {
+  const permission = await authorize();
+  expect(permission.ok).toBe(true);
+  state.respond = name => name === "current_authenticated_profile"
+    ? Response.json({ message: "Profile unavailable" }, { status: 503 }) : null;
+  expect(await permission.planning.startBoardQuery({ filters: {} })).toEqual({ status: "forbidden" });
+  expect(await permission.planning.startBoardQuery({})).toEqual({ status: "forbidden" });
+  expect(names()).not.toContain("profile_ui_preferences");
+  expect(names()).not.toContain("planning_deliverable_query_plan");
+  expect(names()).not.toContain("planning_deliverable_column");
+});
+
+test("a role change during the saved-filter source check denies preference access and Board selection", async () => {
+  const permission = await authorizeServerBoard();
+  expect(permission.ok).toBe(true);
+  state.respond = name => {
+    if (name !== "planning_board_publication_context") return null;
+    const role = protocol.state.role;
+    protocol.state.role = "viewer";
+    return Response.json({ profile_id: state.profileId, platform_role: role, source_revision: "42" });
+  };
+  expect(await permission.planning.startBoardQuery({})).toEqual({ status: "forbidden" });
+  expect(names()).not.toContain("profile_ui_preferences");
+  expect(names()).not.toContain("planning_deliverable_query_plan");
 });
