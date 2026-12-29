@@ -110,7 +110,7 @@ These cases complement the matched browser measurements. Passing them does not c
 
 ## Panel-link prefetch verification
 
-Verify canonical prefetch behavior in a production browser because Next.js does not perform this prefetch in development. Before any Task activation, observe visible Backlog panel links without opening their targets. Then verify that ordinary activation opens the same Task panel while retaining the Backlog route and canonical href. A modified activation must still open the canonical page with the same Task heading and no modal dialog. Keep the real navigation proxy/authentication path enabled.
+Verify canonical prefetch behavior in a production browser because Next.js does not perform this prefetch in development. Observe visible Backlog panel links, Kanban card titles and expanded direct child links before activation. They must issue no speculative requests to `/tasks/`. Verify that ordinary activation opens the same Task panel while retaining the originating route and canonical href. A modified activation must still open the canonical page with the same Task heading and no modal dialog. Keep the real navigation proxy and authentication path enabled.
 
 Distinguish suppressed prefetch requests from authentication checks on actual navigation. An observed successful Auth response header does not establish internal response-body verification or backend termination. Record any cold canonical-navigation cost separately; this functional check does not establish entry/return latency or explain an earlier matched difference.
 

@@ -147,6 +147,7 @@ const TaskCardChildItem = memo(function TaskCardChildItem({
       <TaskReferenceLink
         task={{ id, title }}
         onOpenTask={onOpenTask}
+        prefetch={false}
         showIcon={false}
         layout="flex"
         draggable={false}
@@ -559,6 +560,7 @@ export function TaskCard({
       <TaskReferenceLink
         task={task}
         onOpenTask={onOpenTask}
+        prefetch={false}
         showIcon={false}
         className="min-w-0 max-w-full text-left text-sm font-semibold leading-snug max-sm:-my-1.5 text-slate-900 hover:text-blue-700"
       >
