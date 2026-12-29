@@ -95,12 +95,12 @@ async function workspaceContext(service: SupabaseClient, userId: string): Promis
 
 type WorkspaceEntry = AccessContext & { sessionAllowed: boolean | null; sessionError: boolean };
 
-async function workspaceEntry(service: SupabaseClient, userId: string, sessionId: string, action: "calendar.read" | "planning.board.read"): Promise<WorkspaceEntry> {
+async function workspaceEntry(service: SupabaseClient, userId: string, sessionId: string, action: "calendar.read" | "planning.board.read" | "session.kanban"): Promise<WorkspaceEntry> {
   const result = await observeRuntimeResultPhase("workspace.entry", () => service.rpc("workspace_calendar_entry", { p_user_id: userId, p_session_id: sessionId }));
   const context = result.data;
-  // Board preserves workspace_access_context validation; Calendar retains its stricter entry contract.
+  // Board keeps its original contract. The Kanban page and Calendar require the complete entry shape.
   if (result.error || !context || !["legacy", "linking", "google"].includes(context.mode)
-    || (action === "calendar.read" && (typeof context.linkingEnforced !== "boolean"
+    || (action !== "planning.board.read" && (typeof context.linkingEnforced !== "boolean"
     || !(context.userId === null || typeof context.userId === "string")
     || !(context.profileId === null || typeof context.profileId === "string")
     || !(context.linked === null || typeof context.linked === "boolean")
@@ -225,7 +225,7 @@ function boundDataFetch(binding: SessionBinding, assertDispatch?: () => void): t
   };
 }
 
-type SessionAction = SessionPolicyAction | "calendar.read" | "workweek.private.read" | "workweek.private.write" | "session.planning" | "session.home";
+type SessionAction = SessionPolicyAction | "calendar.read" | "workweek.private.read" | "workweek.private.write" | "session.planning" | "session.kanban" | "session.home";
 type SessionDataResult = Extract<CalendarCredentialResult, { ok: false }> | {
   ok: true; profile: Extract<CalendarCredentialResult, { ok: true }>["profile"]; user: User;
   assertCurrent(): void;
@@ -263,7 +263,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
       return invalidSession();
     }
     if (user.data.user?.id !== claims.sub) return invalidSession();
-    const entry = action === "calendar.read" || action === "planning.board.read"
+    const entry = action === "calendar.read" || action === "planning.board.read" || action === "session.kanban"
       ? await workspaceEntry(environment.service, claims.sub, claims.session_id, action) : null;
     const context = entry ?? await workspaceContext(environment.service, claims.sub);
     if (context.userId !== claims.sub || !context.profileId) {
@@ -276,7 +276,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
     if (workspace) {
       if (context.mode === "linking" && !context.linked) throw new WorkspaceAccessError(403, "workspace_link_required");
       if (!context.linked || !context.identity) throw denied();
-      if (action === "calendar.read" && typeof context.identity.iss !== "string") throw denied();
+      if ((action === "calendar.read" || action === "session.kanban") && typeof context.identity.iss !== "string") throw denied();
       const identity = workspaceIdentity({ id: claims.sub, identities: [{ provider: "google", identity_data: context.identity }] });
       subject = identity.subject; email = identity.email;
       if (!Array.isArray(claims.amr) || !claims.amr.some(entry => typeof entry === "object" && entry.method === "oauth")) throw loginRequired();
@@ -285,7 +285,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
         : await observeRuntimeResultPhase("workspace.session", () => environment.service.rpc(context.mode === "linking" ? "workspace_linking_session_allowed" : "workspace_session_allowed", {
           p_user_id: claims.sub, p_session_id: claims.session_id,
         }));
-      if (action === "calendar.read" && entry && (typeof entry.sessionAllowed !== "boolean" || typeof entry.sessionError !== "boolean")) {
+      if (entry && action !== "planning.board.read" && (typeof entry.sessionAllowed !== "boolean" || typeof entry.sessionError !== "boolean")) {
         recordRuntimeFailure({ operation: "workspace.entry", errorCode: "provider_response_invalid", errorCategory: "invalid_response" });
         throw unavailable();
       }
@@ -315,7 +315,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
     }
     if (!workspace) recordWorkspaceMembership({ result: "bypass", reason: "not_required", cacheOwnerId, evidenceAgeMs: null, remainingLifetimeMs: null, expired: false });
     const binding: SessionBinding = { assertConfiguration: environment.assertConfiguration, token, userId: claims.sub, sessionId: claims.session_id,
-      profileId: context.profileId, deadline, workspace, groupedDispatch: action === "calendar.read" || action === "planning.revision.read" || action === "planning.board.read" || action === "planning.backlog.read", url: environment.url, service: environment.service, auth: environment.auth,
+      profileId: context.profileId, deadline, workspace, groupedDispatch: entry !== null || action === "planning.revision.read" || action === "planning.backlog.read", url: environment.url, service: environment.service, auth: environment.auth,
       mode: context.mode, linkingEnforced: context.linkingEnforced, subject, email };
     const constrainedData = (assertDispatch: () => void) => createClient(environment.url, environment.key, { ...environment.options,
       global: { headers: { Authorization: `Bearer ${token}` }, fetch: boundDataFetch(binding, assertDispatch) },

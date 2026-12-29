@@ -276,19 +276,71 @@ test("Planning content succeeds without dispatching optional Calendar and Quick 
 });
 
 
-async function authorizeServerBoard() {
+async function authorizeServerBoard(action = "planning.board.read") {
   const { authorizeCredentialAction } = await importTestModule("src/lib/credentials/index.ts", {
     "server-only": {},
     "next/headers": { headers: async () => new Headers(), cookies: async () => protocol.cookieJar() },
     "next/cache": { unstable_cache: callback => callback },
   });
-  return authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.board.read" });
+  return authorizeCredentialAction({ credential: { kind: "server-cookies" }, action });
 }
+
+test("the Kanban page binds each profile and administrator read to its own prepared user permit", async () => {
+  const session = await authorizeServerBoard("session.kanban");
+  expect(session).toMatchObject({ ok: true, profile: { id: state.profileId, platformRole: "founder" }, authority: null });
+  expect(names()).not.toContain("administrator_access_snapshot");
+  expect(await session.loadAdministratorAccess()).toEqual(protocol.state.snapshot);
+  expect(names().filter(name => name === "workspace_calendar_entry")).toHaveLength(1);
+  expect(names()).not.toContain("workspace_access_context");
+  expect(names()).not.toContain("workspace_linking_session_allowed");
+  expect(names().filter(name => name === "workspace_dispatch_prepare")).toHaveLength(2);
+  expect(names().filter(name => name === "workspace_release_permit")).toHaveLength(2);
+  const reads = requests.filter(request => ["current_authenticated_profile", "administrator_access_snapshot"].includes(request.name));
+  expect(reads).toHaveLength(2);
+  for (const { headers } of reads) {
+    expect(headers.get("authorization") === protocol.request().headers.get("authorization")).toBe(true);
+    expect(headers.has("x-founderops-workspace-permit")).toBe(true);
+  }
+  expect(new Set(reads.map(read => read.headers.get("x-founderops-workspace-permit"))).size).toBe(2);
+});
+
+test.each([
+  [{ profileId: null }, 403],
+  [{ sessionAllowed: false }, 403],
+  [{ sessionError: true }, 503],
+  [{ sessionAllowed: "true" }, 503],
+  [{ linkingEnforced: undefined }, 503],
+  [{ member: false }, 403],
+  [{ dispatchDenied: true }, 403],
+])("the Kanban page rejects invalid admission %j before exposing optional access", async (entry, status) => {
+  Object.assign(state, entry);
+  const result = await authorizeServerBoard("session.kanban");
+  expect(result).toMatchObject({ ok: false, status });
+  expect(result).not.toHaveProperty("loadAdministratorAccess");
+  expect(names()).not.toContain("administrator_access_snapshot");
+});
+
 function deferredResponse() {
   let resolve;
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 }
+
+test("a delayed administrator snapshot cannot outlive the Kanban page's original membership deadline", async () => {
+  const start = Date.now(), entered = deferredResponse(), held = deferredResponse();
+  const session = await authorizeServerBoard("session.kanban");
+  expect(session.ok).toBe(true);
+  state.respond = name => {
+    if (name !== "administrator_access_snapshot") return null;
+    entered.resolve();
+    return held.promise;
+  };
+  const loading = session.loadAdministratorAccess();
+  await entered.promise;
+  vi.setSystemTime(start + 900_000);
+  held.resolve(Response.json(protocol.state.snapshot));
+  expect(await loading).toEqual({ eligible: false, active: false, expiresAt: null });
+});
 
 test("SSR receipts carry the original membership deadline separately from provider session expiry", async () => {
   const started = Date.now();

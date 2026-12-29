@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { administratorProtocol } from "../../helpers/administrator-protocol.mjs";
+import { emptyBoardSelection } from "../../helpers/empty-board-selection.mjs";
 
 const context = vi.hoisted(() => ({
   jar: { getAll: () => [] as Array<{ name: string; value: string }>, set() {} },
@@ -18,6 +19,61 @@ afterEach(() => {
   for (const callback of context.afterCallbacks.splice(0)) callback();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+test.each(["current", "role changed", "session revoked", "snapshot denied"])("Kanban overlaps selection with the optional administrator snapshot and checks publication afterwards (%s)", async scenario => {
+  const protocol = administratorProtocol({ role: "viewer", origin: "https://kanban-access.example.test" });
+  context.jar = protocol.cookieJar();
+  const authenticatedFetch = globalThis.fetch;
+  const hold = Promise.withResolvers<void>();
+  const snapshotStarted = vi.fn(), selected = vi.fn(), publication = vi.fn();
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init), { pathname } = new URL(request.url);
+    if (pathname === "/rest/v1/rpc/administrator_access_snapshot") {
+      snapshotStarted();
+      await hold.promise;
+      if (scenario === "snapshot denied") return Response.json({ code: "42501", message: "Denied" }, { status: 403 });
+    }
+    if (pathname === "/rest/v1/rpc/planning_deliverable_query_plan") {
+      selected();
+      return Response.json({ ...emptyBoardSelection(),
+        columns: Object.fromEntries(["Offen", "In Arbeit", "Blockiert", "Erledigt"].map(status => [status, { total: 0, ids: [] }])),
+      });
+    }
+    if (pathname === "/rest/v1/rpc/planning_board_publication_context") {
+      publication();
+      if (scenario === "session revoked") return Response.json({ code: "42501", message: "Denied" }, { status: 403 });
+      return Response.json({ profile_id: "synthetic-profile", platform_role: protocol.state.role, source_revision: "42" });
+    }
+    if (pathname.startsWith("/rest/v1/") && !pathname.includes("/rpc/")) return Response.json([]);
+    return authenticatedFetch(request);
+  });
+  let published = false;
+  const rendering = renderWorkspacePage("planning", { filters: {} }).then(page => { published = true; return page; });
+  try {
+    await vi.waitFor(() => {
+      expect(snapshotStarted).toHaveBeenCalledOnce();
+      expect(selected).toHaveBeenCalledOnce();
+    });
+    expect(published).toBe(false);
+    expect(publication).not.toHaveBeenCalled();
+    if (scenario === "role changed") protocol.state.role = "founder";
+  } finally {
+    hold.resolve();
+    await rendering;
+  }
+  const page = await rendering;
+  expect(publication).toHaveBeenCalledOnce();
+  if (scenario === "role changed" || scenario === "session revoked") {
+    expect(page.props).not.toHaveProperty("initialData");
+    expect(page.props).not.toHaveProperty("initialWorkspaceRead");
+    expect(page.props).not.toHaveProperty("initialAdministratorAccess");
+    return;
+  }
+  expect(page.props.initialAdministratorAccess).toEqual(scenario === "snapshot denied"
+    ? { eligible: false, active: false, expiresAt: null } : protocol.state.snapshot);
+  expect(page.props.initialCurrentProfile.platformRole).toBe("viewer");
+  expect(page.props.initialProtectedDataLoaded).toBe(true);
 });
 
 test("saved Gantt entry opens Kanban with supported filters and no alternate reads", async () => {

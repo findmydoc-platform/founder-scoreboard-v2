@@ -13,6 +13,7 @@ export type SessionLifecycleInput = {
 };
 export type SessionCookieResponseInput = { credential: { kind: "server-cookies" }; action: "session.account-state" | "session.login-mode" };
 export type SessionPlanningInput = { credential: { kind: "server-cookies" }; action: "session.planning" };
+export type SessionKanbanInput = { credential: { kind: "server-cookies" }; action: "session.kanban" };
 export type SessionHomeInput = { credential: { kind: "server-cookies" }; action: "session.home" };
 export type SessionLinkPageInput = { credential: { kind: "server-cookies" }; action: "session.link-page" };
 export type SessionLinkPageState = {
@@ -26,6 +27,13 @@ export type ServerPlanningAuth =
   | { ok: true; user: User; profile: AuthenticatedProfile | null; authority: SessionAuthorityContext | null; session?: ServerSessionView }
   | { ok: false; status: number; error: string; code?: AuthErrorCode; user: User | null };
 
+
+export type ServerKanbanAuth =
+  | Extract<ServerPlanningAuth, { ok: false }>
+  | (Extract<ServerPlanningAuth, { ok: true }> & {
+      authority: null;
+      loadAdministratorAccess(): Promise<SessionAuthorityContext["administratorAccess"]>;
+    });
 
 export type ServerSessionView = {
   user: { id: string; email?: string; githubLogin?: string; displayName?: string; avatarUrl?: string };

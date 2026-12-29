@@ -99,7 +99,7 @@ function fixture(empty = false, protectedBasis = false, summaryOnly = false) {
     } satisfies PlanningBoardDelivery };
   });
   ports.authorize.mockImplementation(async ({ action }: { action: string }) => {
-    if (action === "session.planning") return { ok: true, user: session.user, profile: person, session, authority: null };
+    if (action === "session.kanban") return { ok: true, user: session.user, profile: person, session, authority: null, loadAdministratorAccess: async () => ({ eligible: false, active: false, expiresAt: null }) };
     if (action === "planning.board.read") return { ok: true, profile: person, readAuthority: authority, readSession: session,
       planning: { startBoardQuery, loadBoard } };
     throw new Error("Unexpected credential action");
@@ -150,7 +150,9 @@ test("Planning SSR seeds the first ready Blockiert card while Offen remains pend
   expect(Object.keys(delivery.columns)).toEqual(["Offen"]);
   expect(controlled.open.settled()).toBe(false);
   expect(controlled.checkPublication).toHaveBeenCalledWith(expect.objectContaining({ column: "Blockiert", cardIds: ["selected-blocked-card"] }));
-  expect(controlled.startBoardQuery).toHaveBeenCalledWith({ filters: { query: "receipt" } }, { signal: controlled.signal() });
+  expect(controlled.startBoardQuery).toHaveBeenCalledWith({ filters: { query: "receipt" } }, {
+    signal: controlled.signal(), beforePublication: expect.any(Promise),
+  });
   expect(controlled.loadBoard).not.toHaveBeenCalled();
   expect(ports.afterCallbacks).toHaveLength(1);
   expect(controlled.signal()?.aborted).toBe(false);
@@ -274,7 +276,7 @@ test("the Board checks access while the page session is pending but reads no car
   const authorize = ports.authorize.getMockImplementation()!;
   const started = vi.fn();
   ports.authorize.mockImplementation(async input => {
-    if (input.action === "session.planning") await gate.promise;
+    if (input.action === "session.kanban") await gate.promise;
     if (input.action === "planning.board.read") started();
     return authorize(input);
   });
@@ -321,7 +323,7 @@ test.each([
 test("the login page wins when the page session fails despite Board admission", async () => {
   const controlled = fixture(true);
   const authorize = ports.authorize.getMockImplementation()!;
-  ports.authorize.mockImplementation(async input => input.action === "session.planning"
+  ports.authorize.mockImplementation(async input => input.action === "session.kanban"
     ? { ok: false, status: 401, error: "Anmeldung erforderlich.", user: null }
     : authorize(input));
   const page = await planningPage();

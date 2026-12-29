@@ -10,7 +10,7 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
   let createdProject = false;
   let jar: NextRequest["cookies"];
   let attempts: string[] = [];
-  let tamperNextProfile = false, successfulLiveChecks = 0;
+  let tamperNextProfile = false, successfulLiveChecks = 0, successfulSnapshots = 0;
   let rejectedProfileStatus: number | undefined;
   try {
     const reads = await fixture.database.query(`select proname, pronargs, provolatile, prosecdef,
@@ -37,7 +37,8 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       if (url.origin !== new URL(fixture.local.API_URL).origin) throw new Error("Unexpected external provider");
       attempts.push(url.pathname);
       const tamperProfile = url.pathname === "/rest/v1/rpc/current_authenticated_profile" && tamperNextProfile;
-      if (url.pathname === "/rest/v1/rpc/current_authenticated_profile" || url.pathname === "/rest/v1/rpc/planning_board_publication_context") {
+      if (url.pathname === "/rest/v1/rpc/current_authenticated_profile" || url.pathname === "/rest/v1/rpc/planning_board_publication_context"
+        || url.pathname === "/rest/v1/rpc/administrator_access_snapshot") {
         expect(request.method).toBe("POST");
         expect(url.search).toBe("");
         // Compare in memory so failure diagnostics never contain a credential.
@@ -58,6 +59,7 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
         expect(remaining.rows[0].remaining).toBe(1);
       }
       if (url.pathname === "/auth/v1/user" && response.ok) successfulLiveChecks++;
+      if (url.pathname === "/rest/v1/rpc/administrator_access_snapshot" && response.ok) successfulSnapshots++;
       if (tamperProfile) rejectedProfileStatus = response.status;
       return response;
     });
@@ -104,6 +106,20 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       expect(attempts).not.toContain("/rest/v1/fmd_tools");
       expect(attempts).not.toContain("/rest/v1/founder_events");
       expect((await fixture.database.query("select count(*)::integer as remaining from workspace_private.request_permits where user_id=$1", [actor.userId])).rows[0].remaining).toBe(0);
+      attempts = [];
+      const pageSession = () => authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "session.kanban" });
+      const page = await pageSession();
+      if (!page.ok) throw new Error("Expected an independently admitted Kanban page");
+      expect(page.profile).toMatchObject({ id: actor.profileId, platformRole: role });
+      expect(count("/rest/v1/rpc/administrator_access_snapshot")).toBe(0);
+      const beforeSnapshots = successfulSnapshots;
+      expect(await page.loadAdministratorAccess()).toMatchObject({ active: false });
+      expect(successfulSnapshots - beforeSnapshots).toBe(1);
+      expect(count("/rest/v1/rpc/administrator_access_snapshot")).toBe(1);
+      expect(count("/rest/v1/rpc/workspace_calendar_entry")).toBe(1);
+      expect(count("/rest/v1/rpc/workspace_dispatch_prepare")).toBe(2);
+      expect(count("/rest/v1/rpc/workspace_release_permit")).toBe(2);
+      expect((await fixture.database.query("select count(*)::integer as remaining from workspace_private.request_permits where user_id=$1", [actor.userId])).rows[0].remaining).toBe(0);
       // Header admission has its own original deadline. It cannot borrow the Board clock.
       const headerRequest = new NextRequest("https://application.example.test/api/planning-header-data?slots=quickLinks", { headers: { authorization: `Bearer ${token}` } });
       const headerAuthority = await authorizeCredentialAction({ credential: { kind: "session-request", request: headerRequest }, action: "planning.header.read" });
@@ -142,6 +158,9 @@ it("real Auth and PostgREST retain Planning board roles, JWTs and live checks wi
       await fixture.mode("linking");
       await fixture.database.query("update public.profiles set auth_user_id=null where id=$1", [actor.profileId]);
       attempts = [];
+      expect(await pageSession()).toMatchObject({ ok: false, status: 403 });
+      expect(await page.loadAdministratorAccess()).toEqual({ eligible: false, active: false, expiresAt: null });
+      expect(count("/rest/v1/rpc/administrator_access_snapshot")).toBe(0);
       expect((await authorized.planning.loadBoard()).status).toBe("forbidden");
       expect(attempts.filter(path => path === "/rest/v1/rpc/planning_workspace_snapshot" || path === "/rest/v1/rpc/planning_deliverable_selection")).toHaveLength(0);
       await fixture.database.query("update public.profiles set auth_user_id=$1 where id=$2", [actor.userId, actor.profileId]);

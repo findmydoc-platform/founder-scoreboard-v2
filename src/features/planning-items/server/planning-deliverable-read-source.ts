@@ -4,6 +4,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "@/features/planning/model/planning-board-query";
+import type { PlanningBoardQueryContext } from "@/features/planning/model/planning-board-read-model";
 import { mapPlanningItemRows, mapPlanningProject } from "./planning-workspace-read-source";
 import { compactPlanningCard, planningCardOmittedFields } from "./planning-card-summary";
 import { withWorkspaceProfileAvatars } from "./workspace-profile-avatars";
@@ -266,7 +267,7 @@ type QueryPlan = Omit<Selection, "rows" | "card_ids" | "context_ids" | "relation
 type SelectedColumn = Pick<Selection, "status" | "source_revision" | "evaluated_at" | "rows" | "card_ids" | "context_ids" | "relationships">;
 
 // All state below belongs to this one admitted query, never to a shared cache.
-export async function startPlanningDeliverableQuery(supabase: SupabaseClient, context: PlanningWorkspaceLoadContext): Promise<PlanningBoardQueryLoadResult> {
+export async function startPlanningDeliverableQuery(supabase: SupabaseClient, context: PlanningBoardQueryContext): Promise<PlanningBoardQueryLoadResult> {
   if (!context.authorized) return { status: "forbidden" };
   const controller = new AbortController();
   const abort = () => { controller.abort(); cleanup(); };
@@ -310,7 +311,11 @@ export async function startPlanningDeliverableQuery(supabase: SupabaseClient, co
     }));
     const rawSummaries = summaryIds.length ? loadSelectedSummaries(supabase, bound, { card_ids: summaryIds,
       source_revision: plan.source_revision, evaluated_at: plan.evaluated_at, valid_until: plan.valid_until }) : undefined;
-    const people = await withWorkspaceProfileAvatars(plan.profiles.map(mapProfile), supabase, controller.signal);
+    // Keep the live source and actor check after all page dependencies, including empty selections.
+    const [people] = await Promise.all([
+      withWorkspaceProfileAvatars(plan.profiles.map(mapProfile), supabase, controller.signal),
+      context.beforePublication,
+    ]);
     const initialFence = await readSourceRevision(supabase, bound);
     if (initialFence.error) { abort(); return { status: initialFence.status === 401 || initialFence.status === 403 ? "forbidden" : "unavailable" }; }
     if (initialFence.data !== plan.source_revision || plan.valid_until && Date.parse(plan.valid_until) <= Date.now()) { abort(); return { status: "unavailable" }; }

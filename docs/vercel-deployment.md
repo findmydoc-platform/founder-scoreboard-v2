@@ -6,7 +6,7 @@ This project deploys only through GitHub Actions workflows. Operators do not run
 
 - GitHub repository: `findmydoc-platform/founder-scoreboard-v2`
 - Vercel project: `founder-ops`
-- The Kanban page and its Board API run in Dublin (`dub1`) near the Supabase database. Other functions retain the Frankfurt default (`fra1`).
+- The Kanban page, Board API and shared Task detail API run in Dublin (`dub1`) near the Supabase database. This includes opening a card and expanding its direct children. Other functions retain the Frankfurt default (`fra1`).
 - Root directory: `.`
 - Current production URL: `https://founder-ops.findmydoc.eu`
 - Google Chat app URL: `https://founder-ops.findmydoc.eu/api/google-chat/events`
