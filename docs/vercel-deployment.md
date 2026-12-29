@@ -7,7 +7,8 @@ This project deploys only through GitHub Actions workflows. Operators do not run
 - GitHub repository: `findmydoc-platform/founder-scoreboard-v2`
 - Vercel project: `founder-ops`
 - The Vercel project default and the top-level `regions` field in `vercel.json` place existing and new functions in Dublin (`dub1`), near the Supabase database. There are no route-specific region overrides.
-- [Routing Middleware defaults to all regions](https://vercel.com/docs/functions/configuring-functions/region). The shared Preview and Production deployment script copies the same region list into the [Build Output API configuration](https://vercel.com/docs/build-output-api/primitives) for the generated Next.js proxy before upload.
+- [Vercel distributes Routing Middleware globally](https://vercel.com/docs/functions/configuring-functions/region). The Next.js proxy runs before application routes. Its location can differ from the function region, even with an explicit region in the generated proxy configuration.
+- Preview and Production workflow summaries group function paths by the regions Vercel reports in `lambda.deployedTo`. Check the Application rows for `dub1`. Routing Middleware appears separately. If Vercel omits build outputs, run `vercel-findmydoc inspect <deployment> --team findmydoc` to check placement.
 - Root directory: `.`
 - Current production URL: `https://founder-ops.findmydoc.eu`
 - Google Chat app URL: `https://founder-ops.findmydoc.eu/api/google-chat/events`
