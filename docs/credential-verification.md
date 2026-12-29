@@ -130,8 +130,6 @@ Events retain mapped reads and CEO/deputy or active administrator correction for
 
 Ordinary contributor item creation, operations-lead assignment of existing items and scoped personal-token batches are distinct from absent CEO-only interactive intake/AI/bulk-create application actions. Do not invent those actions or a model credential. Legacy Focus endpoints retain their existing owner/role limits without restoring visible Execution UI. Fixed Health inspects only `profiles` and `tasks`; historical Initiative lookup preserves URL compatibility. Login configuration/error pages and the incoming Chat receiver retain public/inert behavior.
 
-The externally dispatched GitHub Actions release publisher is a separate control plane using its repository secret. It is neither an inert receiver nor an application runtime action migrated through the credential module.
-
 ## Executable boundaries and verification
 
 `pnpm run verify:credentials` runs architecture fixtures and compiler-resolved dependency checks. The verifier follows imports, re-exports, namespace imports, literal dynamic imports, import-equals and CommonJS across `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`, including resolved local helpers outside the initial roots. Type-only imports remain usable. Computed loaders and runtime code generation fail closed; cycles terminate normally.

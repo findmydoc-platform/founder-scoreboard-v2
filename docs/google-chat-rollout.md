@@ -1,6 +1,6 @@
 # Google Chat operations
 
-FounderOps uses Google Chat for filtered operational digests and personal action items. Supabase remains authoritative for notification events, preferences and delivery state. In-app notifications remain the main individual work channel. The separate GitHub Actions release channel sends only release details or deployment summaries.
+FounderOps uses Google Chat for filtered operational digests and personal action items. Supabase remains authoritative for notification events, preferences and delivery state. In-app notifications remain the main individual work channel.
 
 ## Configuration and channels
 
@@ -75,10 +75,6 @@ Settings provides readiness, delivery mode, target, attempts, failure and retry 
 
 After configuration changes or deployment, repeat the relevant readiness and controlled channel checks. These are operator procedures, not evidence that a production test has already run.
 
-## Separate release channel
-
-`.github/workflows/send-release-google-chat.yml` is an externally dispatched release control plane. It accepts `message_payload_json` and uses the repository-level `GOOGLE_CHAT_WEBHOOK_URL` secret. It must not generate operational notification events or call the digest/delivery endpoints. Its secret and lifecycle are separate from Vercel runtime delivery configuration. Use the repository's release-publish workflow for authorized release communication.
-
 ## Rollback
 
-For incorrect destinations, excessive messages or broken configuration, set `GOOGLE_CHAT_DELIVERY_ENABLED=false`, apply the environment change through the supported deployment procedure and verify disabled readiness. Preserve the outbox and delivery history. Inspect failed/uncertain attempts before any later explicit retry. Disabling application delivery does not disable the independent GitHub Actions release publisher.
+For incorrect destinations, excessive messages or broken configuration, set `GOOGLE_CHAT_DELIVERY_ENABLED=false`, apply the environment change through the supported deployment procedure and verify disabled readiness. Preserve the outbox and delivery history. Inspect failed or uncertain attempts before any later explicit retry.

@@ -40,6 +40,8 @@ jobs:
     needs: require-main
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      release_sha: ${{ steps.schema.outputs.mode == 'serving' && steps.verify_production_app.outcome == 'success' && github.sha || '' }}
     environment:
       name: production
       url: ${{ steps.vercel_production.outputs.deploymentUrl }}
@@ -193,3 +195,22 @@ jobs:
               echo "- **Status**: Failed"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-release:
+    name: Publish GitHub release
+    needs: deploy-production
+    if: needs.deploy-production.result == 'success' && needs.deploy-production.outputs.release_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.deploy-production.outputs.release_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Release the deployed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/deploy/publish-github-release.mjs

@@ -2,7 +2,7 @@
 
 Engineering specs and implementation tickets for this repository live in GitHub Issues in `findmydoc-platform/founder-scoreboard-v2`. Use the `gh` CLI with an explicit `--repo findmydoc-platform/founder-scoreboard-v2` argument.
 
-FounderOps planning remains authoritative in the app. Its existing one-way backup to `findmydoc-platform/management` is unchanged. Engineering issues do not replace or automatically update app planning records.
+Supabase owns planning state. Authorized changes to projected Issues in `findmydoc-platform/management` can flow back through the [webhook](../github-webhook-intake.md). Engineering issues do not update planning records.
 
 ## Operations
 

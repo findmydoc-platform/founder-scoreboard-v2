@@ -55,7 +55,7 @@ Use the [Planning Item UI contract](planning-item-ui.md) for exact counts, error
 - Run explicit single/bulk sync on eligible Deliverables/Sub-Issues. Check parent-first processing, explicit creation intent, stable markers, queue/error state and duplicate prevention. Strategic items have no projection.
 - Use a Viewer to verify allowed sync/import reads and denied field/comment writes. Deliver authored comments with the original author's connection, even when another actor triggers synchronization. Reconnect and reconcile waiting comments without duplication.
 - For separately approved webhook acceptance, verify an authorized structured edit, rejected/locked edit correction, comment refresh, dependency/Sub-Issue change and managed Project field. Inspect durable receipt, final state and Cron recovery under the [webhook contract](github-webhook-intake.md).
-- Verify Chat disabled mode, readiness, one controlled digest/DM, missing-DM failure without group fallback, preference opt-out and explicit retry using [Google Chat operations](google-chat-rollout.md). Keep operational messages separate from release publishing.
+- Verify Chat disabled mode, readiness, one controlled digest/DM, missing-DM failure without group fallback, preference opt-out and explicit retry using [Google Chat operations](google-chat-rollout.md).
 
 ## Workweek and Decision Log
 
