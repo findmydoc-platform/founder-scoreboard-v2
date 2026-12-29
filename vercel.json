@@ -4,7 +4,8 @@
   "regions": ["fra1"],
   "functions": {
     "src/app/(workspaces)/planning/page.tsx": { "regions": ["dub1"] },
-    "src/app/api/planning-board-data/route.ts": { "regions": ["dub1"] }
+    "src/app/api/planning-board-data/route.ts": { "regions": ["dub1"] },
+    "src/app/api/tasks/*/detail-data/route.ts": { "regions": ["dub1"] }
   },
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm run build",
