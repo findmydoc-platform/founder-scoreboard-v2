@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronsLeft, ChevronsRight, Sparkles, X } from "lucide-react";
-import Link from "next/link";
+import { SidebarLink } from "@/features/application-shell/atoms/sidebar-link";
 import { forwardRef, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent } from "react";
 import { PlanningStateLifetimeContext } from "../model/internal/planning-state-lifetime-context";
 import { appNavigationSections, appNavItems, appWorkspaceIds, hiddenWorkspaceIds, type AppWorkspace, type VisibleAppWorkspace } from "@/features/planning/model/workspace-routes";
@@ -38,6 +38,7 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
   onRequestNavigation,
 }, ref) {
   const lifetime = useContext(PlanningStateLifetimeContext);
+  const sidebarPrefetch = activeWorkspace === "planning" ? "intent" : undefined;
   const desktopSidebarExpanded = useSyncExternalStore(subscribeToDesktopSidebar, desktopSidebarExpandedSnapshot, expandedServerSnapshot);
   const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mobileDialogRef = useModalDialog<HTMLDivElement>({
@@ -75,6 +76,7 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
   const renderNavItem = (item: (typeof appNavItems)[number] | typeof platformReleasesNavItem, variant: "desktop" | "mobile") => {
     const Icon = item.icon;
     const active = activeWorkspace === item.id;
+    const skipPrefetch = item.id === "planning" && (active || activeWorkspace === "team");
     const desktopClassName = `app-sidebar-link flex h-11 w-full items-center justify-center rounded-md px-3 text-left text-sm font-medium transition-colors min-[1200px]:h-10 ${
       active ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50"
     }`;
@@ -89,10 +91,10 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
       </>
     );
     return (
-      <Link
+      <SidebarLink
         key={item.id}
         href={item.href}
-        prefetch={activeWorkspace === "team" && item.id === "planning" ? false : undefined}
+        prefetch={skipPrefetch ? false : sidebarPrefetch}
         title={item.label}
         className={className}
         data-tour-id={`workspace-nav-${item.id}`}
@@ -109,7 +111,7 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
         }}
       >
         {content}
-      </Link>
+      </SidebarLink>
     );
   };
 
@@ -153,7 +155,7 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
           {renderNavigationSections("desktop")}
         </nav>
         <div className="app-sidebar-footer border-t border-slate-100 px-2 py-3">
-          <PlatformReleaseSidebarCard compact={!desktopSidebarExpanded} onRequestNavigation={onRequestNavigation} />
+          <PlatformReleaseSidebarCard compact={!desktopSidebarExpanded} prefetch={sidebarPrefetch} onRequestNavigation={onRequestNavigation} />
         </div>
       </aside>
 
@@ -171,7 +173,7 @@ export const AppSidebar = forwardRef<HTMLElement, AppSidebarProps>(function AppS
               {renderNavigationSections("mobile")}
             </nav>
             <div className="border-t border-slate-100 p-3">
-              <PlatformReleaseSidebarCard mobile onNavigate={onMobileClose} onRequestNavigation={onRequestNavigation} />
+              <PlatformReleaseSidebarCard mobile prefetch={sidebarPrefetch} onNavigate={onMobileClose} onRequestNavigation={onRequestNavigation} />
             </div>
           </aside>
         </div>

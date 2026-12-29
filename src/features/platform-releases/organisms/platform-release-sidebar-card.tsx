@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, Sparkles } from "lucide-react";
-import Link from "next/link";
+import { SidebarLink } from "@/features/application-shell/atoms/sidebar-link";
 import { useEffect, useSyncExternalStore, type MouseEvent } from "react";
 import { usePlanningBusinessState } from "@/features/planning/hooks/use-planning-business-state";
 import { formatReleaseDate, releaseTitle, type PlatformReleaseContent } from "../model/platform-release-model";
@@ -9,11 +9,12 @@ import { formatReleaseDate, releaseTitle, type PlatformReleaseContent } from "..
 type Props = {
   compact?: boolean;
   mobile?: boolean;
+  prefetch?: "intent";
   onNavigate?: () => void;
   onRequestNavigation?: (href: string) => void;
 };
 
-export function PlatformReleaseSidebarCard({ compact = false, mobile = false, onNavigate, onRequestNavigation }: Props) {
+export function PlatformReleaseSidebarCard(props: Props) {
   const planning = usePlanningBusinessState();
   const releases = useSyncExternalStore(planning?.subscribe || (() => () => {}), () => planning?.platformReleases().releases || null, () => null);
   const release = releases?.[0];
@@ -40,10 +41,10 @@ export function PlatformReleaseSidebarCard({ compact = false, mobile = false, on
   }, [planning]);
 
   if (!release) return null;
-  return <PlatformReleaseSidebarCardView release={release} compact={compact} mobile={mobile} onNavigate={onNavigate} onRequestNavigation={onRequestNavigation} />;
+  return <PlatformReleaseSidebarCardView {...props} release={release} />;
 }
 
-export function PlatformReleaseSidebarCardView({ release, compact = false, mobile = false, onNavigate, onRequestNavigation }: Props & { release: PlatformReleaseContent }) {
+export function PlatformReleaseSidebarCardView({ release, compact = false, mobile = false, prefetch, onNavigate, onRequestNavigation }: Props & { release: PlatformReleaseContent }) {
   const unread = !release.seenAt;
   const href = `/team/platform-releases/${encodeURIComponent(release.version)}`;
   const requestNavigation = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -56,8 +57,9 @@ export function PlatformReleaseSidebarCardView({ release, compact = false, mobil
 
   if (compact) {
     return (
-      <Link
+      <SidebarLink
         href={href}
+        prefetch={prefetch}
         onClick={requestNavigation}
         data-tour-id="current-platform-release"
         title={`Neu auf der Plattform · ${release.version}`}
@@ -66,13 +68,14 @@ export function PlatformReleaseSidebarCardView({ release, compact = false, mobil
       >
         <Sparkles size={18} aria-hidden="true" />
         {unread ? <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-blue-600 ring-2 ring-blue-50" aria-label="Neu" /> : null}
-      </Link>
+      </SidebarLink>
     );
   }
 
   return (
-    <Link
+    <SidebarLink
       href={href}
+      prefetch={prefetch}
       data-tour-id="current-platform-release"
       onClick={requestNavigation}
       aria-label={mobile ? undefined : `Neu auf der Plattform: ${releaseTitle(release)}`}
@@ -94,6 +97,6 @@ export function PlatformReleaseSidebarCardView({ release, compact = false, mobil
         <span className="mt-2 block break-words text-sm font-semibold leading-5">{releaseTitle(release)}</span>
         <span className="mt-2 block break-words text-xs leading-4 text-slate-600">{release.summary}</span>
       </div>
-    </Link>
+    </SidebarLink>
   );
 }

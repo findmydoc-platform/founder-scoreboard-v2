@@ -114,7 +114,9 @@ Run `planning-read-coordination.test.ts` for exact 250 ms search, immediate Ente
 
 These cases complement the matched browser measurements. Passing them does not certify shorter entry/return or the later selection, scheduling and migration gates.
 
-## Panel-link prefetch verification
+## Sidebar and panel-link prefetch verification
+
+Open Kanban in a production browser with the pointer outside the sidebar. After the latest release appears, check that the sidebar issued no speculative route requests. Hover over one destination, then focus a different link using the keyboard. Only those routes should become eligible for prefetch. Verify normal navigation, return to Kanban and modified activation. Count the API request for the visible release summary separately.
 
 Verify canonical prefetch behavior in a production browser because Next.js does not perform this prefetch in development. Observe visible Backlog panel links, Kanban card titles and expanded direct child links before activation. They must issue no speculative requests to `/tasks/`. Verify that ordinary activation opens the same Task panel while retaining the originating route and canonical href. A modified activation must still open the canonical page with the same Task heading and no modal dialog. Keep the real navigation proxy and authentication path enabled.
 
