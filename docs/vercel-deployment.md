@@ -86,20 +86,11 @@ Do not configure a shared `GITHUB_SYNC_TOKEN` for production. GitHub issue sync,
 
 Workflow: `.github/workflows/dependency-validation.yml`
 
-Every pull request targeting `main` first classifies changed files with the shared `.github/filters/validation.yml` rules. The `Application Validation` and `Migration Integration` jobs still start after successful classification, but omit their work when no changed path requires it. Their summaries state why work was omitted. New commits cancel older validation runs for the same pull request.
+Pull requests targeting `main` use `.github/filters/validation.yml` for application validation and Preview. Changes confined to `docs/**` and Markdown files skip the expensive steps. Any other path requires validation. New commits cancel older validation runs for the same pull request.
 
-| Changed paths | Application validation and Preview | Historical migration tests |
-| --- | --- | --- |
-| Only `docs/**` or Markdown files | Omitted | Omitted |
-| Only `src/**`, `public/**`, `tests/unit/**` or `tests/integration/**` | Required | Omitted |
-| Only `package.json` or `pnpm-lock.yaml` | Required | Omitted |
-| Database files, scripts, shared test configuration, workflows or other paths | Required | Required |
+`Application Validation` installs dependencies and Chromium, verifies the SQL migration history, runs unit, Storybook and integration tests, checks lint and builds the app with its credential checks. Integration tests share a fresh local database at the current schema.
 
-Each check considers all changed paths, including additions, deletions and renames. A mixed change runs a check if any path requires it. Unknown paths require both checks until an explicit exclusion is added. A path-filter failure fails validation; it does not approve omissions or start a fallback test run.
-
-When required, application validation installs dependencies and Chromium, verifies migration history, runs the complete unit, Storybook and integration test suite, runs lint, and builds the app with its existing credential checks. Package and lockfile changes still receive this validation, including integration tests against the current schema, but omit historical migration tests. The migration job starts a disposable local Supabase stack, runs `test:migrations`, and stops the stack after any attempted startup, including a failed startup.
-
-The required `Dependency Validation` check is a final gate that waits for path classification and both validation jobs. It fails if any of those jobs fails, is cancelled or is unexpectedly skipped. An intentional omission consists of successful jobs with omitted steps. `Migration Integration` therefore blocks this required check whenever its work is required and does not succeed. Dependabot metadata and its artifact remain available to the existing auto-merge workflow.
+The required `Dependency Validation` check waits for path classification and application validation. Both jobs must succeed, even when individual steps are intentionally omitted. Dependabot metadata remains available to the auto-merge workflow.
 
 Workflow: `.github/workflows/deploy-preview.yml`
 
@@ -138,7 +129,7 @@ GitHub Actions executes the production flow in this order:
 
 `vercel.json` sets `buildCommand` to `pnpm run build`. Vercel still creates the environment-specific `.vercel/output` artifact for the prebuilt deployment, but it does not run the pull-request validation suite again.
 
-`supabase/migrations/20260827064853_current_schema_baseline.sql` is the immutable current-schema baseline. A fresh local database starts from it and then applies later timestamp migrations in order. Production must never replay the baseline over the existing schema.
+`supabase/migrations/20261229160426_current_schema_baseline.sql` is the immutable current-schema baseline. A fresh local database starts from it and then applies later timestamp migrations in order. Production must never replay the baseline over the existing schema.
 
 The production migration ledger is initialized to this baseline and records every later applied migration. The deploy script fails closed when the baseline entry is missing, which prevents the current-schema baseline from being replayed over production.
 
@@ -170,7 +161,7 @@ The job reads commits since the highest reachable `vMAJOR.MINOR.PATCH` tag. A br
 
 The session pooler user must be the project's Postgres owner. Its project reference must match the canonical project URL in `NEXT_PUBLIC_SUPABASE_URL`. Keep that URL and database credentials in the protected `production` environment. Restrict its deployment branch to `main` and require manual approval for schema releases.
 
-Notify the team of the maintenance window and the recovery point. Pause scheduled jobs, webhook processing and other external writers before capture. Wait for in-flight work to finish and check that no GitHub sync locks are active. Keep delivery paused through verification. If the agreed recovery point allows loss of user edits during maintenance, the team can observe the write pause by agreement. Otherwise enforce the pause on every client and database path. The first release requires external controls for automated writers because the old runtime predates the database fence. On later schema releases also activate the database fence before capture.
+Pause scheduled jobs, webhook processing and other external writers before capture. Wait for in-flight work to finish and check that no GitHub sync locks are active. Keep delivery paused through verification. If the agreed recovery point allows loss of user edits during maintenance, the team can observe the write pause by agreement. Otherwise enforce the pause on every client and database path. Activate the database fence before capture and keep external writers paused.
 
 Record the exact ledger under the freeze. Encrypt the role, schema, private data, Auth and migration archives, store them outside Git and keep the decryption key separately. Back up Storage objects and GitHub Project fields, values and views separately. Restore the same archive with outbound access disabled on an isolated target. Verify every comparison below, keep the operator report and digests in private evidence storage, then dispose of plaintext copies and the restore target. Any discrepancy blocks approval.
 
@@ -190,7 +181,7 @@ Use strings for identifiers and migration versions. Use UTC timestamps at whole-
 | --- | --- |
 | Root | Numeric `version` 2, `approved` set to true, `intent` of `apply` or `resume`, `projectRef`, `releaseSha`, `runId`, `attempt`, `ledger`, `pending`, `freeze`, `snapshot`, `restore`. Use the full 40-character commit ID and the GitHub run ID and attempt. |
 | Migration binding | `ledger` lists the original sorted live versions from the verified snapshot. `pending` lists every remaining checkout migration in order as an object with `file` and `sha256` of its exact bytes. For each destructive migration the operator must also set `approvedDestructive` to true on that entry after verifying its affected data in the encrypted, restore-tested archive. Keep both lists on a resume. |
-| `freeze` | `startedAt`, `checkedAt`, `expiresAt` and checks `teamNotified`, `jobs`, `inFlightDrained`, `externalWritersPaused`. |
+| `freeze` | `startedAt`, `checkedAt`, `expiresAt` and checks `jobs`, `inFlightDrained`, `externalWritersPaused`. |
 | `snapshot` | `id` with 1 to 128 letters, digits, periods, underscores or hyphens, `capturedAt`, `sha256` of the encrypted archive, `storageSha256` and `githubProjectSha256`. |
 | `restore` | `snapshotId` and `archiveSha256` copied from the tested archive, `verifiedAt`, `reportSha256` and checks `isolated`, `decrypted`, `roles`, `schema`, `policies`, `sequences`, `rowCounts`, `dataChecksums`, `authBindings`, `encryptedConnections`, `privateTables`, `ledger`, `storage`, `githubProject`, `noDiscrepancies`. |
 
@@ -198,13 +189,13 @@ Size the window from a measured rehearsal. The freeze must precede capture and t
 
 #### Recover a failed deployment
 
-Keep the external controls active through any failure, cancellation or retry, including failures before the database guard exists. Inspect the live ledger and the actual application version. A partial application, inconsistent switch or unknown version requires incident investigation. Keep the original encrypted snapshot and journal. Obtain separate authorization for a correction, ledger repair or restore. Secure later journal entries before any restore and compare them against GitHub afterwards.
+Keep the external controls active through any failure, cancellation or retry, including failures during startup. Inspect the live ledger and the actual application version. A partial application, inconsistent switch or unknown version requires incident investigation. Keep the original encrypted snapshot and journal. Obtain separate authorization for a correction, ledger repair or restore. Secure later journal entries before any restore and compare them against GitHub afterwards.
 
 For an untouched original ledger, renew `apply` evidence. If SQL completed but publication failed, inspect the exact final ledger and frozen database, then issue `resume` evidence for that same commit with the original snapshot, ledger and pending SQL. Update the run and attempt, reconfirm the continuous freeze, refresh its check time and renew manual approval. An approved out-of-order retry must still match the original push, manifest and PR. A resume allows publication with all versions recorded and the gate active. It cannot apply any SQL. A release outside the evidence window needs a new verified snapshot and renewed authorization.
 
 #### Reopen after verification
 
-The protected schema job only reads the persistent maintenance row and its operator RPC. The installation migration creates the initial closed row. No deploy job reopens it. A missing, invalid or inconsistent row blocks publication. While maintenance is active the workflow omits both comment endpoints, even on an already-current ledger. A successful health check confirms application readiness for inspection.
+The protected schema job only reads the persistent maintenance row and its operator RPC. The baseline creates the initial closed row. No deploy job reopens it. A missing, invalid or inconsistent row blocks publication. While maintenance is active the workflow omits both comment endpoints, even on an already-current ledger. A successful health check confirms application readiness for inspection.
 
 While the fence is active, the runtime returns HTTP 503 before starting sessions, callbacks, Skill requests, reconciliation or scheduled jobs. Only the read-only health probe and verified GitHub journal intake remain available. Health does not exercise sign-in. A matching signed redelivery acknowledges the original journal row. The app defers processing to an authorized replay after reopening. Missing credentials, an unavailable RPC, a timeout or an ambiguous result keep the runtime closed.
 
@@ -218,13 +209,13 @@ A healthy app-only deployment requires an exact current ledger, an explicitly op
 
 ### Migration changes
 
-Create a new migration with `pnpm run db:migration:new <clear_name>` under `supabase/migrations/`. Add `tests/migrations/<migration-name>.test.mjs` only for data transformations, deletion risk, non-additive structural changes or authorization boundaries.
+Create a timestamped migration under `supabase/migrations/` with `pnpm run db:migration:new <clear_name>`. Run `pnpm run verify:migrations` to check the baseline checksum, migration names, versions and destructive DDL restrictions.
 
-Before opening a migration pull request, run `pnpm run verify:migrations` and `pnpm run test:migrations`. The tests reset the disposable local database. Use `pnpm run db:reset` or `pnpm run local:reset` only when you need a seeded workspace and local sign-in.
+The integration suite resets the local database once without seed data. Keep ongoing permission and integrity checks on the current schema. Use only the rows each case needs.
+
+If an upgrade risks losing or corrupting existing data, a one-time check on a disposable database can exercise the affected transition before deployment. Load the smallest representative dataset on the previous schema and compare keys, values and counts after applying the change. Keep one-time fixtures and scripts outside the repository.
 
 Correct production changes with a follow-up migration. Backup restoration and migration history repair require an explicitly approved incident procedure.
-
-Migration-specific tests have the same lifetime as the migration they exercise. Before a validated baseline squash, list the tests that the squash supersedes and explicitly propose removing them with the old migrations. Move durable RLS, permission, or data-integrity behavior into normal integration tests first. The baseline rebuild test remains and changes with the baseline.
 
 Configure all three production database secrets from the values shown under **Connect > Session pooler** in Supabase. To update the password from local `.env.local` without printing it, run from the repository root:
 

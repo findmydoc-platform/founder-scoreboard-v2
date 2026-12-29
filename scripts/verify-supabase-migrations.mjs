@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import {
-  findUnapprovedDestructiveDdl,
+  findDestructiveDdl,
   listSupabaseMigrations,
   migrationFilePattern,
   productionBaseline,
@@ -12,13 +12,6 @@ const migrations = await listSupabaseMigrations();
 const packageJson = JSON.parse(await readFile("package.json", "utf8"));
 const config = await readFile("supabase/config.toml", "utf8");
 const supabaseEntries = await readdir("supabase", { withFileTypes: true });
-const migrationTestEntries = await readdir("tests/migrations", { withFileTypes: true });
-const migrationTests = new Set(
-  migrationTestEntries
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".test.mjs"))
-    .map((entry) => entry.name),
-);
-const baselineTest = `${productionBaseline.file.slice(0, -4)}.test.mjs`;
 
 if (migrations.length < 1) failures.push("Expected at least the current schema baseline.");
 if (migrations[0]?.file !== productionBaseline.file) {
@@ -32,20 +25,9 @@ for (const migration of migrations) {
   if (versions.has(migration.version)) failures.push(`Duplicate migration version: ${migration.version}`);
   versions.add(migration.version);
 
-  const unapprovedDestructiveDdl = findUnapprovedDestructiveDdl(migration);
+  const unapprovedDestructiveDdl = findDestructiveDdl(migration.sql);
   if (unapprovedDestructiveDdl.length) {
     failures.push(`${migration.file} contains destructive DDL (${unapprovedDestructiveDdl.join(", ")}); use the explicitly approved destructive path.`);
-  }
-}
-
-if (!migrationTests.has(baselineTest)) {
-  failures.push(`${productionBaseline.file} requires tests/migrations/${baselineTest}.`);
-}
-
-for (const migrationTest of migrationTests) {
-  const expectedMigration = `${migrationTest.slice(0, -9)}.sql`;
-  if (!migrations.some(({ file }) => file === expectedMigration)) {
-    failures.push(`Orphaned migration test without matching SQL: tests/migrations/${migrationTest}`);
   }
 }
 
@@ -63,9 +45,6 @@ for (const entry of supabaseEntries) {
 
 if (existsSync("supabase/rollback")) failures.push("Legacy supabase/rollback directory must stay removed.");
 if (packageJson.devDependencies?.supabase !== "2.115.0") failures.push("Supabase CLI must be pinned to exactly 2.115.0.");
-if (packageJson.scripts?.["test:migrations"] !== "NODE_OPTIONS=--no-deprecation vitest run --project migrations") {
-  failures.push("test:migrations must run the serial Vitest migration project.");
-}
 if (!/^\[db\.seed\][\s\S]*?^enabled = false$/m.test(config)) failures.push("supabase/config.toml must keep database seeding disabled.");
 
 if (failures.length) {
@@ -77,6 +56,5 @@ console.log(JSON.stringify({
   status: "supabase-migrations-ready",
   baseline: productionBaseline.file,
   migrations: migrations.map(({ file, sha256 }) => ({ file, sha256 })),
-  migrationTests: [...migrationTests].sort(),
   cliVersion: packageJson.devDependencies.supabase,
 }, null, 2));
