@@ -4,6 +4,7 @@ import { normalizeBacklogSelection } from "@/features/backlog/model/backlog-sele
 import { backlogSelectionRead, type PlanningBacklogHydration } from "@/features/planning/model/planning-backlog-hydration";
 import type { PlanningBoardQueryInput } from "@/features/planning/model/planning-board-query";
 import { authorizeCredentialAction } from "@/lib/credentials";
+import type { ServerPlanningAuth } from "@/lib/credentials/session-types";
 import { PlanningServerNotificationEntry, isNotificationDocumentRequest, startPlanningServerNotificationEntry } from "@/features/planning/server/planning-server-notification-entry";
 import { PlanningServerHeaderSlots } from "@/features/planning/server/planning-server-header-slots";
 import type { PlanningServerHeaderRead, PlanningServerHeaderResult, PlanningServerHeaderSlot } from "@/features/planning/model/planning-server-header-read";
@@ -60,14 +61,34 @@ async function loadBacklogPageData(profile?: AuthenticatedProfile | null, params
     : { status: "unavailable" as const };
 }
 
+function authorizeBoard() {
+  return authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.board.read" });
+}
+
+type PageAuth = Extract<ServerPlanningAuth, { ok: true }>;
+type BoardPermission = Awaited<ReturnType<typeof authorizeBoard>>;
+
+function matchesBoardSession(auth: PageAuth, permission: Extract<BoardPermission, { ok: true }>) {
+  const { readSession, readAuthority, profile } = permission;
+  const { session, user } = auth;
+  if (!auth.profile || !profile || !session?.revision || !readSession || !readAuthority) return false;
+  const now = Date.now();
+  return profile.id === auth.profile.id && profile.platformRole === auth.profile.platformRole
+    && session.userId === user.id && readSession.userId === user.id
+    && readSession.revision === session.revision && readSession.expiresAt === session.expiresAt
+    && Number.isFinite(session.expiresAt) && session.expiresAt * 1000 > now
+    && readAuthority.userId === user.id && Number.isFinite(readAuthority.deadline) && readAuthority.deadline > now;
+}
+
 async function loadPlanningWorkspacePageData(
   workspace: "planning" | "projects",
-  profile?: AuthenticatedProfile | null,
+  auth?: PageAuth,
   query?: PlanningBoardQueryInput,
+  boardPermission?: BoardPermission,
 ) {
   if (workspace === "planning") {
-    const permission = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.board.read" });
-    if (!permission.ok || (profile !== undefined && (permission.profile?.id !== profile?.id || permission.profile?.platformRole !== profile?.platformRole))) return { status: "unavailable" as const };
+    const permission = auth ? boardPermission : await authorizeBoard();
+    if (!permission?.ok || (auth && !matchesBoardSession(auth, permission))) return { status: "unavailable" as const };
     const controller = permission.readAuthority ? new AbortController() : undefined;
     if (controller) after(() => controller.abort());
     const boardRead = controller ? permission.planning.startBoardQuery(query, { signal: controller.signal }) : permission.planning.loadBoard(query);
@@ -79,6 +100,7 @@ async function loadPlanningWorkspacePageData(
     return { status: "ready" as const, model: board.model, boardDelivery: board.delivery, readAuthority: permission.readAuthority, readSession: permission.readSession, serverHeaderRead: permission.serverHeaderRead, headerSlots, headerData: permission.profile ? emptyPlanningHeaderData : { ...emptyPlanningHeaderData, notifications: { state: "ready" as const, data: { unreadCount: 0, items: [] } } } };
 
   }
+  const profile = auth?.profile;
   const permission = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "strategic.read" });
   if (!permission.ok || (profile !== undefined && (permission.profile?.id !== profile?.id || permission.profile?.platformRole !== profile?.platformRole))) return { status: "unavailable" as const };
   return permission.resource.loadStrategic({ headerSlots: ["quickLinks", "calendarEvents"] });
@@ -117,7 +139,10 @@ async function loadDecisionLogPageData(profile?: AuthenticatedProfile | null) {
 
 export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planningQuery?: PlanningBoardQueryInput, workspaceParams?: URLSearchParams) {
   if (requiresSupabaseAuth()) {
-    const auth = await authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "session.planning" });
+    const [auth, boardPermission] = await Promise.all([
+      authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "session.planning" }),
+      initialWorkspace === "planning" ? authorizeBoard() : undefined,
+    ]);
     if (!auth.ok) {
       redirectForWorkspaceGate(auth.code);
       return (
@@ -176,7 +201,7 @@ export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planni
     }
 
     if (initialWorkspace === "planning" || initialWorkspace === "projects") {
-      const planningWorkspace = await loadPlanningWorkspacePageData(initialWorkspace, auth.profile, planningQuery || {});
+      const planningWorkspace = await loadPlanningWorkspacePageData(initialWorkspace, auth, planningQuery || {}, boardPermission);
       if (planningWorkspace.status !== "ready") {
         return <WorkspaceDataUnavailablePage workspace={initialWorkspace} authUserEmail={auth.user?.email || ""} />;
       }

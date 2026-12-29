@@ -267,3 +267,65 @@ test.each([403, 409] as const)("Planning SSR withholds its private basis when th
   expect(controlled.abort).toHaveBeenCalledOnce();
   expect(controlled.loadBoard).not.toHaveBeenCalled();
 });
+
+test("the Board checks access while the page session is pending but reads no cards before both succeed", async () => {
+  const controlled = fixture(true);
+  const gate = deferred<void>();
+  const authorize = ports.authorize.getMockImplementation()!;
+  const started = vi.fn();
+  ports.authorize.mockImplementation(async input => {
+    if (input.action === "session.planning") await gate.promise;
+    if (input.action === "planning.board.read") started();
+    return authorize(input);
+  });
+  const page = planningPage();
+  try {
+    await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+    expect(controlled.startBoardQuery).not.toHaveBeenCalled();
+  } finally {
+    gate.resolve();
+    await page;
+  }
+  expect(controlled.startBoardQuery).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ["a denied Board", { ok: false, status: 403 }],
+  ["a missing profile", { profile: null }],
+  ["a different profile", { profile: { ...person, id: "another-profile" } }],
+  ["a changed role", { profile: { ...person, platformRole: "viewer" } }],
+  ["a missing authority", { readAuthority: undefined }],
+  ["a non-finite deadline", { readAuthority: { ...authority, deadline: Infinity } }],
+  ["a missing session", { readSession: undefined }],
+  ["a replaced session", { readSession: { ...session, revision: "replacement" } }],
+  ["a different expiry", { readSession: { ...session, expiresAt: session.expiresAt - 1 } }],
+  ["a different user", { readSession: { ...session, userId: "another-user" } }],
+  ["a different authority", { readAuthority: { ...authority, userId: "another-user" } }],
+  ["an expired authority", { readAuthority: { ...authority, deadline: 1 } }],
+] as const)("Kanban refuses %s before starting Board or header reads", async (_, change) => {
+  const controlled = fixture(true);
+  const authorize = ports.authorize.getMockImplementation()!;
+  const startServerHeaderSlots = vi.fn();
+  ports.authorize.mockImplementation(async input => {
+    const permission = await authorize(input);
+    if (input.action !== "planning.board.read") return permission;
+    return { ...permission, serverHeaderRead: {}, planning: { ...permission.planning, startServerHeaderSlots }, ...change };
+  });
+  const page = await PlanningPage({ searchParams: Promise.resolve({}) });
+  expect(page.type).toBe(WorkspaceDataUnavailablePage);
+  expect(controlled.startBoardQuery).not.toHaveBeenCalled();
+  expect(controlled.loadBoard).not.toHaveBeenCalled();
+  expect(startServerHeaderSlots).not.toHaveBeenCalled();
+});
+
+test("the login page wins when the page session fails despite Board admission", async () => {
+  const controlled = fixture(true);
+  const authorize = ports.authorize.getMockImplementation()!;
+  ports.authorize.mockImplementation(async input => input.action === "session.planning"
+    ? { ok: false, status: 401, error: "Anmeldung erforderlich.", user: null }
+    : authorize(input));
+  const page = await planningPage();
+  expect(page.props.initialAuthError).toBe("Anmeldung erforderlich.");
+  expect(page.props.initialWorkspaceRead).toBeUndefined();
+  expect(controlled.startBoardQuery).not.toHaveBeenCalled();
+});

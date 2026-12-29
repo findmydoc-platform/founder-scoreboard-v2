@@ -380,3 +380,13 @@ test("a delayed scalar observation cannot outlive its own original capability de
   held.resolve(Response.json("42"));
   await expect(observed).resolves.toMatchObject({ version: null, status: 503 });
 });
+
+test.each(["role", "session"])("a live %s change after admission prevents the first progressive Board read", async change => {
+  const permission = await authorize();
+  expect(permission.ok).toBe(true);
+  if (change === "role") protocol.state.role = "viewer";
+  else state.dispatchDenied = true;
+  expect(await permission.planning.startBoardQuery({ filters: {} })).toEqual({ status: "forbidden" });
+  expect(names()).not.toContain("planning_deliverable_query_plan");
+  expect(names()).not.toContain("planning_deliverable_column");
+});
