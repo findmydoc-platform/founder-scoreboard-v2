@@ -34,8 +34,8 @@ import type { GitHubConnectionInput, GitHubConnectionResult } from "./types";
 import { authorizeAuthoredGitHub, authorizeGitHubAttachment, githubConnectionSession } from "./internal/github-user";
 import type { GitHubAuthoredCredentialInput, GitHubAuthoredCredentialResult, GitHubAttachmentInput, GitHubSessionInput, GitHubConnectionStatus } from "./types";
 
-import type { SessionLifecycleInput, SessionCookieResponseInput, SessionPlanningInput, SessionHomeInput, SessionLinkPageInput, ServerPlanningAuth, AppWorkspace, SessionLinkPageState } from "./session-types";
-import { serverPlanningAuth, serverHomeWorkspace, serverLinkPage } from "./internal/server-session-view";
+import type { SessionLifecycleInput, SessionCookieResponseInput, SessionPlanningInput, SessionKanbanInput, ServerKanbanAuth, SessionHomeInput, SessionLinkPageInput, ServerPlanningAuth, AppWorkspace, SessionLinkPageState } from "./session-types";
+import { serverPlanningAuth, serverKanbanAuth, serverHomeWorkspace, serverLinkPage } from "./internal/server-session-view";
 import { executeSessionLifecycle } from "./internal/session-lifecycle";
 
 import "server-only";
@@ -85,6 +85,7 @@ export function authorizeCredentialAction(input:GitHubSessionInput & {action:"gi
 
 
 export function authorizeCredentialAction(input: SessionPlanningInput): Promise<ServerPlanningAuth>;
+export function authorizeCredentialAction(input: SessionKanbanInput): Promise<ServerKanbanAuth>;
 export function authorizeCredentialAction(input: SessionHomeInput): Promise<AppWorkspace>;
 export function authorizeCredentialAction(input: SessionLinkPageInput): Promise<SessionLinkPageState>;
 export function authorizeCredentialAction(input: SessionCookieResponseInput): Promise<Response>;
@@ -98,7 +99,7 @@ export function authorizeCredentialAction(input: PrivateDraftCredentialInput & {
 export function authorizeCredentialAction(input: PrivateDraftCredentialInput & {action: "workweek.private.write"}): Promise<PrivateDraftWriteResult>;
 export function authorizeCredentialAction(input: CalendarCredentialInput): Promise<CalendarCredentialResult>;
 
-export function authorizeCredentialAction(input: PublicResourceInput | NotificationDeliveryInput | NotificationDigestInput | GitHubReconciliationInput | PlanningTrashMaintenanceInput | GoogleCalendarInput | GoogleCalendarConnectionInput | CalendarCredentialInput | PrivateDraftCredentialInput | GitHubInstallationInput | GitHubInstallationStatusInput | GitHubAuthoredCredentialInput | GitHubAttachmentInput | GitHubSessionInput | GitHubConnectionInput | PersonalPlanningCredentialInput | PersonalPlanningTokenManagementInput | SessionLifecycleInput | SessionCookieResponseInput | SessionPlanningInput | SessionHomeInput | SessionLinkPageInput | AdministratorCredentialInput | GoogleChatDeliveryInput | GoogleChatStatusInput | CronWebhookInput | AccountCredentialInput | ReleaseIngestCredentialInput | GitHubWebhookInput | DecisionLogCredentialInput | PlanningCredentialInput | ResourceCredentialInput): Promise<NotificationDeliveryResult | NotificationDigestResult | GitHubReconciliationResult | PlanningTrashMaintenanceResult | {ok:true;calendar:GoogleCalendarCapability} | GoogleWorkspaceConnectionStatus | {next:string;redirect?:string} | CalendarCredentialResult | PrivateDraftCredentialResult | GitHubInstallationResult | GitHubAppOperationalStatus | GitHubAuthoredCredentialResult | GitHubConnectionStatus | GitHubConnectionResult | {ok:true} | PersonalPlanningCredentialResult | PersonalPlanningTokenManagementResult | Response | ServerPlanningAuth | AppWorkspace | SessionLinkPageState | AdministratorCredentialResult | GoogleChatDeliveryResult | GoogleChatDeliveryStatus | CronWebhookResult | AccountCredentialResult | ReleaseIngestCredentialResult | GitHubWebhookResult | DecisionLogCredentialResult | PlanningCredentialResult | ResourceCredentialResult | PublicResourceResult> {
+export function authorizeCredentialAction(input: PublicResourceInput | NotificationDeliveryInput | NotificationDigestInput | GitHubReconciliationInput | PlanningTrashMaintenanceInput | GoogleCalendarInput | GoogleCalendarConnectionInput | CalendarCredentialInput | PrivateDraftCredentialInput | GitHubInstallationInput | GitHubInstallationStatusInput | GitHubAuthoredCredentialInput | GitHubAttachmentInput | GitHubSessionInput | GitHubConnectionInput | PersonalPlanningCredentialInput | PersonalPlanningTokenManagementInput | SessionLifecycleInput | SessionCookieResponseInput | SessionPlanningInput | SessionKanbanInput | SessionHomeInput | SessionLinkPageInput | AdministratorCredentialInput | GoogleChatDeliveryInput | GoogleChatStatusInput | CronWebhookInput | AccountCredentialInput | ReleaseIngestCredentialInput | GitHubWebhookInput | DecisionLogCredentialInput | PlanningCredentialInput | ResourceCredentialInput): Promise<NotificationDeliveryResult | NotificationDigestResult | GitHubReconciliationResult | PlanningTrashMaintenanceResult | {ok:true;calendar:GoogleCalendarCapability} | GoogleWorkspaceConnectionStatus | {next:string;redirect?:string} | CalendarCredentialResult | PrivateDraftCredentialResult | GitHubInstallationResult | GitHubAppOperationalStatus | GitHubAuthoredCredentialResult | GitHubConnectionStatus | GitHubConnectionResult | {ok:true} | PersonalPlanningCredentialResult | PersonalPlanningTokenManagementResult | Response | ServerPlanningAuth | AppWorkspace | SessionLinkPageState | AdministratorCredentialResult | GoogleChatDeliveryResult | GoogleChatDeliveryStatus | CronWebhookResult | AccountCredentialResult | ReleaseIngestCredentialResult | GitHubWebhookResult | DecisionLogCredentialResult | PlanningCredentialResult | ResourceCredentialResult | PublicResourceResult> {
   return observeRuntimePhase("credential.action", async () => {
     if (input.action === "health.inspect" || input.action === "historical-initiative.resolve") return Promise.resolve(authorizePublicResource(input));
     if (isResourceAction(input.action)) return authorizeResource(input as ResourceCredentialInput);
@@ -120,6 +121,7 @@ export function authorizeCredentialAction(input: PublicResourceInput | Notificat
     if (["administrator-access.read", "administrator-access.activate", "administrator-access.end", "administration.directory.read", "administration.eligibility.manage", "administration.technical.update", "administration.prompt-templates.read", "administration.prompt-templates.publish", "administration.prompt-templates.audience.save"].includes(input.action)) return authorizeAdministrator(input as AdministratorCredentialInput);
     if (input.credential.kind === "server-cookies") {
       if (input.action === "session.planning") return serverPlanningAuth();
+      if (input.action === "session.kanban") return serverKanbanAuth();
       if (input.action === "session.home") return serverHomeWorkspace();
       if (input.action === "session.link-page") return serverLinkPage();
       return executeSessionLifecycle(input as SessionCookieResponseInput);

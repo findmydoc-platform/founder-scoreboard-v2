@@ -4,7 +4,11 @@ export interface PlanningBoardReadModel {
   load(context: PlanningWorkspaceLoadContext): Promise<PlanningWorkspaceLoadResult>;
 }
 
+export type PlanningBoardQueryContext = PlanningWorkspaceLoadContext & {
+  readonly beforePublication?: Promise<void>;
+};
+
 export interface PlanningProgressiveBoardReadModel extends PlanningBoardReadModel {
-  startQuery(context: PlanningWorkspaceLoadContext): Promise<import("./planning-board-delivery").PlanningBoardQueryLoadResult>;
+  startQuery(context: PlanningBoardQueryContext): Promise<import("./planning-board-delivery").PlanningBoardQueryLoadResult>;
   loadSummaries(context: PlanningWorkspaceLoadContext, token: string): Promise<import("./planning-board-summaries").PlanningBoardSummaryLoadResult>;
 }

@@ -4,7 +4,7 @@ import { normalizeBacklogSelection } from "@/features/backlog/model/backlog-sele
 import { backlogSelectionRead, type PlanningBacklogHydration } from "@/features/planning/model/planning-backlog-hydration";
 import type { PlanningBoardQueryInput } from "@/features/planning/model/planning-board-query";
 import { authorizeCredentialAction } from "@/lib/credentials";
-import type { ServerPlanningAuth } from "@/lib/credentials/session-types";
+import type { ServerKanbanAuth, ServerPlanningAuth } from "@/lib/credentials/session-types";
 import { PlanningServerNotificationEntry, isNotificationDocumentRequest, startPlanningServerNotificationEntry } from "@/features/planning/server/planning-server-notification-entry";
 import { PlanningServerHeaderSlots } from "@/features/planning/server/planning-server-header-slots";
 import type { PlanningServerHeaderRead, PlanningServerHeaderResult, PlanningServerHeaderSlot } from "@/features/planning/model/planning-server-header-read";
@@ -65,7 +65,7 @@ function authorizeBoard() {
   return authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "planning.board.read" });
 }
 
-type PageAuth = Extract<ServerPlanningAuth, { ok: true }>;
+type PageAuth = Extract<ServerPlanningAuth | ServerKanbanAuth, { ok: true }>;
 type BoardPermission = Awaited<ReturnType<typeof authorizeBoard>>;
 
 function matchesBoardSession(auth: PageAuth, permission: Extract<BoardPermission, { ok: true }>) {
@@ -91,13 +91,17 @@ async function loadPlanningWorkspacePageData(
     if (!permission?.ok || (auth && !matchesBoardSession(auth, permission))) return { status: "unavailable" as const };
     const controller = permission.readAuthority ? new AbortController() : undefined;
     if (controller) after(() => controller.abort());
-    const boardRead = controller ? permission.planning.startBoardQuery(query, { signal: controller.signal }) : permission.planning.loadBoard(query);
+    const snapshot = auth && "loadAdministratorAccess" in auth ? auth.loadAdministratorAccess() : undefined;
+    const boardRead = controller ? permission.planning.startBoardQuery(query, {
+      signal: controller.signal,
+      beforePublication: snapshot?.then(() => undefined),
+    }) : permission.planning.loadBoard(query);
     const headerSlots = permission.serverHeaderRead ? permission.planning.startServerHeaderSlots() : undefined;
-    const planningWorkspace = await boardRead;
+    const [planningWorkspace, administratorAccess] = await Promise.all([boardRead, snapshot]);
     if (planningWorkspace.status !== "ready") return { status: "unavailable" as const };
     const board = await preparePlanningServerBoardColumns(planningWorkspace);
     if (board.status !== "ready") return { status: "unavailable" as const };
-    return { status: "ready" as const, model: board.model, boardDelivery: board.delivery, readAuthority: permission.readAuthority, readSession: permission.readSession, serverHeaderRead: permission.serverHeaderRead, headerSlots, headerData: permission.profile ? emptyPlanningHeaderData : { ...emptyPlanningHeaderData, notifications: { state: "ready" as const, data: { unreadCount: 0, items: [] } } } };
+    return { status: "ready" as const, model: board.model, administratorAccess, boardDelivery: board.delivery, readAuthority: permission.readAuthority, readSession: permission.readSession, serverHeaderRead: permission.serverHeaderRead, headerSlots, headerData: permission.profile ? emptyPlanningHeaderData : { ...emptyPlanningHeaderData, notifications: { state: "ready" as const, data: { unreadCount: 0, items: [] } } } };
 
   }
   const profile = auth?.profile;
@@ -140,7 +144,9 @@ async function loadDecisionLogPageData(profile?: AuthenticatedProfile | null) {
 export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planningQuery?: PlanningBoardQueryInput, workspaceParams?: URLSearchParams) {
   if (requiresSupabaseAuth()) {
     const [auth, boardPermission] = await Promise.all([
-      authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "session.planning" }),
+      initialWorkspace === "planning"
+        ? authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "session.kanban" })
+        : authorizeCredentialAction({ credential: { kind: "server-cookies" }, action: "session.planning" }),
       initialWorkspace === "planning" ? authorizeBoard() : undefined,
     ]);
     if (!auth.ok) {
@@ -216,7 +222,7 @@ export async function renderWorkspacePage(initialWorkspace: AppWorkspace, planni
           authRequired
           initialAuthUser={auth.user}
           initialCurrentProfile={auth.profile}
-          initialAdministratorAccess={auth.authority?.administratorAccess}
+          initialAdministratorAccess={"administratorAccess" in planningWorkspace ? planningWorkspace.administratorAccess : auth.authority?.administratorAccess}
           initialProtectedDataLoaded
         >
           {"serverHeaderRead" in planningWorkspace && planningWorkspace.serverHeaderRead && planningWorkspace.headerSlots ? <PlanningServerHeaderSlots read={planningWorkspace.serverHeaderRead} results={planningWorkspace.headerSlots} /> : null}
