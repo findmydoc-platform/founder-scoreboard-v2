@@ -76,7 +76,7 @@ FOUNDEROPS_DELIVERY_SECRET=
 
 Configure Google Workspace OAuth values only for the environments explicitly approved for their purpose. An isolated Preview may use the approved client after its provider callback and application return URLs are registered. Calendar connections require separately approved Preview configuration. `GOOGLE_WORKSPACE_TOKEN_ENCRYPTION_KEY` is a dedicated base64 value that decodes to exactly 32 bytes and must not reuse `GITHUB_TOKEN_ENCRYPTION_KEY`. Personal Google access and refresh tokens stay encrypted in the service-role-only Supabase vault and never belong in Vercel or Keeper.
 
-Configure operational Chat credentials and activation through [Google Chat operations](google-chat-rollout.md). Runtime notification delivery and the externally dispatched GitHub Actions release publisher use separate admission, secrets and operating procedures. Missing personal DM configuration never falls back to the group webhook.
+Configure operational Chat credentials and activation through [Google Chat operations](google-chat-rollout.md). Missing personal DM configuration never falls back to the group webhook.
 
 Application Google login and Workspace reader configuration follow [Google Workspace access](google-workspace-access.md); Calendar OAuth is a separate connection.
 
@@ -160,6 +160,12 @@ deployment failed, inspect the live ledger and deployed artifact under the
 release procedure before attempting a new run. The approved path cannot
 silently replace the observed ledger or reuse the pre-apply approval.
 
+### GitHub releases
+
+After a successful production deployment in `serving` mode, the release job tags the verified commit and publishes [GitHub-generated notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes). Only this job gets `contents: write`. A failed deployment or an active maintenance window produces no release.
+
+The job reads commits since the highest reachable `vMAJOR.MINOR.PATCH` tag. A breaking change (`!` or `BREAKING CHANGE:`) bumps major, `feat` bumps minor and other changes bump patch. To recover after a publishing failure, rerun the failed job. It reuses a tag on the deployed commit, skips a published version and never moves a conflicting tag.
+
 ### Production maintenance and recovery evidence
 
 The session pooler user must be the project's Postgres owner. Its project reference must match the canonical project URL in `NEXT_PUBLIC_SUPABASE_URL`. Keep that URL and database credentials in the protected `production` environment. Restrict its deployment branch to `main` and require manual approval for schema releases.
@@ -210,7 +216,13 @@ After the owner opens the database, admit only the operator for the Workspace si
 
 A healthy app-only deployment requires an exact current ledger, an explicitly open database and cleared manifest. It needs no new restore. It rechecks admission before automatic comment reconciliation.
 
-All later schema changes start with `pnpm run db:migration:new <clear_name>` and are committed under `supabase/migrations/`. Add `tests/migrations/<migration-name>.test.mjs` only for data transformations, deletion risk, non-additive structural changes, or authorization boundaries. Ordinary additive changes do not require a migration-specific test. Run `pnpm run verify:migrations`, `pnpm run test:migrations`, and a fresh `pnpm run db:reset` before opening a pull request. Production rollback is forward-only by default: add a corrective migration. Backup restoration and migration-history repair require an explicitly approved incident procedure; the pipeline contains no automatic schema rollback.
+### Migration changes
+
+Create a new migration with `pnpm run db:migration:new <clear_name>` under `supabase/migrations/`. Add `tests/migrations/<migration-name>.test.mjs` only for data transformations, deletion risk, non-additive structural changes or authorization boundaries.
+
+Before opening a migration pull request, run `pnpm run verify:migrations` and `pnpm run test:migrations`. The tests reset the disposable local database. Use `pnpm run db:reset` or `pnpm run local:reset` only when you need a seeded workspace and local sign-in.
+
+Correct production changes with a follow-up migration. Backup restoration and migration history repair require an explicitly approved incident procedure.
 
 Migration-specific tests have the same lifetime as the migration they exercise. Before a validated baseline squash, list the tests that the squash supersedes and explicitly propose removing them with the old migrations. Move durable RLS, permission, or data-integrity behavior into normal integration tests first. The baseline rebuild test remains and changes with the baseline.
 
