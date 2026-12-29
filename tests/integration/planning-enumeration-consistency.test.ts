@@ -76,6 +76,7 @@ it("selected Kanban reads reject source shifts at their actual publication fence
         // The stale response can return while the cancelled supporting read releases its permit.
         expect(cancelledAvatar?.signal?.aborted).toBe(true);
         await cancelledAvatar?.read;
+        cancelledAvatar = undefined;
       }
       expect((await fixture.database.query("select count(*)::integer as remaining from workspace_private.request_permits where user_id=$1", [actor.userId])).rows[0].remaining).toBe(0);
       return response;
@@ -99,7 +100,7 @@ it("selected Kanban reads reject source shifts at their actual publication fence
     expect(current.status).toBe(200);
     const continuation = ((await current.json()).model as PlanningWorkspaceModel).board!.columns.Offen.continuation!;
     mutation = () => fixture.database.query("update public.tasks set sort_order=6000 where id=$1", [`${prefix}-0003`]);
-    expect((await read({ view: "board", filters: {}, column: "Offen", continuation })).status).toBe(409);
+    expect((await read({ view: "board", filters: {}, column: "Offen", continuation }, true)).status).toBe(409);
     expect(mutations).toBe(2);
 
     const currentBoard = await read({ view: "board", filters: {} });
