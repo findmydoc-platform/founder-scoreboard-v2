@@ -33,7 +33,7 @@ const evidence = {
   pending: [{ file: migrations[2].file, sha256: migrations[2].sha256 }],
   freeze: {
     startedAt: "2026-12-24T05:00:00Z", checkedAt: "2026-12-24T07:15:00Z", expiresAt: "2026-12-24T09:00:00Z",
-    teamNotified: true, jobs: true, inFlightDrained: true, externalWritersPaused: true,
+    jobs: true, inFlightDrained: true, externalWritersPaused: true,
   },
   snapshot: {
     id: "archive-1", capturedAt: "2026-12-24T05:15:00Z",

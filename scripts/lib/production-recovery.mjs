@@ -66,7 +66,7 @@ export function verifyProductionRecovery({ env, project, ledger, migrations, now
   const expires = time(freeze.expiresAt);
   requireEvidence(started < captured && captured < restored && restored <= checked && checked <= now
     && now < expires && expires - started <= 8 * hour && now - checked <= hour, "stale or inconsistent maintenance window");
-  requirePassed(freeze, ["teamNotified", "jobs", "inFlightDrained", "externalWritersPaused"]);
+  requirePassed(freeze, ["jobs", "inFlightDrained", "externalWritersPaused"]);
   requireEvidence(typeof snapshot.id === "string" && /^[a-zA-Z0-9_.-]{1,128}$/.test(snapshot.id)
     && restore.snapshotId === snapshot.id && restore.archiveSha256 === snapshot.sha256
     && [snapshot.sha256, snapshot.storageSha256, snapshot.githubProjectSha256, restore.reportSha256]

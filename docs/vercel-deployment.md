@@ -161,7 +161,7 @@ The job reads commits since the highest reachable `vMAJOR.MINOR.PATCH` tag. A br
 
 The session pooler user must be the project's Postgres owner. Its project reference must match the canonical project URL in `NEXT_PUBLIC_SUPABASE_URL`. Keep that URL and database credentials in the protected `production` environment. Restrict its deployment branch to `main` and require manual approval for schema releases.
 
-Notify the team of the maintenance window and the recovery point. Pause scheduled jobs, webhook processing and other external writers before capture. Wait for in-flight work to finish and check that no GitHub sync locks are active. Keep delivery paused through verification. If the agreed recovery point allows loss of user edits during maintenance, the team can observe the write pause by agreement. Otherwise enforce the pause on every client and database path. Activate the database fence before capture and keep external writers paused.
+Pause scheduled jobs, webhook processing and other external writers before capture. Wait for in-flight work to finish and check that no GitHub sync locks are active. Keep delivery paused through verification. If the agreed recovery point allows loss of user edits during maintenance, the team can observe the write pause by agreement. Otherwise enforce the pause on every client and database path. Activate the database fence before capture and keep external writers paused.
 
 Record the exact ledger under the freeze. Encrypt the role, schema, private data, Auth and migration archives, store them outside Git and keep the decryption key separately. Back up Storage objects and GitHub Project fields, values and views separately. Restore the same archive with outbound access disabled on an isolated target. Verify every comparison below, keep the operator report and digests in private evidence storage, then dispose of plaintext copies and the restore target. Any discrepancy blocks approval.
 
@@ -181,7 +181,7 @@ Use strings for identifiers and migration versions. Use UTC timestamps at whole-
 | --- | --- |
 | Root | Numeric `version` 2, `approved` set to true, `intent` of `apply` or `resume`, `projectRef`, `releaseSha`, `runId`, `attempt`, `ledger`, `pending`, `freeze`, `snapshot`, `restore`. Use the full 40-character commit ID and the GitHub run ID and attempt. |
 | Migration binding | `ledger` lists the original sorted live versions from the verified snapshot. `pending` lists every remaining checkout migration in order as an object with `file` and `sha256` of its exact bytes. For each destructive migration the operator must also set `approvedDestructive` to true on that entry after verifying its affected data in the encrypted, restore-tested archive. Keep both lists on a resume. |
-| `freeze` | `startedAt`, `checkedAt`, `expiresAt` and checks `teamNotified`, `jobs`, `inFlightDrained`, `externalWritersPaused`. |
+| `freeze` | `startedAt`, `checkedAt`, `expiresAt` and checks `jobs`, `inFlightDrained`, `externalWritersPaused`. |
 | `snapshot` | `id` with 1 to 128 letters, digits, periods, underscores or hyphens, `capturedAt`, `sha256` of the encrypted archive, `storageSha256` and `githubProjectSha256`. |
 | `restore` | `snapshotId` and `archiveSha256` copied from the tested archive, `verifiedAt`, `reportSha256` and checks `isolated`, `decrypted`, `roles`, `schema`, `policies`, `sequences`, `rowCounts`, `dataChecksums`, `authBindings`, `encryptedConnections`, `privateTables`, `ledger`, `storage`, `githubProject`, `noDiscrepancies`. |
 
