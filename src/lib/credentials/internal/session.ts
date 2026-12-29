@@ -95,10 +95,10 @@ async function workspaceContext(service: SupabaseClient, userId: string): Promis
 
 type WorkspaceEntry = AccessContext & { sessionAllowed: boolean | null; sessionError: boolean };
 
-async function workspaceEntry(service: SupabaseClient, userId: string, sessionId: string, action: "calendar.read" | "planning.board.read" | "session.kanban"): Promise<WorkspaceEntry> {
+async function workspaceEntry(service: SupabaseClient, userId: string, sessionId: string, action: "calendar.read" | "planning.board.read" | "planning.task.read" | "session.kanban"): Promise<WorkspaceEntry> {
   const result = await observeRuntimeResultPhase("workspace.entry", () => service.rpc("workspace_calendar_entry", { p_user_id: userId, p_session_id: sessionId }));
   const context = result.data;
-  // Board keeps its original contract. The Kanban page and Calendar require the complete entry shape.
+  // Board keeps its original contract. Other grouped actions require the complete entry shape.
   if (result.error || !context || !["legacy", "linking", "google"].includes(context.mode)
     || (action !== "planning.board.read" && (typeof context.linkingEnforced !== "boolean"
     || !(context.userId === null || typeof context.userId === "string")
@@ -263,7 +263,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
       return invalidSession();
     }
     if (user.data.user?.id !== claims.sub) return invalidSession();
-    const entry = action === "calendar.read" || action === "planning.board.read" || action === "session.kanban"
+    const entry = action === "calendar.read" || action === "planning.board.read" || action === "planning.task.read" || action === "session.kanban"
       ? await workspaceEntry(environment.service, claims.sub, claims.session_id, action) : null;
     const context = entry ?? await workspaceContext(environment.service, claims.sub);
     if (context.userId !== claims.sub || !context.profileId) {
@@ -276,7 +276,7 @@ export async function authorizeSessionData(request: NextRequest, action: Session
     if (workspace) {
       if (context.mode === "linking" && !context.linked) throw new WorkspaceAccessError(403, "workspace_link_required");
       if (!context.linked || !context.identity) throw denied();
-      if ((action === "calendar.read" || action === "session.kanban") && typeof context.identity.iss !== "string") throw denied();
+      if (entry && action !== "planning.board.read" && typeof context.identity.iss !== "string") throw denied();
       const identity = workspaceIdentity({ id: claims.sub, identities: [{ provider: "google", identity_data: context.identity }] });
       subject = identity.subject; email = identity.email;
       if (!Array.isArray(claims.amr) || !claims.amr.some(entry => typeof entry === "object" && entry.method === "oauth")) throw loginRequired();

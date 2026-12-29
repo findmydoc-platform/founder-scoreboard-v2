@@ -59,7 +59,7 @@ const planningPolicyActions: Record<PlanningCredentialInput["action"], SessionPo
   "planning.comment.create": "planning.contribute", "planning.blocker.report": "planning.contribute",
   "planning.focus.write": "planning.contribute", "planning.focus.delete": "planning.contribute",
   "planning.revision.read": "planning.revision.read", "planning.board.read": "planning.board.read", "planning.header.read": "team.read",
-  "planning.backlog.read": "planning.backlog.read", "planning.task.read": "team.read",
+  "planning.backlog.read": "planning.backlog.read", "planning.task.read": "planning.task.read",
   "planning.task.update": "planning.correct", "planning.relationship.add": "planning.correct", "planning.relationship.remove": "planning.correct",
   "planning.task.delete": "operations.lead", "planning.task.create": "planning.contribute",
   "planning.backlog.move": "planning.contribute", "planning.approval.decide": "operations.lead", "planning.trash.withdraw": "planning.contribute", "planning.trash.restore": "operations.lead",

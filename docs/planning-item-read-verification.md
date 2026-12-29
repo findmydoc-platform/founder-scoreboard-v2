@@ -33,6 +33,10 @@ Do not seed a production database or a shared local stack. Preserve real profile
 
 `planning-summary-scheduling.test.ts` holds a real completed summary response and checks that selected JSON avatar work proceeds independently while the public response remains pending. `planning-publication-source.test.ts` verifies the complete public result and the original-user atomic publication dispatch budget. Its negative cases cover direct role/session grants, missing or expired Workspace permits, revoked authorization, changed source, unavailable publication evidence and the original abort/deadline ceiling. The migration-specific publication test verifies preserved rows, source revision and direct execution privileges. Existing enumeration, query-delivery and permit cases retain their source-conflict, fatal-denial, original-JWT and cleanup assertions against the atomic publication boundary.
 
+## Task detail verification
+
+`task-detail-authority.test.ts` exercises target and child reads through the detail API against local PostgREST. It verifies one Workspace entry per request, separate preparation and release for every user-bound dispatch under enforced linking, and the original actor at publication. Revoking the Workspace login after admission must stop the read before the first detail query. Separate cases cover unmapped users, role changes, expiry and cancellation.
+
 ## Backlog verification
 
 Backlog SQL tests compare the complete TypeScript basis and literal expected identities before exercising selection. `backlog-selection.test.ts` covers unfinished Deliverables and Initiative traversal; `backlog-epic-sections.test.ts` checks independent filtered Epics and unfiltered orphans. `backlog-support.test.ts`, `backlog-control-counts.test.ts` and `backlog-rank-target.test.ts` exercise the distinct metadata, exact aggregate, capacity and relative-target classes. Matching migration tests preserve existing records, source/selection contracts and service-only execution. These tests do not replace browser or controlled resource comparisons.
