@@ -1,5 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { getRouter, usePathname } from "@storybook/nextjs-vite/navigation.mock";
 import { useEffect, useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 import { PlanningApp } from "./PlanningApp";
@@ -7,7 +8,7 @@ import { PlanningStateProvider } from "./organisms/planning-state-provider";
 import { PlanningServerBoardReceipt } from "./organisms/planning-server-board-receipt";
 import { usePlanningBusinessState } from "./hooks/use-planning-business-state";
 import { emptyPlanningShellState } from "./model/planning-shell-state";
-import { planningWorkspaceHydration } from "./model/planning-workspace-hydration";
+import { planningWorkspaceHydration, supportingWorkspaceHydration } from "./model/planning-workspace-hydration";
 import { normalizePlanningBoardQuery, planningBoardQueryKey, type PlanningBoardColumn } from "./model/planning-board-query";
 import type { PlanningBoardSummaryFrame } from "./model/planning-board-summaries";
 import type { PlanningWorkspaceModel } from "@/features/planning-items/model/planning-workspace-model";
@@ -47,6 +48,17 @@ const frame: PlanningBoardSummaryFrame = {
   attentionById: Object.fromEntries(cards.map(card => [card.id, [{ id: "waiting", label: "Wartet", kind: "critical" }]])),
 };
 
+// The first column is in the page. The second arrives alongside the summary.
+const navigationModel: PlanningWorkspaceModel = {
+  ...model, items: [cards[0]],
+  board: {
+    ...model.board!, cardIds: [cards[0].id], delivery: { id: frame.readId, columns: ["In Arbeit"] },
+    childProgressById: { [cards[0].id]: null }, attentionById: { [cards[0].id]: null },
+    columns: { ...columns, Offen: { ...columns.Offen, loaded: 1, total: 1 },
+      "In Arbeit": { total: 1, loaded: 0, availability: "not-loaded", completeness: "partial", continuation: null } },
+  },
+};
+
 // The input contains neither endpoint Item nor relationship rows. Real SQL
 // direction parity is verified separately; this story checks presentation.
 function ConfirmCardWrite() {
@@ -55,8 +67,10 @@ function ConfirmCardWrite() {
     onClick={() => { void owner?.saveTask(cards[0], { title: "Confirmed outgoing parent" }); }}>Bestätigte Kartenänderung</button>;
 }
 
-function SummarySignalsFlow({ confirmWrite = false }: { confirmWrite?: boolean }) {
-  const [ready, setReady] = useState(false), [delivered, setDelivered] = useState(false), [boardReads, setBoardReads] = useState(0);
+function SummarySignalsFlow({ confirmWrite = false, navigation }: { confirmWrite?: boolean; navigation?: "ready" | "denied" }) {
+  const fromTools = Boolean(navigation);
+  const [ready, setReady] = useState(false), [delivered, setDelivered] = useState(fromTools), [boardReads, setBoardReads] = useState(0);
+  const [tools, setTools] = useState(fromTools);
   const [writes, setWrites] = useState(0);
   useEffect(() => {
     const key = `founderops.product-updates.seen.${profile.id}`, previous = localStorage.getItem(key);
@@ -79,14 +93,40 @@ function SummarySignalsFlow({ confirmWrite = false }: { confirmWrite?: boolean }
       if (url.pathname === "/api/team/platform-releases/v1/releases") return Response.json({ releases: [] });
       return Response.json({ error: "Synthetic optional area unavailable" }, { status: 503 });
     });
+    const push = getRouter().push;
+    if (fromTools) {
+      usePathname.mockReturnValue("/tools");
+      push.mockImplementation((href: string) => {
+        if (href !== "/planning") return;
+        usePathname.mockReturnValue(href);
+        setTools(false);
+      });
+    }
     queueMicrotask(() => setReady(true));
-    return () => { restore(); if (previous === null) localStorage.removeItem(key); else localStorage.setItem(key, previous); };
-  }, []);
+    return () => {
+      restore();
+      if (fromTools) { push.mockReset(); usePathname.mockReturnValue("/planning"); }
+      if (previous === null) localStorage.removeItem(key); else localStorage.setItem(key, previous);
+    };
+  }, [fromTools]);
+  const readAuthority = { userId: user.id, deadline: session.expiresAt * 1000 };
+  const page = fromTools ? navigationModel : model;
   return <><button type="button" className="min-h-11 px-3" disabled={delivered} onClick={() => setDelivered(true)}>Signale liefern</button><output aria-label="Summary Board reads">{boardReads}</output><output aria-label="Summary writes">{writes}</output>
-    {ready ? <PlanningStateProvider><PlanningApp initialWorkspace="planning" initialWorkspaceRead={planningWorkspaceHydration("planning", model, session, { userId: user.id, deadline: session.expiresAt * 1000 })}
-      initialData={{ ...emptyPlanningShellState, tasks: cards, profiles: [profile] }} initialHeaderData={emptyPlanningHeaderData}
+    {ready ? <PlanningStateProvider><PlanningApp key={tools ? "tools" : "planning"} initialWorkspace={tools ? "tools" : "planning"}
+      initialWorkspaceRead={tools ? supportingWorkspaceHydration("tools", {
+        model: { revision: "tools", tools: [], people: [profile], coverage: "complete" }, headerData: emptyPlanningHeaderData,
+      }, { profile, readSession: session, readAuthority }) : planningWorkspaceHydration("planning", page, session, readAuthority)}
+      initialData={{ ...emptyPlanningShellState, tasks: tools ? [] : [...page.items], profiles: [profile] }} initialHeaderData={emptyPlanningHeaderData}
       initialAuthUser={user} initialCurrentProfile={profile} initialProtectedDataLoaded authRequired source="supabase">
-      {delivered ? <PlanningServerBoardReceipt readId="native-summary" outcome={frame} /> : null}
+      {!tools && delivered ? <PlanningServerBoardReceipt readId="native-summary" outcome={navigation === "denied"
+        ? { kind: "failure", readId: "native-summary", area: "summaries", status: 403, error: "Planung darf nicht geladen werden." }
+        : frame} /> : null}
+      {!tools && fromTools ? <PlanningServerBoardReceipt readId={frame.readId} outcome={{
+        kind: "column", readId: frame.readId, column: "In Arbeit", scopeRevision: frame.scopeRevision,
+        queryRevision: frame.queryRevision, observedAt: frame.observedAt, validUntil: null,
+        cardIds: [cards[1].id], items: [{ ...cards[1], status: "In Arbeit" }], relationships: [], personalChildren: {}, taskOmittedFields: [],
+        columnState: { total: 1, loaded: 1, availability: "ready", completeness: "complete", continuation: null },
+      }} /> : null}
       {confirmWrite && delivered ? <ConfirmCardWrite /> : null}
     </PlanningApp></PlanningStateProvider> : null}
   </>;
@@ -95,6 +135,26 @@ function SummarySignalsFlow({ confirmWrite = false }: { confirmWrite?: boolean }
 const meta = { title: "Planning/Independent summary signals", component: SummarySignalsFlow, parameters: { layout: "fullscreen", nextjs: { appDirectory: true, navigation: { pathname: "/planning" } } } } satisfies Meta<typeof SummarySignalsFlow>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const SummaryArrivesWithNavigation: Story = { args: { navigation: "ready" }, play: async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await canvas.findByRole("heading", { name: "Links & Tools", level: 1 });
+  await userEvent.click(canvas.getByRole("link", { name: "Kanban" }));
+  for (const card of cards) await expect(await canvas.findByRole("link", { name: card.title })).toBeVisible();
+  await expect(await canvas.findByRole("status", { name: "Fortschritt und Signale aktuell." })).toBeVisible();
+  await expect(canvas.getAllByText("Wartet", { exact: true })).toHaveLength(2);
+  await expect(canvas.getByLabelText("Summary Board reads")).toHaveTextContent("0");
+} };
+
+export const SummaryDenialArrivesWithNavigation: Story = { args: { navigation: "denied" }, play: async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await canvas.findByRole("heading", { name: "Links & Tools", level: 1 });
+  await userEvent.click(canvas.getByRole("link", { name: "Kanban" }));
+  await expect(await canvas.findByText("Planung darf nicht geladen werden.")).toBeVisible();
+  for (const card of cards) await expect(canvas.queryByRole("link", { name: card.title })).not.toBeInTheDocument();
+  await expect(canvas.queryByText("Wartet", { exact: true })).not.toBeInTheDocument();
+  await expect(canvas.getByLabelText("Summary Board reads")).toHaveTextContent("0");
+} };
 
 export const NativeWaitingSignalsNeedNoEndpointPayload: Story = { play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
