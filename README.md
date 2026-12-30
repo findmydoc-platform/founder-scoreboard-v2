@@ -4,6 +4,10 @@ Internal findmydoc planning and collaboration application. Supabase owns plannin
 
 ## Local development
 
+Local development and integration tests use PostgreSQL, Kong, Auth, PostgREST and Storage. After changing the enabled services, run `pnpm run local:stop` followed by `pnpm run local:start` to restart the stack without resetting the database.
+
+For a fresh setup, use the commands below. The reset replaces existing local data.
+
 ```bash
 pnpm run local:reset
 pnpm run dev:local
